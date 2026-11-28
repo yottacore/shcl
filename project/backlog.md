@@ -35,6 +35,60 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
+	- ID: 2026112812455416
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-124554
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: in Python, `Document.parse('a: 1\n').save_file('x' * 300)`.
+	- Incorrect behavior: it raises `SaveChanged`, "isn't what this document read or wrote; nothing written, and force writes over it". Nothing is at the path, and with `force` the same save raises `SaveFailed` with "File name too long". The changed check reads the path first, and every error but not found, not a folder and a link cycle counts as a change. Rust `holds`, Go `seenBytes.holds` and Python `_Seen.holds` all read it that way, by their code. C wasn't checked.
+	- Expected behavior: a name the system can't take is left to the write for its real error, as ENOTDIR and ELOOP are, per The save rules. Its hint to use `force` then doesn't point at a write that can't go through.
+	- Reproduced: Yes, 20261128, Python only. Rust and Go by reading.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
+
+- Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
+	- ID: 2026112812433082
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-124330
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: `Document.parse('a: 1\n').save_file_with('m.shcl', SaveOptions(create=True, mode=-1))`, then `stat -c %a m.shcl`. Also `Document.parse_limited('a: 1\nb: 2\n', Strictness.Standard, -1, -1, -1)` and `backup_file_name('/x/c.shcl', -1)`.
+	- Incorrect behavior: the file is created 777, since `_write_file_how` masks -1 to every permission bit. `parse_limited` with -1 drops every line with `E022`, where 0 means no cap. `backup_file_name` gives `format-v-1`. Rust and C take these as unsigned types, so a caller there can't pass a negative. Go's `Mode` is an `os.FileMode`, but its `ParseLimited` and `BackupFileName` take an `int` and give the same 2 answers as Python (run here with a throwaway test).
+	- Expected behavior: a negative int is refused with a `ValueError`, as a wrong type is a `TypeError`, in `SaveOptions` mode, `parse_limited`'s 3 caps, `read_file`'s max_bytes and `backup_file_name`'s format, and the same in Go's `ParseLimited`, `ReadFile` and `BackupFileName`.
+	- Reproduced: Yes, 20261128.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
+
+- Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
+	- ID: 2026112812385527
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-123855
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: make a Latin-1 locale with `localedef -i en_US -f ISO-8859-1 DIR/en_US.ISO-8859-1`, then with `LOCPATH=DIR LC_ALL=en_US.ISO-8859-1` run `shcl set --write --set "city=Z$(printf '\xc3\xbc')rich" f.shcl` through `source/python/cmd/shcl/main.py`.
+	- Incorrect behavior: the file gets the U+00FC as the 4 bytes `c3 83 c2 bc` at exit 0. Python decodes argv by the locale, so each UTF-8 byte becomes its own character, and the save then writes each of those as UTF-8. A query or a path argument with non-ASCII text misses the same way, and an argument with a byte that isn't UTF-8, such as `ff`, passes the argument check that the Rust CLI refuses at exit 1. The Rust CLI writes the 2 bytes `c3 bc`.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as the Rust CLI reads it, and bytes that aren't UTF-8 are refused at exit 1.
+	- Reproduced: Yes, 20261128, against the Rust CLI built from the same commit. With `PYTHONUTF8=1` the Python CLI writes `c3 bc`, so UTF-8 mode is a likely fix: `main.py` re-reads argv from its bytes, or the entry point runs with `-X utf8`, and paths go through the same reading. A test can make the locale with `localedef` into a temp folder, as above, and skip when `localedef` is missing.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI doesn't ship: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225
 	- Type: Bug
@@ -465,7 +519,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: Python binding and CLI
 	- ID: 2026112810040931
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100409
@@ -479,6 +533,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage, 20261128, against the Rust CLI from the same commit:
+		- Run and clean: `cli-read-difffuzz.py` (3,000 documents, seed 771100), `cli-write-difffuzz.py` (1,500, seed 772200), `cli-schema-difffuzz.py` (1,500, seed 773300), `cli-argv-difffuzz.py` (1,500, seed 774400), `cli-enum-difffuzz.py` (seed 775500, stopped after 34 minutes partway through 1,500 documents, with no disagreement left), `cli-typed-diff.py` (165 values), `cli-edge-diff.py` (outputs agree; Python is only slower), `cli-file-cases.bash` (every scenario agrees), 3,000 random doubles through `set` ops, and nesting past the 512 cap through a path, indents, `--set`, `--layer`, `children`, a schema and `init`.
+		- Run and clean: `private/claude_simple/tools/py-api-exc-fuzz.py`, 5,000 documents through every public `Document` reader and setter with odd paths and values, with no exception but `TypeError`, `StatusError` and `LoadError`, and every Ok `set_string` reads back. Also `merge`, `parse_limited`, `validate` and `generate` on corpus schemas (3,000 more), the module-level helpers (`quote_segment`, `format_value`, `tokenize`, `migrate`, `upgrade`, `find_format` and the rest) over 20,000 odd strings, every reader and setter at 511 levels deep with kept lines, and no aliasing between a merged document and its source, or between a returned list or datetime and the document.
+		- Run and clean: `shcl.py` imports and the CLI runs `fmt` under Python 3.8 with only a `functools.cache` shim, so nothing newer than 3.9 shows up on that path. The f-strings have no 3.12-only quoting.
+		- Read and clean: `main.py`'s `main`, `run`, `read_input`, `write_target_ok`, `unchanged_since_read`, `write_back`, `do_set`, the op parsers, and `shcl.py`'s `read_file`, `_Seen.holds`, `save_file_with`, `_write_file_how`, `_publish_new_file`, `_resolve_target`, `read_named_schema`, `write_backup` and `upgrade_file`, and every `int()`, `float()`, `isdigit()` and case fold, for Unicode or 4,300-digit traps.
+		- Not run: the windows arms (`_create_like`, `_windows_publish_file`, `_not_a_disk_file`, the console checks) were read only, and a real Python 3.9 wasn't run.
+		- Found: 2026112812385527 (Avg, the CLI reads argv by the locale), 2026112812433082 (Low, negative counts and mode), 2026112812455416 (Low, a too-long name reads as changed).
+	- Progress log: 20261128: 1 Avg and 2 Low Bugs filed, and no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-125749
+	- Closed reason: Done
 
 - Whole-tree review: installers
 	- ID: 2026112810040975
