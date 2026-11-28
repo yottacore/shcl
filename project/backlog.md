@@ -149,8 +149,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - install.ps1 ranks v3.0.0-beta1 above v3.0.0-beta.2, so its dev channel installs beta1
 	- ID: 2026112812083260
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: shell-regress `dbzq9`'s install.ps1 half under Windows PowerShell 5.1 on b29w, to confirm 5.1 gives the same order as pwsh 7.
+	- Status: Closed
+	- Closed reason: Done
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120832
@@ -171,6 +171,9 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual fix: install.ps1 1.4.1 ranks tags by a char by char compare, as install.bash's `sort -V` does. Over a beta.2 install, beta1 is now the older one.
 	- Verified: under pwsh 7 on Linux, dev picks v3.0.0-beta.10 from v2.0.0, beta1, beta.2 and beta.10, stable picks beta.2 from the 2 betas alone, and `Test-OlderVersion` gives beta1 < beta.2 < beta.10 < rc1 < 3.0.0 for every pair. The new `dbzq9` rows fail on install.ps1 1.4.0, and the install.bash half fails with `sort -V` swapped for `sort`.
 	- Swept: install.bash `fPickTag` and `fIsOlder`, now held by the same `dbzq9` rows. No other script ranks release tags (grep for `Select-ReleaseTag`, `Test-OlderVersion` and `Sort-Object`; dogfood_shcl.ps1 sorts by date stamp).
+	- Verified on b29w, 20261128: shell-regress `dbzq9`'s install.ps1 rows (fixture from `dbzq8`), run under Windows PowerShell 5.1.26100 from the nov28 branch's install.ps1 at 70030bcb, gave the same output as pwsh 7 on Linux: stable=v2.0.0, dev=v2.1.0-alpha.10, and the dotted rows' order beta1 < beta.2 < beta.10 < rc1 < 3.0.0 for every pair.
+	- Acceptance signoff: Self-closed: `dbzq9` rows passed under 5.1 on b29w.
+	- Closed: 20261128-131500
 	- Test case: shell-regress `dbzq9` (with `dbzq8`, whose fixture it reads).
 	- Branch: nov28-2026112812083260
 	- Commit: 5d4ff5cf
