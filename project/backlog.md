@@ -35,6 +35,122 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Review the whole code base for Critical and High bugs before each release
+	- ID: 2026112509394527
+	- Type: Task
+	- Status: Queued
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261125-093945
+	- Opened by: JC, 2026-11-25
+	- Related IDs: 2026110217340701, 2026110217340702, 2026110217340703, 2026111016205702
+	- Problem description: no release, betas included, goes out with an open Critical or High bug anywhere in the code base, old code included, by the severity rule in the template notes (JC, 2026-11-25).
+	- Requirements:
+		- Review the whole tree, not only what changed: the 4 bindings, the 4 CLIs, the C++ interface and both installers.
+		- File every Critical or High finding, fix it, then review the whole tree again.
+		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
+		- Run it after the other beta.2 items close, so it reviews the code that goes out.
+	- Prereq IDs: 2026112514344606, 2026112517314397, 2026112516450897, 2026112517280964
+	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
+	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
+	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
+	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
+
+- Whole-tree review: Go binding and CLI
+	- ID: 2026112810040889
+	- Type: Task
+	- Status: Queued
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100408
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+
+- Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
+	- ID: 2026112812385527
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-123855
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: make a Latin-1 locale with `localedef -i en_US -f ISO-8859-1 DIR/en_US.ISO-8859-1`, then with `LOCPATH=DIR LC_ALL=en_US.ISO-8859-1` run `shcl set --write --set "city=Z$(printf '\xc3\xbc')rich" f.shcl` through `source/python/cmd/shcl/main.py`.
+	- Incorrect behavior: the file gets the U+00FC as the 4 bytes `c3 83 c2 bc` at exit 0. Python decodes argv by the locale, so each UTF-8 byte becomes its own character, and the save then writes each of those as UTF-8. A query or a path argument with non-ASCII text misses the same way, and an argument with a byte that isn't UTF-8, such as `ff`, passes the argument check that the Rust CLI refuses at exit 1. The Rust CLI writes the 2 bytes `c3 bc`.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as the Rust CLI reads it, and bytes that aren't UTF-8 are refused at exit 1.
+	- Reproduced: Yes, 20261128, against the Rust CLI built from the same commit. With `PYTHONUTF8=1` the Python CLI writes `c3 bc`, so UTF-8 mode is a likely fix: `main.py` re-reads argv from its bytes, or the entry point runs with `-X utf8`, and paths go through the same reading. A test can make the locale with `localedef` into a temp folder, as above, and skip when `localedef` is missing.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI isn't distributed: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+
+- install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
+	- ID: 2026112812091131
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: run install.bash with GITHUB_TOKEN set and a curl on PATH that logs its arguments, such as the probe tool `installer-probe.bash` with a logging wrapper in front of its stub.
+	- Incorrect behavior: the API call runs `curl ... -H "Authorization: Bearer TOKEN"`, and wget gets `--header=...`, so the token is in /proc/PID/cmdline and `ps` output for any local user while the call runs. fApiStatus sends it a second time when the call fails.
+	- Expected behavior: the token never appears on a command line. curl can read the header from stdin with `-H @-`, and wget from a config file only the user can read. install.ps1 sends it inside the process, which is fine.
+	- Reproduced: Yes, 20261128, a wrapper logged `-H|Authorization: Bearer ghp_SECRET` on the API call.
+	- Estimated effort: Low
+	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
+	- Decisions:
+		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
+
+- C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
+	- ID: 2026112811091721
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-110917
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804
+	- Target OS: Windows
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- Build a program with mingw that parses `a: 1` and calls `shcl_save_file_with` on `"bad\xff.shcl"`, once with `force` and once with `create` set. The probe is `private/claude_simple/tools/c-widen-probe.c`.
+	- Incorrect behavior: the plain save returns `SHCL_SAVE_FAILED` with errno EINVAL. The create-only save prints `shcl: out of memory` and the process exits 70, or aborts under an `SHCL_OOM` hook that returns.
+	- Expected behavior: the create-only save fails the way the plain one does, with `SHCL_SAVE_FAILED` and EINVAL, and the process keeps running.
+	- Reproduced: 20261128, under wine 10.0 with the mingw build: `plain save: result 2 why Other errno 22`, then `shcl: out of memory` and exit 70. Not run on b29w.
+	- Possible cause: `s_something_at` treats any `shcl_widen` failure as an allocation failure, but `shcl_widen` also fails with EINVAL on text that isn't UTF-8. `s_link_at` and `s_file_mtime` have the same shape, and today their callers refuse such a path first.
+	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose NULL goes to `SHCL_OOM`: `s_link_at`, `s_something_at`, `s_file_mtime`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
+
+- A Loose int read of a decimal past 2^53 gives a different integer than the text
+	- ID: 2026112810190744
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-101907
+	- Opened by: me
+	- Related IDs: 2026112810040707
+	- Steps to reproduce: a file with `a: 9007199254740993.0` and `b: 4503599627370496.5`, then `shcl get --int --strictness=loose FILE a` and the same for `b`.
+	- Incorrect behavior: `a` reads as 9007199254740992 and `b` as 4503599627370496, at exit 0 with no diagnostic. The same goes for a `%` value, such as `92233720368547758070%`, which reads as 922337203685477632. The Rust, C, Go and Python CLIs all give these numbers.
+	- Expected behavior: 9007199254740993 for `a`, since the text names a whole number, and 4503599627370497 for `b`, since spec.md says Loose rounds half away from zero.
+	- Reproduced: Yes, 20261128, with the Rust, C, Go and Python CLIs from nov28 at bd2c3cdc.
+	- Possible cause: `parse_int_text` sends a Loose decimal with a fraction through `parse_float_text` and rounds the double. A double holds every integer only up to 2^53, so the parse has already rounded the text before the half-away rounding runs. The other 3 bindings give the same numbers, so their twins likely work the same way (not read).
+	- Estimated effort: Low
+	- Decisions: Avg rather than High: it needs Loose, a decimal or percent value past about 9e15, and the workaround is to write the number without a fraction, which reads exact.
+	- Test case: none yet. A corpus `reads.tsv` row at Loose for each of the 2 values would pin it in all 4.
+
 - The default run takes over an hour
 	- ID: 2026110215285706
 	- Type: Enhancement
@@ -64,26 +180,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: check-push-gate `dfw8s`: a LINT_BESIDE step meets a test step's file in a bare run and a `--merge-gate` run, its output follows `OK: tests passed`, a failing one fails the run and records nothing, and `--no-tests` runs it in the lint stage.
 	- Branch: `nov27-2026110215285706`
 	- Commit: `ab54861f`
-
-- Review the whole code base for Critical and High bugs before each release
-	- ID: 2026112509394527
-	- Type: Task
-	- Status: Queued
-	- Priority: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261125-093945
-	- Opened by: JC, 2026-11-25
-	- Related IDs: 2026110217340701, 2026110217340702, 2026110217340703, 2026111016205702
-	- Problem description: no release, betas included, goes out with an open Critical or High bug anywhere in the code base, old code included, by the severity rule in the template notes (JC, 2026-11-25).
-	- Requirements:
-		- Review the whole tree, not only what changed: the 4 bindings, the 4 CLIs, the C++ interface and both installers.
-		- File every Critical or High finding, fix it, then review the whole tree again.
-		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
-		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112514344606, 2026112517314397, 2026112516450897, 2026112517280964
-	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
-	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
-	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
 
 - `Document::merge` drops the base file's comments on every leaf the upper layer names
 	- ID: 2026111217560140
@@ -146,6 +242,182 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
+	- ID: 2026112812455416
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-124554
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: in Python, `Document.parse('a: 1\n').save_file('x' * 300)`.
+	- Incorrect behavior: it raises `SaveChanged`, "isn't what this document read or wrote; nothing written, and force writes over it". Nothing is at the path, and with `force` the same save raises `SaveFailed` with "File name too long". The changed check reads the path first, and every error but not found, not a folder and a link cycle counts as a change. Rust `holds`, Go `seenBytes.holds` and Python `_Seen.holds` all read it that way, by their code. C wasn't checked.
+	- Expected behavior: a name the system can't take is left to the write for its real error, as ENOTDIR and ELOOP are, per The save rules. Its hint to use `force` then doesn't point at a write that can't go through.
+	- Reproduced: Yes, 20261128, Python only. Rust and Go by reading.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
+
+- Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
+	- ID: 2026112812433082
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-124330
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: `Document.parse('a: 1\n').save_file_with('m.shcl', SaveOptions(create=True, mode=-1))`, then `stat -c %a m.shcl`. Also `Document.parse_limited('a: 1\nb: 2\n', Strictness.Standard, -1, -1, -1)` and `backup_file_name('/x/c.shcl', -1)`.
+	- Incorrect behavior: the file is created 777, since `_write_file_how` masks -1 to every permission bit. `parse_limited` with -1 drops every line with `E022`, where 0 means no cap. `backup_file_name` gives `format-v-1`. Rust and C take these as unsigned types, so a caller there can't pass a negative. Go's `Mode` is an `os.FileMode`, but its `ParseLimited` and `BackupFileName` take an `int` and give the same 2 answers as Python (run here with a throwaway test).
+	- Expected behavior: a negative int is refused with a `ValueError`, as a wrong type is a `TypeError`, in `SaveOptions` mode, `parse_limited`'s 3 caps, `read_file`'s max_bytes and `backup_file_name`'s format, and the same in Go's `ParseLimited`, `ReadFile` and `BackupFileName`.
+	- Reproduced: Yes, 20261128.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
+
+- Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
+	- ID: 2026112812091225
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-120912
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: with the probe tool `installer-probe.bash`, install 3.0.0-beta1 with drop-ins, add 3.0.0-beta.2, replace `~/.local/share/shcl/code` with a plain file, then run install.bash `--release dev --yes`.
+	- Incorrect behavior: it exits 1 on a raw "mkdir: cannot create directory ...code: File exists". `shcl --version` now says 3.0.0-beta.2, while `man/shcl.1` and the completions are still beta1's. A failed copy into `code/` would leave it mixed the same way (read, not run). install.ps1 has the same order, Move-Item before the drop-ins copy, with its own "can't write" line (read only).
+	- Expected behavior: the old install stays whole, or every file comes from the new release, and one plain line says what failed.
+	- Reproduced: Yes, 20261128, install.bash with installer-probe.bash. install.ps1 read only.
+	- Estimated effort: Low
+	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
+	- Decisions:
+		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
+
+- install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
+	- ID: 2026112812091178
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: install with `HOME=/x/home`, then run install.bash again with `HOME=/x/home/`, once plain and once with `--uninstall --yes`. The probe tool `installer-probe.bash` does both, with `PROBE_HOME`.
+	- Incorrect behavior: the update stops with "/x/home//.local/bin/shcl is a symlink to /x/home/.local/share/shcl/shcl - move it aside first". The uninstall removes the binary, leaves `~/.local/bin/shcl` dangling, and reports that it removed what it laid down.
+	- Expected behavior: the link counts as ours however HOME is spelled. The install dir is built as `${HOME}/.local/share/shcl` and compared with the text readlink gives back, so the doubled slash never matches.
+	- Reproduced: Yes, 20261128, with installer-probe.bash.
+	- Estimated effort: Low
+	- Sweep: fLinkOwner and the uninstall's 3 `ours` tests, for the bin link and the man link alike. install.ps1 makes no links, and Join-Path drops a trailing backslash on LOCALAPPDATA.
+	- Decisions:
+		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
+
+- C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
+	- ID: 2026112811591850
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: call C++ `shcl::backup_file_name` on `/x/c.shcl\0x` with format 2, and Python `shcl.backup_file_name` on the same text. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `backupnul` does the C++ half.
+	- Incorrect behavior: C++ gives `/x/c_backup_STAMP_format-v2.shcl`, the name for `/x/c.shcl`, since it hands the C call `file.c_str()`. Python, and Rust by its code, give `/x/c_backup_STAMP_format-v2.shcl\0x`.
+	- Expected behavior: the same name in every binding, or the NUL refused the way the C++ file calls refuse it (2026110312163208).
+	- Reproduced: Yes, 20261128, the C++ probe and the Python call.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
+	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
+
+- C: quote_segment on an empty name with no buffer passes NULL to memchr
+	- ID: 2026112811591806
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: build a program with `-fsanitize=undefined` that calls C++ `shcl::quote_segment(std::string_view{})`, or C `shcl_quote_segment(d, NULL, 0)`. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `nulltext` does it.
+	- Incorrect behavior: UBSan reports `null pointer passed as argument 1, which is declared to never be null` at `picks_single`'s `memchr`, called from `quote_text`, `escape_name`, `emit_name` and `shcl_quote_segment`. The answer comes back right, but a NULL pointer to memchr is undefined even with a length of 0, so a compiler may drop a later NULL check.
+	- Expected behavior: an empty name with no buffer quotes as an empty one does, with no undefined call.
+	- Reproduced: Yes, 20261128, under ASan and UBSan with `-D_GLIBCXX_ASSERTIONS`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
+	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
+
+- C: generate() on a schema with faults grows the schema's memory on every call
+	- ID: 2026112811591760
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115917
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: parse a schema with a fault, such as `field: a` with `type: nosuch`, and call C++ `shcl::generate` or C `shcl_generate` on it 200,000 times. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `gengrow` does it.
+	- Incorrect behavior: the process grows by about 32 bytes a call, 6.4 MB over 200,000 calls. A schema with no faults, corpus 026's, stays flat.
+	- Expected behavior: repeated generation from one schema stays flat whether or not it has faults, as `shcl_generate`'s own comment says a caller may generate from one schema repeatedly.
+	- Reproduced: Yes, 20261128, RSS read from /proc over 200,000 calls in a plain -O2 build.
+	- Possible cause: each fault's message is copied into the schema's own arena (`s_dup(&schema->arena, msg)` where `dg.generated = 1` is set). The next call drops the old faults from the list, but their bytes stay in the arena until the schema is freed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
+	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
+
+- A setter's commented-out note cuts its reason at a ';' inside the quoted text
+	- ID: 2026112811332319
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-113323
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804, 2026112811200997
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- `printf 'a: "\xe2\x97\x89no ;x\xe2\x97\x89"\n' > f.shcl`, then `shcl fmt --set a=7 f.shcl > u1.shcl` and `shcl fmt u1.shcl > u2.shcl`, and compare the two.
+	- Incorrect behavior: the setter comments out the E023 line with a note whose reason is cut inside the quoted escape, as `unknown escape '◉no` followed by a space. The next `fmt` trims the space, so the canonical text after the edit isn't a fixpoint, and `fmt --check` exits 6 on a file `set --write` just wrote. The Rust, C, Go and Python CLIs all write the same note.
+	- Expected behavior: the note keeps the whole quoted text, as `unknown escape '◉no ;x◉'`, and the canonical text formats to itself.
+	- Reproduced: 20261128, with the Rust, C, Go and Python CLIs from nov28 at e4ba6607. Found by `private/claude_simple/tools/c-fixpoint-fuzz.c`.
+	- Actual cause: `note_lead` in `shcl.h` takes the reason up to the first `;` in the message, to drop the advice after it, and the message quotes the line's own text, which can hold a `;`. The other 3 bindings write the same bytes, so their twins likely cut the same way (not read).
+	- Sweep: `note_lead` and its twins in the other 3 bindings, and any other place that cuts a message at its first `;`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only the note's text is wrong, and only for a kept line whose quoted text holds a `;`. No value or line is lost.
+	- Test case: none yet. A corpus write case with this input would pin it in all 4.
+
+- fmt moves a folded leaf's deeper comment on its second pass, so its output isn't canonical
+	- ID: 2026112811200997
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-112009
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- `printf 'e:\n\thook: 1\n\tx:\n\thook: 1\n\t#\n\n\t\t#\n' > v.shcl`, then `shcl fmt v.shcl > v1.shcl` and `shcl fmt v1.shcl > v2.shcl`, and compare the two.
+	- Incorrect behavior: the second `hook: 1` folds into the first (H002), and its comments move up with it. The first pass writes the deeper comment as `\t\t#` under `hook: 1`, and the second pass writes it as `\t#`. So `fmt --check` exits 6 on a file `fmt --write` just wrote, and a second `fmt --write` changes it again. The Rust, C, Go and Python CLIs all give the same bytes on both passes.
+	- Expected behavior: the first pass writes what the second one does, so fmt's output is a fixpoint.
+	- Reproduced: 20261128, with the Rust, C, Go and Python CLIs from nov28 at e4ba6607. Found by `private/claude_simple/tools/c-fixpoint-fuzz.c`, a libFuzzer property harness over `shcl.h`.
+	- Possible cause: the fold keeps the moved comment's depth as it was under the second instance. After the fold it sits under a leaf with a value, where a load reads a comment one level up. Without the blank between the 2 comments, or without the fold, the output is a fixpoint.
+	- Sweep: the fold's comment move in all 4 bindings (`fold_late_dups` and its kin), and the other places a comment changes parent: merge, remove and the setters.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only a comment's indent changes, and only after a fold with a blank and a deeper comment under the folded leaf. No value or line is lost.
+	- Test case: none yet. A corpus case with this input would pin it in all 4, since the conformance runners check that a case's canonical output formats to itself. As a placement bug it also gets a row in `project/conformance/placement.txt`.
 
 - Rust parses about a third slower than 2.0.0
 	- ID: 2026110516100001
@@ -573,6 +845,230 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- install.ps1 ranks v3.0.0-beta1 above v3.0.0-beta.2, so its dev channel installs beta1
+	- ID: 2026112812083260
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-120832
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.ps1 1.4.0
+	- Steps to reproduce: under pwsh 7, run install.ps1's `Select-ReleaseTag`, pulled out with sed as shell-regress `dbzq9` does, on a release list with v2.0.0, v3.0.0-beta1 and v3.0.0-beta.2. Then run `Test-OlderVersion -Older 3.0.0-beta.2 -Newer 3.0.0-beta1`.
+	- Incorrect behavior: dev picks v3.0.0-beta1, and so does stable on a list with only the 2 betas. `Test-OlderVersion` says beta.2 is older than beta1, so over a beta.2 install the plan says "replaces the newer 3.0.0-beta.2 with an older release" and puts beta1 in. beta.10 ranks below beta1 too. The suffix key is a culture string compare after the digit runs are padded, and `.` sorts before a digit, so `beta.0000000002` comes before `beta0000000001`.
+	- Expected behavior: the order install.bash gets from `sort -V` with the first `-` mapped to `~`: beta1, beta.2, beta.10, rc1, then the final. Once beta.2 is published, `-Release dev` installs it.
+	- Reproduced: Yes, 20261128, pwsh 7 on Linux. Windows PowerShell 5.1 was not run. Its compare also puts `.` before a digit, so it should give the same order.
+	- Estimated effort: Low
+	- Sweep: install.bash `fPickTag` and `fIsOlder` give the right order under GNU `sort -V` (run here). BSD `sort -V` on macOS and FreeBSD was not run. No other script picks a release tag (grep for `tag_name` and `Sort-Object`).
+	- Decisions:
+		- me, 20261128: High, since an installer puts in the wrong release. From beta.2 on, every Windows dev-channel install and update gets beta1, and the plan calls the right one the older. The dotted tag form starts at beta.2, so the first release that uses it is the one that hits this.
+		- me, 20261128: install.ps1 compares tags the way GNU `sort -V` does, with the first `-` read as `~`, rather than with a sort key, since Sort-Object only has culture compares. That takes in sort's other rules too: a trailing `.letters` run is compared as an extension first, and a byte compare breaks a tie, so it agreed with install.bash on 1,477 random tag pairs. BSD `sort -V` was not matched.
+		- me, 20261128: `Test-OlderVersion` compares names case-sensitively, as `fIsOlder` does.
+	- Cause: the pre-release suffix was ranked by a culture string compare after the digit runs were padded, and `.` sorts before a digit there.
+	- Actual fix: install.ps1 1.4.1 ranks tags by a char by char compare, as install.bash's `sort -V` does. Over a beta.2 install, beta1 is now the older one.
+	- Verified: under pwsh 7 on Linux, dev picks v3.0.0-beta.10 from v2.0.0, beta1, beta.2 and beta.10, stable picks beta.2 from the 2 betas alone, and `Test-OlderVersion` gives beta1 < beta.2 < beta.10 < rc1 < 3.0.0 for every pair. The new `dbzq9` rows fail on install.ps1 1.4.0, and the install.bash half fails with `sort -V` swapped for `sort`.
+	- Swept: install.bash `fPickTag` and `fIsOlder`, now held by the same `dbzq9` rows. No other script ranks release tags (grep for `Select-ReleaseTag`, `Test-OlderVersion` and `Sort-Object`; dogfood_shcl.ps1 sorts by date stamp).
+	- Verified on b29w, 20261128: shell-regress `dbzq9`'s install.ps1 rows (fixture from `dbzq8`), run under Windows PowerShell 5.1.26100 from the nov28 branch's install.ps1 at 70030bcb, gave the same output as pwsh 7 on Linux: stable=v2.0.0, dev=v2.1.0-alpha.10, and the dotted rows' order beta1 < beta.2 < beta.10 < rc1 < 3.0.0 for every pair.
+	- Acceptance signoff: Self-closed: `dbzq9` rows passed under 5.1 on b29w.
+	- Closed: 20261128-131500
+	- Test case: shell-regress `dbzq9` (with `dbzq8`, whose fixture it reads).
+	- Branch: nov28-2026112812083260
+	- Commit: 5d4ff5cf
+
+- Whole-tree review: Rust parse and read half
+	- ID: 2026112810040707
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100407
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and format detection.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28 at bd2c3cdc, release Rust CLI plus a small program over the library's read calls.
+		- Read: the line tokenizer (`lex_line`, `scan_piece`, `quote_close`, the comment rules), `path_of`, `scan_lookup`, `selector_of` and the index rules, `resolve_from`, the read core (`read_scalar`, `read_array`, `read_named`), the int, float, bool, duration and size parsers, `same_moment`, escape resolution, the format stamp and `pick_format` / `most_legal`, and the BOM-led line rule.
+		- Probed and found clean: typed reads at all 3 levels (i64 and double bounds, radix, leading zeros, currency, percent, thousands, booleans, datetimes with calendar, zone and 12-hour edges, durations and sizes with units from the name), selectors and lookup paths (value, quoted, index, past-u64 index, wildcards, malformed paths), instance merge identity, raw blocks and refused lines that take them, stacked lists, CR, BOM, NUL and NBSP input, escapes in names, selectors and values, `paths` round trips on quoted names, Schema and Format lines, schema checks (types, allowed with datetimes, bounds with units, repeat, required through wildcards, recursive fragments), Strict failure, and `fields`, `instance_paths`, `read_kind`, `read_authored_name`, `read_line`, `read_comments`.
+		- No crash, hang or blowup on depth past the 512 cap, a 60,000-segment lookup path, 100,000 repeated leaves, a 200,000-element array, or long quote and mark runs. All finished in under 0.3 s CPU.
+		- A differential fuzz of 6,300 random documents through the Rust, C and Go CLIs (`fmt`, `paths`, `check`, `get --array --slots`) found no disagreement, crash or timeout. The tool is `private/claude_simple/tools/cli-read-difffuzz.py`.
+		- Not read line by line, and covered only by the probes above: the parser state machine, the comment placement and settle code, migrate and upgrade, the schema builder and validator internals, and the generator.
+	- Progress log: 20261128: 1 finding, filed as 2026112810190744 (Avg). No Critical or High found in this area.
+	- Test case: n/a, a review. Its finding has its own item.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261128-102121
+	- Closed reason: Done
+
+- Whole-tree review: Rust write half and CLI
+	- ID: 2026112810040755
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100407
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the setters, the emitter, `keep_lines`, the save rules, the file calls and `upgrade_file`, and `source/rust/src/main.rs` for its options, exit codes and `--write`.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28 at cd09b0b9, debug Rust CLI plus small programs over the library's write and file calls.
+		- Read: `save_file_with` and its wrappers, `Seen::holds`, `load_file_any`, `load_file_opts`, `to_canonical`, `to_text_keep_lines` and its reload check, `write_file_how`, `resolve_target`, `names_a_directory`, `write_backup`, `backup_file_name`, `upgrade_file`, and the CLI's `check_opts`, `load_layered_from`, `write_back`, `unchanged_since_read`, `write_target_ok`, `do_fmt`, `do_set`, `do_migrate` and `do_upgrade`.
+		- Probed and found clean: string, string array, remove and comment edits at every path of 225 corpus inputs, plus a new child and a new top-level field, with 19 awkward values, about 160,000 edits. Each canonical and line-keeping text reloaded with every path reading as the edited document did, and no other path changed.
+		- Probed and found clean: create-only saves, through a dangling link too, `mode` on a new and an existing file, a setuid mode kept, a symlinked target kept as a link, the changed check, a load that read nothing or non-UTF-8 then saved over, a migrating load that keeps lines, `upgrade_file` through a link, backup names, and the CLI's `--write` on a FIFO, a folder, a trailing separator, an unwritable folder, a missing folder, a file it can't read, CRLF, BOM, no last newline, and a newer format.
+		- Probed and found clean: every other setter kind (int, float at its edges, literal, raw, empty, stacked, the defaults, float arrays), `clear_comments` and `set_banner`, the same way, about 680,000 edits at Standard and again at Loose. Floats read back bit for bit and raw bodies byte for byte.
+		- Probed and found clean: `set_raw` and `set_string` with blank, CR, NUL, NEL, line and paragraph separators, BOM, fence-like and stamp-like text, read back exactly from the document, the canonical text and the line-keeping text. `set_literal` with 666 value texts from the corpus reads as the same text does in a file.
+		- Probed and found clean: 16,500 line-level mutations of corpus inputs with nothing lost at load. The canonical text reloads with the same values, is a fixpoint, and keeps every comment. 45,000 setter edits on mutated inputs with error lines kept each one, written as is or commented out with the setter's note.
+		- Probed and found clean: on a scalar leaf edit with the lines kept, only the edited line changes, apart from the stamp, over 732 corpus leaves. The rest rewrite an instance's selector line, as an identity change has to.
+		- Probed and found clean: the CLI's ops script (field counts, bad ints, floats, bools, datetimes, escapes, banner words), `--set` splitting at `=` inside quotes and parens, `set --write` creating a file and refusing a bad edit with nothing created, `migrate --write` and `upgrade --write` with their backups and a backup name already taken, `fmt --check`, layered `fmt` and `get`, and a 28,000-line file edited with its lines kept in 0.4 s.
+		- A differential fuzz of `set` through the Rust, C and Go CLIs, 3,000 random documents each with an ops script, `--set` and `--remove` options, and `set --write`, found no disagreement, crash or timeout, and 150 more through Rust and Python found none. The tool is `private/claude_simple/tools/cli-write-difffuzz.py`, and the setter probe is `private/claude_simple/tools/rust-setter-probe/`.
+		- Read but not probed: the windows-only save code (`create_like`, `publish_file`'s ReplaceFile path, `not_a_disk_file`, the attribute copy). Nothing looked wrong. b29w and the hosted windows job cover it.
+		- Not read line by line, and covered only by the probes above: the setter internals and `settle` code, `merge`, `set_stacked`, the emitter's quoting, `keep_lines_as` past its reload check, and `generate`.
+	- Progress log: 20261128: no findings. No Critical or High found in this area, and no Avg or Low worth a Bug.
+	- Test case: n/a, a review with no findings.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261128-104658
+	- Closed reason: Done
+
+- Whole-tree review: C core and C CLI
+	- ID: 2026112810040804
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100408
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, arena and `SHCL_SETJMP` paths, allocation failure, integer overflow, the file calls and save rules, and any place it reads text differently from Rust.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28 at e4ba6607, the C CLI built with ASan and UBSan, once with `SHCL_ARENA_MALLOC`, against the release Rust CLI.
+		- Read and found clean: the arena (`arena_alloc`, `arena_grow`, marks, releases and resets), `DEFINE_VEC`, the string builder, `do_parse`'s and `shcl_compact`'s recovery points, `nodes_push` and `maps_push`, the POSIX and windows file tier (`shcl_resolve_target`, `s_write_file_atomic`, both publishes, `s_fopen_regular`, `s_read_file`, the schema file read and `shcl_read_named_schema`), `s_load_file_any`, `s_file_holds` and `shcl_save_file_with`, `shcl_write_backup`, `shcl_upgrade_file`'s first half, `shcl_backup_file_name`, `test_clock`, `shcl_datetime_str`, `shcl_format_diagnostic`, the copy-out reads (`shcl_read_*_to`), the qsort comparators, and the schema key parse in `v_parse_field`.
+		- Read and found clean in `main.c`: the input read and UTF-8 checks, `write_back`, `dir_takes_a_temp`, `holds_bytes`, `load_layered_from`, `quoted`, `put_shown`, `leading_zero_fix`, `schema_for`, `do_check`, `do_fmt`, `do_migrate`, `do_upgrade`, `op_text`, the `g_*` value gates, `apply_op`, and `cli_main` with its closed-stream reopen.
+		- Probed and found clean, Rust against C with ASan: 4,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 2,000 through `set` (`cli-write-difffuzz.py`), 400 through `count`, `instances`, `children` and `paths` with and without `--json` (`cli-enum-difffuzz.py`), and 3,000 corpus mutations through `check --schema`, `init`, `--layer`, `tokens`, `migrate` and `upgrade` (`cli-schema-difffuzz.py`).
+		- Probed and found clean: 165 int, float, duration, size, datetime and bool texts at their edges through every `get` type (`cli-typed-diff.py`), 53 escape spellings in 11 places, 31 Unicode blanks and controls in 22 places, every `explain` code and `help` page, 1,500 random argument lines (`cli-argv-difffuzz.py`), non-UTF-8 arguments, and fragments that inherit each other at 400 levels.
+		- Probed and found clean: 46 file cases through both CLIs (`cli-file-cases.bash`): links, dangling links, link cycles, FIFOs, modes, read-only folders, unreadable files, folders and trailing separators, CRLF, BOM, backups and a backup name taken, a newer format, and `--layer` or Schema lines naming a FIFO, a folder or nothing. A FIFO named by `--layer` or `--schema` waits for a writer in both, as a read of any FIFO does.
+		- Probed and found clean: 28 large or odd documents (nesting past the cap, 2 MB lines, NUL bytes, lone CRs, 10,000-character fences, 100,000 diagnostics, long and deep PATH arguments) through both CLIs (`cli-edge-diff.py`). 13 document shapes at 20,000 and 80,000 lines grew linearly in both (`cli-scale-probe.py`).
+		- Probed and found clean: the windows builds of both CLIs under wine on 22 path cases (trailing dot and space, device names, long paths, drive-relative, UNC and device Schema lines). Wine stands in for b29w here.
+		- Fuzzed: `private/claude_simple/tools/c-api-fuzz.c`, a libFuzzer harness over the library calls with `SHCL_ARENA_MALLOC`, ASan and UBSan, ran about 600,000 inputs with bad UTF-8 and NULs in texts, paths and values, and found nothing. `c-fixpoint-fuzz.c`, a property harness that checks the canonical text after edits formats to itself and that kept lines reload with the same paths, found 2026112811200997 in its first 200,000 inputs. A second run with H002 folds left out found 2026112811332319 and nothing else in about 1,000,000. Both are shared by all 4 bindings.
+		- Found: 2026112811091721 (Avg, windows only), 2026112811200997 (Low, all 4) and 2026112811332319 (Low, all 4). No Critical or High.
+		- Not read line by line, and covered only by the probes above: the parser's line loop, the emitter, the setters and settle, merge, the validator past its key parse, generate, migrate and upgrade's rewrites.
+	- Progress log: 20261128: 3 Bugs filed, none Critical or High. The C CLI and the Rust CLI agreed on every probe, so the 2 shared ones came from the property harness, not from a difference.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-114400
+	- Closed reason: Done
+
+- Whole-tree review: C++ interface
+	- ID: 2026112810040844
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100408
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for the lifetime of answers taken from the core arena, the lock, exceptions across the C boundary, and the file calls.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28 at c74676f3, `source/c/shcl.hpp` read in full. Probes built with g++ under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, under TSan for the thread cases, and plain -O2 for memory growth, from `private/claude_simple/tools/cxx-veneer-probe.cpp`.
+		- Read and found clean, the read arena: every const member that hands back core memory copies it before its lock goes, either under a named `Held` or inside the full expression that holds a temporary one. `read_authored_name` copies after the lock, from the node's own storage, as 2026111912330703 recorded. 2 million calls of each of 20 reads on one document kept the process flat, so the reads on `held` that skip `shcl_reads_release` don't pile up.
+		- Read and found clean, the lock: the 64 recursive stripes, `held`, `fresh`, and `HeldPair`'s `std::lock`, including a document validated against itself and 2 documents in one stripe. TSan found nothing in `x.validate(y)` against `y.validate(x)` in 2 threads, in `generate`, `validate` and `load_and_validate_with` on one schema in 3 threads, or in `read_authored_name` beside `read_string`, `to_canonical`, `to_text_keep_lines` and `read_fields`.
+		- Read and found clean, exceptions and the C boundary: no C++ callback reaches the core, so nothing throws through C frames. Every malloc'd answer is owned by a `unique_ptr` or `UpgradedOwn` before a copy can throw. Under an allocation failure, `read_named_schema` skips `shcl_named_schema_free` and `generate` leaves the schema's list half compacted, but the default `SHCL_OOM` ends the process first, so neither is filed.
+		- Read and found clean, lifetimes across documents: a `load_and_validate_with` result, a merged document and a suppressed one were each read under ASan after the schema or overlay was freed, with no fault and the right text.
+		- Read and found clean, the file calls: the NUL checks on every path (`cut_short`, `read_named_schema`'s folder rule), the options structs against `shcl_save_options` and `shcl_load_options`, and `write_backup` and `upgrade_file`'s error paths. The save rules themselves are the C core's, covered by 2026112810040804.
+		- Probed and found clean: a default `std::string_view` or an empty vector as every text, path, value, info and array argument, `to_text_keep_lines` on a newer format, a moved-from document (documented as unusable), `FORMAT_NAMES` and the string constants read from another file's static initializer at -O0 and -O2, and hand-built datetimes with long fracs, bad fields and big offsets, which the setters refuse.
+		- Found: 2026112811591760 (Low, C core, reached from C++ too), 2026112811591806 (Low, C core) and 2026112811591850 (Low, C++ only). No Critical or High.
+		- Not covered: a clang or MSVC build of the header, and the mingw build on b29w.
+	- Progress log: 20261128: 3 Low Bugs filed, none Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-115950
+	- Closed reason: Done
+
+- Whole-tree review: Python binding and CLI
+	- ID: 2026112810040931
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, text encoding, Windows paths, and any place it reads text differently from Rust.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage, 20261128, against the Rust CLI from the same commit:
+		- Run and clean: `cli-read-difffuzz.py` (3,000 documents, seed 771100), `cli-write-difffuzz.py` (1,500, seed 772200), `cli-schema-difffuzz.py` (1,500, seed 773300), `cli-argv-difffuzz.py` (1,500, seed 774400), `cli-enum-difffuzz.py` (seed 775500, stopped after 34 minutes partway through 1,500 documents, with no disagreement left), `cli-typed-diff.py` (165 values), `cli-edge-diff.py` (outputs agree; Python is only slower), `cli-file-cases.bash` (every scenario agrees), 3,000 random doubles through `set` ops, and nesting past the 512 cap through a path, indents, `--set`, `--layer`, `children`, a schema and `init`.
+		- Run and clean: `private/claude_simple/tools/py-api-exc-fuzz.py`, 5,000 documents through every public `Document` reader and setter with odd paths and values, with no exception but `TypeError`, `StatusError` and `LoadError`, and every Ok `set_string` reads back. Also `merge`, `parse_limited`, `validate` and `generate` on corpus schemas (3,000 more), the module-level helpers (`quote_segment`, `format_value`, `tokenize`, `migrate`, `upgrade`, `find_format` and the rest) over 20,000 odd strings, every reader and setter at 511 levels deep with kept lines, and no aliasing between a merged document and its source, or between a returned list or datetime and the document.
+		- Run and clean: `shcl.py` imports and the CLI runs `fmt` under Python 3.8 with only a `functools.cache` shim, so nothing newer than 3.9 shows up on that path. The f-strings have no 3.12-only quoting.
+		- Read and clean: `main.py`'s `main`, `run`, `read_input`, `write_target_ok`, `unchanged_since_read`, `write_back`, `do_set`, the op parsers, and `shcl.py`'s `read_file`, `_Seen.holds`, `save_file_with`, `_write_file_how`, `_publish_new_file`, `_resolve_target`, `read_named_schema`, `write_backup` and `upgrade_file`, and every `int()`, `float()`, `isdigit()` and case fold, for Unicode or 4,300-digit traps.
+		- Not run: the windows arms (`_create_like`, `_windows_publish_file`, `_not_a_disk_file`, the console checks) were read only, and a real Python 3.9 wasn't run.
+		- Found: 2026112812385527 (Avg, the CLI reads argv by the locale), 2026112812433082 (Low, negative counts and mode), 2026112812455416 (Low, a too-long name reads as changed).
+	- Progress log: 20261128: 1 Avg and 2 Low Bugs filed, and no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-125749
+	- Closed reason: Done
+
+- Whole-tree review: installers
+	- ID: 2026112810040975
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for the download and checksum checks, the paths they write or remove, an upgrade over an older install, PATH edits, and a failure halfway through.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28 at 2f8ebc45, `install.bash` 1.6.0 and `install.ps1` 1.4.0 read in full. install.bash run end to end against local stand-in releases with the probe tool `installer-probe.bash`. install.ps1 functions run under pwsh 7 on Linux, extracted as shell-regress does; the rest of install.ps1 needs Windows and was read only.
+		- Read and found clean, downloads and checks: https is pinned through redirects, by curl's `--proto-redir` and by wget's hop check, whose `-q --server-response` output was confirmed here against api.github.com. TLS 1.2 is a floor. The signature on the sums file is checked with the baked-in key before any hash is read out of it. The binary and the drop-in tarball are each found by an anchored name in the signed sums, so an older release's signed sums can't stand in for a newer tag. install.ps1 does the same with RSA parameters, refuses an API redirect on 5.1, and sends the token inside the process.
+		- Read and run clean, the tag pick in install.bash: the awk split of compact and pretty JSON, the anchored vX.Y.Z filter, drafts dropped, the stable fallback to a pre-release, and `sort -V` with `~`, which gave beta1, beta.2, beta.10, rc1, then the final.
+		- Read and probed clean, the paths written and removed: both remove by name only, and never recursively outside their own temp folder. A file of the user's in `code/` stayed through a downgrade and an uninstall. A real file or a foreign link at the bin path is refused. install.bash installed and ran under a HOME with a space, brackets and `*`. The temp folder guards `fRmTmp` and `Remove-SafeTree` read clean.
+		- Probed clean, an upgrade over an older install: dev to 3.0.0-beta.2, then stable to 2.0.0 over it, gave the downgrade plan line, the note on keeping the beta, and the older note in the receipt. The drop-ins, man page and completions were replaced.
+		- Read and found clean, the PATH edits: install.ps1 reads the PATH unexpanded, writes REG_EXPAND_SZ, adds or removes only its own exact entry, and leaves PATH alone when a file won't go. install.bash only prints a PATH line. The registry half needs Windows and was not run.
+		- Not filed: install.ps1 sets `[Net.ServicePointManager]::SecurityProtocol` to TLS 1.2 and 1.3 for the whole process, so after the iex one-liner on 5.1 the caller's shell keeps it. It only drops TLS 1.0 and 1.1 there, so it was judged harmless.
+		- Found: 2026112812083260 (High), 2026112812091131 (Avg), 2026112812091178 (Low) and 2026112812091225 (Low).
+		- Not covered: install.ps1 end to end on Windows, Windows PowerShell 5.1's sort order, BSD `sort -V` on macOS and FreeBSD, the wget arm end to end, and the system target with sudo.
+	- Progress log: 20261128: 1 High, 1 Avg and 2 Low Bugs filed.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-120958
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
