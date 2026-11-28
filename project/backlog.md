@@ -35,6 +35,72 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A setter's commented-out note cuts its reason at a ';' inside the quoted text
+	- ID: 2026112811332319
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-113323
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804, 2026112811200997
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- `printf 'a: "\xe2\x97\x89no ;x\xe2\x97\x89"\n' > f.shcl`, then `shcl fmt --set a=7 f.shcl > u1.shcl` and `shcl fmt u1.shcl > u2.shcl`, and compare the two.
+	- Incorrect behavior: the setter comments out the E023 line with a note whose reason is cut inside the quoted escape, as `unknown escape '◉no` followed by a space. The next `fmt` trims the space, so the canonical text after the edit isn't a fixpoint, and `fmt --check` exits 6 on a file `set --write` just wrote. The Rust, C, Go and Python CLIs all write the same note.
+	- Expected behavior: the note keeps the whole quoted text, as `unknown escape '◉no ;x◉'`, and the canonical text formats to itself.
+	- Reproduced: 20261128, with the Rust, C, Go and Python CLIs from nov28 at e4ba6607. Found by `private/claude_simple/tools/c-fixpoint-fuzz.c`.
+	- Actual cause: `note_lead` in `shcl.h` takes the reason up to the first `;` in the message, to drop the advice after it, and the message quotes the line's own text, which can hold a `;`. The other 3 bindings write the same bytes, so their twins likely cut the same way (not read).
+	- Sweep: `note_lead` and its twins in the other 3 bindings, and any other place that cuts a message at its first `;`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only the note's text is wrong, and only for a kept line whose quoted text holds a `;`. No value or line is lost.
+	- Test case: none yet. A corpus write case with this input would pin it in all 4.
+
+- fmt moves a folded leaf's deeper comment on its second pass, so its output isn't canonical
+	- ID: 2026112811200997
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-112009
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- `printf 'e:\n\thook: 1\n\tx:\n\thook: 1\n\t#\n\n\t\t#\n' > v.shcl`, then `shcl fmt v.shcl > v1.shcl` and `shcl fmt v1.shcl > v2.shcl`, and compare the two.
+	- Incorrect behavior: the second `hook: 1` folds into the first (H002), and its comments move up with it. The first pass writes the deeper comment as `\t\t#` under `hook: 1`, and the second pass writes it as `\t#`. So `fmt --check` exits 6 on a file `fmt --write` just wrote, and a second `fmt --write` changes it again. The Rust, C, Go and Python CLIs all give the same bytes on both passes.
+	- Expected behavior: the first pass writes what the second one does, so fmt's output is a fixpoint.
+	- Reproduced: 20261128, with the Rust, C, Go and Python CLIs from nov28 at e4ba6607. Found by `private/claude_simple/tools/c-fixpoint-fuzz.c`, a libFuzzer property harness over `shcl.h`.
+	- Possible cause: the fold keeps the moved comment's depth as it was under the second instance. After the fold it sits under a leaf with a value, where a load reads a comment one level up. Without the blank between the 2 comments, or without the fold, the output is a fixpoint.
+	- Sweep: the fold's comment carry in all 4 bindings (`fold_late_dups` and its kin), and the other places a comment changes parent: merge, remove and the setters.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only a comment's indent changes, and only after a fold with a blank and a deeper comment under the folded leaf. No value or line is lost.
+	- Test case: none yet. A corpus case with this input would pin it in all 4, since the conformance runners check that a case's canonical output formats to itself. As a placement bug it also gets a row in `project/conformance/placement.txt`.
+
+- C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
+	- ID: 2026112811091721
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-110917
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804
+	- Target OS: Windows
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- Build a program with mingw that parses `a: 1` and calls `shcl_save_file_with` on `"bad\xff.shcl"`, once with `force` and once with `create` set. The probe is `private/claude_simple/tools/c-widen-probe.c`.
+	- Incorrect behavior: the plain save returns `SHCL_SAVE_FAILED` with errno EINVAL. The create-only save prints `shcl: out of memory` and the process exits 70, or aborts under an `SHCL_OOM` hook that returns.
+	- Expected behavior: the create-only save fails the way the plain one does, with `SHCL_SAVE_FAILED` and EINVAL, and the process keeps running.
+	- Reproduced: 20261128, under wine 10.0 with the mingw build: `plain save: result 2 why Other errno 22`, then `shcl: out of memory` and exit 70. Not run on b29w.
+	- Possible cause: `s_something_at` treats any `shcl_widen` failure as an allocation failure, but `shcl_widen` also fails with EINVAL on text that isn't UTF-8. `s_link_at` and `s_file_mtime` have the same shape, and today their callers refuse such a path first.
+	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose NULL goes to `SHCL_OOM`: `s_link_at`, `s_something_at`, `s_file_mtime`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
+
 - A Loose int read of a decimal past 2^53 gives a different integer than the text
 	- ID: 2026112810190744
 	- Type: Bug
@@ -171,7 +237,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: C core and C CLI
 	- ID: 2026112810040804
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100408
@@ -185,6 +251,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28 at e4ba6607, the C CLI built with ASan and UBSan, once with `SHCL_ARENA_MALLOC`, against the release Rust CLI.
+		- Read and found clean: the arena (`arena_alloc`, `arena_grow`, marks, releases and resets), `DEFINE_VEC`, the string builder, `do_parse`'s and `shcl_compact`'s recovery points, `nodes_push` and `maps_push`, the POSIX and windows file tier (`shcl_resolve_target`, `s_write_file_atomic`, both publishes, `s_fopen_regular`, `s_read_file`, the schema file read and `shcl_read_named_schema`), `s_load_file_any`, `s_file_holds` and `shcl_save_file_with`, `shcl_write_backup`, `shcl_upgrade_file`'s first half, `shcl_backup_file_name`, `test_clock`, `shcl_datetime_str`, `shcl_format_diagnostic`, the copy-out reads (`shcl_read_*_to`), the qsort comparators, and the schema key parse in `v_parse_field`.
+		- Read and found clean in `main.c`: the input read and UTF-8 checks, `write_back`, `dir_takes_a_temp`, `holds_bytes`, `load_layered_from`, `quoted`, `put_shown`, `leading_zero_fix`, `schema_for`, `do_check`, `do_fmt`, `do_migrate`, `do_upgrade`, `op_text`, the `g_*` value gates, `apply_op`, and `cli_main` with its closed-stream reopen.
+		- Probed and found clean, Rust against C with ASan: 4,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 2,000 through `set` (`cli-write-difffuzz.py`), 400 through `count`, `instances`, `children` and `paths` with and without `--json` (`cli-enum-difffuzz.py`), and 3,000 corpus mutations through `check --schema`, `init`, `--layer`, `tokens`, `migrate` and `upgrade` (`cli-schema-difffuzz.py`).
+		- Probed and found clean: 165 int, float, duration, size, datetime and bool texts at their edges through every `get` type (`cli-typed-diff.py`), 53 escape spellings in 11 places, 31 Unicode blanks and controls in 22 places, every `explain` code and `help` page, 1,500 random argument lines (`cli-argv-difffuzz.py`), non-UTF-8 arguments, and fragments that inherit each other at 400 levels.
+		- Probed and found clean: 46 file cases through both CLIs (`cli-file-cases.bash`): links, dangling links, link cycles, FIFOs, modes, read-only folders, unreadable files, folders and trailing separators, CRLF, BOM, backups and a backup name taken, a newer format, and `--layer` or Schema lines naming a FIFO, a folder or nothing. A FIFO named by `--layer` or `--schema` waits for a writer in both, as a read of any FIFO does.
+		- Probed and found clean: 28 large or odd documents (nesting past the cap, 2 MB lines, NUL bytes, lone CRs, 10,000-character fences, 100,000 diagnostics, long and deep PATH arguments) through both CLIs (`cli-edge-diff.py`). 13 document shapes at 20,000 and 80,000 lines grew linearly in both (`cli-scale-probe.py`).
+		- Probed and found clean: the windows builds of both CLIs under wine on 22 path cases (trailing dot and space, device names, long paths, drive-relative, UNC and device Schema lines). Wine stands in for b29w here.
+		- Fuzzed: `private/claude_simple/tools/c-api-fuzz.c`, a libFuzzer harness over the library calls with `SHCL_ARENA_MALLOC`, ASan and UBSan, ran about 600,000 inputs with bad UTF-8 and NULs in texts, paths and values, and found nothing. `c-fixpoint-fuzz.c`, a property harness that checks the canonical text after edits formats to itself and that kept lines reload with the same paths, found 2026112811200997 in its first 200,000 inputs. A second run with H002 folds left out found 2026112811332319 and nothing else in about 1,000,000. Both are shared by all 4 bindings.
+		- Found: 2026112811091721 (Avg, windows only), 2026112811200997 (Low, all 4) and 2026112811332319 (Low, all 4). No Critical or High.
+		- Not read line by line, and covered only by the probes above: the parser's line loop, the emitter, the setters and settle, merge, the validator past its key parse, generate, migrate and upgrade's rewrites.
+	- Progress log: 20261128: 3 Bugs filed, none Critical or High. The C CLI and the Rust CLI agreed on every probe, so the 2 shared ones came from the property harness, not from a difference.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-114400
+	- Closed reason: Done
 
 - Whole-tree review: C++ interface
 	- ID: 2026112810040844
