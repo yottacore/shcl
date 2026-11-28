@@ -95,7 +95,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - install.ps1 ranks v3.0.0-beta1 above v3.0.0-beta.2, so its dev channel installs beta1
 	- ID: 2026112812083260
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: shell-regress `dbzq9`'s install.ps1 half under Windows PowerShell 5.1 on b29w, to confirm 5.1 gives the same order as pwsh 7.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120832
@@ -110,6 +111,15 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: install.bash `fPickTag` and `fIsOlder` give the right order under GNU `sort -V` (run here). BSD `sort -V` on macOS and FreeBSD was not run. No other script picks a release tag (grep for `tag_name` and `Sort-Object`).
 	- Decisions:
 		- me, 20261128: High, since an installer puts in the wrong release. From beta.2 on, every Windows dev-channel install and update gets beta1, and the plan calls the right one the older. The dotted tag form starts at beta.2, so the first release that uses it is the one that hits this.
+		- me, 20261128: install.ps1 compares tags the way GNU `sort -V` does, with the first `-` read as `~`, rather than with a sort key, since Sort-Object only has culture compares. That takes in sort's other rules too: a trailing `.letters` run is compared as an extension first, and a byte compare breaks a tie, so it agreed with install.bash on 1,477 random tag pairs. BSD `sort -V` was not matched.
+		- me, 20261128: `Test-OlderVersion` compares names case-sensitively, as `fIsOlder` does.
+	- Cause: the pre-release suffix was ranked by a culture string compare after the digit runs were padded, and `.` sorts before a digit there.
+	- Actual fix: install.ps1 1.4.1 ranks tags by a char by char compare, as install.bash's `sort -V` does. Over a beta.2 install, beta1 is now the older one.
+	- Verified: under pwsh 7 on Linux, dev picks v3.0.0-beta.10 from v2.0.0, beta1, beta.2 and beta.10, stable picks beta.2 from the 2 betas alone, and `Test-OlderVersion` gives beta1 < beta.2 < beta.10 < rc1 < 3.0.0 for every pair. The new `dbzq9` rows fail on install.ps1 1.4.0, and the install.bash half fails with `sort -V` swapped for `sort`.
+	- Swept: install.bash `fPickTag` and `fIsOlder`, now held by the same `dbzq9` rows. No other script ranks release tags (grep for `Select-ReleaseTag`, `Test-OlderVersion` and `Sort-Object`; dogfood_shcl.ps1 sorts by date stamp).
+	- Test case: shell-regress `dbzq9` (with `dbzq8`, whose fixture it reads).
+	- Branch: nov28-2026112812083260
+	- Commit: 5d4ff5cf
 
 - C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
 	- ID: 2026112811591850

@@ -91,7 +91,7 @@ param(
 	Set-StrictMode -Version Latest
 	$ErrorActionPreference = 'Stop'
 
-	$installerVersion = '1.4.0'
+	$installerVersion = '1.4.1'
 
 	## Every run opens with a blank line and ends with one, errors included.
 	Write-Host ''
@@ -302,12 +302,54 @@ installed.
 			$full = @($all) | Where-Object { -not $_.prerelease }
 			if (@($full).Count -gt 0) { $all = $full }
 		}
-		$order = @(
-			@{ Expression = { [version](($_.tag_name.TrimStart('v') -split '-', 2)[0]) } },
-			@{ Expression = { $_.tag_name -notmatch '-' } },
-			@{ Expression = { [regex]::Replace((($_.tag_name -split '-', 2) + '')[1], '\d+', [Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Value.PadLeft(10, '0') }) } }
-		)
-		@($all) | Sort-Object -Property $order | Select-Object -Last 1
+		## The order is install.bash's, sort -V with the first '-' read as '~': digit runs compare as numbers, '~' sorts before everything, even the end, and a letter before any other character. So beta1 < beta.2 < beta.10 < rc1 < the final. Sort-Object's culture compare put '.' before a digit, so beta1 ranked above beta.2.
+		$rank = {
+			param([string]$s, [int]$i)
+			if ($i -ge $s.Length) { return 0 }
+			$c = [int]$s[$i]
+			if ($c -ge 48 -and $c -le 57) { return 0 }
+			if ($c -eq 126) { return -1 }
+			if (($c -ge 65 -and $c -le 90) -or ($c -ge 97 -and $c -le 122)) { return $c }
+			return $c + 256
+		}
+		$isDigit = { param([string]$s, [int]$i) $i -lt $s.Length -and [int]$s[$i] -ge 48 -and [int]$s[$i] -le 57 }
+		$compare = {
+			param([string]$a, [string]$b)
+			$i = 0; $j = 0
+			while ($i -lt $a.Length -or $j -lt $b.Length) {
+				while (($i -lt $a.Length -and -not (& $isDigit $a $i)) -or ($j -lt $b.Length -and -not (& $isDigit $b $j))) {
+					$d = (& $rank $a $i) - (& $rank $b $j)
+					if ($d -ne 0) { return $d }
+					$i++; $j++
+				}
+				while ($i -lt $a.Length -and $a[$i] -eq '0') { $i++ }
+				while ($j -lt $b.Length -and $b[$j] -eq '0') { $j++ }
+				$first = 0
+				while ((& $isDigit $a $i) -and (& $isDigit $b $j)) {
+					if ($first -eq 0) { $first = [int]$a[$i] - [int]$b[$j] }
+					$i++; $j++
+				}
+				if (& $isDigit $a $i) { return 1 }
+				if (& $isDigit $b $j) { return -1 }
+				if ($first -ne 0) { return $first }
+			}
+			return 0
+		}
+		## sort -V first compares the names without a trailing run of .letters, as it would a file extension, then the whole names, then sort's last resort, a byte compare, so v1.0.0-a0 < v1.0.0-a00.
+		$compareTags = {
+			param([string]$a, [string]$b)
+			$a = ([regex]'-').Replace($a, '~', 1); $b = ([regex]'-').Replace($b, '~', 1)
+			$d = & $compare ($a -creplace '(\.[A-Za-z~][A-Za-z0-9~]*)*$', '') ($b -creplace '(\.[A-Za-z~][A-Za-z0-9~]*)*$', '')
+			if ($d -ne 0) { return $d }
+			$d = & $compare $a $b
+			if ($d -ne 0) { return $d }
+			[string]::CompareOrdinal($a, $b)
+		}
+		$best = $null
+		foreach ($r in @($all)) {
+			if ($null -eq $best -or (& $compareTags $r.tag_name $best.tag_name) -ge 0) { $best = $r }
+		}
+		if ($null -ne $best) { $best }
 	}
 
 	## Checks a detached PKCS#1 v1.5 SHA-256 signature over a file. Any failure,
@@ -391,7 +433,7 @@ installed.
 	function Test-OlderVersion {
 		[CmdletBinding()]
 		param([string]$Older, [string]$Newer)
-		if ($Older -eq $Newer) { return $false }
+		if ($Older -ceq $Newer) { return $false }
 		$pair = @($Older, $Newer) | ForEach-Object { [PSCustomObject]@{ tag_name = "v$_"; draft = $false; prerelease = $false } }
 		(Select-ReleaseTag -Channel dev -Releases $pair).tag_name -eq "v$Newer"
 	}

@@ -118,6 +118,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Windows setup's uninstall rewrote a machine PATH that had an empty segment, such as a trailing `;`, even when it didn't have a shcl folder in it, and its install dropped the empty segments. It writes only its own segment now, as install.ps1 does.
 
+- install.ps1 ranked `v3.0.0-beta1` above `v3.0.0-beta.2` and `beta.10`, so `-Release dev` installed beta1, and over a beta.2 install it called beta1 the newer. It ranks tags as install.bash does: beta1, beta.2, beta.10, rc1, then the final.
+
 - install.ps1 extracts the drop-in payload with Windows' own `tar`. A GNU tar from Git for Windows, MSYS2, or Cygwin ahead of it on PATH failed the unpack.
 
 - Both installers listed drop-ins in the plan for a release that has none, and the receipt then said twice that there weren't any. The plan lists them only when the release has them, and names the removal of a newer install's drop-ins where it has none. install.bash does the same for the man page and completions.
