@@ -87,7 +87,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261128, against the Rust CLI built from the same commit. With `PYTHONUTF8=1` the Python CLI writes `c3 bc`, so UTF-8 mode is a likely fix: `main.py` re-reads argv from its bytes, or the entry point runs with `-X utf8`, and paths go through the same reading. A test can make the locale with `localedef` into a temp folder, as above, and skip when `localedef` is missing.
 	- Estimated effort: Low
 	- Decisions:
-		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI doesn't ship: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI isn't distributed: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
 
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225
@@ -271,7 +271,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: the first pass writes what the second one does, so fmt's output is a fixpoint.
 	- Reproduced: 20261128, with the Rust, C, Go and Python CLIs from nov28 at e4ba6607. Found by `private/claude_simple/tools/c-fixpoint-fuzz.c`, a libFuzzer property harness over `shcl.h`.
 	- Possible cause: the fold keeps the moved comment's depth as it was under the second instance. After the fold it sits under a leaf with a value, where a load reads a comment one level up. Without the blank between the 2 comments, or without the fold, the output is a fixpoint.
-	- Sweep: the fold's comment carry in all 4 bindings (`fold_late_dups` and its kin), and the other places a comment changes parent: merge, remove and the setters.
+	- Sweep: the fold's comment move in all 4 bindings (`fold_late_dups` and its kin), and the other places a comment changes parent: merge, remove and the setters.
 	- Estimated effort: Avg
 	- Decisions:
 		- me, 20261128: Low. Only a comment's indent changes, and only after a fold with a blank and a deeper comment under the folded leaf. No value or line is lost.
@@ -424,7 +424,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Probed and found clean: on a scalar leaf edit with the lines kept, only the edited line changes, apart from the stamp, over 732 corpus leaves. The rest rewrite an instance's selector line, as an identity change has to.
 		- Probed and found clean: the CLI's ops script (field counts, bad ints, floats, bools, datetimes, escapes, banner words), `--set` splitting at `=` inside quotes and parens, `set --write` creating a file and refusing a bad edit with nothing created, `migrate --write` and `upgrade --write` with their backups and a backup name already taken, `fmt --check`, layered `fmt` and `get`, and a 28,000-line file edited with its lines kept in 0.4 s.
 		- A differential fuzz of `set` through the Rust, C and Go CLIs, 3,000 random documents each with an ops script, `--set` and `--remove` options, and `set --write`, found no disagreement, crash or timeout, and 150 more through Rust and Python found none. The tool is `private/claude_simple/tools/cli-write-difffuzz.py`, and the setter probe is `private/claude_simple/tools/rust-setter-probe/`.
-		- Read but not probed: the windows-only save code (`create_like`, `publish_file`'s ReplaceFile path, `not_a_disk_file`, the attribute carry). Nothing looked wrong. b29w and the hosted windows job cover it.
+		- Read but not probed: the windows-only save code (`create_like`, `publish_file`'s ReplaceFile path, `not_a_disk_file`, the attribute copy). Nothing looked wrong. b29w and the hosted windows job cover it.
 		- Not read line by line, and covered only by the probes above: the setter internals and `settle` code, `merge`, `set_stacked`, the emitter's quoting, `keep_lines_as` past its reload check, and `generate`.
 	- Progress log: 20261128: no findings. No Critical or High found in this area, and no Avg or Low worth a Bug.
 	- Test case: n/a, a review with no findings.
