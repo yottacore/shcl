@@ -35,6 +35,82 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
+	- ID: 2026112812091225
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-120912
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: with the probe tool `installer-probe.bash`, install 3.0.0-beta1 with drop-ins, add 3.0.0-beta.2, replace `~/.local/share/shcl/code` with a plain file, then run install.bash `--release dev --yes`.
+	- Incorrect behavior: it exits 1 on a raw "mkdir: cannot create directory ...code: File exists". `shcl --version` now says 3.0.0-beta.2, while `man/shcl.1` and the completions are still beta1's. A failed copy into `code/` would leave it mixed the same way (read, not run). install.ps1 has the same order, Move-Item before the drop-ins copy, with its own "can't write" line (read only).
+	- Expected behavior: the old install stays whole, or every file comes from the new release, and one plain line says what failed.
+	- Reproduced: Yes, 20261128, install.bash with installer-probe.bash. install.ps1 read only.
+	- Estimated effort: Low
+	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
+	- Decisions:
+		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
+
+- install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
+	- ID: 2026112812091178
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: install with `HOME=/x/home`, then run install.bash again with `HOME=/x/home/`, once plain and once with `--uninstall --yes`. The probe tool `installer-probe.bash` does both, with `PROBE_HOME`.
+	- Incorrect behavior: the update stops with "/x/home//.local/bin/shcl is a symlink to /x/home/.local/share/shcl/shcl - move it aside first". The uninstall removes the binary, leaves `~/.local/bin/shcl` dangling, and reports that it removed what it laid down.
+	- Expected behavior: the link counts as ours however HOME is spelled. The install dir is built as `${HOME}/.local/share/shcl` and compared with the text readlink gives back, so the doubled slash never matches.
+	- Reproduced: Yes, 20261128, with installer-probe.bash.
+	- Estimated effort: Low
+	- Sweep: fLinkOwner and the uninstall's 3 `ours` tests, for the bin link and the man link alike. install.ps1 makes no links, and Join-Path drops a trailing backslash on LOCALAPPDATA.
+	- Decisions:
+		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
+
+- install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
+	- ID: 2026112812091131
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: run install.bash with GITHUB_TOKEN set and a curl on PATH that logs its arguments, such as the probe tool `installer-probe.bash` with a logging wrapper in front of its stub.
+	- Incorrect behavior: the API call runs `curl ... -H "Authorization: Bearer TOKEN"`, and wget gets `--header=...`, so the token is in /proc/PID/cmdline and `ps` output for any local user while the call runs. fApiStatus sends it a second time when the call fails.
+	- Expected behavior: the token never appears on a command line. curl can read the header from stdin with `-H @-`, and wget from a config file only the user can read. install.ps1 sends it inside the process, which is fine.
+	- Reproduced: Yes, 20261128, a wrapper logged `-H|Authorization: Bearer ghp_SECRET` on the API call.
+	- Estimated effort: Low
+	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
+	- Decisions:
+		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
+
+- install.ps1 ranks v3.0.0-beta1 above v3.0.0-beta.2, so its dev channel installs beta1
+	- ID: 2026112812083260
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-120832
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.ps1 1.4.0
+	- Steps to reproduce: under pwsh 7, run install.ps1's `Select-ReleaseTag`, pulled out with sed as shell-regress `dbzq9` does, on a release list with v2.0.0, v3.0.0-beta1 and v3.0.0-beta.2. Then run `Test-OlderVersion -Older 3.0.0-beta.2 -Newer 3.0.0-beta1`.
+	- Incorrect behavior: dev picks v3.0.0-beta1, and so does stable on a list with only the 2 betas. `Test-OlderVersion` says beta.2 is older than beta1, so over a beta.2 install the plan says "replaces the newer 3.0.0-beta.2 with an older release" and puts beta1 in. beta.10 ranks below beta1 too. The suffix key is a culture string compare after the digit runs are padded, and `.` sorts before a digit, so `beta.0000000002` comes before `beta0000000001`.
+	- Expected behavior: the order install.bash gets from `sort -V` with the first `-` mapped to `~`: beta1, beta.2, beta.10, rc1, then the final. Once beta.2 is published, `-Release dev` installs it.
+	- Reproduced: Yes, 20261128, pwsh 7 on Linux. Windows PowerShell 5.1 was not run. Its compare also puts `.` before a digit, so it should give the same order.
+	- Estimated effort: Low
+	- Sweep: install.bash `fPickTag` and `fIsOlder` give the right order under GNU `sort -V` (run here). BSD `sort -V` on macOS and FreeBSD was not run. No other script picks a release tag (grep for `tag_name` and `Sort-Object`).
+	- Decisions:
+		- me, 20261128: High, since an installer puts in the wrong release. From beta.2 on, every Windows dev-channel install and update gets beta1, and the plan calls the right one the older. The dotted tag form starts at beta.2, so the first release that uses it is the one that hits this.
+
 - C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
 	- ID: 2026112811591850
 	- Type: Bug
@@ -397,7 +473,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: installers
 	- ID: 2026112810040975
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100409
@@ -411,6 +487,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28 at 2f8ebc45, `install.bash` 1.6.0 and `install.ps1` 1.4.0 read in full. install.bash run end to end against local stand-in releases with the probe tool `installer-probe.bash`. install.ps1 functions run under pwsh 7 on Linux, extracted as shell-regress does; the rest of install.ps1 needs Windows and was read only.
+		- Read and found clean, downloads and checks: https is pinned through redirects, by curl's `--proto-redir` and by wget's hop check, whose `-q --server-response` output was confirmed here against api.github.com. TLS 1.2 is a floor. The signature on the sums file is checked with the baked-in key before any hash is read out of it. The binary and the drop-in tarball are each found by an anchored name in the signed sums, so an older release's signed sums can't stand in for a newer tag. install.ps1 does the same with RSA parameters, refuses an API redirect on 5.1, and sends the token inside the process.
+		- Read and run clean, the tag pick in install.bash: the awk split of compact and pretty JSON, the anchored vX.Y.Z filter, drafts dropped, the stable fallback to a pre-release, and `sort -V` with `~`, which gave beta1, beta.2, beta.10, rc1, then the final.
+		- Read and probed clean, the paths written and removed: both remove by name only, and never recursively outside their own temp folder. A file of the user's in `code/` stayed through a downgrade and an uninstall. A real file or a foreign link at the bin path is refused. install.bash installed and ran under a HOME with a space, brackets and `*`. The temp folder guards `fRmTmp` and `Remove-SafeTree` read clean.
+		- Probed clean, an upgrade over an older install: dev to 3.0.0-beta.2, then stable to 2.0.0 over it, gave the downgrade plan line, the note on keeping the beta, and the older note in the receipt. The drop-ins, man page and completions were replaced.
+		- Read and found clean, the PATH edits: install.ps1 reads the PATH unexpanded, writes REG_EXPAND_SZ, adds or removes only its own exact entry, and leaves PATH alone when a file won't go. install.bash only prints a PATH line. The registry half needs Windows and was not run.
+		- Not filed: install.ps1 sets `[Net.ServicePointManager]::SecurityProtocol` to TLS 1.2 and 1.3 for the whole process, so after the iex one-liner on 5.1 the caller's shell keeps it. It only drops TLS 1.0 and 1.1 there, so it was judged harmless.
+		- Found: 2026112812083260 (High), 2026112812091131 (Avg), 2026112812091178 (Low) and 2026112812091225 (Low).
+		- Not covered: install.ps1 end to end on Windows, Windows PowerShell 5.1's sort order, BSD `sort -V` on macOS and FreeBSD, the wget arm end to end, and the system target with sudo.
+	- Progress log: 20261128: 1 High, 1 Avg and 2 Low Bugs filed.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-120958
+	- Closed reason: Done
 
 - `Document::merge` drops the base file's comments on every leaf the upper layer names
 	- ID: 2026111217560140
