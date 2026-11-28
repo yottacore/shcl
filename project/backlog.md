@@ -136,7 +136,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: Rust write half and CLI
 	- ID: 2026112810040755
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100407
@@ -150,6 +150,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28 at cd09b0b9, debug Rust CLI plus small programs over the library's write and file calls.
+		- Read: `save_file_with` and its wrappers, `Seen::holds`, `load_file_any`, `load_file_opts`, `to_canonical`, `to_text_keep_lines` and its reload check, `write_file_how`, `resolve_target`, `names_a_directory`, `write_backup`, `backup_file_name`, `upgrade_file`, and the CLI's `check_opts`, `load_layered_from`, `write_back`, `unchanged_since_read`, `write_target_ok`, `do_fmt`, `do_set`, `do_migrate` and `do_upgrade`.
+		- Probed and found clean: string, string array, remove and comment edits at every path of 225 corpus inputs, plus a new child and a new top-level field, with 19 awkward values, about 160,000 edits. Each canonical and line-keeping text reloaded with every path reading as the edited document did, and no other path changed.
+		- Probed and found clean: create-only saves, through a dangling link too, `mode` on a new and an existing file, a setuid mode kept, a symlinked target kept as a link, the changed check, a load that read nothing or non-UTF-8 then saved over, a migrating load that keeps lines, `upgrade_file` through a link, backup names, and the CLI's `--write` on a FIFO, a folder, a trailing separator, an unwritable folder, a missing folder, a file it can't read, CRLF, BOM, no last newline, and a newer format.
+		- Probed and found clean: every other setter kind (int, float at its edges, literal, raw, empty, stacked, the defaults, float arrays), `clear_comments` and `set_banner`, the same way, about 680,000 edits at Standard and again at Loose. Floats read back bit for bit and raw bodies byte for byte.
+		- Probed and found clean: `set_raw` and `set_string` with blank, CR, NUL, NEL, line and paragraph separators, BOM, fence-like and stamp-like text, read back exactly from the document, the canonical text and the line-keeping text. `set_literal` with 666 value texts from the corpus reads as the same text does in a file.
+		- Probed and found clean: 16,500 line-level mutations of corpus inputs with nothing lost at load. The canonical text reloads with the same values, is a fixpoint, and keeps every comment. 45,000 setter edits on mutated inputs with error lines kept each one, written as is or commented out with the setter's note.
+		- Probed and found clean: on a scalar leaf edit with the lines kept, only the edited line changes, apart from the stamp, over 732 corpus leaves. The rest rewrite an instance's selector line, as an identity change has to.
+		- Probed and found clean: the CLI's ops script (field counts, bad ints, floats, bools, datetimes, escapes, banner words), `--set` splitting at `=` inside quotes and parens, `set --write` creating a file and refusing a bad edit with nothing created, `migrate --write` and `upgrade --write` with their backups and a backup name already taken, `fmt --check`, layered `fmt` and `get`, and a 28,000-line file edited with its lines kept in 0.4 s.
+		- A differential fuzz of `set` through the Rust, C and Go CLIs, 3,000 random documents each with an ops script, `--set` and `--remove` options, and `set --write`, found no disagreement, crash or timeout, and 150 more through Rust and Python found none. The tool is `private/claude_simple/tools/cli-write-difffuzz.py`, and the setter probe is `private/claude_simple/tools/rust-setter-probe/`.
+		- Read but not probed: the windows-only save code (`create_like`, `publish_file`'s ReplaceFile path, `not_a_disk_file`, the attribute carry). Nothing looked wrong. b29w and the hosted windows job cover it.
+		- Not read line by line, and covered only by the probes above: the setter internals and `settle` code, `merge`, `set_stacked`, the emitter's quoting, `keep_lines_as` past its reload check, and `generate`.
+	- Progress log: 20261128: no findings. No Critical or High found in this area, and no Avg or Low worth a Bug.
+	- Test case: n/a, a review with no findings.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261128-104658
+	- Closed reason: Done
 
 - Whole-tree review: C core and C CLI
 	- ID: 2026112810040804
