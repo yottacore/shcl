@@ -35,6 +35,64 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
+	- ID: 2026112811591850
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: call C++ `shcl::backup_file_name` on `/x/c.shcl\0x` with format 2, and Python `shcl.backup_file_name` on the same text. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `backupnul` does the C++ half.
+	- Incorrect behavior: C++ gives `/x/c_backup_STAMP_format-v2.shcl`, the name for `/x/c.shcl`, since it hands the C call `file.c_str()`. Python, and Rust by its code, give `/x/c_backup_STAMP_format-v2.shcl\0x`.
+	- Expected behavior: the same name in every binding, or the NUL refused the way the C++ file calls refuse it (2026110312163208).
+	- Reproduced: Yes, 20261128, the C++ probe and the Python call.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
+	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
+
+- C: quote_segment on an empty name with no buffer passes NULL to memchr
+	- ID: 2026112811591806
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: build a program with `-fsanitize=undefined` that calls C++ `shcl::quote_segment(std::string_view{})`, or C `shcl_quote_segment(d, NULL, 0)`. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `nulltext` does it.
+	- Incorrect behavior: UBSan reports `null pointer passed as argument 1, which is declared to never be null` at `picks_single`'s `memchr`, called from `quote_text`, `escape_name`, `emit_name` and `shcl_quote_segment`. The answer comes back right, but a NULL pointer to memchr is undefined even with a length of 0, so a compiler may drop a later NULL check.
+	- Expected behavior: an empty name with no buffer quotes as an empty one does, with no undefined call.
+	- Reproduced: Yes, 20261128, under ASan and UBSan with `-D_GLIBCXX_ASSERTIONS`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
+	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
+
+- C: generate() on a schema with faults grows the schema's memory on every call
+	- ID: 2026112811591760
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-115917
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: parse a schema with a fault, such as `field: a` with `type: nosuch`, and call C++ `shcl::generate` or C `shcl_generate` on it 200,000 times. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `gengrow` does it.
+	- Incorrect behavior: the process grows by about 32 bytes a call, 6.4 MB over 200,000 calls. A schema with no faults, corpus 026's, stays flat.
+	- Expected behavior: repeated generation from one schema stays flat whether or not it has faults, as `shcl_generate`'s own comment says a caller may generate from one schema repeatedly.
+	- Reproduced: Yes, 20261128, RSS read from /proc over 200,000 calls in a plain -O2 build.
+	- Possible cause: each fault's message is copied into the schema's own arena (`s_dup(&schema->arena, msg)` where `dg.generated = 1` is set). The next call drops the old faults from the list, but their bytes stay in the arena until the schema is freed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
+	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
+
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319
 	- Type: Bug
@@ -271,7 +329,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: C++ interface
 	- ID: 2026112810040844
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100408
@@ -285,6 +343,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28 at c74676f3, `source/c/shcl.hpp` read in full. Probes built with g++ under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, under TSan for the thread cases, and plain -O2 for memory growth, from `private/claude_simple/tools/cxx-veneer-probe.cpp`.
+		- Read and found clean, the read arena: every const member that hands back core memory copies it before its lock goes, either under a named `Held` or inside the full expression that holds a temporary one. `read_authored_name` copies after the lock, from the node's own storage, as 2026111912330703 recorded. 2 million calls of each of 20 reads on one document kept the process flat, so the reads on `held` that skip `shcl_reads_release` don't pile up.
+		- Read and found clean, the lock: the 64 recursive stripes, `held`, `fresh`, and `HeldPair`'s `std::lock`, including a document validated against itself and 2 documents in one stripe. TSan found nothing in `x.validate(y)` against `y.validate(x)` in 2 threads, in `generate`, `validate` and `load_and_validate_with` on one schema in 3 threads, or in `read_authored_name` beside `read_string`, `to_canonical`, `to_text_keep_lines` and `read_fields`.
+		- Read and found clean, exceptions and the C boundary: no C++ callback reaches the core, so nothing throws through C frames. Every malloc'd answer is owned by a `unique_ptr` or `UpgradedOwn` before a copy can throw. Under an allocation failure, `read_named_schema` skips `shcl_named_schema_free` and `generate` leaves the schema's list half compacted, but the default `SHCL_OOM` ends the process first, so neither is filed.
+		- Read and found clean, lifetimes across documents: a `load_and_validate_with` result, a merged document and a suppressed one were each read under ASan after the schema or overlay was freed, with no fault and the right text.
+		- Read and found clean, the file calls: the NUL checks on every path (`cut_short`, `read_named_schema`'s folder rule), the options structs against `shcl_save_options` and `shcl_load_options`, and `write_backup` and `upgrade_file`'s error paths. The save rules themselves are the C core's, covered by 2026112810040804.
+		- Probed and found clean: a default `std::string_view` or an empty vector as every text, path, value, info and array argument, `to_text_keep_lines` on a newer format, a moved-from document (documented as unusable), `FORMAT_NAMES` and the string constants read from another file's static initializer at -O0 and -O2, and hand-built datetimes with long fracs, bad fields and big offsets, which the setters refuse.
+		- Found: 2026112811591760 (Low, C core, reached from C++ too), 2026112811591806 (Low, C core) and 2026112811591850 (Low, C++ only). No Critical or High.
+		- Not covered: a clang or MSVC build of the header, and the mingw build on b29w.
+	- Progress log: 20261128: 3 Low Bugs filed, none Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-115950
+	- Closed reason: Done
 
 - Whole-tree review: Go binding and CLI
 	- ID: 2026112810040889
