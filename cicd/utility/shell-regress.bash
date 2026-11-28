@@ -2209,6 +2209,34 @@ if fHave pwsh; then
 else
 	fTestSkip
 fi
+##	2026112812083260: install.ps1 compared the suffix as culture text, where '.' sorts before a digit, so v3.0.0-beta1 outranked the dotted v3.0.0-beta.2 and beta.10, and Test-OlderVersion called beta.2 the older. Both installers must give sort -V's order, beta1 < beta.2 < beta.10 < rc1 < the final, with the dotted and undotted forms side by side.
+printf '[{"tag_name":"v3.0.0-beta.10","prerelease":true,"draft":false},{"tag_name":"v3.0.0-beta1","prerelease":true,"draft":false},{"tag_name":"v2.0.0","prerelease":false,"draft":false},{"tag_name":"v3.0.0-beta.2","prerelease":true,"draft":false}]\n' > "${tmpDir}/rel-dot.json"
+sed 's/"v3.0.0-beta.10"/"v3.0.0-rc1"/' "${tmpDir}/rel-dot.json" > "${tmpDir}/rel-rc.json"
+printf '[{"tag_name":"v3.0.0-beta1","prerelease":true,"draft":false},{"tag_name":"v3.0.0-beta.2","prerelease":true,"draft":false}]\n' > "${tmpDir}/rel-two.json"
+dotWant="dev=v3.0.0-beta.10 rc=v3.0.0-rc1 two=v3.0.0-beta.2 stable=v2.0.0 older"
+dotOrder=(3.0.0-beta1 3.0.0-beta.2 3.0.0-beta.10 3.0.0-rc1 3.0.0)
+eval "$(sed -n '/^fPickTag()/,/^}/p;/^fIsOlder()/,/^}/p' "${repoDir}/install.bash")"
+out="dev=$(fPickTag dev "${tmpDir}/rel-dot.json") rc=$(fPickTag dev "${tmpDir}/rel-rc.json") two=$(fPickTag stable "${tmpDir}/rel-two.json") stable=$(fPickTag stable "${tmpDir}/rel-dot.json") older"
+for ((i = 0; i < ${#dotOrder[@]}; i++)); do for ((j = 0; j < ${#dotOrder[@]}; j++)); do
+	fIsOlder "${dotOrder[i]}" "${dotOrder[j]}" && out+=" ${i}<${j}"
+done; done
+dotOlder=""; for ((i = 0; i < ${#dotOrder[@]}; i++)); do for ((j = i + 1; j < ${#dotOrder[@]}; j++)); do dotOlder+=" ${i}<${j}"; done; done
+[[ "${out}" == "${dotWant}${dotOlder}" ]] || fBad "install.bash ranks dotted and undotted pre-releases out of order: ${out@Q}"
+if fHave pwsh; then
+	#  shellcheck disable=2016  ## PowerShell's own $variables, quoted so bash leaves them alone.
+	{
+		echo 'Set-StrictMode -Version Latest'
+		echo '$ErrorActionPreference = "Stop"'
+		sed -n '/^\tfunction Select-ReleaseTag/,/^\t}/p;/^\tfunction Test-OlderVersion/,/^\t}/p' "${repoDir}/install.ps1"
+		echo "function Get-Rel([string]\$f) { Get-Content \$f -Raw | ConvertFrom-Json }"
+		echo "\$out = 'dev=' + (Select-ReleaseTag dev (Get-Rel '${tmpDir}/rel-dot.json')).tag_name + ' rc=' + (Select-ReleaseTag dev (Get-Rel '${tmpDir}/rel-rc.json')).tag_name + ' two=' + (Select-ReleaseTag stable (Get-Rel '${tmpDir}/rel-two.json')).tag_name + ' stable=' + (Select-ReleaseTag stable (Get-Rel '${tmpDir}/rel-dot.json')).tag_name + ' older'"
+		echo "\$order = '${dotOrder[*]}' -split ' '"
+		echo 'for ($i = 0; $i -lt $order.Count; $i++) { for ($j = 0; $j -lt $order.Count; $j++) { if (Test-OlderVersion -Older $order[$i] -Newer $order[$j]) { $out += " $i<$j" } } }'
+		echo 'Write-Output $out'
+	} > "${tmpDir}/pickdot.ps1"
+	out="$(pwsh -NoProfile -File "${tmpDir}/pickdot.ps1" 2>&1 || true)"
+	[[ "${out}" == "${dotWant}${dotOlder}" ]] || fBad "install.ps1 ranks dotted and undotted pre-releases out of order: ${out@Q}"
+fi
 
 fTest df0am 2026110613470318-tag-filter-anchored
 ##	2026110613470318: the vX.Y.Z filter wasn't anchored at the end, so
