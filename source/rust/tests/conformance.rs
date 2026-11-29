@@ -5997,6 +5997,39 @@ fn loose_reads_a_quoted_thousands_number_with_a_trailing_dot() {
 	}
 }
 
+// A Loose int read of a decimal rounds from the text's own digits, so one past 2^53 isn't rounded twice through a double first (2026112810190744).
+#[test]
+fn loose_int_rounds_a_long_decimal_from_its_digits() {
+	let _id = test_id("dfyb3");
+	let text = "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n";
+	let loose = Document::parse_with(text, Strictness::Loose).unwrap();
+	for (path, want) in [
+		("a", Some(9_007_199_254_740_993)),
+		("b", Some(4_503_599_627_370_497)),
+		("c", Some(922_337_203_685_477_581)),
+		("d", Some(-4_503_599_627_370_497)),
+		("e", Some(i64::MAX)),
+		("f", None),
+		("g", Some(i64::MIN)),
+		("h", Some(0)),
+		("i", Some(9_007_199_254_740_993)),
+		("j", Some(9_007_199_254_740_994)),
+		("k", Some(9_007_199_254_740_993)),
+		("m", Some(0)),
+		("n", Some(0)),
+		("o", None),
+		("p", Some(3)),
+		("q", Some(1)),
+		("r", Some(0)),
+	] {
+		let r = loose.read_int(path);
+		match want {
+			Some(v) => assert_eq!((r.status, r.value), (Status::Good, v), "{path}"),
+			None => assert_eq!(r.status, Status::BadType, "{path}"),
+		}
+	}
+}
+
 // migrate writes a 2.x comma list in brackets, with or without a blank
 // after the comma, since 2.x read both as arrays. In a file that does not
 // say it is 2.x, `a,b` is a string under these rules, so it is left and

@@ -16239,7 +16239,7 @@ func parseIntText(e *element, level Strictness) (int64, bool) {
 	t := strings.TrimSpace(e.text)
 	if level == Loose {
 		// A whole thousands number goes in exact. One with a decimal part or
-		// a `%` takes the float path below and rounds.
+		// a `%` takes the Loose path below and rounds.
 		if e.quoted() {
 			if plain, pct, ok := thousandsNumber(t); ok && !pct && !strings.Contains(plain, ".") {
 				v, err := strconv.ParseInt(plain, 10, 64)
@@ -16290,8 +16290,12 @@ func parseIntText(e *element, level Strictness) (int64, bool) {
 		}
 		return 0, false
 	}
-	// Loose: a float (including %) rounds, half away from zero.
+	// Loose: a float (including %) rounds, half away from zero. A decimal
+	// rounds from its digits, since a double has already rounded one past 2^53.
 	if level == Loose {
+		if num, percent := looseNumberText(e); floatShapeOK(num) {
+			return roundDecimalText(num, percent)
+		}
 		if f, ok := parseFloatText(e, level); ok {
 			r := math.Round(f)
 			// math.MaxInt64 has no exact float64 - it rounds up to 2^63 - so
@@ -16327,24 +16331,105 @@ func floatShapeOK(t string) bool {
 	return allDigits(intPart) && allDigits(fracPart)
 }
 
+// looseNumberText gives the number a Loose read sees, with the thousands
+// commas, the currency and a `%` taken off, and whether the `%` was there.
+func looseNumberText(e *element) (string, bool) {
+	t := strings.TrimSpace(e.text)
+	if e.quoted() {
+		if plain, pct, ok := thousandsNumber(t); ok {
+			return plain, pct
+		}
+	}
+	t = stripCurrency(t)
+	if inner, ok := strings.CutSuffix(t, "%"); ok {
+		return trimEndWS(inner), true
+	}
+	return t, false
+}
+
+// roundDecimalText gives a Loose decimal, in the shape floatShapeOK takes, as
+// the integer it names, rounded half away from zero from its own digits.
+// False past the int64 range.
+func roundDecimalText(t string, percent bool) (int64, bool) {
+	neg := strings.HasPrefix(t, "-")
+	body := stripSign(t)
+	mantissa, exp := body, "0"
+	if idx := strings.IndexAny(body, "eE"); idx >= 0 {
+		mantissa, exp = body[:idx], body[idx+1:]
+	}
+	whole, frac := mantissa, ""
+	if d := strings.IndexByte(mantissa, '.'); d >= 0 {
+		whole, frac = mantissa[:d], mantissa[d+1:]
+	}
+	digits := strings.TrimLeft(whole+frac, "0")
+	if digits == "" {
+		return 0, true
+	}
+	// An exponent past int64 leaves 0 or a value out of range, whatever the digits.
+	x, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil {
+		x = math.MaxInt64
+		if strings.HasPrefix(exp, "-") {
+			x = math.MinInt64
+		}
+	}
+	// How many of the digits come before the point.
+	shift := int64(len(frac))
+	if percent {
+		shift += 2
+	}
+	k := satAdd(satAdd(int64(len(digits)), x), -shift)
+	if k > 19 {
+		return 0, false
+	}
+	var m uint64
+	for i := int64(0); i < k; i++ {
+		d := uint64(0)
+		if i < int64(len(digits)) {
+			d = uint64(digits[i] - '0')
+		}
+		if m > (math.MaxUint64-d)/10 {
+			return 0, false
+		}
+		m = m*10 + d
+	}
+	if k >= 0 && k < int64(len(digits)) && digits[k] >= '5' {
+		if m == math.MaxUint64 {
+			return 0, false
+		}
+		m++
+	}
+	if neg {
+		if m == uint64(math.MaxInt64)+1 {
+			return math.MinInt64, true
+		}
+		if m <= uint64(math.MaxInt64) {
+			return -int64(m), true
+		}
+		return 0, false
+	}
+	if m <= uint64(math.MaxInt64) {
+		return int64(m), true
+	}
+	return 0, false
+}
+
+// satAdd adds, pinned at the int64 bounds.
+func satAdd(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return math.MinInt64
+	}
+	return a + b
+}
+
 func parseFloatText(e *element, level Strictness) (float64, bool) {
 	t := strings.TrimSpace(e.text)
 	percent := false
 	if level == Loose {
-		plain, pct, ok := "", false, false
-		if e.quoted() {
-			plain, pct, ok = thousandsNumber(t)
-		}
-		if ok {
-			t = plain
-			percent = pct
-		} else {
-			t = stripCurrency(t)
-			if inner, ok := strings.CutSuffix(t, "%"); ok {
-				t = trimEndWS(inner)
-				percent = true
-			}
-		}
+		t, percent = looseNumberText(e)
 	}
 	var v float64
 	if floatShapeOK(t) {

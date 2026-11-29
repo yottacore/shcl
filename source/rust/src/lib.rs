@@ -16238,7 +16238,7 @@ fn parse_int_text(e: &Element, level: Strictness) -> Option<i64> {
 	let mut t = e.text.trim();
 	if level == Strictness::Loose {
 		// A whole thousands number goes in exact. One with a decimal part or
-		// a `%` takes the float path below and rounds.
+		// a `%` takes the Loose path below and rounds.
 		if e.quoted()
 			&& let Some((plain, false)) = thousands_number(t)
 			&& !plain.contains('.')
@@ -16281,7 +16281,14 @@ fn parse_int_text(e: &Element, level: Strictness) -> Option<i64> {
 			None
 		};
 	}
-	// Loose: a float (including %) rounds, half away from zero.
+	// Loose: a float (including %) rounds, half away from zero. A decimal
+	// rounds from its digits, since a double has already rounded one past 2^53.
+	if level == Strictness::Loose {
+		let (num, percent) = loose_number_text(e);
+		if float_shape_ok(&num) {
+			return round_decimal_text(&num, percent);
+		}
+	}
 	if level == Strictness::Loose
 		&& let Some(f) = parse_float_text(e, level)
 	{
@@ -16343,24 +16350,90 @@ fn float_shape_ok(t: &str) -> bool {
 	int_part.bytes().all(|b| b.is_ascii_digit()) && frac_part.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// The number a Loose read sees, with the thousands commas, the currency and
+/// a `%` taken off, and whether the `%` was there.
+fn loose_number_text(e: &Element) -> (std::borrow::Cow<'_, str>, bool) {
+	let t = e.text.trim();
+	if e.quoted()
+		&& let Some((p, pct)) = thousands_number(t)
+	{
+		return (std::borrow::Cow::Owned(p), pct);
+	}
+	let t = strip_currency(t);
+	match t.strip_suffix('%') {
+		Some(inner) => (std::borrow::Cow::Borrowed(inner.trim_end()), true),
+		None => (std::borrow::Cow::Borrowed(t), false),
+	}
+}
+
+/// A Loose decimal, in the shape float_shape_ok takes, as the integer it
+/// names, rounded half away from zero from its own digits. None past the i64
+/// range.
+fn round_decimal_text(t: &str, percent: bool) -> Option<i64> {
+	let (neg, body) = match t.strip_prefix('-') {
+		Some(r) => (true, r),
+		None => (false, t.strip_prefix('+').unwrap_or(t)),
+	};
+	let (mantissa, exp) = body.split_once(['e', 'E']).unwrap_or((body, "0"));
+	let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+	let digits: Vec<u8> = whole
+		.bytes()
+		.chain(frac.bytes())
+		.skip_while(|&b| b == b'0')
+		.map(|b| b - b'0')
+		.collect();
+	if digits.is_empty() {
+		return Some(0);
+	}
+	// An exponent past i64 leaves 0 or a value out of range, whatever the digits.
+	let x = exp.parse::<i64>().unwrap_or(if exp.starts_with('-') {
+		i64::MIN
+	} else {
+		i64::MAX
+	});
+	// How many of the digits come before the point.
+	let k = (digits.len() as i64)
+		.saturating_add(x)
+		.saturating_sub(frac.len() as i64 + if percent { 2 } else { 0 });
+	if k > 19 {
+		return None;
+	}
+	let mut m: u64 = 0;
+	for i in 0..k.max(0) as usize {
+		m = m
+			.checked_mul(10)?
+			.checked_add(u64::from(digits.get(i).copied().unwrap_or(0)))?;
+	}
+	let next = if k < 0 {
+		0
+	} else {
+		digits.get(k as usize).copied().unwrap_or(0)
+	};
+	if next >= 5 {
+		m = m.checked_add(1)?;
+	}
+	if neg {
+		if m == (i64::MAX as u64) + 1 {
+			Some(i64::MIN)
+		} else if m <= i64::MAX as u64 {
+			Some(-(m as i64))
+		} else {
+			None
+		}
+	} else if m <= i64::MAX as u64 {
+		Some(m as i64)
+	} else {
+		None
+	}
+}
+
 fn parse_float_text(e: &Element, level: Strictness) -> Option<f64> {
 	let mut t = e.text.trim();
 	let mut percent = false;
-	let plain: String;
+	let plain: std::borrow::Cow<'_, str>;
 	if level == Strictness::Loose {
-		if e.quoted()
-			&& let Some((p, pct)) = thousands_number(t)
-		{
-			plain = p;
-			t = &plain;
-			percent = pct;
-		} else {
-			t = strip_currency(t);
-			if let Some(inner) = t.strip_suffix('%') {
-				t = inner.trim_end();
-				percent = true;
-			}
-		}
+		(plain, percent) = loose_number_text(e);
+		t = &plain;
 	}
 	let v = if float_shape_ok(t) {
 		// A literal past the double range parses as an infinity, which no

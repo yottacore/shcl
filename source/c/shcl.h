@@ -5912,16 +5912,72 @@ static int strtod_full(ShclArena *a, ShclStr t, double *out) {
 	if (!isfinite(v)) return 0;
 	*out = v; return 1;
 }
+/* The number a Loose read sees, with the thousands commas, the currency and
+   a `%` taken off, and whether the `%` was there. */
+static ShclStr loose_number_text(ShclArena *a, const ShclElement *e, int *percent) {
+	ShclStr t = s_trim(e->text), plain; int pct;
+	*percent = 0;
+	if (el_quoted(e) && thousands_number(a, t, &plain, &pct)) { *percent = pct; return plain; }
+	t = strip_currency(t);
+	if (t.n > 0 && t.p[t.n - 1] == '%') { *percent = 1; return trim_end(s_slice(t, 0, t.n - 1)); }
+	return t;
+}
+static int64_t sat_add_i64(int64_t x, int64_t y) {
+	if (y > 0 && x > INT64_MAX - y) return INT64_MAX;
+	if (y < 0 && x < INT64_MIN - y) return INT64_MIN;
+	return x + y;
+}
+/* A Loose decimal, in the shape float_shape_ok takes, as the integer it
+   names, rounded half away from zero from its own digits. 0 past the i64
+   range. */
+static int round_decimal_text(ShclStr t, int percent, int64_t *out) {
+	int neg = t.n > 0 && t.p[0] == '-';
+	ShclStr body = t;
+	if (body.n > 0 && (body.p[0] == '+' || body.p[0] == '-')) body = s_slice(body, 1, body.n);
+	ShclStr mant = body, exp = s_empty();
+	for (size_t i = 0; i < body.n; i++)
+		if (body.p[i] == 'e' || body.p[i] == 'E') { mant = s_slice(body, 0, i); exp = s_slice(body, i + 1, body.n); break; }
+	ShclStr whole = mant, frac = s_empty();
+	for (size_t i = 0; i < mant.n; i++)
+		if (mant.p[i] == '.') { whole = s_slice(mant, 0, i); frac = s_slice(mant, i + 1, mant.n); break; }
+	/* The digits run on from the whole part into the fraction. */
+	size_t nd = whole.n + frac.n, lead = 0;
+	#define SHCL_DIG(i) ((i) < whole.n ? whole.p[(i)] : frac.p[(i) - whole.n])
+	while (lead < nd && SHCL_DIG(lead) == '0') lead++;
+	if (lead == nd) { *out = 0; return 1; }
+	/* An exponent past i64 leaves 0 or a value out of range, whatever the digits. */
+	int xneg = exp.n > 0 && exp.p[0] == '-';
+	ShclStr xb = exp;
+	if (xb.n > 0 && (xb.p[0] == '+' || xb.p[0] == '-')) xb = s_slice(xb, 1, xb.n);
+	int64_t x = 0;
+	for (size_t i = 0; i < xb.n; i++) {
+		if (x > (INT64_MAX - 9) / 10) { x = INT64_MAX; break; }
+		x = x * 10 + (xb.p[i] - '0');
+	}
+	if (xneg) x = x == INT64_MAX ? INT64_MIN : -x;
+	/* How many of the digits come before the point. */
+	int64_t k = sat_add_i64(sat_add_i64((int64_t)(nd - lead), x), -((int64_t)frac.n + (percent ? 2 : 0)));
+	if (k > 19) return 0;
+	uint64_t m = 0;
+	for (int64_t i = 0; i < k; i++) {
+		size_t at = lead + (size_t)i;
+		m = m * 10 + (at < nd ? (uint64_t)(SHCL_DIG(at) - '0') : 0);
+	}
+	if (k >= 0 && lead + (size_t)k < nd && SHCL_DIG(lead + (size_t)k) >= '5') m++;
+	#undef SHCL_DIG
+	if (neg) {
+		if (m == (uint64_t)INT64_MAX + 1) *out = INT64_MIN;
+		else if (m <= (uint64_t)INT64_MAX) *out = -(int64_t)m;
+		else return 0;
+	} else {
+		if (m <= (uint64_t)INT64_MAX) *out = (int64_t)m;
+		else return 0;
+	}
+	return 1;
+}
 static int parse_float_text(ShclArena *a, const ShclElement *e, shcl_strictness level, double *out) {
 	ShclStr t = s_trim(e->text); int percent = 0;
-	if (level == SHCL_LOOSE) {
-		ShclStr plain; int pct;
-		if (el_quoted(e) && thousands_number(a, t, &plain, &pct)) { t = plain; percent = pct; }
-		else {
-			t = strip_currency(t);
-			if (t.n > 0 && t.p[t.n - 1] == '%') { t = trim_end(s_slice(t, 0, t.n - 1)); percent = 1; }
-		}
-	}
+	if (level == SHCL_LOOSE) t = loose_number_text(a, e, &percent);
 	double v;
 	if (float_shape_ok(t)) {
 		if (!strtod_full(a, t, &v)) return 0;
@@ -5955,7 +6011,7 @@ static int parse_int_text(ShclArena *a, const ShclElement *e, shcl_strictness le
 	ShclStr t = s_trim(e->text);
 	if (level == SHCL_LOOSE) {
 		/* A whole thousands number goes in exact. One with a decimal part or
-		   a `%` takes the float path below and rounds. */
+		   a `%` takes the Loose path below and rounds. */
 		ShclStr plain; int pct;
 		if (el_quoted(e) && thousands_number(a, t, &plain, &pct) && !pct && !memchr(plain.p, '.', plain.n))
 			return parse_i64_s(plain, out);
@@ -5987,6 +6043,10 @@ static int parse_int_text(ShclArena *a, const ShclElement *e, shcl_strictness le
 		return 1;
 	}
 	if (level == SHCL_LOOSE) {
+		/* A decimal rounds from its digits, since a double has already
+		   rounded one past 2^53. */
+		int pct; ShclStr num = loose_number_text(a, e, &pct);
+		if (float_shape_ok(num)) return round_decimal_text(num, pct, out);
 		double f;
 		if (parse_float_text(a, e, level, &f)) {
 			double r = round(f);

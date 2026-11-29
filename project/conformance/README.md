@@ -175,7 +175,7 @@ Case `065` pins `literal` on bracket arrays. `[80, 8080]`, `[1]`, `[]`, the defa
 
 Case `066` pins comment text through the writer. A trailing space comes off, a trailing no-break space stays, and an empty comment is a bare `#`.
 
-Case `067` pins the i64 edge at the loose float fallback. `9223372036854775807.0` rounds to 2^63 as a double and is `BadType` as an int, while `-9223372036854775808.0` reads.
+Case `067` pins the i64 edge of a loose int read of a decimal, which goes by the text's own digits rather than a double. `9223372036854775807.0` and `-9223372036854775808.0` read, one past either is `BadType`, and a value past 2^53 such as `9007199254740993.0` reads as written.
 
 Case `068` pins a `#` on a fence line in both spellings. It ends the label and opens the line's comment, so ```` ```c# ```` labels the block `c`. A `#` against the label like that gets the hint `H008`, and one after a blank doesn't get any.
 

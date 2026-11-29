@@ -1,7 +1,9 @@
 query	type	expected	status	level
 -	load	ok	-
 over	int	-	BadType	loose
-max	int	-	BadType	loose
+max	int	9223372036854775807	Good	loose
 min	int	-9223372036854775808	Good	loose
 plain	int	-	BadType	loose
 over	float	9223372036854776000	Good	loose
+past53	int	9007199254740993	Good	loose
+half	int	4503599627370497	Good	loose

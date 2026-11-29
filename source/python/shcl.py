@@ -13344,7 +13344,7 @@ def _parse_int_text(e, level):
 	t = _trim(e.text)
 	if level == Strictness.Loose:
 		# A whole thousands number goes in exact. One with a decimal part or
-		# a `%` takes the float path below and rounds.
+		# a `%` takes the Loose path below and rounds.
 		if e.quoted:
 			tn = _thousands_number(t)
 			if tn is not None and not tn[1] and "." not in tn[0]:
@@ -13373,8 +13373,12 @@ def _parse_int_text(e, level):
 		if mag > (_I64_MAX + 1 if neg else _I64_MAX):
 			return None
 		return -mag if neg else mag
-	# Loose: a float (including %) rounds, half away from zero.
+	# Loose: a float (including %) rounds, half away from zero. A decimal
+	# rounds from its digits, since a double has already rounded one past 2^53.
 	if level == Strictness.Loose:
+		num, percent = _loose_number_text(e)
+		if _float_shape_ok(num):
+			return _round_decimal_text(num, percent)
 		f = _parse_float_text(e, level)
 		if f is not None and not math.isnan(f) and not math.isinf(f):
 			r = _rust_round(f)
@@ -13416,18 +13420,60 @@ def _float_shape_ok(t):
 	return _all_ascii_digits(int_part) and _all_ascii_digits(frac_part)
 
 
+def _loose_number_text(e):
+	"""The number a Loose read sees, with the thousands commas, the currency
+	and a `%` taken off, and whether the `%` was there."""
+	t = _trim(e.text)
+	tn = _thousands_number(t) if e.quoted else None
+	if tn is not None:
+		return tn
+	t = _strip_currency(t)
+	if t.endswith("%"):
+		return _trim_end(t[:-1]), True
+	return t, False
+
+
+def _round_decimal_text(t, percent):
+	"""A Loose decimal, in the shape _float_shape_ok takes, as the integer it
+	names, rounded half away from zero from its own digits. None past the i64
+	range."""
+	neg = t[:1] == "-"
+	body = t[1:] if t[:1] in ("+", "-") else t
+	epos = -1
+	for i, c in enumerate(body):
+		if c == "e" or c == "E":
+			epos = i
+			break
+	mantissa, exp = (body[:epos], body[epos + 1:]) if epos >= 0 else (body, "0")
+	dot = mantissa.find(".")
+	whole, frac = (mantissa[:dot], mantissa[dot + 1:]) if dot >= 0 else (mantissa, "")
+	digits = (whole + frac).lstrip("0")
+	if not digits:
+		return 0
+	# An exponent past i64 leaves 0 or a value out of range, whatever the
+	# digits. The length check keeps a long one off int()'s digit limit.
+	xb = exp.lstrip("+-").lstrip("0")
+	if len(xb) > 18:
+		x = -(2 ** 63) if exp[:1] == "-" else _I64_MAX
+	else:
+		x = int(exp)
+	# How many of the digits come before the point.
+	k = len(digits) + x - len(frac) - (2 if percent else 0)
+	if k > 19:
+		return None
+	m = int((digits[:k] + "0" * (k - len(digits))) or "0") if k > 0 else 0
+	if 0 <= k < len(digits) and digits[k] >= "5":
+		m += 1
+	if m > (_I64_MAX + 1 if neg else _I64_MAX):
+		return None
+	return -m if neg else m
+
+
 def _parse_float_text(e, level):
 	t = _trim(e.text)
 	percent = False
 	if level == Strictness.Loose:
-		tn = _thousands_number(t) if e.quoted else None
-		if tn is not None:
-			t, percent = tn
-		else:
-			t = _strip_currency(t)
-			if t.endswith("%"):
-				t = _trim_end(t[:-1])
-				percent = True
+		t, percent = _loose_number_text(e)
 	if _float_shape_ok(t):
 		try:
 			v = float(t)

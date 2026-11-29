@@ -369,7 +369,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A Loose int read of a decimal past 2^53 gives a different integer than the text
 	- ID: 2026112810190744
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261128-101907
@@ -381,8 +381,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261128, with the Rust, C, Go and Python CLIs from nov28 at bd2c3cdc.
 	- Possible cause: `parse_int_text` sends a Loose decimal with a fraction through `parse_float_text` and rounds the double. A double holds every integer only up to 2^53, so the parse has already rounded the text before the half-away rounding runs. The other 3 bindings give the same numbers, so their twins likely work the same way (not read).
 	- Estimated effort: Low
-	- Decisions: Avg rather than High: it needs Loose, a decimal or percent value past about 9e15, and the workaround is to write the number without a fraction, which reads exact.
-	- Test case: none yet. A corpus `reads.tsv` row at Loose for each of the 2 values would pin it in all 4.
+	- Actual cause: confirmed as the possible cause, in all 4 bindings. The Loose fallback of the int parse rounded the double that the float parse gave, and a double had already rounded a decimal past 2^53.
+	- Actual fix: the Loose int parse rounds a decimal from its own digits, half away from zero, after the same thousands, currency and `%` handling as the float parse, which now shares that step. Hex, octal and binary text with a `%` still takes the double path. Done in `parse_int_text` (Rust, C), `parseIntText` (Go) and `_parse_int_text` (Python).
+		- Swept: every caller of the int parse goes through the one Loose fallback: scalar and array reads, schema `allowed`, `min` and `max`, and validation. The float parse and its users are unchanged. Durations, sizes and the CLI set ops have their own number parsers, per the sweep on 2026110217340703 (not re-read).
+	- Decisions:
+		- Avg rather than High: it needs Loose, a decimal or percent value past about 9e15, and the workaround is to write the number without a fraction, which reads exact.
+		- me, 20261128: `9223372036854775807.0` now reads as i64 max at Loose, where corpus `067` pinned it `BadType`, since that value is the one the text names. The `067` row, its comment and the conformance README say so.
+		- me, 20261128: a value the digits put past the i64 range stays `BadType`, as before, and so does an exponent too large to name an i64.
+	- Branch: nov28b-2026112810190744
+	- Test case: corpus `067-i64-float-bound` (`dbzq2`) reads, with rows for the 2 values and i64 max, and unit tests `loose_int_rounds_a_long_decimal_from_its_digits` (Rust `dfyb3`, Go `dfyb4`, Python `dfyb5`, C `dfyb6`). The Rust and Go tests and the C corpus `067` row failed on the old code and pass now.
+	- Acceptance signoff: Self-closed: the intent was clear and the regression tests pass in all 4.
+	- Closed: 20261128-213352
+	- Closed reason: Done
 
 - The default run takes over an hour
 	- ID: 2026110215285706

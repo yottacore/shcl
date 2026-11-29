@@ -6283,6 +6283,47 @@ func TestTheWriterQuotesAColonOrComma(t *testing.T) {
 // Loose reads a quoted thousands number, exact grouping only. Bare stays text
 // at every level, Standard and Strict refuse it, and the writer keeps a bare
 // one bare, so a typed read is the same after a save (2026101309122757).
+// A Loose int read of a decimal rounds from the text's own digits, so one past 2^53 isn't rounded twice through a double first (2026112810190744).
+func TestLooseIntRoundsALongDecimalFromItsDigits(t *testing.T) {
+	defer testID(t, "dfyb4")
+	text := "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n"
+	loose, err := ParseWith(text, Loose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		want int64
+		good bool
+	}{
+		{"a", 9007199254740993, true},
+		{"b", 4503599627370497, true},
+		{"c", 922337203685477581, true},
+		{"d", -4503599627370497, true},
+		{"e", math.MaxInt64, true},
+		{"f", 0, false},
+		{"g", math.MinInt64, true},
+		{"h", 0, true},
+		{"i", 9007199254740993, true},
+		{"j", 9007199254740994, true},
+		{"k", 9007199254740993, true},
+		{"m", 0, true},
+		{"n", 0, true},
+		{"o", 0, false},
+		{"p", 3, true},
+		{"q", 1, true},
+		{"r", 0, true},
+	} {
+		r := loose.ReadInt(c.path)
+		if c.good && (r.Status != Good || r.Value != c.want) {
+			t.Fatalf("%s: %v %d", c.path, r.Status, r.Value)
+		}
+		if !c.good && r.Status != BadType {
+			t.Fatalf("%s: %v", c.path, r.Status)
+		}
+	}
+}
+
 func TestLooseReadsAQuotedThousandsNumber(t *testing.T) {
 	defer testID(t, "ddwzx")
 	text := "a: \"1,200\"\nb: \"$1,200\"\nc: \"1,200.50\"\nd: 1,200\ne: \"1, 200\"\nf: \"1,2,3\"\ng: '-12,345,678'\nh: \"9,007,199,254,740,993\"\ni: \"1,2000\"\nj: \"1234,567\"\nk: \"$ 1,200\"\nm: \".1,200\"\nn: \"1,200%\"\nl:\n\t- 80,443\n"

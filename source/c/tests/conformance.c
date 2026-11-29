@@ -5780,6 +5780,24 @@ int main(int argc, char **argv) {
 	// 		shcl_free(tl);
 	// 	}
 	// }
+	test_id("dfyb6", "loose_int_rounds_a_long_decimal_from_its_digits");
+	/* A Loose int read of a decimal rounds from the text's own digits, so one past 2^53 isn't rounded twice through a double first (2026112810190744). */
+	{
+		const char *dtext = "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n";
+		shcl_doc *ld = shcl_parse_with(dtext, strlen(dtext), SHCL_LOOSE);
+		const char *dpaths[] = { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "m", "n", "o", "p", "q", "r" };
+		const int dgood[] = { 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 };
+		const int64_t dwant[] = { 9007199254740993LL, 4503599627370497LL, 922337203685477581LL, -4503599627370497LL, INT64_MAX, 0, INT64_MIN, 0, 9007199254740993LL, 9007199254740994LL, 9007199254740993LL, 0, 0, 0, 3, 1, 0 };
+		if (!ld) fail("loose_long_decimal", "load");
+		else {
+			for (size_t i = 0; i < 17; i++) {
+				shcl_read_i64 r = shcl_read_int(ld, dpaths[i], 1);
+				if (dgood[i] && (r.status != SHCL_GOOD || r.value != dwant[i])) fail("loose_long_decimal", dpaths[i]);
+				if (!dgood[i] && r.status != SHCL_BAD_TYPE) fail("loose_long_decimal", dpaths[i]);
+			}
+			shcl_free(ld);
+		}
+	}
 	test_id("ddwzz", "loose_reads_a_quoted_thousands_number");
 	/* Loose reads a quoted thousands number, exact grouping only. Bare stays
 	   text at every level, Standard and Strict refuse it, and the writer keeps

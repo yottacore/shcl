@@ -1,7 +1,9 @@
-# i64 range at the loose float fallback. i64::MAX has no exact double, so a
-# `.0` spelling of it lands on 2^63 and cannot be read back as an int.
+# i64 range at a loose decimal int read, which goes by the text's digits
+# rather than a double, so a `.0` spelling of i64::MAX reads back as one.
 over: 9223372036854775808.0
 max: 9223372036854775807.0
 min: -9223372036854775808.0
 plain: 9223372036854775808
+past53: 9007199254740993.0
+half: 4503599627370496.5
 ## SHCL format 3.0
