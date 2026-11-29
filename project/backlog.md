@@ -193,6 +193,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
 	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
 	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
+	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
 
 - Whole-tree review: Go binding and CLI
 	- ID: 2026112810040889
@@ -1222,6 +1223,153 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its findings filed.
 	- Closed: 20261128-120958
 	- Closed reason: Done
+
+- Whole-tree review pass 2: Rust write half and CLI
+	- ID: 2026112820090183
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200901
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040755
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls and `upgrade_file`, and `source/rust/src/main.rs` for its options, exit codes and `--write`.
+		- Start from pass 1's Coverage row on 2026112810040755. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: Rust parse and read half
+	- ID: 2026112820090206
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040707
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and format detection.
+		- Start from pass 1's Coverage row on 2026112810040707. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: C core and C CLI
+	- ID: 2026112820090230
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040804
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, arena and `SHCL_SETJMP` paths, allocation failure, integer overflow, the file calls and save rules, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040804. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: Python binding and CLI
+	- ID: 2026112820090254
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040931
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, text encoding, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040931. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: Go binding and CLI
+	- ID: 2026112820090279
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040889
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040889. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: C++ interface
+	- ID: 2026112820090304
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040844
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for the lifetime of answers taken from the core arena, the lock, exceptions across the C boundary, and the file calls.
+		- Start from pass 1's Coverage row on 2026112810040844. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: installers
+	- ID: 2026112820090327
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040975
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for the download and checksum checks, the paths they write or remove, an upgrade over an older install, PATH edits, and a failure halfway through.
+		- Start from pass 1's Coverage row on 2026112810040975. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
