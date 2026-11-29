@@ -62,6 +62,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The info block's version row is `##    Format   3.0`, in `init`, a creating `set --write`, `banner on`, `upgrade`, and `GEN_BANNER` (each binding's spelling), and `migrate` stamps `##    Format   3.0` too. beta1's `##    Format   3` still reads as format 3.0. So `banner on` replaces a beta1 block at the end of a file rather than leaving it as it is, unless its Format line is the one a save rewrites to `3.0`. Then the block already reads as the one a save writes, so it stays, the author's lines in it too. `banner on` and `banner off` take a `## SHCL format` stamp off where they take a Format line off, and a block kept at the top gets its stamp set to this format. They also take off an old block under a field, among lines indented below it that no field takes, which they used to leave with its old Format line.
 
+- A FreeBSD system install goes in `/usr/local/shcl`, where FreeBSD keeps what isn't part of the base system. It went in `/opt/shcl`. install.bash moves an install from there and removes the old one, so there aren't 2, and `--uninstall --target=system` removes either.
+
 ### New
 
 - `set_stacked(path, on)` (each binding's spelling) writes the list at a path one `- ` item per line, or in brackets again with on false. Later array setters on the field keep the form. Before, only a list the file already had stacked was written that way.
@@ -135,6 +137,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `install.bash --help` lists `--help` among its options.
 
 - Under a `TMPDIR` with `..` inside a folder name, such as `tmp sp..x`, install.bash installed, then refused to remove its temp folder and exited 1. Both installers take only a whole `vX.Y.Z` or `vX.Y.Z-suffix` tag, where a tag such as `v2.0.0x` passed before.
+
+- install.bash passed `GITHUB_TOKEN` to curl or wget on the command line, where any local user could read it while the API call ran. curl reads the header from stdin now, and wget from a copy of the user's wgetrc that only they can read.
+
+- Both installers put the new binary in place before the drop-ins, so an install that failed partway, such as on a file where `code/` goes, left the new binary beside the old version's files, on a raw error. Every file is copied in beside its own before any of them replaces what's there, so a failure leaves the old install whole, and one line says waht failed.
+
+- install.bash refused to update its own install when `HOME` ended in a slash, and its uninstall left the `~/.local/bin/shcl` link behind. A link into the install counts as its own however `HOME` is written.
 
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 

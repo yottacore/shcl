@@ -148,10 +148,10 @@ The installer extracts the drop-in payload with `tar`, which Windows 10 1803, Se
 
 shcl writes an escape with `◉` in its messages and `fmt` output, as in `◉NEWLINE◉`. Windows Terminal shows it. Consolas, the old console window's default font, has no `◉`, so switch that window to Cascadia Mono. PowerShell reads a program's output in the console code page, so `$out = shcl fmt app.shcl` turns each `◉` into `Γùë`. Run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first. Output that cmd sends to a file is fine.
 
-| Target           | Linux, macOS and FreeBSD                                 | Windows
-| :---             | :---                                                     | :---
-| `user` (default) | `~/.local/share/shcl` plus a `~/.local/bin/shcl` symlink | `%LOCALAPPDATA%\Programs\Shcl`, added to your `PATH`
-| `system`         | `/opt/shcl` plus a `/usr/local/bin/shcl` symlink         | `C:\Program Files\Shcl`, added to `PATH`
+| Target           | Linux, macOS and FreeBSD                                                           | Windows
+| :---             | :---                                                                               | :---
+| `user` (default) | `~/.local/share/shcl` plus a `~/.local/bin/shcl` symlink                           | `%LOCALAPPDATA%\Programs\Shcl`, added to your `PATH`
+| `system`         | `/opt/shcl`, or `/usr/local/shcl` on FreeBSD, plus a `/usr/local/bin/shcl` symlink | `C:\Program Files\Shcl`, added to `PATH`
 
 A `user` install needs no sudo or elevation. A `system` one does.
 

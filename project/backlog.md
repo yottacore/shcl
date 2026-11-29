@@ -473,7 +473,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120911
@@ -488,7 +489,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
 	- Decisions:
 		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
+		- me, 20261129: curl gets the header from a here-string rather than a pipe. Under pipefail a pipe's writer can die of SIGPIPE when curl doesn't read it, which fails a call that worked.
+		- me, 20261129: wget's copy starts from the user's own wgetrc, `WGETRC` or `~/.wgetrc`, so their settings still apply. `--config` would have dropped those and the system one too.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: the API calls put the header in curl's `-H` and wget's `--header` arguments.
+	- Actual fix: install.bash 1.7.0 hands curl the header on stdin with `-H @-`. wget gets it through `WGETRC`, from a copy of the user's wgetrc with a `header =` line added, mode 600 in the installer's temp folder. Without a token the calls are as before.
+	- Test case: shell-regress `dcv6g`, extended. It logs every argv each arm passes and fails on the token in any of them, checks the token still reaches the API, and checks a file the arm leaves is mode 600. It failed on install.bash 1.6.0 in both arms and passes now. The mode check failed with the umask taken out.
+	- Swept: fFetchApi and fApiStatus in both arms. fFetch sends no token. install-dev.bash doesn't use one (grep `GITHUB_TOKEN`, `Authorization`), and install.ps1 sends it inside the process.
+	- Branch: b2a-2026112812091131
+	- Commit: `2eada1bc`, `d4b56c45`
+	- Acceptance signoff: Self-closed: the reproduction's check fails on the old code and passes now.
+	- Closed: 20261129-103615
 
 - C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
 	- ID: 2026112811091721
@@ -775,7 +786,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: install.ps1's install block on b29w, which only runs on Windows. Copy `private/claude_simple/tools/winbox-installwhole/run.ps1` and the round's `install.ps1` (`git show <branch>:install.ps1`) into a scratch DIR, then `~/synced/0-0/common/exec/util/linux/bash/claude_vm-state.bash wrap b29w --why "shcl: install.ps1 whole-or-nothing" -- bash private/claude_simple/tools/winbox-installwhole/drive.bash DIR > LOG 2>&1`. It passes when every `whole:` line reads True, every `staged:` line reads none, and `last run whole release: True`, under pwsh 7 and 5.1. One of the runs holds shcl.exe open, the way a running copy does.
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120912
@@ -790,12 +802,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
 	- Decisions:
 		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
+		- me, 20261129: the binary moves in first, after every file is staged, in both installers. On Windows a running shcl.exe is what most often refuses the swap, and when it does nothing has been replaced yet, so the staged files go and the old install stands. A rename in one folder doesn't fail for space.
+		- me, 20261129: a failure after the first rename says the install is partly the new release and to re-run, rather than trying to undo the renames.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: both installers moved the new binary into place first, and only then made `code/` and copied the drop-ins, and in install.bash the man page and completions.
+	- Actual fix: install.bash's fLayDown makes every folder and copies every file in under `.NAME.new` beside its own before any of them replaces what's there. A failure removes what it staged and stops on one line, "couldn't install into DEST, so nothing there was replaced", with the reason. Then each file is renamed into place. install.ps1 1.4.2 does the same in a new `Install-ShclFile`. Both uninstalls remove the staged names too, for an install cut off partway.
+	- Test case: shell-regress `dfz38` (install.bash end to end, with a file where `code/` goes, a read-only `completions/`, then a clean run), `dfz39` (install.ps1's `Install-ShclFile` under pwsh 7) and `dcr5y` (extended, the uninstall removes the staged names). `dfz38` and `dcr5y` failed on install.bash 1.6.1 and pass now. `dfz39` failed with each move done right after its copy, as the old order did. `dc0bx` now finds install.ps1's publish step at `Install-ShclFile`.
+	- Swept: install.bash fLayDown (binary, `code/`, `man/`, `completions/`), install.ps1's install block (binary and `code\`), fRemoveLaidDown and Remove-ShclFile for the staged names.
+	- Branch: b2a-2026112812091131
+	- Commit: `32620f55`
 
 - install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
 	- ID: 2026112812091178
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120911
@@ -811,6 +832,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: the install dir was built from HOME as given, so `HOME=/x/home/` gave a doubled slash that never matched the text readlink gives back.
+	- Actual fix: install.bash squeezes doubled slashes out of HOME and drops a trailing one before it builds its paths. fLinkOwner squeezes the link's target too, so a link written under `HOME=x/` by an older installer counts as ours. The uninstall's link tests go through fLinkOwner, and fOnPath squeezes both sides.
+	- Test case: shell-regress `dfz37`. HOME as `x`, `x/` and `x//` each updates its own install, an uninstall under `x/` takes the links and files, an uninstall under `x` takes a link with a doubled slash, and fOnPath matches either way. It failed on install.bash 1.6.0 with the reported message and passes now.
+	- Swept: every fLinkOwner caller (the owner check, the 2 man link sites in fLayDown, the uninstall's `ours` test and its 2 removals). fOnPath. fShadowedBy compares with `-ef`, so spelling doesn't matter there. install.ps1 makes no links.
+	- Branch: b2a-2026112812091131
+	- Commit: `ab6f9f81`
+	- Acceptance signoff: Self-closed: the reproduction fails on the old code and passes now.
+	- Closed: 20261129-103615
 
 - C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
 	- ID: 2026112811591850
@@ -1146,7 +1175,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Some install paths differ from the shared install table
 	- ID: 2026110215285717
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: the move as root on vmFreeBSD, since a system install writes real system folders. Put main's install.bash (`git show main:install.bash`) and the round's (`git show <branch>:install.bash`) in a scratch folder, then `~/synced/0-0/common/exec/util/linux/bash/claude_vm-state.bash wrap vmFreeBSD -- bash private/claude_simple/tools/freebsd-install-move.bash NEW OLD > LOG 2>&1`. It passes with `new=0`, "removed the install in /opt/shcl", both links into `/usr/local/shcl`, no `/opt/shcl` left, and then `uninstall=0` with nothing of shcl left.
 	- Priority: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261102-152857
@@ -1161,7 +1191,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261120: FreeBSD moves to `/usr/local/shcl/`. FreeBSD keeps everything outside the base system under `/usr/local`, it has no `/opt` until something makes one, and shcl's own FreeBSD package already installs there. The move requirement above covers an old `/opt/shcl`.
 		- me, 20261120: macOS stays at `~/.local/share/shcl`. The folder has a binary, a man page and completions, which shell tools on macOS keep under `~/.local` too, and a path with a space in it breaks unquoted shell use. Staying also means no move. This differs from the shared table's macOS row for that reason.
 			- me, 20261120: JC was asked whether the shared table should win, and the call came back to me. It stays. rustup, uv, pipx, deno and bun all install under the home folder's dot folders on macOS, and pipx moved out of `~/Library/Application Support` over the space in its name. Apple means that folder for an app's data files, not for programs.
+		- me, 20261129: an old `/opt/shcl` with a file this installer didn't put there keeps that file and its folder, and the receipt says so. The uninstall has the same rule.
+		- me, 20261129: the old install is found by its binary, `/opt/shcl/shcl`, so a folder of that name with nothing of ours in it is left alone.
 	- 20261129: Target moved to v3.0.0-beta.2. Its change stays inside the installers, which pass 2 hasn't reviewed yet, so beta.2 users test the move from `/opt/shcl`, and the installers don't change again before 3.0.0.
+	- Done: install.bash 1.7.0 puts a FreeBSD system install in `/usr/local/shcl`, and Linux keeps `/opt/shcl`. An install in `/opt/shcl` is planned as a move. Links into it count as ours and are pointed at the new one, and once that's in place the old one is removed by name, with its folder when that empties it. `--uninstall --target=system` removes both, and a user uninstall names a system install in either place. The help, the header and the target table in `project/install.md` say so. macOS keeps `~/.local/share/shcl`, per the call above.
+	- Test case: shell-regress `dfz3a` (the lay-down and the uninstall, lifted, over a sandboxed old `/opt/shcl`, with and without someone else's file in it) and `ddgev`, extended (the FreeBSD system plan names `/usr/local/shcl`, and Linux's `/opt/shcl`). Both failed on install.bash 1.6.1 and pass now.
+	- Branch: b2a-2026112812091131
+	- Commit: `7d5168a8`
 
 - User-facing text skips contractions and has a few words from the style list
 	- ID: 2026110215285720

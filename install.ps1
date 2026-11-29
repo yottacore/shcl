@@ -91,7 +91,7 @@ param(
 	Set-StrictMode -Version Latest
 	$ErrorActionPreference = 'Stop'
 
-	$installerVersion = '1.4.1'
+	$installerVersion = '1.4.2'
 
 	## Every run opens with a blank line and ends with one, errors included.
 	Write-Host ''
@@ -468,7 +468,7 @@ installed.
 		[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
 		param([string]$Dest)
 		$layout = @(
-			@{ Dir = (Join-Path -Path $Dest -ChildPath 'code'); Names = @('lib.rs', 'shcl.go', 'shcl.py', 'shcl.h', 'shcl.hpp') },
+			@{ Dir = (Join-Path -Path $Dest -ChildPath 'code'); Names = @('lib.rs', 'shcl.go', 'shcl.py', 'shcl.h', 'shcl.hpp', '.lib.rs.new', '.shcl.go.new', '.shcl.py.new', '.shcl.h.new', '.shcl.hpp.new') },
 			@{ Dir = (Join-Path -Path $Dest -ChildPath 'scripts'); Names = @('shcl.ps1', 'shcl.bash') },
 			@{ Dir = $Dest; Names = @('shcl.exe', '.shcl.exe.new', 'code', 'scripts') }
 		)
@@ -489,6 +489,42 @@ installed.
 			}
 		}
 		[PSCustomObject]@{ Stuck = $stuck.ToArray(); Foreign = $foreign }
+	}
+
+	## Puts each file in under a hidden name beside its own, then moves them
+	## all into place, so a failure partway, such as a file where code\ goes
+	## or a full disk, leaves the old install whole. The binary moves first,
+	## since a running shcl.exe is what most often refuses, and nothing has
+	## been replaced yet when it does. It throws one line saying which it was.
+	function Install-ShclFile {
+		[CmdletBinding()]
+		[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+		param([string]$Dest, [object[]]$File)
+		$plan = [System.Collections.Generic.List[object]]::new()
+		foreach ($f in $File) {
+			$dir = if ($f.Dir) { Join-Path -Path $Dest -ChildPath $f.Dir } else { $Dest }
+			$plan.Add([PSCustomObject]@{ Src = $f.Src; Dir = $dir; Final = (Join-Path -Path $dir -ChildPath $f.Name); Stage = (Join-Path -Path $dir -ChildPath ".$($f.Name).new") })
+		}
+		$moved = 0
+		try {
+			foreach ($p in $plan) {
+				New-Item -ItemType Directory -Force -Path $p.Dir -ErrorAction Stop | Out-Null
+				if (Test-Path -LiteralPath $p.Final -PathType Container) { throw "$($p.Final) is a folder" }
+				Copy-Item -Force -LiteralPath $p.Src -Destination $p.Stage -ErrorAction Stop
+			}
+			foreach ($p in $plan) {
+				Move-Item -Force -LiteralPath $p.Stage -Destination $p.Final -ErrorAction Stop
+				$moved++
+			}
+		} catch {
+			$ex = $_.Exception
+			while ($ex.InnerException) { $ex = $ex.InnerException }
+			foreach ($p in $plan) {
+				if (Test-Path -LiteralPath $p.Stage -PathType Leaf) { Remove-Item -Force -LiteralPath $p.Stage -ErrorAction SilentlyContinue }
+			}
+			if ($moved -eq 0) { throw "nothing there was replaced: $($ex.Message)" }
+			throw "it's partly the new release - fix the cause and re-run: $($ex.Message)"
+		}
 	}
 
 	## The shell wrappers are retired to project/legacy/. An update removes the
@@ -834,18 +870,23 @@ installed.
 			Exit-Install "the downloaded shcl.exe doesn't run here: $($smokeOut -join ' ')"
 		}
 
-		## Install. The binary goes in through a temp name and a Move-Item in the
+		## Install. Each file goes in through a temp name and a Move-Item in the
 		## same dir, so a running copy only ever sees the complete old or new
-		## file. A failure here prints one message instead of the raw exception.
-		try {
-			New-Item -ItemType Directory -Force -Path $dest | Out-Null
-			Copy-Item -LiteralPath $tmpExe -Destination (Join-Path -Path $dest -ChildPath '.shcl.exe.new')
-			Move-Item -Force -LiteralPath (Join-Path -Path $dest -ChildPath '.shcl.exe.new') -Destination (Join-Path -Path $dest -ChildPath 'shcl.exe')
-			if ($haveDropins) {
-				New-Item -ItemType Directory -Force -Path (Join-Path -Path $dest -ChildPath 'code') | Out-Null
-				$payloadRoot = $srcroot.FullName
-				Copy-Item -LiteralPath "$payloadRoot\source\rust\src\lib.rs", "$payloadRoot\source\go\shcl.go", "$payloadRoot\source\python\shcl.py", "$payloadRoot\source\c\shcl.h", "$payloadRoot\source\c\shcl.hpp" -Destination (Join-Path -Path $dest -ChildPath 'code')
+		## file, and the new binary never sits beside the old drop-ins. A
+		## failure here prints one message instead of the raw exception.
+		$files = @(@{ Src = $tmpExe; Dir = ''; Name = 'shcl.exe' })
+		if ($haveDropins) {
+			$payloadRoot = $srcroot.FullName
+			foreach ($rel in 'rust\src\lib.rs', 'go\shcl.go', 'python\shcl.py', 'c\shcl.h', 'c\shcl.hpp') {
+				$files += @{ Src = "$payloadRoot\source\$rel"; Dir = 'code'; Name = (Split-Path -Leaf $rel) }
 			}
+		}
+		try {
+			Install-ShclFile -Dest $dest -File $files
+		} catch {
+			Exit-Install "couldn't install into $dest, so $($_.Exception.Message)"
+		}
+		try {
 			## When the install was another version, the files this release
 			## doesn't include are removed by name. A newer release's drop-ins
 			## left beside an older binary describe the wrong format. On the same
