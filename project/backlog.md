@@ -35,6 +35,124 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- upgrade --write on a file past MAX_PATH fails at exit 8 on windows, in the Rust and C CLIs
+	- ID: 2026112914530435
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-145304
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the x86_64-pc-windows-gnu Rust CLI and the mingw `-static` C CLI
+	- Steps to reproduce: as for the long path in `private/claude_simple/tools/winbox-c-review/run-upgrade-long.ps1`: `shcl upgrade --write` on a dated 2.0 file 3 folders of 120 characters deep.
+	- Incorrect behavior: both exit 8 and leave the file as it was. Rust says the backup path `...\\u_backup_20261004-001500_format-v2.shcl: The system cannot find the path specified. (os error 3)`, and C says `...\\u.shcl: no such file`. `fmt --write` and `set --write` on the same path work in both, and so does `upgrade --write` on the `\\?\` spelling.
+	- Expected behavior: the upgrade and its backup are written, as at a short path.
+	- Reproduced: Yes, 20261129, on b29w.
+	- Possible cause: Rust's backup write and C's `shcl_upgrade_file` read don't go through the long-path form the save uses.
+	- Estimated effort: Low
+	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
+
+- C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
+	- ID: 2026112914530390
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-145303
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230, 2026112811091721, 2026112914394950
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the mingw `-static` C builds
+	- Steps to reproduce: on b29w, in a folder 3 levels of 120 characters deep, make `t.shcl` holding `a: 1` and a symbolic link `l.shcl` to it, then `shcl set --write --set c=1 l.shcl`. `private/claude_simple/tools/winbox-c-review/run-links.ps1` runs it and its twins through both CLIs. For the checks: `run-upgrade-long.ps1` runs `shcl upgrade` on a dated 2.0 file (`k: v`, `k:`, a tab-indented `* v`, mtime 2026-09-01) at a short path, that long path and a `\\?\` path, `run-long.ps1` names a folder there, and `c-save-names.c` makes a create-only save over a file there.
+	- Incorrect behavior: the C save exits 0, says `created`, and leaves a regular file holding the edit where the link was, with `t.shcl` as it was. A relative or an absolute link target does the same, and so does `fmt --write`. The Rust CLI keeps the link and edits `t.shcl`, as the C CLI does at a short path. At the same depth, `upgrade` in the C CLI prints `k: [v]`, the undated reading, where Rust prints `k: v`, the 2.0 reading. A folder there is `Permission denied` rather than `Is a directory`. A create-only `shcl_save_file_with` over a file there returns `SHCL_SAVE_CHANGED` where a short name gives `SHCL_SAVE_EXISTS`, and writes nothing.
+	- Expected behavior: a path past MAX_PATH reads and saves as a short one does: the link is followed and kept, upgrade uses the file's mtime, a folder is `Is a directory`, and create-only says Exists.
+	- Reproduced: Yes, 20261129, on b29w, through both CLIs. Linux has no MAX_PATH, so it can't show there.
+	- Possible cause: `shcl_resolve_path` opens the name as given with `CreateFileW`, which fails past MAX_PATH without the `\\?\` form, so it takes the path for a file not there yet and returns the link's own path. `s_something_at`, `s_link_at` and `s_file_mtime` in `shcl.h`, and `is_a_directory` and `file_mtime` in `main.c`, hand the same unprefixed name to `GetFileAttributesW` or `_wstat64`.
+	- Estimated effort: Avg
+	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
+	- Decisions:
+		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
+
+- The C fs property test leaves its 2 work folders behind on windows after a pass
+	- ID: 2026112914411068
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144110
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, run the mingw `-static` build of `source/c/tests/fs_property.c` with `SHCL_FS_DIR` set to an empty folder and `SHCL_FS_SECS=20`. `private/claude_simple/tools/winbox-c-review/race.ps1` does it and lists what's left.
+	- Incorrect behavior: both tests pass and `shcl-fs-c-<pid>-rows` and `shcl-fs-c-<pid>-drawn` stay in the folder. On Linux the same run leaves nothing.
+	- Expected behavior: a passing run removes both, as `fs_remove_tree` is called for.
+	- Reproduced: Yes, 20261129, on b29w, twice.
+	- Possible cause: not found. Something under the tree, such as a read-only file, a link or a long name, stops the windows arm of `fs_remove_tree`.
+	- Estimated effort: Low
+
+- A save to an NTFS stream name such as a.shcl:s fails and leaves an empty .a.shcl beside it
+	- ID: 2026112914411028
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144110
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, with `a.shcl` holding `a: 1`, `shcl set --write --set a=1 a.shcl:s`. `private/claude_simple/tools/winbox-c-review/run.ps1` cases `ads-new` and `ads-fmt`.
+	- Incorrect behavior: the Rust and C CLIs both exit 8 with the platform's invalid-parameter error, and leave a 0-byte `.a.shcl` in the folder. `a.shcl` and its stream are left as they were.
+	- Expected behavior: the save fails with nothing left behind.
+	- Reproduced: Yes, 20261129, on b29w, the Rust and C CLIs. Go and Python not run.
+	- Possible cause: the temp name is the target's name with a dot in front, so it names stream `s...` of a new file `.a.shcl`. The cleanup removes the stream, and the file it made stays.
+	- Estimated effort: Low
+	- Sweep: the temp name in the save of all 4 bindings, and `shcl_write_backup` and its twins.
+
+- C CLI on windows: an argument with a lone surrogate becomes U+FFFD, and --write creates a file of another name
+	- ID: 2026112914410986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144109
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, from pwsh, `shcl set --write --set a=1 ([string][char]0xD800 + '.shcl')`. `private/claude_simple/tools/winbox-c-review/run.ps1` case `lone-surrogate`.
+	- Incorrect behavior: the C CLI exits 0 and creates a file named U+FFFD `.shcl`. The Rust CLI exits 1 with `invalid argument encoding (expected UTF-8)` and writes nothing.
+	- Expected behavior: exit 1 with the Rust CLI's message, as the C CLI gives for a non-UTF-8 argument elsewhere.
+	- Reproduced: Yes, 20261129, on b29w with the mingw `-static` C CLI.
+	- Possible cause: `utf8_argv` calls `WideCharToMultiByte` without `WC_ERR_INVALID_CHARS`, which puts U+FFFD in for a lone surrogate rather than failing.
+	- Estimated effort: Low
+	- Sweep: the Go CLI's windows argv, which wasn't run. Python's wasn't either.
+
+- C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
+	- ID: 2026112914394950
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-143949
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230, 2026112914530390
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the C CLI built with mingw `-static`
+	- Steps to reproduce: on b29w, write `a: 1` to a file whose name has U+00E9 in it, start `shcl set --write` on it with stdin held open, write `a: 1` and `z: 2` to the file from another process, then send `int\tb\t2` and close stdin. `private/claude_simple/tools/winbox-c-review/race.ps1` does it for an ASCII name, U+00E9, U+65E5, a path past 260 characters and a `\\?\` path, through the C and Rust CLIs. `run.ps1` beside it shows the `created` line on a plain `fmt --write` of an existing file.
+	- Incorrect behavior: for every name but the ASCII one, the C CLI exits 0, prints `<file>: created` for a file that was there, and writes its edit over the other program's, so `z` is gone. With the ASCII name it refuses at exit 8, as the Rust CLI does for all 5.
+	- Expected behavior: `<file>: changed since it was read; nothing written` and exit 8, with the other program's edit kept, whatever the name.
+	- Reproduced: Yes, 20261129, on b29w, through `race.ps1`: the Rust CLI kept the other edit 5 times of 5, the C CLI once.
+	- Possible cause: `gone_since_read` in `main.c` asks the narrow `stat`, which on windows reads the name in the active code page and stops at MAX_PATH. It gets ENOENT for a UTF-8 name past ASCII, a long path and a `\\?\` path, so `write_back` sets `read` to NULL. That skips `unchanged_since_read` and the nothing-to-write check, and prints `created`. Every other file check in `main.c` widens the name first.
+	- Estimated effort: Low
+	- Sweep: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` that runs on windows. Checked 20261129: `gone_since_read` is the only one outside a POSIX branch. Rust, Go and Python stat through the wide API.
+	- Decisions:
+		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
+	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
+
 - find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
 	- ID: 2026112914105323
 	- Type: Bug
@@ -175,7 +293,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: C core and C CLI
 	- ID: 2026112820090230
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200902
@@ -193,6 +311,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: b2b at 7cf0b4ef, the C CLI built with ASan and UBSan, once with `SHCL_ARENA_MALLOC`, against the release Rust CLI, and the mingw `-static` C builds against the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Probed and found clean, Rust against C with ASan, at seeds pass 1 didn't use: 23,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 23,000 through `set` (`cli-write-difffuzz.py`), and 8,000 through `set` with every op the CLIs take, the defaults and the float, bool and datetime arrays included (`cli-write-difffuzz-allops.py`, new).
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the C CLI, 19,000 mutated corpus documents with 16,939 writes at exit 0 read back. `cli-mutdiff.py` (new), Rust against C with ASan: 1,000 mutated corpus documents through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory edit, `set --write` plain, with `--lossy` and with `--set-literal`, and `fmt --write`, with no disagreement. An earlier run of it was stopped after 48 minutes with none found.
+		- Probed and found clean: an allocation-failure sweep over the library (`c-oom-sweep.c`, new), with `SHCL_OOM` longjmping out, on all 225 corpus inputs with their schemas, 306,563 failure points under ASan and UBSan with `SHCL_ARENA_MALLOC`. Each runs a parse with lines kept, 10 setters, merge, both texts, compact, validate, load and validate, generate twice, migrate and upgrade. Nothing crashed, no parse or validate reached `SHCL_OOM`, a failed compact left the text as it was, and every document freed after the hook. 8 schema cases ran again under gcc -O2. gcc 14, gcc 15 and mingw gcc 14 give no `-Wclobbered` at -O1 to -O3 or -Os.
+		- Fuzzed, 4 minutes each from the corpus inputs: `c-api-fuzz.c` 6,499 inputs and `c-fixpoint-fuzz.c` about 51,000, with nothing found.
+		- On b29w: the C runner's 225 cases with `dfz1g`, and the C fs property test (`df4ep`, `df4eq`), passed. 51 path cases through both CLIs (`winbox-c-review/run.ps1`): trailing dots and spaces, device names and `\\.\NUL`, long, `\\?\`, admin-share UNC, drive-relative, forward-slash and 8.3 paths, trailing separators and folders, NTFS streams, read-only and hidden files, non-ASCII, astral and lone-surrogate names, case, a junction, a symlink, a locked file, Schema lines and `--layer` naming devices and folders, migrate backups and CRLF. Then 12 reads, layers, Schema lines, `init` and migrates past MAX_PATH or with non-ASCII names (`run-long.ps1`), 7 saves through links (`run-links.ps1`), the changed-check race (`race.ps1`), library saves on 5 kinds of name (`c-save-names.c`) and upgrade by mtime (`run-upgrade-long.ps1`).
+		- Read and found clean in `main.c`: `open_rb`, `path_absent`, `write_target_ok`, `holds_bytes`, `unchanged_since_read`, `dir_takes_a_temp`, `read_input`, `read_stream`, `edit_distance` and `suggest`. In `shcl.h`: every narrow file call sits in a POSIX branch, and the fixed-size stack buffers hold what's written to them.
+		- Found: 2026112914394950 and 2026112914530390 (High), 2026112914530435 (Avg), and 2026112914410986, 2026112914411028 and 2026112914411068 (Low). Both Highs are windows only and C only, and were found on b29w. Pass 1 ran its path cases under wine and didn't see them, and the same changed-check race on Linux passes in both CLIs.
+		- Not read line by line, and covered only by the probes above, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator past its key parse, generate, and migrate and upgrade's rewrites. Go and Python weren't run on the windows cases.
+	- Progress log: 20261129: 6 Bugs filed, 2 of them High. The C CLI and the Rust CLI agreed on every Linux probe. Both Highs came from windows path cases on b29w, where the C code calls windows with a name it didn't build the way the save does.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-152813
+	- Closed reason: Done
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the C CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the widen paths on b29w.
 
 - Whole-tree review pass 2: Python binding and CLI
