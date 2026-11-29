@@ -35,6 +35,67 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A line-keeping save moves a child block below its parent's raw block after 2 edits in one run, and doesn't say the lines weren't kept
+	- ID: 2026112820464736
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-204647
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'w:\n\tr:\n\t\tv: 1\n\t~~~\n\tbod\n\t~~~\n' > f.shcl`, then `printf 'bool\tw.r\ttrue\nstring\tw.r.v\t882\n' | shcl set --write f.shcl`.
+	- Incorrect behavior: the file comes out as `w:`, the raw block, then `r: true` and `v: 882` under it, the way `fmt` orders it. So 2 lines the edits didn't touch move, at exit 0 and with no note that the lines weren't kept. Either edit alone changes only its own line, and so do the same 2 edits run as 2 separate `set --write` calls. The Rust, C, Go and Python CLIs write the same bytes. Every path reads the same before the save and after.
+	- Expected behavior: only the 2 edited lines change, as with the 2 separate calls, or the save says it wrote the canonical form.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1`, seed 32069829, then cut down by hand.
+	- Possible cause: not looked into. The first edit gives the empty `r` a value. The second, under it, may then rebuild `w`'s block in canonical order, raw value first, while the line-keeping save still counts its text as kept.
+	- Note: seed 32021880 of the same run looks like the same thing on a bigger block: a set of `server.tls.cert`, in a `server` block that holds a raw block, wrote the whole block in canonical order, with `host\t:` and a colon-less `p` (`E015`) rewritten too. Not cut down.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only the order of lines changes, and every path reads as before. It needs an empty field with children and a raw block under the same parent, and 2 edits in one run.
+	- Test case: none yet. A corpus write case with this input and both ops, with an `expected-keep.shcl`, would pin it in all 4.
+
+- A line-keeping save drops the blank last line of a file that has a folded duplicate leaf
+	- ID: 2026112820400867
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-204008
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'd1: x\nwrap: y\nd1: x\n\n' > f.shcl`, then `shcl set --write --set wrap=861 f.shcl`, and compare the file's last lines with the same steps on `printf 'a: x\nwrap: y\n\n'`.
+	- Incorrect behavior: the load folds the second `d1: x` into the first (`H002`). The save keeps the lines and changes `wrap`, but the blank last line is gone, and the stamp takes its place. Without the fold the blank stays and the stamp goes under it. A last line of tabs alone goes the same way. The Rust, C, Go and Python CLIs write the same bytes. No value is lost.
+	- Expected behavior: a line the edit didn't touch comes back as it was, so the blank stays above the stamp, as it does without the fold.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1`, seed 11851 and 7196, then cut down by hand.
+	- Possible cause: not looked into. The fold's kept line is the last field line, and the kept-lines writer may take the blank under it as part of what the fold owns.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a blank line goes, and only after a fold. No value or field line is lost.
+	- Test case: none yet. A corpus write case with this input and op, with an `expected-keep.shcl`, would pin it in all 4.
+
+- A new field after a leaf whose trailing lines hold a deeper comment set off by a blank moves that comment on the next fmt, so set's output isn't canonical
+	- ID: 2026112820225101
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-202251
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183, 2026112811200997
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'h:\n\ti: 1\n\t# j\n\n\t\t\t# l\n' > g.shcl`, then `shcl set --write --set h.k=5 g.shcl` and `shcl fmt --check g.shcl`.
+	- Incorrect behavior: `set --write` exits 0 and writes the canonical form with `# l` at 2 tabs under `i: 1` and `k: 5` after it. `fmt --check` then exits 6, and `fmt` writes `# l` at 1 tab. The Rust, C, Go and Python CLIs do the same. No value or line is lost.
+	- Expected behavior: the canonical text after an edit formats to itself, so `fmt --check` passes on a file `set --write` just wrote.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `FIXPOINT=1`, seed 3056521, then cut down by hand.
+	- Possible cause: the run set off by a blank is the trailing lines of `i`, and the emitter writes it one level under `i`. Once a sibling follows, a load reads a comment under a leaf with a value one level up, as the next sibling's. The same depth shift as 2026112811200997, reached by a setter rather than a fold. 2 more fixpoint finds in the same run (seeds 3173523 and 3177803) are folds, as in 2026112811200997.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only a comment's indent changes, after an edit that adds a sibling under a leaf with a deeper comment set off by a blank. No value or line is lost.
+	- Test case: none yet. A corpus write case with this input and op would pin it in all 4, since the runners check that a case's canonical output formats to itself.
+
 - Removing the last field under an E028 array line comments out a kept line that opens a raw block but not the block's body, so the body loads as fields and the fields after it stop loading, at exit 0
 	- ID: 2026112818455533
 	- Type: Bug
@@ -1227,7 +1288,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: Rust write half and CLI
 	- ID: 2026112820090183
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200901
@@ -1244,6 +1305,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28b at d49963a1, a release build of the Rust library under `private/claude_simple/tools/rust-reload-fuzz/`, the release Rust CLI, and the C, Go and Python CLIs for each find.
+		- Read: `merge` with `merge_top`, `adopt_trivia` and the leaf replace in `overlay`, `set_stacked`, `set_default` and `replace_default`, `needs_quotes`, `emit_element`, `emit_scalar`, `quote_with`, `emit_value_text`, `value_reads_back`, `save_file_with`, `lost_count`, `kept_shortfall` and `taken`, the CLI's `write_back`, `unchanged_since_read` and its `--write` refusal of `--layer`, and pass 1's E028 fix (`unstack_joined`, `kept_head_value` and both settles that call them). Nothing looked wrong.
+		- Probed and found clean: the reload check pass 1's Go tool runs, on mutated corpus documents with error lines kept: about 2.95 million documents and 13.4 million edits, at all 3 levels, after a merge of a mutated layer too, and up to 40 edits in one run. After each edit the canonical and line-keeping texts reloaded with every path reading as the edited document did, and every instance path too in the later 1.4 million documents, ints, arrays and raw bodies included. Comments were left out, since a kept line written as a comment reads as one by design.
+		- Probed and found clean, in the same runs: an Ok `set_string`, `set_raw` or one-element string array read back, no path outside the edited field changed, and no comment line left the canonical text on an edit that sets a value.
+		- Probed and found clean: 1.4 million random string edits, about 680,000 of them taken, from a 50-character alphabet of quotes, brackets, escapes, controls, line and paragraph separators, BOM and wide characters through `set_string`, `set_string_array`, `set_raw` and `set_comment`, on clean and mutated documents at every level, read back from the document, the canonical text and the line-keeping text.
+		- Probed and found clean: 240,000 merges of a mutated document with a mutated layer. Each leaf the layer has once reads the layer's value, and each path only the base has reads the base's, where the parents match by value.
+		- Probed and found clean: 1 million mutated documents through a canonical save, with every comment line and every line an error cites still in the text, as written or commented out. A leading BOM is the only line that goes, as designed.
+		- Probed and found clean: about 33,000 `set --write` and `fmt --write` runs of the Rust CLI on mutated documents with error lines, with `--set`, `--set-literal`, `--set-default` and `--remove`. `paths --json` of each written file matched `paths --json` of the in-memory edit (`private/claude_simple/tools/cli-save-reload.py`). On a build from before pass 1's fixes the same comparison fails on 2026112818381427's input, and the library check found its bug in 30,000 documents, so both checks can see this class.
+		- Probed and found clean: 18 hand cases of a stacked list beside an `E028` array line of its value, spaced, quoted, in backticks, a thousands number at Loose, across a reopened block, and through `--layer` both ways.
+		- Found: 2026112820225101 (Low, a setter's canonical text isn't a fixpoint after a deeper comment set off by a blank), 2026112820400867 (Low, a line-keeping save drops a blank last line after a fold), 2026112820464736 (Low, a line-keeping save reorders a block after 2 edits in one run). All 3 are in all 4 CLIs. No Critical or High.
+		- Not probed: the windows-only save code, which b29w and the hosted windows job cover, `generate`, which checks its own output (`V097`), and `upgrade_file` past what pass 1 probed. The line-keeping check found 2 more shapes it didn't cut down: a deeper comment under a kept line moving up a level once a setter comments that line out (seed 32045434), and a tab-only line moving when a setter folds 2 instances (seed 33015635). Neither changes a value.
+	- Progress log: 20261128: 3 Low Bugs filed, no Critical or High. The fuzz tool is `private/claude_simple/tools/rust-reload-fuzz/`, with its modes in its header comment.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-204717
+	- Closed reason: Done
 
 - Whole-tree review pass 2: Rust parse and read half
 	- ID: 2026112820090206
