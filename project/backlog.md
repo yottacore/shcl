@@ -35,6 +35,113 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
+	- ID: 2026112914105323
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-141053
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112016323606
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf '"a\\"b": 1\n' > f.shcl; touch -d '2026-10-20 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The file holds `"a\"b": 1`.
+	- Incorrect behavior: upgrade says nothing to upgrade, and every load reports `E014` on the line and reads nothing there. 1.0 to 3.0-a37 all read it clean, as the name `a"b`, and a program pinned to 3.0-a37 could have written it on that date. The value twin, `a: "t\"wo"`, is a tell, so the same date finds 3.0-a37 and the upgrade writes `a: 't"wo'`. In all 4 CLIs.
+	- Expected behavior: the name half counts as the value half does, so the most legal reading picks 3.0-a37 and the step spells the name as `'a"b'`.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. It's the one miss in 34 spellings from the Tells table dated in each era (`private/claude_simple/tools/format-tells-check.py`).
+	- Possible cause: `line_tells` counts `E014` only on a bare name led by a digit, and `quote_tells` runs only on the value half.
+	- Estimated effort: Low
+	- Sweep: `line_tells` and its twins in Go, Python and C.
+
+- A load with migrate and upgrade without from read a 1.x or 2.0 file's raw body differently
+	- ID: 2026112914090753
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-140907
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112008173348
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'b: ~~~\n\t  x\n\t    y\n~~~\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl`. Then `shcl upgrade f.shcl`, and in Python `Document.load_file_opts(f, Strictness.Standard, LoadOptions(migrate=True))` and `read_raw('b')`.
+	- Incorrect behavior: upgrade says nothing to upgrade, since the file loads clean, so a plain load after it reads the body as `\t  x\n\t    y`. The load with `migrate` finds the format to be 2.0 by the mtime and reads `x\n  y`, as v2.0.0 does. So a program that runs `upgrade_file` on every start and then loads reads one value, and one that loads with `migrate` reads another, from the same file. A comma list or a backslash in single quotes in the same kind of file reads as typed both ways.
+	- Expected behavior: the 2 calls give a clean 1.0 to 2.0 file the same reading.
+	- Reproduced: Yes, 20261129, Python binding, against the v2.0.0 CLI. 21 of 1,473 generated documents that neither call refused differed, all in a raw body's shared indent in the 1.0 to 2.0 eras.
+	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
+	- Estimated effort: Low
+
+- upgrade with from calls a file current when the only change would be a value migrate counts lost
+	- ID: 2026112914053184
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-140531
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'ports: [80, 443]\n' > f.shcl; shcl upgrade --from=2.0 f.shcl; shcl migrate --from=2.0 f.shcl`.
+	- Incorrect behavior: upgrade exits 0 with "nothing to upgrade, left as is". migrate exits 7 and counts the line as bound under 2.x and lost now. v2.0.0 reads `ports` as the one element `80, 443`, with `E015`, and the current rules read 2 elements. With a second line that converts, such as `x: "a\tb"`, upgrade does say 1 value isn't in the fresh file. All 4 CLIs do the same.
+	- Expected behavior: the upgrade reports the lost value the same way whether or not another line changes, so a program passing `from` isn't told the file needs nothing.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the v2.0.0 CLI.
+	- Possible cause: `upgrade_dated` returns current for a file that loads clean when the rewrite leaves the text as it was, before it reads `m.lost`.
+	- Estimated effort: Low
+
+- upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
+	- ID: 2026112914022852
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-140228
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: ``printf 'a:\n\t* `x, y`\n\t* z\n' > f.shcl; shcl upgrade --from=2.0 f.shcl``, then `get --array` of `a` in the output.
+	- Incorrect behavior: v2.0.0 refuses the first item with `E010`, a bare comma in a list element, and reads `a` as `z` alone. The upgrade exits 0 and writes the 2 items as `-` items, the first still in backticks, so `a` reads as `x, y` and `z`. No format read `x, y` there, since a backtick was text before 3.0-9ef. 3.0-1f8 to 3.0-a37 refuse the item the same way, and their steps rewrite it too.
+	- Expected behavior: a line the old format refused stays as typed, as the steps keep other refused lines, so `a` still reads as `z` and the line is reported.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, which give the same bytes, against the v2.0.0 and a37aa2ce CLIs.
+	- Possible cause: the 2.x rewrite turns every `*` item into a `-` item, since these rules refuse `*`, without asking whether the old rules refused the item too.
+	- Estimated effort: Low
+
+- upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
+	- ID: 2026112914012958
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-140129
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112008173368
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'k: v\nk:\n\t* v\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade --write f.shcl; shcl get --array f.shcl k`. The v2.0.0 CLI reads `k` as one instance, `v`, with no error.
+	- Incorrect behavior: the upgrade exits 0 and writes `k: v` above `k:` with `- v`, so the file has 2 instances of `k`, and `get --array` exits 5 for multiple instances. The same with an mtime in the 1.0 or 1.1 era, in all 4 CLIs. A load with `migrate` and no `from` reads `k` as Multiple, with a Clean status and a lost count of 0. With `--from=2.0` the upgrade writes `k: [v]`, one instance, as the 2.0 CLI read it.
+	- Expected behavior: a file found to be 1.0 to 2.0 by its mtime gets the `[x]` rewrite `--from` gives it, or the pair counts as reading 2 ways, so nothing is written at exit 0.
+	- Reproduced: Yes, 20261129, in all 4 CLIs and the Python load, against the v2.0.0 CLI. The pin eras, 3.0-1f8 to 3.0-a37, get the rewrite without `from`.
+	- Possible cause: `upgrade_dated` and `convert` pass `told` false for a format `find_format` gave, and a pin's step sets `from_v2` but a 2.x step doesn't. So the fold rewrite is skipped, while the `*` line, which these rules refuse, is rewritten to a `-` item anyway, which makes the second instance.
+	- Estimated effort: Avg
+	- Against: 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair, since `k: x` beside `- x` is 2 instances in a 3.0 file. Here the list is in `*` items, which no 3.0 file has, and the upgrade found the format.
+	- Sweep: every rewrite that `told` or `from_v2` gates in `migrate_text` and its twins, for a 2.x format found by the mtime. Checked 20261129 in a 2.0-era file: a quoted name with a backslash pair and a raw body's shared indent are rewritten as 2.0 read them, and a comma list, a backslash in single quotes and a `#` after an open quote in the name half count as reading 2 ways, exit 7. The fold is the one that differs.
+
+- upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
+	- ID: 2026112913584407
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-135844
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026111908443663
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'a b: ```\nc: 1\nd: 2\n```\ne: 3\n' > w.shcl; touch -d '2026-10-01 12:00 UTC' w.shcl; shcl upgrade --write w.shcl; shcl get w.shcl c`. With `--from`: `printf '\047C:\\\047: ```\nc: 1\nd: 2\n' > v.shcl; shcl upgrade --from=2.0 --write v.shcl; shcl get v.shcl c`. The CLIs built at b10c2009 (3.0-b10) and v2.0.0 each read `c` as `1`.
+	- Incorrect behavior: both upgrades exit 0 and say upgraded, with nothing reported lost, and `get c` then exits 3. In w.shcl the old format refused the `a b:` line and its fence, and opened no block, so `c` and `d` were fields. The current rules let a refused line take its block, so they become its body. In v.shcl 2.0 read the backslash as escaping the quote, so the line was refused. Now it reads as the name `C:\` with a block, which the canonical text closes, so the fresh file loads clean and `--from` writes it. All 4 CLIs give the same bytes. A load with `migrate` and `from` 2.0 of v.shcl is Clean, with `c` NotFound and a lost count of 0.
+	- Expected behavior: a line the old format refused stays as typed only where that keeps the lines after it as they read. Where it would open a raw block the old format didn't, the upgrade and the load refuse, or count the lines, rather than writing them into a body at exit 0.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. Heads that do it: `s(p).h` from 1.0 to 3.0-f8e, `"C:\"` from 1.0 to 3.0-a37, `'C:\'` from 1.0 to 2.0, both with `--from` and without. Without `--from`, in the 3.0-1f8 to 3.0-f8e eras, also any head those formats refused, such as `a b`, `it's`, `a"b`, a name in backticks, `a,b` and `"q`. None from 3.0-9ef on. `migrate --from=2.0` refuses the same files at exit 7.
+	- Possible cause: each step keeps a refused line as typed, but nothing checks whether the current rules open a raw block on that line. Without `from` a line in error is kept and the file written. With `from` the canonical text closes the block, so the check that the fresh file loads clean passes.
+	- Estimated effort: Avg
+	- 20261129: the mirror shape is in the same class. 3.0-a37 let a refused item line, `- k:` with a fence as its value, take a block, and the current rules don't, so in a file dated in its era the upgrade leaves the text as it is and the body lines read as fields. 3.0-a37 reported that block as never closing (`E005`).
+	- Sweep: `upgrade_dated` and `convert` in all 4 bindings, the load with `migrate` (`load_file_any` and its twins), and `migrate` with and without `from`.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -183,7 +290,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: format detection, migrate and upgrade
 	- ID: 2026112908555001
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085550
@@ -201,6 +308,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: b2b at 31ed5e70. A release CLI from each of the 8 tags and 15 pins in the format versions doc, and the 4 current CLIs, built in one run dir by `private/claude_simple/tools/format-oracle-build.bash`. Each format is checked against the CLI of its first commit, as check-formats does.
+		- Read: in Rust, the stamp reading (`format_line_read`, `stamp_format`, `names_newer`, `named_formats`, `known_format`, `from_format`), `find_format`, `pick_format`, `most_legal`, `line_tells`, `value_told`, `quote_tells`, `TELL_RUNS`, `FORMAT_DAYS`, `FORMAT_STEPS`, `first_rewrite`, `convert`, `migrate_from`, `upgrade_dated`, `upgrade_text`, the stamp writers (`restamp_as`, `stamped_eol`), `load_file_any`'s migrate half, and the CLI's `do_upgrade` and `do_migrate`. In C, `shcl_find_format`, `named_formats`, `shcl_known_format`, `from_format` and `pick_format`. Go and Python were checked by the differential runs below, not read line by line.
+		- Probed: `upgrade` in the 4 CLIs, with and without `--from`, on about 2,700 generated documents with error lines, raw bodies, comma lists, backtick values, `*` and `-` items, odd names and stamp lines, and on the corpus inputs at dev, v1.0.0, v2.0.0, 1f880093, b10c2009, a37aa2ce, 9effd271 and v3.0.0-beta1, each dated inside each format's era: about 84,000 runs (`private/claude_simple/tools/format-upgrade-probe.py`). The 4 CLIs gave the same exit code and bytes in every run. No comment line was lost at exit 0. Where a format's own CLI loads a file clean, `find_format` never picked a format that reads it otherwise.
+		- Probed: 7,656 upgrades of a line with a fence value and an odd or refused head, followed by plain fields, in each era (`format-fence-probe.py`). That found the first High below.
+		- Probed and found clean: a 33,000-line file dated in a pin's era upgrades in 0.5 s CPU in Rust, 0.35 in C, 0.85 in Go and 12.5 in Python, and 4 times the lines took 3.2 times the CPU in Rust.
+		- Probed: `find_format` on 18 stamp spellings at both sides of each format's day, with no mtime and one before 2026-07-14, and on 34 spellings from the Tells table dated in each era against the old CLIs (`format-tells-check.py`). One miss, filed. `--from` parsing in the 4 CLIs over 15 names, for `upgrade` and `migrate`: all agree.
+		- Probed and found clean: a second upgrade of each fresh text, with and without `from` and `banner`, 4,700 cases, came back current or the same (`format-upgrade-fixpoint.py`). `upgrade --write` keeps a BOM, CRLF, the file mode and a missing last newline, in all 4.
+		- Probed: a load with `migrate` against an upgrade without `from` on 3,300 generated documents (`format-load-vs-upgrade.py`). They differ only in the raw body case filed below.
+		- Examined and left, as recorded decisions: a 1.x or 2.0 file that loads clean is left as it is by upgrade, so a comma list, a backslash in single quotes or a backtick value in it reads by these rules (spec.md's UpgradeFile bullet). A line the old format refused that reads now, such as a paren selector, a bracket value under a pin, or an apostrophe word after 3.0-9ef, changes the reading only where that line was an error (2026111908443663). A raw block that never closes stays as typed (2026112008173348). A pin stamp in the middle of a file comes out as the block's `##    Format   3.0` row, which is cosmetic.
+		- Not read line by line, and covered only by the probes above: `migrate_text`, `migrate_line`, `value_edits` and the `v2_*` helpers, `swap_banner`, and the Go and Python twins of everything read. Not probed: `upgrade_file`'s changed check and backup under a race, the Windows save path, the C++ interface, and `migrate --check` and `--write` past hand cases.
+		- Found: 2026112913584407 (High), 2026112914012958 (High), 2026112914022852 (Avg), 2026112914053184 (Low), 2026112914090753 (Avg), 2026112914105323 (Avg).
+	- Progress log: 20261129: 2 High, 3 Avg and 1 Low Bugs filed. The Highs are in upgrade's steps, not in format detection: a line the old format refused that opens a raw block now, and the fold of a 2.x value with its `*` list when the mtime found the format.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-142533
+	- Closed reason: Done
 
 - Whole-tree review pass 3: Rust parse and read half
 	- ID: 2026112908555110
