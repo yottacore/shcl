@@ -50,13 +50,15 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112818455533, 2026112818381427
+	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
 	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
 	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
 	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
+	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
+	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
 
 - Whole-tree review pass 2: Rust parse and read half
 	- ID: 2026112820090206
@@ -78,6 +80,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Also read the parser state machine, the schema builder and validator, and the generator, which pass 1 didn't read line by line. `parse_int_text` changed after pass 1, so it's in scope. Format detection, migrate and upgrade moved to their own area, 2026112908555001.
 
 - Whole-tree review pass 2: C core and C CLI
 	- ID: 2026112820090230
@@ -88,6 +91,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200902
 	- Opened by: me
 	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760
 	- Related IDs: 2026112810040804
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -99,6 +103,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the C CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the widen paths on b29w.
 
 - Whole-tree review pass 2: Python binding and CLI
 	- ID: 2026112820090254
@@ -109,6 +114,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200902
 	- Opened by: me
 	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112812433082
 	- Related IDs: 2026112810040931
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -120,6 +126,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Python CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools.
 
 - Whole-tree review pass 2: Go binding and CLI
 	- ID: 2026112820090279
@@ -130,6 +137,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200902
 	- Opened by: me
 	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112818302349, 2026112818310409, 2026112812433082
 	- Related IDs: 2026112810040889
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -141,6 +149,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Go CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the Go save tests on b29w through `winbox-savetests/`.
 
 - Whole-tree review pass 2: C++ interface
 	- ID: 2026112820090304
@@ -151,6 +160,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200903
 	- Opened by: me
 	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112811591850, 2026112811591806, 2026112811591760
 	- Related IDs: 2026112810040844
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -162,6 +172,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also rerun the sanitizer cases in `cxx-veneer-probe.cpp` on the fixed C core.
 
 - Whole-tree review pass 2: installers
 	- ID: 2026112820090327
@@ -172,6 +183,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200903
 	- Opened by: me
 	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112812091131, 2026112812091225, 2026112812091178
 	- Related IDs: 2026112810040975
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -183,13 +195,220 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run install.ps1 end to end on b29w, which pass 1 read only, and install.bash on vmFreeBSD and vmKt6m.
+
+- Whole-tree review pass 2: format detection, migrate and upgrade
+	- ID: 2026112908555001
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085550
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040707, 2026112820090183
+	- Problem description: one area of the second whole-tree review 2026112509394527. Pass 1 didn't read migrate or upgrade line by line, and pass 2's Rust write half didn't probe `upgrade_file`. That code filed 5 Highs from 2026-11-20 to 11-27, more than any other.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings, and `migrate` and `upgrade` in the 4 CLIs.
+		- Build a CLI from each old tag and consumer pin in `project/design_docs/20261110-182127_format-versions.md`, with `git archive` and `cargo build --offline --release`. Compare its read of each test document with what an upgrade to 3.0 reads back.
+		- Probe the 4 steps that pick a file's format: the stamp, the mtime, the tells and the most legal reading, with stamps and mtimes on both sides of each format's date.
+		- Run upgrades on documents with error lines, raw bodies, comma lists and backtick values. At exit 0 no value changes and no line is lost.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: Rust parse and read half
+	- ID: 2026112908555110
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040707, 2026112820090206
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: Rust write half and CLI
+	- ID: 2026112908555120
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040755, 2026112820090183
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: format detection, migrate and upgrade
+	- ID: 2026112908555130
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040707, 2026112908555001
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: C core and C CLI
+	- ID: 2026112908555140
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040804, 2026112820090230
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: Python binding and CLI
+	- ID: 2026112908555150
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040931, 2026112820090254
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: Go binding and CLI
+	- ID: 2026112908555160
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040889, 2026112820090279
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: C++ interface
+	- ID: 2026112908555170
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040844, 2026112820090304
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 3: installers
+	- ID: 2026112908555180
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085551
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Related IDs: 2026112810040975, 2026112820090327
+	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on the frozen tree, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not probed" lines first.
+		- Use at least one method that neither earlier pass used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
 	- ID: 2026112818302349
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183023
 	- Opened by: me, whole-tree review 2026112810040889
 	- Related IDs: 2026112810040889
@@ -203,13 +422,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120911
 	- Opened by: me, whole-tree review 2026112810040975
 	- Related IDs: 2026112810040975
@@ -222,13 +442,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
 	- Decisions:
 		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
 	- ID: 2026112811091721
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-110917
 	- Opened by: me, whole-tree review 2026112810040804
 	- Related IDs: 2026112810040804
@@ -244,6 +465,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -421,7 +643,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183104
 	- Opened by: me, whole-tree review 2026112810040889
 	- Related IDs: 2026112810040889, 2026112812433082
@@ -433,6 +655,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
@@ -458,7 +681,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-124330
 	- Opened by: me, whole-tree review 2026112810040931
 	- Related IDs: 2026112810040931
@@ -470,13 +693,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120912
 	- Opened by: me, whole-tree review 2026112810040975
 	- Related IDs: 2026112810040975
@@ -489,13 +713,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
 	- Decisions:
 		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
 	- ID: 2026112812091178
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120911
 	- Opened by: me, whole-tree review 2026112810040975
 	- Related IDs: 2026112810040975
@@ -508,13 +733,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fLinkOwner and the uninstall's 3 `ours` tests, for the bin link and the man link alike. install.ps1 makes no links, and Join-Path drops a trailing backslash on LOCALAPPDATA.
 	- Decisions:
 		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
 	- ID: 2026112811591850
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115918
 	- Opened by: me, whole-tree review 2026112810040844
 	- Related IDs: 2026112810040844
@@ -527,13 +753,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
 	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - C: quote_segment on an empty name with no buffer passes NULL to memchr
 	- ID: 2026112811591806
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115918
 	- Opened by: me, whole-tree review 2026112810040844
 	- Related IDs: 2026112810040844
@@ -546,13 +773,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
 	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - C: generate() on a schema with faults grows the schema's memory on every call
 	- ID: 2026112811591760
 	- Type: Bug
 	- Status: Queued
 	- Severity: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115917
 	- Opened by: me, whole-tree review 2026112810040844
 	- Related IDs: 2026112810040844
@@ -566,6 +794,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
 	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319
@@ -29355,6 +29584,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Avg: wrong behavior with a diagnostic or an easy workaround. Tooling, CI, docs and test gaps go no higher than Avg, unless they block a release: a required release gate is red, or the release can't be built, signed or installed.
 		- Low: cosmetic, slow, or rare and harmless.
 		- No release goes out with an open Critical or High bug anywhere in the code base.
+
+	- How the severity rule is read, from 2026-11-29 (me):
+		- Severity is judged for a caller who follows the documented API. A failure that only breaking a documented rule reaches, such as a C path that isn't UTF-8, is Avg at most, unless it corrupts memory.
+		- An edit or save that changes a value on reload, or drops a comment or a line kept for an error, is High. A comment or blank in a different place, with every value and line still there, is Low.
+		- A secret that only another account on the same box can read is Avg. One that a remote party can read is High.
+		- A misread in a test property, where the library is right, is Avg. It targets the current release when it turns a release gate red.
+		- A recorded severity call stands unless a new repro shows a worse effect.
+		- A High found under wine only gets a b29w run before it holds a release.
 
 Template:
 
