@@ -386,6 +386,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
+	- 20261128: the Go review 2026112810040889 saw the same class in Go: a save to a path with a NUL byte returns SaveChanged rather than the write's own error.
 
 - Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
 	- ID: 2026112812433082
