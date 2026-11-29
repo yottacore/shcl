@@ -8595,6 +8595,25 @@ fn a_merge_keeps_one_format_line() {
 	}
 }
 
+/// set_stacked on the first of 2 same-valued array siblings, when the second
+/// has fields under it (an `E028` line), leaves the list in brackets, so the
+/// text reloads with the same paths. Same fixture in every runner.
+#[test]
+fn set_stacked_beside_an_e028_line_keeps_its_fields() {
+	let _id = test_id("dfya2");
+	use shcl::SetStatus;
+	let src = "dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n";
+	let mut d = Document::parse_keep_lines(src, Strictness::Standard).unwrap();
+	assert_eq!(d.set_stacked("dup(0)", true), SetStatus::Ok);
+	let want = d.paths();
+	assert!(want.contains(&"dup.x".to_string()) && want.contains(&"dup.q".to_string()));
+	let canon = d.to_canonical();
+	assert_eq!(Document::parse(&canon).paths(), want, "{canon:?}");
+	let (kept, _) = d.to_text_keep_lines().unwrap();
+	assert_eq!(Document::parse(&kept).paths(), want, "{kept:?}");
+	assert!(!canon.contains("dup:\n\t- v"), "{canon:?}");
+}
+
 /// set_stacked writes a list one `- ` item per line, later array setters keep
 /// it, and off, an empty list, a merge and an empty binding of its name put it
 /// in brackets. A path with no list changes nothing. Same fixture in every

@@ -9839,6 +9839,32 @@ func TestAMergeKeepsOneFormatLine(t *testing.T) {
 	}
 }
 
+// Stacking the first of 2 same-valued array siblings, when the second has
+// fields under it (an E028 line), leaves the list in brackets, so the text
+// reloads with the same paths. Same fixture in every runner.
+func TestSetStackedBesideAnE028LineKeepsItsFields(t *testing.T) {
+	defer testID(t, "dfya3")
+	d, _ := ParseKeepLines("dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n", Standard)
+	if d.SetStacked("dup(0)", true) != SetOk {
+		t.Fatal("set_stacked")
+	}
+	want := d.Paths()
+	if !reflect.DeepEqual(want, []string{"dup", "dup.x", "dup.q"}) {
+		t.Fatalf("paths %q", want)
+	}
+	canon := d.ToCanonical()
+	if got := Parse(canon).Paths(); !reflect.DeepEqual(got, want) {
+		t.Errorf("canonical %q reloads as %q, want %q", canon, got, want)
+	}
+	kept, _, _ := d.ToTextKeepLines()
+	if got := Parse(kept).Paths(); !reflect.DeepEqual(got, want) {
+		t.Errorf("kept %q reloads as %q, want %q", kept, got, want)
+	}
+	if strings.Contains(canon, "dup:\n\t- v") {
+		t.Errorf("stacked: %q", canon)
+	}
+}
+
 // A list SetStacked marks is written one "- " item per line, later array
 // setters keep it, and off, an empty list, a merge and an empty binding of its
 // name put it in brackets. A path with no list changes nothing. Same fixture

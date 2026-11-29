@@ -197,7 +197,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - SetStacked on the first of two same-valued array siblings, when the second has fields under it, reports Ok but writes text that reloads without those fields
 	- ID: 2026112818305213
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261128-183052
@@ -212,6 +212,15 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Decisions:
 		- me, 20261128: Avg. The edit needs a file that already has an `E028`, and the reload reports `E001`, so it isn't silent.
+	- Actual cause [Bug]: the same join as 2026112818381427. The setter's per-name settle left the stacked list unbracketed beside a later sibling written from a kept `E028` array line of its value.
+	- Actual fix [Bug]: 2026112818381427's setter settle (squash `964dd0bb`) puts the list in brackets there, so `SetStacked` on `dup(0)` keeps the 2 `dup` apart. No library change in this item.
+	- Swept: Rust, Go, Python and C each have the new test, run through the setter and both the canonical and the kept-lines text. The other setters share the per-name settle, covered by cli-regress `dfy7x`.
+	- Test case: `set_stacked_beside_an_e028_line_keeps_its_fields` in all 4 runners: Rust `dfya2`, Go `dfya3`, Python `dfya4`, C `dfya5`.
+	- Branch: `nov28b-2026112818305213`
+	- Verified: the 4 new tests fail on the library from before `964dd0bb` (the canonical and kept-lines texts reload as one `dup`, stacked) and pass on the current tree.
+	- Acceptance signoff: Self-closed: reproduced in all 4 bindings, its test watched to fail before the fix.
+	- Closed: 20261128-210000
+	- Closed reason: Done
 
 - Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
 	- ID: 2026112818302349

@@ -8029,6 +8029,33 @@ int main(int argc, char **argv) {
 		if (!dv || strcmp(dv, "[\"2026-07-12T14:30\"]")) fail("format_array", "datetime quoted");
 		free(dv);
 	}
+	test_id("dfya5", "set_stacked_beside_an_e028_line_keeps_its_fields");
+	/* shcl_set_stacked on the first of 2 same-valued array siblings, when
+	   the second has fields under it (an E028 line), leaves the list in
+	   brackets, so the text reloads with the same paths. Same fixture in
+	   every runner. */
+	{
+		static const char src[] = "dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n";
+		shcl_doc *d = shcl_parse_keep_lines(src, sizeof src - 1, SHCL_STANDARD);
+		if (shcl_set_stacked(d, "dup(0)", 6, 1) != SHCL_SET_OK) fail("set_stacked e028", "status");
+		shcl_str *wp, *gp;
+		size_t wn = shcl_paths(d, &wp);
+		if (wn != 3 || wp[1].n != 5 || memcmp(wp[1].p, "dup.x", 5) || wp[2].n != 5 || memcmp(wp[2].p, "dup.q", 5)) fail("set_stacked e028", "edited paths");
+		shcl_str canon = shcl_to_canonical(d);
+		for (int pass = 0; pass < 2; pass++) {
+			int kept = 0;
+			shcl_str t = pass ? text_kept(d, &kept) : canon;
+			shcl_doc *b = shcl_parse(t.p, t.n);
+			size_t bn = shcl_paths(b, &gp);
+			int same = bn == wn;
+			for (size_t i = 0; same && i < wn; i++) same = gp[i].n == wp[i].n && !memcmp(gp[i].p, wp[i].p, wp[i].n);
+			if (!same) fail("set_stacked e028", pass ? "kept text reloads as another tree" : "canonical text reloads as another tree");
+			shcl_free(b);
+		}
+		static const char bad[] = "dup:\n\t- v";
+		for (size_t i = 0; i + sizeof bad - 1 <= canon.n; i++) if (!memcmp(canon.p + i, bad, sizeof bad - 1)) fail("set_stacked e028", "stacked");
+		shcl_free(d);
+	}
 	test_id("dftxa", "set_stacked_writes_the_list_stacked");
 	/* shcl_set_stacked writes a list one `- ` item per line, later array
 	   setters keep it, and off, an empty list, a merge and an empty binding

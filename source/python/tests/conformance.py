@@ -7884,6 +7884,25 @@ def main():
 		if fagot != fawant:
 			raise SystemExit(f"typed array setter wrote {fagot!r}, want {fawant!r}")
 
+	test_id("dfya4", "set_stacked_beside_an_e028_line_keeps_its_fields")
+	# set_stacked on the first of 2 same-valued array siblings, when the
+	# second has fields under it (an E028 line), leaves the list in
+	# brackets, so the text reloads with the same paths. Same fixture in
+	# every runner.
+	e28 = shcl.Document.parse_keep_lines("dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n", shcl.Strictness.Standard)
+	if e28.set_stacked("dup(0)", True) != shcl.SetStatus.Ok:
+		raise SystemExit("set_stacked beside an E028 line")
+	e28want = e28.paths()
+	if e28want != ["dup", "dup.x", "dup.q"]:
+		raise SystemExit(f"paths {e28want!r}")
+	e28canon = e28.to_canonical()
+	e28kept = e28.to_text_keep_lines()[0]
+	for e28text in (e28canon, e28kept):
+		if shcl.Document.parse(e28text).paths() != e28want:
+			raise SystemExit(f"{e28text!r} reloads as another tree")
+	if "dup:\n\t- v" in e28canon:
+		raise SystemExit(f"stacked: {e28canon!r}")
+
 	test_id("dftx9", "set_stacked_writes_the_list_stacked")
 	# set_stacked writes a list one `- ` item per line, later array setters
 	# keep it, and off, an empty list, a merge and an empty binding of its
