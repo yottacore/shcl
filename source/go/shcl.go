@@ -9176,6 +9176,8 @@ func (d *Document) refileAll() {
 // settleArraysOnce is settleArrays, true when it wrote any line as a comment.
 func (d *Document) settleArraysOnce() bool {
 	anyNew := false
+	// Lines a raw body adds once written as comments, each one kept.
+	added := 0
 	stack := append([]int(nil), d.arena[root].children...)
 	for len(stack) > 0 {
 		n := stack[len(stack)-1]
@@ -9186,15 +9188,15 @@ func (d *Document) settleArraysOnce() bool {
 		if t == nil {
 			continue
 		}
-		anyNew = settleArrayRun(t.leading, heads) || anyNew
+		anyNew = settleArrayRun(&t.leading, heads, &added) || anyNew
 		// Among a stacked list's items and after them, an array line is kept
 		// for where it sits (E001), and a reload keeps it again.
 		if stacks(&d.arena[n]) {
-			anyNew = settleArrayRun(t.after, false) || anyNew
+			anyNew = settleArrayRun(&t.after, false, &added) || anyNew
 			continue
 		}
-		anyNew = settleArrayRun(t.inside, false) || anyNew
-		anyNew = settleArrayRun(t.after, false) || anyNew
+		anyNew = settleArrayRun(&t.inside, false, &added) || anyNew
+		anyNew = settleArrayRun(&t.after, false, &added) || anyNew
 		for from := 0; from < len(t.among); {
 			at := t.among[from].before
 			to := from
@@ -9205,14 +9207,26 @@ func (d *Document) settleArraysOnce() bool {
 			for _, a := range t.among[from:to] {
 				run = append(run, a.lead)
 			}
-			anyNew = settleArrayRun(run, false) || anyNew
-			for k := range run {
-				t.among[from+k].lead = run[k]
+			anyNew = settleArrayRun(&run, false, &added) || anyNew
+			if len(run) == to-from {
+				for k := range run {
+					t.among[from+k].lead = run[k]
+				}
+			} else {
+				repl := make([]amongLead, 0, len(t.among)-(to-from)+len(run))
+				repl = append(repl, t.among[:from]...)
+				for _, l := range run {
+					repl = append(repl, amongLead{before: at, lead: l})
+				}
+				t.among = append(repl, t.among[to:]...)
 			}
-			from = to
+			from += len(run)
 		}
 	}
-	anyNew = settleArrayRun(d.orphans, false) || anyNew
+	anyNew = settleArrayRun(&d.orphans, false, &added) || anyNew
+	if d.keptOwed > 0 {
+		d.keptOwed += added
+	}
 	return anyNew
 }
 
@@ -9576,12 +9590,16 @@ func commented(text string) string {
 // in place of the line of a field with fields under it, the run's last when
 // heads says so. Anywhere else no field binds under it on a reload, so it
 // would bind itself. What sat under it goes the same way, since a comment
-// holds no level. True when it wrote any.
-func settleArrayRun(run []lead, heads bool) bool {
+// holds no level. A raw body and fence under a line go as comments one level
+// under it, or a reload reads the body as fields; added counts those lines.
+// True when it wrote any.
+func settleArrayRun(runp *[]lead, heads bool, added *int) bool {
+	run := *runp
 	settled := false
-	for k := range run {
+	for k := 0; k < len(run); {
 		l := &run[k]
 		if l.text == "" || strings.IndexByte("# \t", l.text[0]) >= 0 || !arrayKept(l.text) || (heads && k+1 == len(run)) {
+			k++
 			continue
 		}
 		depth := l.depth
@@ -9593,17 +9611,48 @@ func settleArrayRun(run []lead, heads bool) bool {
 			}
 		}
 		for x := k; x < end; x++ {
-			if !strings.HasPrefix(run[x].text, "#") {
-				run[x].text = commented(run[x].text)
-				run[x].kept = true
+			if strings.HasPrefix(run[x].text, "#") {
+				continue
+			}
+			body := commentedBody(run[x])
+			first, _, _ := strings.Cut(run[x].text, "\n")
+			run[x].text = commented(first)
+			run[x].kept = true
+			if len(body) > 0 {
+				run = append(run[:x+1], append(body, run[x+1:]...)...)
+				*added += len(body)
+				end += len(body)
+				x += len(body)
 			}
 		}
 		settled = true
+		k = end
 	}
 	if settled {
 		restep(run)
 	}
+	*runp = run
 	return settled
+}
+
+// commentedBody is the raw body and fence a kept line took, as the comments
+// they fall back to with it, one level under it, where pushKept writes them.
+// A body line keeps its own indent past that level.
+func commentedBody(l lead) []lead {
+	_, block, ok := strings.Cut(l.text, "\n")
+	if !ok {
+		return nil
+	}
+	var out []lead
+	for _, b := range strings.Split(block, "\n") {
+		b = strings.TrimRightFunc(b, isWsp)
+		text := "#"
+		if b != "" {
+			text = "# " + b
+		}
+		out = append(out, lead{text: text, depth: l.depth + 1, kept: true})
+	}
+	return out
 }
 
 // arrayKept reports a field line kept only for the lines under it: a whole

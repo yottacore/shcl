@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Removing the last field under an E028 array line comments out a kept line that opens a raw block but not the block's body, so the body loads as fields and the fields after it stop loading, at exit 0
 	- ID: 2026112818455533
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-184555
@@ -53,6 +53,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Decisions:
 		- me, 20261128: High. An edit at exit 0 turns a block's body into a live field and stops the fields after it from loading, which is wrong data under the severity rule. The file needs an `E028` and an `E014` first.
+		- me, 20261128: the body and fence go as comments with their line rather than the edit being refused. The item allows either, and a comment keeps the text and matches how every other line under the array line goes. A body line keeps its own indent after the comment mark and its space, and an empty one is a bare `#`.
+	- Actual cause [Bug]: the settle that writes an `E028` array line as a comment, once no field is left under it, writes each kept line under it as a comment by its first line only. A kept line's raw body and fence are part of its text, so they went out as written. All 4 bindings had the same code.
+	- Actual effort: Low
+	- Actual fix [Bug]: the settle writes a kept line's body and fence as comments too, one level under it, each one kept, and the save gate's count of kept lines grows by those lines. design.md's Kept lines under edits says so. In all 4 bindings (`settle_array_run` and its twins).
+	- Swept: the other places a kept line becomes a comment already leave one with a raw body alone: the emitter's settle of a kept `E001` or `E008` line and the setter's comment-out both skip text with a line break, and a misplaced line that opens a raw block is lost at load (checked with the CLI). Go, Python and C have the same guards.
+	- Test case: cli-regress `dfy6m` (the canonical text) and `dfy6n` (`set --write` with the lines kept, and a blank and a deeper line in the body).
+	- Branch: `nov28b-2026112818455533`
+	- Verified: `dfy6m` and `dfy6n` fail on the unfixed Rust, Go, Python and C CLIs, which all wrote the same broken bytes, and pass on the fixed ones. cli-regress over the 4 CLIs (715 rows), crosscheck over the corpus (24,216 comparisons), `--backlog-run-quick rust go python c cli` (lint report clean) and analyze-c passed. The Go reload check over 25,000 documents with errors found nothing new; its 7 finds at seed 8923, on an `E028` line that joins an earlier binding, are the same before and after.
+	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its tests watched to fail before the fix.
+	- Closed: 20261128-191914
+	- Closed reason: Done
+	- Commit: `f27aab1b`
 
 - fmt --write moves a late-folded list up beside an E028 array line of the same value, so the fields under that line stop loading, at exit 0
 	- ID: 2026112818381427

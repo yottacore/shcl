@@ -13196,26 +13196,65 @@ static int array_kept(ShclArena *t, ShclStr text) {
 	return !line_fault(t, &tok, text, &f);
 }
 
+/* The raw body and fence the kept line at run[x] took, as the comments they
+   fall back to with it, one level under it, where push_kept writes them, put
+   in right after it. A body line keeps its own indent past that level.
+   block is the text after the line's own. Returns how many it put in. */
+static size_t insert_commented_body(shcl_doc *d, ShclVecLead *run, size_t x, ShclStr block) {
+	ShclVecLead out = {0};
+	for (size_t k = 0; k <= x; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
+	size_t depth = run->data[x].depth + 1, n = 0, from = 0;
+	for (size_t i = 0; i <= block.n; i++) {
+		if (i < block.n && block.p[i] != '\n') continue;
+		ShclStr b = trim_wsp_end(s_slice(block, from, i));
+		ShclStr text = s_lit("#");
+		if (b.n) {
+			ShclSB sb = {0};
+			sb_puts(&d->arena, &sb, "# "); sb_putS(&d->arena, &sb, b);
+			text = sb_S(&sb);
+		}
+		ShclLead l = lead_make(text, 0, depth);
+		l.kept = 1;
+		ShclVecLead_push(&d->arena, &out, l);
+		n++;
+		from = i + 1;
+	}
+	for (size_t k = x + 1; k < run->len; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
+	*run = out;
+	return n;
+}
+
 /* Comment out each kept array line in a run but one written in place of the
    line of a field with fields under it, the run's last when heads says so.
    Anywhere else no field binds under it on a reload, so it would bind
    itself. What sat under it goes the same way, since a comment holds no
-   level. True when it wrote any. */
-static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads) {
+   level. A raw body and fence under a line go as comments one level under
+   it, or a reload reads the body as fields; added counts those lines. True
+   when it wrote any. */
+static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads, size_t *added) {
 	int settled = 0;
-	for (size_t k = 0; k < run->len; k++) {
+	for (size_t k = 0; k < run->len;) {
 		ShclLead *l = &run->data[k];
-		if (!l->text.n || l->text.p[0] == '#' || l->text.p[0] == ' ' || l->text.p[0] == '\t' || !array_kept(&d->scratch, l->text) || (heads && k + 1 == run->len)) continue;
+		if (!l->text.n || l->text.p[0] == '#' || l->text.p[0] == ' ' || l->text.p[0] == '\t' || !array_kept(&d->scratch, l->text) || (heads && k + 1 == run->len)) { k++; continue; }
 		size_t depth = l->depth, end = run->len;
 		for (size_t e = k + 1; e < run->len; e++)
 			if (!s_starts(run->data[e].text, "#") && run->data[e].depth <= depth) { end = e; break; }
 		for (size_t x = k; x < end; x++) {
-			if (!s_starts(run->data[x].text, "#")) {
-				run->data[x].text = commented(&d->arena, run->data[x].text);
-				run->data[x].kept = 1;
+			if (s_starts(run->data[x].text, "#")) continue;
+			ShclStr text = run->data[x].text;
+			const char *nl = (const char *)memchr(text.p, '\n', text.n);
+			size_t cut = nl ? (size_t)(nl - text.p) : text.n;
+			run->data[x].text = commented(&d->arena, s_slice(text, 0, cut));
+			run->data[x].kept = 1;
+			if (nl) {
+				size_t n = insert_commented_body(d, run, x, s_slice(text, cut + 1, text.n));
+				*added += n;
+				end += n;
+				x += n;
 			}
 		}
 		settled = 1;
+		k = end;
 	}
 	if (settled) restep(run);
 	return settled;
@@ -13228,6 +13267,8 @@ static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads) {
 /* settle_arrays(), true when it wrote any line as a comment. */
 static int settle_arrays_once(shcl_doc *d) {
 	int any = 0;
+	/* Lines a raw body adds once written as comments, each one kept. */
+	size_t added = 0;
 	ShclArena *t = &d->scratch;
 	ShclVecSize stack = {0};
 	for (size_t k = 0; k < NODE(d, ROOT).children.len; k++) ShclVecSize_push(t, &stack, NODE(d, ROOT).children.data[k]);
@@ -13237,26 +13278,38 @@ static int settle_arrays_once(shcl_doc *d) {
 		int heads = heads_block(t, &NODE(d, n));
 		ShclTrivia *tr = NODE(d, n).trivia;
 		if (!tr) continue;
-		any |= settle_array_run(d, &tr->leading, heads);
+		any |= settle_array_run(d, &tr->leading, heads, &added);
 		/* Among a stacked list's items and after them, an array line is kept
 		   for where it sits (E001), and a reload keeps it again. */
 		if (stacks(&NODE(d, n))) {
-			any |= settle_array_run(d, &tr->after, 0);
+			any |= settle_array_run(d, &tr->after, 0, &added);
 			continue;
 		}
-		any |= settle_array_run(d, &tr->inside, 0);
-		any |= settle_array_run(d, &tr->after, 0);
+		any |= settle_array_run(d, &tr->inside, 0, &added);
+		any |= settle_array_run(d, &tr->after, 0, &added);
 		for (size_t from = 0; from < tr->among.len;) {
 			size_t at = tr->among.data[from].before, to = from;
 			while (to < tr->among.len && tr->among.data[to].before == at) to++;
 			ShclVecLead run = {0};
 			for (size_t k = from; k < to; k++) ShclVecLead_push(t, &run, tr->among.data[k].lead);
-			any |= settle_array_run(d, &run, 0);
-			for (size_t k = 0; k < run.len; k++) tr->among.data[from + k].lead = run.data[k];
-			from = to;
+			any |= settle_array_run(d, &run, 0, &added);
+			if (run.len == to - from) {
+				for (size_t k = 0; k < run.len; k++) tr->among.data[from + k].lead = run.data[k];
+			} else {
+				ShclVecAmong out = {0};
+				for (size_t k = 0; k < from; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
+				for (size_t k = 0; k < run.len; k++) {
+					ShclAmong a; a.before = at; a.lead = run.data[k];
+					ShclVecAmong_push(&d->arena, &out, a);
+				}
+				for (size_t k = to; k < tr->among.len; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
+				tr->among = out;
+			}
+			from += run.len;
 		}
 	}
-	any |= settle_array_run(d, &d->orphans, 0);
+	any |= settle_array_run(d, &d->orphans, 0, &added);
+	if (d->kept_owed) d->kept_owed += added;
 	return any;
 }
 

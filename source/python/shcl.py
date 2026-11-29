@@ -6983,23 +6983,47 @@ def _commented(text):
 	return "# " + text[len(_leading_ws(text)):]
 
 
-def _settle_array_run(run, heads):
+def _commented_body(lead):
+	"""The raw body and fence a kept line took, as the comments they fall back
+	to with it, one level under it, where _push_kept() writes them. A body
+	line keeps its own indent past that level."""
+	out = []
+	for b in lead.text.split("\n")[1:]:
+		b = _trim_wsp_end(b)
+		out.append(_Lead("# " + b if b else "#", False, lead.depth + 1, 0, True))
+	return out
+
+
+def _settle_array_run(run, heads, added):
 	"""Comment out each kept array line in a run but one written in place of
 	the line of a field with fields under it, the run's last when heads says
 	so. Anywhere else no field binds under it on a reload, so it would bind
 	itself. What sat under it goes the same way, since a comment holds no
-	level. True when it wrote any."""
+	level. A raw body and fence under a line go as comments one level under
+	it, or a reload reads the body as fields; added[0] counts those lines.
+	True when it wrote any."""
 	settled = False
-	for k, lead in enumerate(run):
+	k = 0
+	while k < len(run):
+		lead = run[k]
 		if not lead.text or lead.text[0] in "# \t" or not _array_kept(lead.text) or (heads and k + 1 == len(run)):
+			k += 1
 			continue
 		depth = lead.depth
 		end = next((e for e in range(k + 1, len(run)) if not run[e].text.startswith("#") and run[e].depth <= depth), len(run))
-		for x in range(k, end):
+		x = k
+		while x < end:
 			if not run[x].text.startswith("#"):
-				run[x].text = _commented(run[x].text)
+				body = _commented_body(run[x])
+				run[x].text = _commented(run[x].text.split("\n", 1)[0])
 				run[x].kept = True
+				run[x + 1:x + 1] = body
+				added[0] += len(body)
+				end += len(body)
+				x += len(body)
+			x += 1
 		settled = True
+		k = end
 	if settled:
 		_restep(run)
 	return settled
@@ -8624,6 +8648,8 @@ class Document:
 	def _settle_arrays_once(self):
 		"""_settle_arrays(), True when it wrote any line as a comment."""
 		any_new = False
+		# Lines a raw body adds once written as comments, each one kept.
+		added = [0]
 		arena = self.arena
 		stack = list(arena[_ROOT].children)
 		while stack:
@@ -8633,23 +8659,29 @@ class Document:
 			t = arena[n].trivia
 			if t is None:
 				continue
-			any_new = _settle_array_run(t.leading, heads) or any_new
+			any_new = _settle_array_run(t.leading, heads, added) or any_new
 			# Among a stacked list's items and after them, an array line is
 			# kept for where it sits (E001), and a reload keeps it again.
 			if _stacks(arena[n]):
-				any_new = _settle_array_run(t.after, False) or any_new
+				any_new = _settle_array_run(t.after, False, added) or any_new
 				continue
-			any_new = _settle_array_run(t.inside, False) or any_new
-			any_new = _settle_array_run(t.after, False) or any_new
+			any_new = _settle_array_run(t.inside, False, added) or any_new
+			any_new = _settle_array_run(t.after, False, added) or any_new
 			start = 0
 			while start < len(t.among):
 				at = t.among[start][0]
 				end = start
 				while end < len(t.among) and t.among[end][0] == at:
 					end += 1
-				any_new = _settle_array_run([a[1] for a in t.among[start:end]], False) or any_new
-				start = end
-		return _settle_array_run(self.orphans, False) or any_new
+				run = [a[1] for a in t.among[start:end]]
+				any_new = _settle_array_run(run, False, added) or any_new
+				if len(run) != end - start:
+					t.among[start:end] = [(at, lead) for lead in run]
+				start += len(run)
+		any_new = _settle_array_run(self.orphans, False, added) or any_new
+		if self._kept_owed > 0:
+			self._kept_owed += added[0]
+		return any_new
 
 	def _resettle_kept(self):
 		"""After an edit. A kept line binds or not by the lines between it and

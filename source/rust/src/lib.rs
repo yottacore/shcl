@@ -8994,6 +8994,8 @@ impl Document {
 	/// settle_arrays(), true when it wrote any line as a comment.
 	fn settle_arrays_once(&mut self) -> bool {
 		let mut any = false;
+		// Lines a raw body adds once written as comments, each one kept.
+		let mut added = 0;
 		let mut stack = self.arena[ROOT].children.clone();
 		while let Some(n) = stack.pop() {
 			stack.extend_from_slice(&self.arena[n].children);
@@ -9004,26 +9006,28 @@ impl Document {
 			let Some(t) = self.arena[n].trivia.as_deref_mut() else {
 				continue;
 			};
-			any |= settle_array_run(&mut t.leading, heads);
+			any |= settle_array_run(&mut t.leading, heads, &mut added);
 			if listed {
-				any |= settle_array_run(&mut t.after, false);
+				any |= settle_array_run(&mut t.after, false, &mut added);
 				continue;
 			}
-			any |= settle_array_run(&mut t.inside, false);
-			any |= settle_array_run(&mut t.after, false);
+			any |= settle_array_run(&mut t.inside, false, &mut added);
+			any |= settle_array_run(&mut t.after, false, &mut added);
 			let mut from = 0;
 			while from < t.among.len() {
 				let at = t.among[from].0;
 				let to = from + t.among[from..].iter().take_while(|a| a.0 == at).count();
 				let mut run: Vec<Lead> = t.among[from..to].iter().map(|a| a.1.clone()).collect();
-				any |= settle_array_run(&mut run, false);
-				for (slot, l) in t.among[from..to].iter_mut().zip(run) {
-					slot.1 = l;
-				}
-				from = to;
+				any |= settle_array_run(&mut run, false, &mut added);
+				let len = run.len();
+				t.among.splice(from..to, run.into_iter().map(|l| (at, l)));
+				from += len;
 			}
 		}
-		any |= settle_array_run(&mut self.orphans, false);
+		any |= settle_array_run(&mut self.orphans, false, &mut added);
+		if self.kept_owed > 0 {
+			self.kept_owed += added;
+		}
 		any
 	}
 
@@ -9683,33 +9687,70 @@ fn commented(text: &str) -> String {
 	format!("# {}", &text[leading_ws(text).len()..])
 }
 
+/// The raw body and fence a kept line took, as the comments they fall back
+/// to with it, one level under it, where push_kept() writes them. A body
+/// line keeps its own indent past that level.
+fn commented_body(l: &Lead) -> Vec<Lead> {
+	l.text
+		.split('\n')
+		.skip(1)
+		.map(|b| {
+			let b = trim_wsp_end(b);
+			Lead {
+				text: if b.is_empty() {
+					"#".to_string()
+				} else {
+					format!("# {b}")
+				},
+				blank_before: false,
+				depth: l.depth + 1,
+				line: 0,
+				kept: true,
+			}
+		})
+		.collect()
+}
+
 /// Comments out each kept array line in a run but one written in place of
 /// the line of a field with fields under it, the run's last when `heads`
 /// says so. Anywhere else no field binds under it on a reload, so it would
 /// bind itself. What sat under it goes the same way, since a comment holds
-/// no level. True when it wrote any.
-fn settle_array_run(run: &mut [Lead], heads: bool) -> bool {
+/// no level. A raw body and fence under a line go as comments one level
+/// under it, or a reload reads the body as fields; `added` counts those
+/// lines. True when it wrote any.
+fn settle_array_run(run: &mut Vec<Lead>, heads: bool, added: &mut usize) -> bool {
 	let mut settled = false;
-	for k in 0..run.len() {
+	let mut k = 0;
+	while k < run.len() {
 		let l = &run[k];
 		if l.text.starts_with(['#', ' ', '\t'])
 			|| !array_kept(&l.text)
 			|| (heads && k + 1 == run.len())
 		{
+			k += 1;
 			continue;
 		}
 		let depth = l.depth;
-		let end = run[k + 1..]
+		let mut end = run[k + 1..]
 			.iter()
 			.position(|x| !x.text.starts_with('#') && x.depth <= depth)
 			.map_or(run.len(), |e| k + 1 + e);
-		for l in &mut run[k..end] {
-			if !l.text.starts_with('#') {
-				l.text = commented(&l.text);
-				l.kept = true;
+		let mut j = k;
+		while j < end {
+			if !run[j].text.starts_with('#') {
+				let body = commented_body(&run[j]);
+				run[j].text = commented(run[j].text.split('\n').next().unwrap_or_default());
+				run[j].kept = true;
+				let n = body.len();
+				run.splice(j + 1..j + 1, body);
+				*added += n;
+				end += n;
+				j += n;
 			}
+			j += 1;
 		}
 		settled = true;
+		k = end;
 	}
 	if settled {
 		restep(run);
