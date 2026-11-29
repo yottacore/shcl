@@ -11,6 +11,9 @@
 ##		system locale is guaranteed to have one, and generating one needs no
 ##		privileges) and runs the whole C corpus under it, then the CLI end to
 ##		end on the same document.
+##
+##		Then the Python CLI under a Latin-1 locale, which must still read
+##		every argument as UTF-8 and refuse one that isn't.
 ##	Syntax:
 ##		check-locale.bash [ROOT]
 ##	Exit: 0 = clean or skipped, 1 = a check failed, 2 = usage or missing input.
@@ -122,13 +125,36 @@ for cli in shcl shcl-env; do
 	got="$(LC_ALL=commadec.UTF-8 "${work}/${cli}" get --float "${work}/floats.shcl" ratio 2>&1 || true)"
 	[[ "${got}" == "3.5" ]] || fBad "${cli} read ratio as '${got}' under a comma-decimal locale, not 3.5"
 done
+
+##	Arguments are UTF-8 whatever the locale, as the reference reads them. Python
+##	decodes argv and encodes paths by the locale, so under Latin-1 a UTF-8 "u
+##	umlaut" was saved as 4 bytes at exit 0, and a path holding one missed.
+localedef -c -i POSIX -f ISO-8859-1 "${work}/loc/latin.ISO-8859-1" >"${work}/localedef-latin.log" 2>&1 || true
+charmap="$(LC_ALL=latin.ISO-8859-1 locale charmap 2>/dev/null || true)"
+[[ "${charmap}" == "ISO-8859-1" ]] || { echo "check-locale: the built Latin-1 locale reads as '${charmap}'" >&2; exit 2 ;}
+pyCli="${repoDir}/source/python/cmd/shcl/main.py"
+uml="$(printf '\xc3\xbc')"
+fTest dfyap the Python CLI writes a set value as UTF-8 under a Latin-1 locale
+LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" set --write --set "city=Z${uml}rich" "${work}/latin.shcl" >/dev/null 2>&1 || fBad "python set --write failed under a Latin-1 locale"
+line="$(head -n 1 "${work}/latin.shcl" 2>/dev/null | od -An -tx1 | tr -d ' \n' || true)"
+[[ "${line}" == "636974793a205ac3bc726963680a" ]] || fBad "python wrote 'city: Z(u umlaut)rich' as bytes ${line} under a Latin-1 locale"
+fTest dfyaq the Python CLI opens a path and finds a query with UTF-8 text under a Latin-1 locale
+cp "${work}/latin.shcl" "${work}/Z${uml}.shcl"
+printf '"Z%s": 1\n' "${uml}" > "${work}/key.shcl"
+got="$(LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" get "${work}/Z${uml}.shcl" city 2>&1 || true)"
+[[ "${got}" == "Z${uml}rich" ]] || fBad "python read city from a UTF-8 path as '${got}' under a Latin-1 locale"
+got="$(LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" get "${work}/key.shcl" "\"Z${uml}\"" 2>&1 || true)"
+[[ "${got}" == "1" ]] || fBad "python read a UTF-8 key as '${got}' under a Latin-1 locale"
+fTest dfyar the Python CLI refuses an argument that is not UTF-8 under a Latin-1 locale
+rc=0; got="$(LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" get "${work}/key.shcl" "Z$(printf '\xff')" 2>&1)" || rc=$?
+[[ "${rc}" == 1 && "${got}" == "invalid argument encoding (expected UTF-8)" ]] || fBad "python took a non-UTF-8 argument under a Latin-1 locale (exit ${rc}: ${got})"
 fTestEnd
 
 if ((nBad)); then
 	echo "check-locale: ${nBad} check(s) failed" >&2
 	exit 1
 fi
-echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale"
+echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale, Python CLI arguments UTF-8 under Latin-1"
 
 ##	History:
 ##		2026-08-31  Created. The locale fix from the 20260817 round went in with
@@ -137,3 +163,4 @@ echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale"
 ##		2026-09-16  A failed CLI compare no longer ends the run before its summary.
 ##		            A probe proves the locale is adopted, and an unpinned CLI copy
 ##		            gives the CLI half something that can fail.
+##		2026-11-28  The Python CLI's arguments under a Latin-1 locale.

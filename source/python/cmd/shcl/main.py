@@ -3034,7 +3034,25 @@ def run(argv):
 	return 1
 
 
+def utf8_mode_or_reexec():
+	# Under a locale that isn't UTF-8, Python decodes argv and encodes paths by that locale, so a UTF-8 "ü" arrives as 2 chars, is saved as 4 bytes, and a path or query with it misses. The reference reads every argument as UTF-8 whatever the locale, so rerun once in UTF-8 mode, from argv's own bytes. Windows hands argv over as UTF-16 and names files in it, so it never needs this.
+	if os.name == "nt" or sys.flags.utf8_mode or sys.getfilesystemencoding().lower().replace("-", "").replace("_", "") == "utf8":
+		return
+	if not sys.executable:
+		return
+	# orig_argv (3.10+) keeps the interpreter's own options; 3.9 gets the script and its arguments.
+	argv = list(getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])
+	try:
+		# fsencode undoes the locale decode, surrogate escapes included, so the bytes are what was typed.
+		args = [os.fsencode(a) for a in [sys.executable, "-X", "utf8", *argv[1:]]]
+		os.execv(args[0], args)
+	except (OSError, ValueError, UnicodeError):
+		# No interpreter to rerun: carry on in the locale's reading rather than fail outright.
+		return
+
+
 def main():
+	utf8_mode_or_reexec()
 	# Restore the default SIGPIPE disposition: Python installs SIG_IGN, which turns
 	# a closed stdout into a BrokenPipeError instead of the conventional signal
 	# death (exit 141). With SIG_DFL a broken pipe kills us like head/cat, matching

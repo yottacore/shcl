@@ -299,7 +299,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
 	- ID: 2026112812385527
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261128-123855
@@ -313,6 +313,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI isn't distributed: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+		- me, 20261128: the CLI reruns itself once with `-X utf8` when it starts outside UTF-8 mode, rather than re-reading argv from its bytes. UTF-8 mode also gives paths the UTF-8 reading, in the CLI and in every file call of `shcl.py`, which a re-read argv alone would miss. It costs a second start, only under such a locale. When there's no interpreter to rerun, it carries on in the locale's reading.
+	- Actual cause [Bug]: Python decodes argv, and encodes file names, by the locale's encoding unless UTF-8 mode is on, and only a C or POSIX locale turns it on by itself.
+	- Actual effort: Low
+	- Actual fix [Bug]: `main.py` reruns itself under `-X utf8` from argv's own bytes, keeping the interpreter's options, when the file system encoding isn't UTF-8 and it isn't on windows. A byte that isn't UTF-8 then reaches the existing argument check and exits 1 with the Rust CLI's message.
+	- Swept: the Rust, Go and C CLIs read argv as bytes and don't take the locale's encoding. `main.py` is the only Python CLI.
+	- Test case: check-locale `dfyap` (the saved bytes), `dfyaq` (a UTF-8 path and a quoted UTF-8 key) and `dfyar` (an `ff` byte refused at exit 1), under a Latin-1 locale built from the POSIX source.
+	- Branch: `nov28b-2026112812385527`
+	- Verified: all 3 fail on the unfixed `main.py` (it wrote `c3 83 c2 bc`, read the value back double-encoded, and said "bad PATH" for `ff`) and pass on the fixed one. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
+	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
+	- Closed: 20261128-213000
+	- Closed reason: Done
 
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
