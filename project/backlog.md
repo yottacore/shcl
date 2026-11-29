@@ -508,8 +508,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
 	- ID: 2026112818302349
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: b29w through `private/claude_simple/tools/winbox-savetests/` with `run-2026112818302349.ps1` as run.ps1: `dfz2e` in a `GOOS=windows` Go test build, and in the build before the fix, where it fails.
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183023
@@ -534,6 +533,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Under wine only, a stand-in: it failed on the old library, with the temp at `C:\.new.shcl.tmpPID.0`, and passes with the fix. Not yet run on b29w.
 	- Swept: Rust's `Path::join` adds no separator after `C:` (by reading). C's Windows save resolves the target with `GetFullPathNameW` before it names the temp, so a drive-relative path never reaches its join. Python's `os.path.join` gives `C:name` on Windows (by reading). Go's `backupName` splits with `filepath.Split`, and `fileNameStart` already reads `C:cfg.shcl` this way. No other Go site joins with `filepath.Separator` (grep).
 	- Commit: `6bac354b`
+	- Verified: 20261129, on b29w with a short-name TEMP: `dfz2e` passed in the Go test build of the round's code, and failed on the build before the fix, with the temp at `C:\.new.shcl.tmp13228.0`.
+	- Acceptance signoff: Self-closed: `dfz2e` passed on b29w, and failed there on the old build.
+	- Closed reason: Done
+	- Closed: 20261129-121439
 
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
@@ -569,8 +572,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
 	- ID: 2026112811091721
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: b29w with a short-name TEMP: the mingw C runner (`cconf.exe`, built `-static`) runs `dfz1g`, through `private/claude_simple/tools/winbox-savetests/`. Wine ran its windows branch only as a stand-in.
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-110917
@@ -595,8 +597,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every `shcl_widen` call in `shcl.h` (14) and `main.c` (3). Only the 3 checks and `s_fopen_regular` read a NULL as no memory. The rest return their own failure with the errno `shcl_widen` set. Rust's `&str` and Python's `str` can't hold such a byte. Go's can, and its windows calls turn it into U+FFFD, which is 2026112909414972.
 	- Test case: `dfz1g` (C runner): saves to `bad\xff.shcl` with and without `create` and `force`, and a load from it. On windows each save fails with EINVAL. Elsewhere the name is the bytes, and each save writes it.
 	- Verified: under wine, the mingw build of the C runner exits 70 at `dfz1g` before the fix and passes it after, on the windows branch. A save without `force` gave `shcl: out of memory` before and `result 2 why Other errno 22` after. On Linux the C runner, mem_bounds, the veneer smoke, cli-regress for the C CLI (718 rows) and `--backlog-run-quick c` passed.
+	- Verified: 20261129, on b29w with a short-name TEMP: the mingw `-static` C runner built from b2a passed `dfz1g` and all 225 cases, with no out of memory exit.
 	- Branch: `b2a-2026112811091721`
 	- Commit: `d41d112f`
+	- Acceptance signoff: Self-closed: `dfz1g` passed on b29w.
+	- Closed reason: Done
+	- Closed: 20261129-121451
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -851,8 +857,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: install.ps1's install block on b29w, which only runs on Windows. Copy `private/claude_simple/tools/winbox-installwhole/run.ps1` and the round's `install.ps1` (`git show <branch>:install.ps1`) into a scratch DIR, then `~/synced/0-0/common/exec/util/linux/bash/claude_vm-state.bash wrap b29w --why "shcl: install.ps1 whole-or-nothing" -- bash private/claude_simple/tools/winbox-installwhole/drive.bash DIR > LOG 2>&1`. It passes when every `whole:` line reads True, every `staged:` line reads none, and `last run whole release: True`, under pwsh 7 and 5.1. One of the runs holds shcl.exe open, the way a running copy does.
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-120912
@@ -876,6 +881,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: install.bash fLayDown (binary, `code/`, `man/`, `completions/`), install.ps1's install block (binary and `code\`), fRemoveLaidDown and Remove-ShclFile for the staged names.
 	- Branch: b2a-2026112812091131
 	- Commit: `32620f55`
+	- Verified: 20261129, on b29w with b2a's install.ps1: under pwsh 7 and 5.1, a file where `code\` goes and a held-open shcl.exe each exited 1 with every `whole:` line True and every `staged:` line none, and the last run gave `last run whole release: True`. The target was put back as found.
+	- Acceptance signoff: Self-closed: install.ps1's whole-or-nothing run passed on b29w.
+	- Closed reason: Done
+	- Closed: 20261129-121451
 
 - install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
 	- ID: 2026112812091178
@@ -1240,8 +1249,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Some install paths differ from the shared install table
 	- ID: 2026110215285717
 	- Type: Enhancement
-	- Status: Waiting on automated testing
-	- Needs external testing: the move as root on vmFreeBSD, since a system install writes real system folders. Put main's install.bash (`git show main:install.bash`) and the round's (`git show <branch>:install.bash`) in a scratch folder, then `~/synced/0-0/common/exec/util/linux/bash/claude_vm-state.bash wrap vmFreeBSD -- bash private/claude_simple/tools/freebsd-install-move.bash NEW OLD > LOG 2>&1`. It passes with `new=0`, "removed the install in /opt/shcl", both links into `/usr/local/shcl`, no `/opt/shcl` left, and then `uninstall=0` with nothing of shcl left.
+	- Status: Closed
 	- Priority: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261102-152857
@@ -1263,6 +1271,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: shell-regress `dfz3a` (the lay-down and the uninstall, lifted, over a sandboxed old `/opt/shcl`, with and without someone else's file in it) and `ddgev`, extended (the FreeBSD system plan names `/usr/local/shcl`, and Linux's `/opt/shcl`). Both failed on install.bash 1.6.1 and pass now.
 	- Branch: b2a-2026112812091131
 	- Commit: `7d5168a8`
+	- Verified: 20261129, as root on vmFreeBSD: main's install.bash put the dev release in `/opt/shcl`, then b2a's 1.7.0 gave `new=0` with "removed the install in /opt/shcl", both links into `/usr/local/shcl` and no `/opt/shcl`, then `uninstall=0` with nothing of shcl left.
+	- Acceptance signoff: Self-closed: the move from `/opt/shcl` passed on vmFreeBSD.
+	- Closed reason: Done
+	- Closed: 20261129-121451
 
 - User-facing text skips contractions and has a few words from the style list
 	- ID: 2026110215285720
