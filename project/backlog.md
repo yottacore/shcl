@@ -39,7 +39,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026112911231110
 	- Type: Bug
 	- Status: Queued
-	- Severity: Low
+	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261129-112311
 	- Opened by: me, in review pass 2 (2026112820090206)
@@ -50,12 +50,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes.
 	- Estimated effort: Low
 	- Note: 2 nearby shapes keep the kept line but write the field's own line beside it, which the same 2 docs don't allow either, though nothing changes on reload. Other value faults on a dotted line, such as `a.b: "open` with `\tc: 1` under it, go out as the kept line, then `a:` and `\tb:` with `c: 1` under them. A kept line over a raw block, `printf 'a: "open\n\t~~~\n\tbody\n\t~~~\n'`, goes out as the kept line, then `a:` with the block under it.
+	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
 
 - fmt moves a kept line or comment beside a kept value-fault line with nothing bound after it, as far as the end of the file
 	- ID: 2026112911231088
 	- Type: Bug
 	- Status: Queued
-	- Severity: Low
+	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261129-112310
 	- Opened by: me, in review pass 2 (2026112820090206)
@@ -66,6 +67,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. A value fault from `E019` (`x: [1, #2`) does the same.
 	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
 	- Estimated effort: Avg
+	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
 
 - fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
 	- ID: 2026112911231065
