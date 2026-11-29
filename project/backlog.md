@@ -50,7 +50,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178
+	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -59,6 +59,11 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
 	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
 	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
+	- Decisions:
+		- me, 20261129: the 11 round A items stay in beta.2. Each change stays inside an area pass 2 hasn't reviewed, so the review reads the code that goes out. JC allowed Low and Avg items in beta.2 where the timing matters.
+		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
+		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
+		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
 
 - Whole-tree review pass 2: Rust parse and read half
 	- ID: 2026112820090206
@@ -183,7 +188,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261128-200903
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112812091131, 2026112812091225, 2026112812091178
+	- Prereq IDs: 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
 	- Related IDs: 2026112810040975
 	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
@@ -983,7 +988,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Requirements:
 		- Filter `pull_request` to main.
 		- Record a call on each extra job, with the reason.
-	- Question: keep the windows, linux-arm, winarm and setup jobs? winarm has no test box, and the setup jobs test the installer on a clean Windows.
+	- Answered question: keep the windows, linux-arm, winarm and setup jobs? winarm has no test box, and the setup jobs test the installer on a clean Windows.
 		- Yes, keep. vmDebARM64 has wine. Might be painfully slow. If too slow for a normal cicd run, put on `--slow`.
 	- Estimated effort: Low
 	- Decisions:
@@ -1040,19 +1045,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Type: Enhancement
 	- Status: Queued
 	- Priority: Low
-	- Target version: v3.0.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261102-152857
 	- Opened by: Code review 20261102 item 17
 	- Problem description: a FreeBSD system install goes to `/opt/shcl`, where the table has `/usr/local/shcl/`. A macOS user install goes to `~/.local/share/shcl`, where the table has `~/Library/Application Support/shcl/`. The `~/.local/bin` link matches. The Linux layout call came before the macOS and FreeBSD builds.
 	- Requirements:
 		- A move finds the old install and replaces it, so nobody ends up with 2.
-	- Question: move them to the table's paths, or keep today's?
+	- Answered question: move them to the table's paths, or keep today's?
 		- Use your best judgement that makes sense for each platform.
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261120: FreeBSD moves to `/usr/local/shcl/`. FreeBSD keeps everything outside the base system under `/usr/local`, it has no `/opt` until something makes one, and shcl's own FreeBSD package already installs there. The move requirement above covers an old `/opt/shcl`.
 		- me, 20261120: macOS stays at `~/.local/share/shcl`. The folder has a binary, a man page and completions, which shell tools on macOS keep under `~/.local` too, and a path with a space in it breaks unquoted shell use. Staying also means no move. This differs from the shared table's macOS row for that reason.
 			- me, 20261120: JC was asked whether the shared table should win, and the call came back to me. It stays. rustup, uv, pipx, deno and bun all install under the home folder's dot folders on macOS, and pipx moved out of `~/Library/Application Support` over the space in its name. Apple means that folder for an app's data files, not for programs.
+	- 20261129: Target moved to v3.0.0-beta.2. Its change stays inside the installers, which pass 2 hasn't reviewed yet, so beta.2 users test the move from `/opt/shcl`, and the installers don't change again before 3.0.0.
 
 - User-facing text skips contractions and has a few words from the style list
 	- ID: 2026110215285720
@@ -6628,7 +6634,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261102-152857
 	- Opened by: Code review 20261102 item 15
 	- Problem description: `install.ps1` exits off Windows and points at install.bash. The shared installer rules want it to work wherever PowerShell runs, as silkterm's does. The original item was titled cross-platform, and shell-regress `dc0bt` pins the refusal, but there isn't any recorded call on it.
-	- Question: port it, using install.bash's paths, or record the refusal as decided?
+	- Answered question: port it, using install.bash's paths, or record the refusal as decided?
 		- Port it, but v4.
 	- Estimated effort: Avg
 	- Held for v4 (JC, 2026-11-02).
@@ -29591,7 +29597,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A secret that only another account on the same box can read is Avg. One that a remote party can read is High.
 		- A misread in a test property, where the library is right, is Avg. It targets the current release when it turns a release gate red.
 		- A recorded severity call stands unless a new repro shows a worse effect.
-		- A High found under wine only gets a b29w run before it holds a release.
+		- A High found under wine only gets a b29w run in the same round. It holds the release until that run shows otherwise.
 
 Template:
 
