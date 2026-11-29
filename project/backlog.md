@@ -163,11 +163,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112514344606, 2026112517314397, 2026112516450897, 2026112517280964
+	- Prereq IDs: 2026112818455533, 2026112818381427
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
 	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
+	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
 
 - Whole-tree review: Go binding and CLI
 	- ID: 2026112810040889
