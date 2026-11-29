@@ -35,6 +35,119 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Removing the last field under an E028 array line comments out a kept line that opens a raw block but not the block's body, so the body loads as fields and the fields after it stop loading, at exit 0
+	- ID: 2026112818455533
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-184555
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `printf 'tools: [1, 2]\n\tmy script: ~~~sh\n\t\trun: x\n\t\t~~~\n\tport: 8080\ndeep: 2\n' > f.shcl`, then `shcl paths f.shcl`, `shcl set --write --remove=tools.port f.shcl` and `shcl paths f.shcl` again.
+	- Incorrect behavior: the paths before are `tools`, `tools.port` and `deep`, with `E028` on line 1 and `E014` on line 2. The set exits 0 and writes `# tools: [1, 2]` / `\t# my script: ~~~sh` / `\t\trun: x` / `\t\t~~~` / `deep: 2`. That loads with the one path `run`: the block's body is a field now, its closing fence opens a block that never closes (`E005`), and `deep` is inside it. The written file has no Format line either. The Rust, Go, Python and C CLIs write the same bytes.
+	- Expected behavior: a kept line that opens a raw block is commented out with its body and fence, or the edit is refused, so the text after it reads as before. With `tools:` in place of the array line, or a bare name in place of `my script`, the same remove keeps the block and `deep`.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_LEVEL=loose RELOAD_ERRORS=1`, from corpus text, then cut down by hand.
+	- Possible cause: when its last field goes, the `E028` line and the lines kept under it are commented out line by line, and the raw body under the kept name isn't one of them. The reload check on kept lines doesn't cover the commented-out text.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: High. An edit at exit 0 turns a block's body into a live field and stops the fields after it from loading, which is wrong data under the severity rule. The file needs an `E028` and an `E014` first.
+
+- fmt --write moves a late-folded list up beside an E028 array line of the same value, so the fields under that line stop loading, at exit 0
+	- ID: 2026112818381427
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-183814
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112818305213
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `printf 'a:\na: [1]\n\tb: 0\na:\n\t- 1\n' > f.shcl`, then `shcl get f.shcl a.b`, `shcl fmt --write f.shcl` and `shcl get f.shcl a.b` again.
+	- Incorrect behavior: the first `get` prints 0. `fmt --write` exits 0 and writes `a:` / `\t- 1` / `a: [1]` / `\tb: 0`, and the second `get` exits 3, since `b` now sits under list items (`E001`) and drops from the tree. A second `fmt --write` also exits 0, takes out the `a: [1]` line, and leaves `b: 0` under the `- 1` item. The load reported `E028` on line 2 and `H002` on line 4, and the save gate counted nothing lost. The same in the Rust, Go, Python and C CLIs, with the same bytes.
+	- Expected behavior: a canonical save never changes what a path reads. Either the text keeps the 2 `a` apart, as the loaded document has them, or the save refuses.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, from a mutation of corpus `185-diag-line-order`'s input, then cut down by hand.
+	- Possible cause: the late fold joins the third `a` to the first, and the writer puts the joined list at the first one's line. On the reload the `E028` line then follows a binding with its own value, joins it, as `E028`'s rule says, and its fields land under list items. The writer's reload check doesn't cover a join with an earlier sibling. 2026112818305213 reaches the same join through `SetStacked`.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: High. A save at exit 0 changes what a path reads, which is wrong data under the severity rule, though the file already had an `E028`. The second save then drops a line.
+
+- A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
+	- ID: 2026112818362981
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-183629
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: parse `p: [80, 443]` / `\tx: 1` with the line-keeping parse, call `SetInt("p", 3)`, and read `Comments("p")`. Then parse `ToCanonical()` again and read `Comments("p")` there.
+	- Incorrect behavior: the edited document gives no comments for `p`, and its text is `# p: [80, 443]` / `p: 3` / `\tx: 1`, which reloads with `# p: [80, 443]` as a comment of `p`. A later `ClearComments("p")` then takes a line it didn't before the save. The same for a line `Remove` comments out: after `Remove("*.*")` on a document with `window:` / `\tmargin: 4` / `font:`, the text has `# margin: 4` above `font:`, and only the reload makes it a comment of `font`. The `E019` case, `p: [80, 443`, is a comment of `p` both ways.
+	- Expected behavior: the edited document reads its comments as its text reloads them, so a save and a load don't move a comment from one field to another.
+	- Reproduced: Yes, 20261128. The `SetInt` case is the same in Go and Rust. The `Remove` case is from `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, Go only. Python and C weren't run. That run, which reads comments too, found about 2,000 cases in 105,000 edits, all of them comments that a line an edit commented out moved to.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. No value changes and nothing is lost; only which field owns a comment changes, and a program sees it only through the comment calls.
+
+- Go: ReadDuration and ReadSize given a unit outside their constants read a bare number as 0 with status Good
+	- ID: 2026112818310409
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-183104
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112812433082
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `shcl.Parse("a: 10").ReadDuration("a", shcl.DurationUnit(99))`, and `ReadSize("a", shcl.SizeUnit(99), false)`. -1 does the same.
+	- Incorrect behavior: both give 0 with `Good`. With the zero unit, `DurationNone` or `SizeNone`, the same read is `BadType`, and a value that names its own unit, such as `10s`, still reads right.
+	- Expected behavior: a unit that isn't one of the constants is refused, or read as the zero unit, rather than giving a wrong value as Good. Rust and Python can't be handed such a unit. C wasn't checked.
+	- Reproduced: Yes, 20261128, with a small Go program over the library.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
+
+- SetStacked on the first of two same-valued array siblings, when the second has fields under it, reports Ok but writes text that reloads without those fields
+	- ID: 2026112818305213
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-183052
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112818381427
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: parse `dup: [v]` / `dup: [v]` / `\tx: 1` / `\tq: 1` with the line-keeping parse, call `SetStacked("dup(0)", true)`, then parse `ToCanonical()` again and list the paths.
+	- Incorrect behavior: the setter reports Ok, and the edited document has 2 `dup` and the paths `dup`, `dup.x` and `dup.q`. The text it writes is `dup:` / `\t- v` / `dup: [v]` / `\tx: 1` / `\tq: 1`, which reloads as one `dup` with only the path `dup`, and `E001 field mixed with list elements` on the 2 field lines. The kept-lines text reloads the same way. The save goes through, so the program's `dup.x` and `dup.q` stop loading. The input already has an `E028` on its fourth line.
+	- Expected behavior: the setter refuses an edit whose text doesn't reload as the edited document, as the other setters do, or writes text that keeps the 2 apart.
+	- Reproduced: Yes, 20261128, the same in Go, Rust and Python, through small programs over each library. C wasn't run. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, which checked 210,000 edits and found only this one.
+	- Possible cause: the stacked list now reads as an earlier binding of the same value, so the `E028` line joins it on reload, and its fields land under a parent with list items. The setter's read-back check doesn't see the join with the next sibling. 2026112818381427 is the same join reached by a plain `fmt --write`, and one fix may cover both.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Avg. The edit needs a file that already has an `E028`, and the reload reports `E001`, so it isn't silent.
+
+- Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
+	- ID: 2026112818302349
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-183023
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Target OS: Windows
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: from a folder on drive C:, call `shcl.Parse("a: 1\n").SaveFile("C:new.shcl")` as a user who can't create files in `C:\`. Under wine the same test, with the drive the test runs on, made all 8 temp names as `G:\.new.shcl.tmpPID.N` and failed. The test hooks `createTemp` to record the names, so it can go in `shcl_windows_test.go`.
+	- Incorrect behavior: the save fails with "can't create a temporary file: Access denied", and no file is written. `rawDir` gives the bare volume `C:` for `C:new.shcl`, and `writeFileHow` then adds a separator, which turns the drive's current folder into its root. Where the root can be written, the temp goes there and is moved into place, so the save works.
+	- Expected behavior: the temp goes beside the file, in the drive's current folder, as in Rust, where `Path::parent` of `C:new.shcl` is `C:` and a join adds no separator. `BackupFileName` already treats `C:cfg.shcl` this way.
+	- Reproduced: Yes, 20261128, under wine only, with a cross-built Go test. Not run on b29w; a fix's test runs there through `private/claude_simple/tools/winbox-savetests/`. Python's `os.path.join('C:', name)` gives `C:name` too, by reading.
+	- Possible cause: the bare-volume arm of `rawDir`, read by `writeFileHow`'s `inDir`. The dangling-link walk in `resolveTarget` joins `rawDir(p) + separator + next` the same way, so a link given as `C:lnk` would resolve to the root as well.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -59,7 +172,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review: Go binding and CLI
 	- ID: 2026112810040889
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Priority: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-100408
@@ -73,6 +186,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov28b at 2dabc5b8, the Go CLI built from the tree, against the release Rust CLI from the same sources:
+		- Run and clean, CLI against CLI: `cli-read-difffuzz.py` (9,000 documents, seeds 881100 and 991100), `cli-write-difffuzz.py` (6,000, seeds 882200 and 992200), `cli-schema-difffuzz.py` (2,000, seed 883300), `cli-enum-difffuzz.py` (1,500, seed 885500), `cli-argv-difffuzz.py` (2,000, seed 884400, where only the Rust build line differs), `cli-typed-diff.py`, `cli-edge-diff.py`, `cli-file-cases.bash`, `cli-scale-probe.py` at 20,000 lines (every shape linear), 3,000 random doubles through `set` and `get --float`, 1,120 values with Unicode blanks and digits around them through every `get` type at all 3 levels, a BOM file through `set --write`, and a broken pipe on 4 commands.
+		- Run and clean, the library: `private/claude_simple/tools/go-api-fuzz/run.bash` over 34,000 mutated corpus documents through every reader, setter, text helper, `Merge`, `Validate`, `Generate`, `Migrate`, `Upgrade` and `ParseLimited`, with no panic or hang. Its `RACE=1` mode read 1,500 documents from 8 goroutines each under `-race` with no race, a zero-value `Document` included. Its `MODE=alias` mode found no state shared between a merged document and its layer, and no returned array that aliases the document. Its `MODE=reload` mode checked 210,000 edits on clean documents at all 3 levels, after a merge too, and every one reloaded as the edited document.
+		- Run and clean, the save rules through the library: a parse over an existing file, a file changed or deleted since the load, a second save, a save-as over a file with the bytes the load read, the directory spellings, a FIFO (no wait, `NotRegular`), a create over a file and over a dangling link, `Mode` on a create, a save through a dangling link, the mode and setgid kept, a newer format refused first even with `Force` and `Lossy`, an unreadable file, a migrate load saved over its file, `UpgradeFile` on a 2.x file, CRLF with kept lines, and a hard link. Odd paths (empty, NUL, `/`, `//`, a byte that isn't UTF-8) gave errors and no panic. Every setter refuses text that isn't UTF-8.
+		- Read and clean: `ReadFile`, `readSchemaFile` and `openNoWait`, `ReadNamedSchema`'s URL and network-path checks, `writeFileHow`, `publishFile` and `publishNewFile`, `WriteBackup`, `checkKeptFile`, `UpgradeFile`, `namesADirectory`, `resolveTarget`, `seenBytes.holds`, `readRegular`, `SaveFileWith`, the int and float coercions, the `EqualFold` sites, the sorts and map loops for an order that could change output (schema checks and `init` on the fragment cases ran the same 25 times), and the stdlib calls against the go 1.20 floor. In main.go, `readInput`, `writeTargetOK`, `unchangedSinceRead`, `writeBack`, `doMigrate`'s write and `doUpgrade`.
+		- Read only, Windows: `shcl_windows.go` (`windowsPublishFile` and its backup and retry, the DACL copy in `windowsCreateTemp`, `windowsNotADiskFile`, the carried attributes) and `main_windows.go`. One test ran under wine; nothing ran on b29w.
+		- Not filed: a nil `*Document` handed to `Validate`, `Generate`, `LoadAndValidateWith` or `SuppressDeclaredRepeats`, or as the receiver, panics, as Go's nil pointers do and as `ready` says it leaves them; `Merge(nil)` is a no-op. `Parse` of text that isn't UTF-8 keeps the bytes with no diagnostic, which spec.md leaves to each binding. A path holding a NUL gives `SaveChanged`, which is the class 2026112812455416 already has.
+		- Found: 2026112818381427 (High, `fmt --write` and a late fold beside an `E028` line), 2026112818455533 (High, a remove under an `E028` line frees a raw body), 2026112818302349 (Avg, a drive-relative save on Windows), 2026112818305213 (Avg, `SetStacked` beside an `E028` line), 2026112818362981 (Low, comment ownership after a commented-out line), 2026112818310409 (Low, a unit outside the constants). The 2 Highs, and 2026112818305213, are the same in Rust, Python and C, so they are spec or shared-code bugs rather than Go drift.
+	- Progress log: 20261128: 2 High, 2 Avg and 2 Low Bugs filed. The Highs came from the reload check run on documents that already have errors, which the earlier passes didn't try.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-185052
+	- Closed reason: Done
 
 - Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
 	- ID: 2026112812385527
