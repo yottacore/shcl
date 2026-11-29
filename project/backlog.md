@@ -541,6 +541,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: a negative cap is refused, as `parse_limited`'s caps are since 2026112812433082, or read as 0, as `tokenize_value`'s offset is (20260918b item 31).
 	- Reproduced: Yes, 20261129, in Python. Go by reading.
 	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Refused, as `parse_limited`'s caps are: a panic in Go and `ValueError` in Python, with the same message form. Read as 0 it would be no cap. The offset keeps reading a negative as 0.
 
 - Go: a save on windows to a name that isn't UTF-8 writes a file named with U+FFFD
 	- ID: 2026112909414972
@@ -1296,12 +1298,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: Go panics, as `strings.Repeat` does for a negative count, since `ReadFile` and `BackupFileName` have no error to return. It's the Go library's first panic, so it has a `Check:` entry in questions.md.
 		- me, 20261129: Python checks `mode` at the save rather than in `SaveOptions()`, since a caller can set it after the options are made.
 		- 20261129: `TestParseLimitedCaps` (`dc1yh`): its rows for caps of -1, -3 and the type minimum asserted one `E020` at line 1. They're commented out with the reason, since `ParseLimited` panics there now, which `dfz2d` checks. Its `arenaWant` rows for the same caps still run. That E020 was how the 20260923b item 3 fix described a negative cap, and that fix's point, no arena for the whole document, still holds.
+		- me, 20261129: The Go panic stays. Go's standard library panics the same way on a count it can't use. Reading a negative as 0 would turn a cap into no cap, an error would blame the input, and `uint` breaks callers. No file can reach it, since the caps come from the program and a backup's format is read as digits only. So it's a caller's bug, not a crash bug, and isn't filed as one. Reasons are in questions.md.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
 	- Actual fix: Python raises `ValueError` for a negative and `TypeError` for a non-int, a bool included, in `parse_limited`'s 3 caps, `read_file`'s `max_bytes`, the format of `backup_file_name` and `write_backup`, and the `mode` `save_file_with` reads. Go panics on a negative in `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup`. spec.md's caps bullet and the changelog say so.
 	- Branch: b2a-2026112818302349
 	- Test case: `dfz2d` `TestANegativeCountPanics` (Go) and `dfz2f` `a_negative_count_is_a_value_error` (Python). Both failed on the old code and pass now.
 	- Swept: Rust and C take every one unsigned. Go's `SaveOptions.Mode` is an `os.FileMode`. `tokenize_value`'s offset reads a negative as 0 in Go and Python, per 20260918b item 31. The `Tokens` cap in Python and Go takes a negative and caps every array, filed as 2026112910012664. Internal callers pass 0, or a format read off a stamp, which is never negative. Neither CLI calls these with a number from the user.
-	- Acceptance signoff: Self-closed: the tests fail before the fix and pass after. The Go panic has an open `Check:` entry in questions.md.
+	- Acceptance signoff: Self-closed: the tests fail before the fix and pass after. The Go panic's `Check:` entry in questions.md was answered as built.
 	- Closed: 20261129-100212
 	- Closed reason: Done
 	- Commit: `fec5f358`
