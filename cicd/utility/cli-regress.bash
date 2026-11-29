@@ -359,6 +359,9 @@ printf 'a: 1\r\nb: 2\r\nc: 3' > "${tmpDir}/mignofinal.shcl"
 ## A list with a field under it after an instance an edit empties, which has
 ## fields: no text loads that back (2026100511210900).
 printf 'x: v\n\tf: 1\nx:\n\t- a\n\t- b\n\tg: 2\n' > "${tmpDir}/listempty.shcl"
+## A raw block under a kept line under an E028 array line, with a blank and a
+## deeper line in its body, ahead of the array line's only field.
+printf 'tools: [1, 2]\n\tmy script: ~~~sh\n\t\trun: x\n\n\t\t\tdeeper\n\t\t~~~\n\tport: 8080\ndeep: 2\n' > "${tmpDir}/arrayraw.shcl"
 printf 'a: 1\nb: 2\r' > "${tmpDir}/miglonecr.shcl"
 printf 'a: 1\r\nb: 2\r\nc: 3\r' > "${tmpDir}/miglonecrcrlf.shcl"
 ## A 2.x file whose raw block never closes, so the Format line has nowhere to go.
@@ -446,6 +449,8 @@ manySets="$(for i in {0..69}; do printf -- '--set=k%d=%d ' "${i}" "${i}"; done)"
 ##	and fourth at the path %C% names, %MV% two lost values on one line and a
 ##	bracket array on the next, %LEW% a fresh copy at that path of a stacked
 ##	list with a field under it, after an instance of its name with fields,
+##	%ARW% one at that path of a raw block under a kept line under an E028
+##	array line,
 ##	%U2% a 2.x file under 2.x's info block that does not load clean, %UA% one
 ##	that reads two ways, and %U2W%/%UAW% fresh copies of them at that path,
 ##	%UPW% a fresh copy there of one with a comma 2.x split inside a pair,
@@ -1560,6 +1565,20 @@ rows=(
 	## save writes and nothing is lost.
 	'ddj1f|list-after-empty-refused|set --write %LEW%|empty\tx(v)\n|0|-|E001|x:\n\tf: 1\nx: [a, b]\n\t# g: 2\n## SHCL format 3.0\n'
 	'ddj1g|list-after-empty-lossy|set --write --lossy %LEW%|empty\tx(v)\n|0|-|E001|x:\n\tf: 1\nx: [a, b]\n\t# g: 2\n## SHCL format 3.0\n'
+	## 2026112818455533: removing the last field under an E028 array line wrote
+	## the array line and a kept line under it as comments but not that line's
+	## raw body, so the body loaded as fields and the fence opened a block that
+	## took the rest of the file, at exit 0. The body and fence go as comments
+	## too, one level under their line.
+	'dfy6m|array-line-raw-body-remove|set --remove=tools.port -|tools: [1, 2]\n\tmy script: ~~~sh\n\t\trun: x\n\t\t~~~\n\tport: 8080\ndeep: 2\n|0|# tools: [1, 2]\n\t# my script: ~~~sh\n\t\t# run: x\n\t\t# ~~~\ndeep: 2\n## SHCL format 3.0\n|E028'
+	'dfy6n|array-line-raw-body-remove-write|set --write --remove=tools.port %ARW%|-|0|-|E028|# tools: [1, 2]\n\t# my script: ~~~sh\n\t\t# run: x\n\t\t#\n\t\t# \tdeeper\n\t\t# ~~~\ndeep: 2\n## SHCL format 3.0\n'
+	## 2026-11-28: a stacked list written before a field's E028 array line of
+	## the same value took the line on a reload, so the fields under it landed
+	## among the items and stopped loading, at exit 0. The list goes in
+	## brackets there, after a setter too. Another value keeps it stacked.
+	'dfy7k|array-line-after-folded-list|fmt -|a:\na: [1]\n\tb: 0\na:\n\t- 1\n|0|a: [1]\na: [1]\n\tb: 0\n## SHCL format 3.0\n|E028'
+	'dfy7m|array-line-after-folded-list-other-value|fmt -|a:\na: [2]\n\tb: 0\na:\n\t- 1\n|0|a:\n\t- 1\na: [2]\n\tb: 0\n## SHCL format 3.0\n|E028'
+	'dfy7x|array-line-after-set-stacked-list|set --set-literal=dup(0)=[v] -|dup:\n\t- w\ndup: [v]\n\tq: 1\n|0|dup: [v]\ndup: [v]\n\tq: 1\n## SHCL format 3.0\n|E028'
 	'dc44a|single-file-diags-unnamed|fmt %B%|-|0|-|^line 3: Error: E014'
 	## 2026-10-05: a line with no colon that is one name is E015 whatever its
 	## name, and binds the name it reads as. With a colon, the name rule still
@@ -2099,6 +2118,9 @@ for row in "${rows[@]}"; do
 	elif [[ "${argv}" == *%LEW%* ]]; then
 		freshMigSrc=listempty
 		argv="${argv//%LEW%/${tmpDir}/created.shcl}"
+	elif [[ "${argv}" == *%ARW%* ]]; then
+		freshMigSrc=arrayraw
+		argv="${argv//%ARW%/${tmpDir}/created.shcl}"
 	elif [[ "${argv}" == *%U2W%* ]]; then
 		freshMigSrc=upgv2
 		argv="${argv//%U2W%/${tmpDir}/created.shcl}"

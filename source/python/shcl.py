@@ -1298,9 +1298,13 @@ def _settle_fence_trailing(arena, n):
 			or _stacks(arena[c]) for c in kids):
 		return False
 	empties: dict[str, int] = {}
+	lists: dict[str, list[int]] = {}
 	folded = set()
 	for c in kids:
+		_unstack_joined(arena, lists.get(arena[c].name, ()), c)
 		nd = arena[c]
+		if _stacks(nd):
+			lists.setdefault(nd.name, []).append(c)
 		t = nd.trivia
 		e = empties.get(nd.name)
 		if nd.value.kind == "raw" and t is not None and t.trailing and e is not None:
@@ -1315,6 +1319,31 @@ def _settle_fence_trailing(arena, n):
 		return False
 	arena[n].children = [c for c in kids if c not in folded]
 	return True
+
+
+def _unstack_joined(arena, earlier, c):
+	"""A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`."""
+	if not earlier:
+		return
+	v = _kept_head_value(arena[c])
+	if v is None:
+		return
+	key = _merge_key(arena[c].name, v)
+	for k in earlier:
+		if _stacks(arena[k]) and _merge_key(arena[k].name, arena[k].value) == key:
+			_unstack(arena[k])
+
+
+def _kept_head_value(nd):
+	"""The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field."""
+	if not _heads_block(nd):
+		return None
+	text = nd.leading()[-1].text
+	tok = Tokens()
+	tokenize(text, ":", False, Rules.Current, tok)
+	if tok.array is None:
+		return None
+	return _cell_of_tokens(tok, tok.src)
 
 
 def _fold_list_into_empty(arena, empty, lst):
@@ -6983,23 +7012,47 @@ def _commented(text):
 	return "# " + text[len(_leading_ws(text)):]
 
 
-def _settle_array_run(run, heads):
+def _commented_body(lead):
+	"""The raw body and fence a kept line took, as the comments they fall back
+	to with it, one level under it, where _push_kept() writes them. A body
+	line keeps its own indent past that level."""
+	out = []
+	for b in lead.text.split("\n")[1:]:
+		b = _trim_wsp_end(b)
+		out.append(_Lead("# " + b if b else "#", False, lead.depth + 1, 0, True))
+	return out
+
+
+def _settle_array_run(run, heads, added):
 	"""Comment out each kept array line in a run but one written in place of
 	the line of a field with fields under it, the run's last when heads says
 	so. Anywhere else no field binds under it on a reload, so it would bind
 	itself. What sat under it goes the same way, since a comment holds no
-	level. True when it wrote any."""
+	level. A raw body and fence under a line go as comments one level under
+	it, or a reload reads the body as fields; added[0] counts those lines.
+	True when it wrote any."""
 	settled = False
-	for k, lead in enumerate(run):
+	k = 0
+	while k < len(run):
+		lead = run[k]
 		if not lead.text or lead.text[0] in "# \t" or not _array_kept(lead.text) or (heads and k + 1 == len(run)):
+			k += 1
 			continue
 		depth = lead.depth
 		end = next((e for e in range(k + 1, len(run)) if not run[e].text.startswith("#") and run[e].depth <= depth), len(run))
-		for x in range(k, end):
+		x = k
+		while x < end:
 			if not run[x].text.startswith("#"):
-				run[x].text = _commented(run[x].text)
+				body = _commented_body(run[x])
+				run[x].text = _commented(run[x].text.split("\n", 1)[0])
 				run[x].kept = True
+				run[x + 1:x + 1] = body
+				added[0] += len(body)
+				end += len(body)
+				x += len(body)
+			x += 1
 		settled = True
+		k = end
 	if settled:
 		_restep(run)
 	return settled
@@ -8624,6 +8677,8 @@ class Document:
 	def _settle_arrays_once(self):
 		"""_settle_arrays(), True when it wrote any line as a comment."""
 		any_new = False
+		# Lines a raw body adds once written as comments, each one kept.
+		added = [0]
 		arena = self.arena
 		stack = list(arena[_ROOT].children)
 		while stack:
@@ -8633,23 +8688,29 @@ class Document:
 			t = arena[n].trivia
 			if t is None:
 				continue
-			any_new = _settle_array_run(t.leading, heads) or any_new
+			any_new = _settle_array_run(t.leading, heads, added) or any_new
 			# Among a stacked list's items and after them, an array line is
 			# kept for where it sits (E001), and a reload keeps it again.
 			if _stacks(arena[n]):
-				any_new = _settle_array_run(t.after, False) or any_new
+				any_new = _settle_array_run(t.after, False, added) or any_new
 				continue
-			any_new = _settle_array_run(t.inside, False) or any_new
-			any_new = _settle_array_run(t.after, False) or any_new
+			any_new = _settle_array_run(t.inside, False, added) or any_new
+			any_new = _settle_array_run(t.after, False, added) or any_new
 			start = 0
 			while start < len(t.among):
 				at = t.among[start][0]
 				end = start
 				while end < len(t.among) and t.among[end][0] == at:
 					end += 1
-				any_new = _settle_array_run([a[1] for a in t.among[start:end]], False) or any_new
-				start = end
-		return _settle_array_run(self.orphans, False) or any_new
+				run = [a[1] for a in t.among[start:end]]
+				any_new = _settle_array_run(run, False, added) or any_new
+				if len(run) != end - start:
+					t.among[start:end] = [(at, lead) for lead in run]
+				start += len(run)
+		any_new = _settle_array_run(self.orphans, False, added) or any_new
+		if self._kept_owed > 0:
+			self._kept_owed += added[0]
+		return any_new
 
 	def _resettle_kept(self):
 		"""After an edit. A kept line binds or not by the lines between it and
@@ -9565,9 +9626,8 @@ class Document:
 			owed = self._kept_owed
 			self._comment_out_kept(self.arena[idx].parent, self.arena[idx].name, path, False)
 			self._refile_noted(self.arena[idx].parent, owed)
-		# An empty binding or a raw block can put a fence after an empty
-		# sibling of its name.
-		fence_side = value.kind == "raw" or value.is_empty()
+		# An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+		fence_side = value.kind == "raw" or value.is_empty() or _stacks(self.arena[idx])
 		parent, name = self.arena[idx].parent, self.arena[idx].name
 		self._collapse_dup(idx)
 		if fence_side:
@@ -9737,7 +9797,11 @@ class Document:
 		instances can change, and walking them off the index keeps a write off
 		the rest of the block."""
 		empty = -1
+		lists: list[int] = []
 		for c in self._children_named(parent, name):
+			_unstack_joined(self.arena, lists, c)
+			if _stacks(self.arena[c]):
+				lists.append(c)
 			nd = self.arena[c]
 			t = nd.trivia
 			if empty >= 0 and nd.value.kind == "raw" and t is not None and t.trailing:
@@ -13280,7 +13344,7 @@ def _parse_int_text(e, level):
 	t = _trim(e.text)
 	if level == Strictness.Loose:
 		# A whole thousands number goes in exact. One with a decimal part or
-		# a `%` takes the float path below and rounds.
+		# a `%` takes the Loose path below and rounds.
 		if e.quoted:
 			tn = _thousands_number(t)
 			if tn is not None and not tn[1] and "." not in tn[0]:
@@ -13309,8 +13373,12 @@ def _parse_int_text(e, level):
 		if mag > (_I64_MAX + 1 if neg else _I64_MAX):
 			return None
 		return -mag if neg else mag
-	# Loose: a float (including %) rounds, half away from zero.
+	# Loose: a float (including %) rounds, half away from zero. A decimal
+	# rounds from its digits, since a double has already rounded one past 2^53.
 	if level == Strictness.Loose:
+		num, percent = _loose_number_text(e)
+		if _float_shape_ok(num):
+			return _round_decimal_text(num, percent)
 		f = _parse_float_text(e, level)
 		if f is not None and not math.isnan(f) and not math.isinf(f):
 			r = _rust_round(f)
@@ -13352,18 +13420,60 @@ def _float_shape_ok(t):
 	return _all_ascii_digits(int_part) and _all_ascii_digits(frac_part)
 
 
+def _loose_number_text(e):
+	"""The number a Loose read sees, with the thousands commas, the currency
+	and a `%` taken off, and whether the `%` was there."""
+	t = _trim(e.text)
+	tn = _thousands_number(t) if e.quoted else None
+	if tn is not None:
+		return tn
+	t = _strip_currency(t)
+	if t.endswith("%"):
+		return _trim_end(t[:-1]), True
+	return t, False
+
+
+def _round_decimal_text(t, percent):
+	"""A Loose decimal, in the shape _float_shape_ok takes, as the integer it
+	names, rounded half away from zero from its own digits. None past the i64
+	range."""
+	neg = t[:1] == "-"
+	body = t[1:] if t[:1] in ("+", "-") else t
+	epos = -1
+	for i, c in enumerate(body):
+		if c == "e" or c == "E":
+			epos = i
+			break
+	mantissa, exp = (body[:epos], body[epos + 1:]) if epos >= 0 else (body, "0")
+	dot = mantissa.find(".")
+	whole, frac = (mantissa[:dot], mantissa[dot + 1:]) if dot >= 0 else (mantissa, "")
+	digits = (whole + frac).lstrip("0")
+	if not digits:
+		return 0
+	# An exponent past i64 leaves 0 or a value out of range, whatever the
+	# digits. The length check keeps a long one off int()'s digit limit.
+	xb = exp.lstrip("+-").lstrip("0")
+	if len(xb) > 18:
+		x = -(2 ** 63) if exp[:1] == "-" else _I64_MAX
+	else:
+		x = int(exp)
+	# How many of the digits come before the point.
+	k = len(digits) + x - len(frac) - (2 if percent else 0)
+	if k > 19:
+		return None
+	m = int((digits[:k] + "0" * (k - len(digits))) or "0") if k > 0 else 0
+	if 0 <= k < len(digits) and digits[k] >= "5":
+		m += 1
+	if m > (_I64_MAX + 1 if neg else _I64_MAX):
+		return None
+	return -m if neg else m
+
+
 def _parse_float_text(e, level):
 	t = _trim(e.text)
 	percent = False
 	if level == Strictness.Loose:
-		tn = _thousands_number(t) if e.quoted else None
-		if tn is not None:
-			t, percent = tn
-		else:
-			t = _strip_currency(t)
-			if t.endswith("%"):
-				t = _trim_end(t[:-1])
-				percent = True
+		t, percent = _loose_number_text(e)
 	if _float_shape_ok(t):
 		try:
 			v = float(t)

@@ -5912,16 +5912,72 @@ static int strtod_full(ShclArena *a, ShclStr t, double *out) {
 	if (!isfinite(v)) return 0;
 	*out = v; return 1;
 }
+/* The number a Loose read sees, with the thousands commas, the currency and
+   a `%` taken off, and whether the `%` was there. */
+static ShclStr loose_number_text(ShclArena *a, const ShclElement *e, int *percent) {
+	ShclStr t = s_trim(e->text), plain; int pct;
+	*percent = 0;
+	if (el_quoted(e) && thousands_number(a, t, &plain, &pct)) { *percent = pct; return plain; }
+	t = strip_currency(t);
+	if (t.n > 0 && t.p[t.n - 1] == '%') { *percent = 1; return trim_end(s_slice(t, 0, t.n - 1)); }
+	return t;
+}
+static int64_t sat_add_i64(int64_t x, int64_t y) {
+	if (y > 0 && x > INT64_MAX - y) return INT64_MAX;
+	if (y < 0 && x < INT64_MIN - y) return INT64_MIN;
+	return x + y;
+}
+/* A Loose decimal, in the shape float_shape_ok takes, as the integer it
+   names, rounded half away from zero from its own digits. 0 past the i64
+   range. */
+static int round_decimal_text(ShclStr t, int percent, int64_t *out) {
+	int neg = t.n > 0 && t.p[0] == '-';
+	ShclStr body = t;
+	if (body.n > 0 && (body.p[0] == '+' || body.p[0] == '-')) body = s_slice(body, 1, body.n);
+	ShclStr mant = body, exp = s_empty();
+	for (size_t i = 0; i < body.n; i++)
+		if (body.p[i] == 'e' || body.p[i] == 'E') { mant = s_slice(body, 0, i); exp = s_slice(body, i + 1, body.n); break; }
+	ShclStr whole = mant, frac = s_empty();
+	for (size_t i = 0; i < mant.n; i++)
+		if (mant.p[i] == '.') { whole = s_slice(mant, 0, i); frac = s_slice(mant, i + 1, mant.n); break; }
+	/* The digits run on from the whole part into the fraction. */
+	size_t nd = whole.n + frac.n, lead = 0;
+	#define SHCL_DIG(i) ((i) < whole.n ? whole.p[(i)] : frac.p[(i) - whole.n])
+	while (lead < nd && SHCL_DIG(lead) == '0') lead++;
+	if (lead == nd) { *out = 0; return 1; }
+	/* An exponent past i64 leaves 0 or a value out of range, whatever the digits. */
+	int xneg = exp.n > 0 && exp.p[0] == '-';
+	ShclStr xb = exp;
+	if (xb.n > 0 && (xb.p[0] == '+' || xb.p[0] == '-')) xb = s_slice(xb, 1, xb.n);
+	int64_t x = 0;
+	for (size_t i = 0; i < xb.n; i++) {
+		if (x > (INT64_MAX - 9) / 10) { x = INT64_MAX; break; }
+		x = x * 10 + (xb.p[i] - '0');
+	}
+	if (xneg) x = x == INT64_MAX ? INT64_MIN : -x;
+	/* How many of the digits come before the point. */
+	int64_t k = sat_add_i64(sat_add_i64((int64_t)(nd - lead), x), -((int64_t)frac.n + (percent ? 2 : 0)));
+	if (k > 19) return 0;
+	uint64_t m = 0;
+	for (int64_t i = 0; i < k; i++) {
+		size_t at = lead + (size_t)i;
+		m = m * 10 + (at < nd ? (uint64_t)(SHCL_DIG(at) - '0') : 0);
+	}
+	if (k >= 0 && lead + (size_t)k < nd && SHCL_DIG(lead + (size_t)k) >= '5') m++;
+	#undef SHCL_DIG
+	if (neg) {
+		if (m == (uint64_t)INT64_MAX + 1) *out = INT64_MIN;
+		else if (m <= (uint64_t)INT64_MAX) *out = -(int64_t)m;
+		else return 0;
+	} else {
+		if (m <= (uint64_t)INT64_MAX) *out = (int64_t)m;
+		else return 0;
+	}
+	return 1;
+}
 static int parse_float_text(ShclArena *a, const ShclElement *e, shcl_strictness level, double *out) {
 	ShclStr t = s_trim(e->text); int percent = 0;
-	if (level == SHCL_LOOSE) {
-		ShclStr plain; int pct;
-		if (el_quoted(e) && thousands_number(a, t, &plain, &pct)) { t = plain; percent = pct; }
-		else {
-			t = strip_currency(t);
-			if (t.n > 0 && t.p[t.n - 1] == '%') { t = trim_end(s_slice(t, 0, t.n - 1)); percent = 1; }
-		}
-	}
+	if (level == SHCL_LOOSE) t = loose_number_text(a, e, &percent);
 	double v;
 	if (float_shape_ok(t)) {
 		if (!strtod_full(a, t, &v)) return 0;
@@ -5955,7 +6011,7 @@ static int parse_int_text(ShclArena *a, const ShclElement *e, shcl_strictness le
 	ShclStr t = s_trim(e->text);
 	if (level == SHCL_LOOSE) {
 		/* A whole thousands number goes in exact. One with a decimal part or
-		   a `%` takes the float path below and rounds. */
+		   a `%` takes the Loose path below and rounds. */
 		ShclStr plain; int pct;
 		if (el_quoted(e) && thousands_number(a, t, &plain, &pct) && !pct && !memchr(plain.p, '.', plain.n))
 			return parse_i64_s(plain, out);
@@ -5987,6 +6043,10 @@ static int parse_int_text(ShclArena *a, const ShclElement *e, shcl_strictness le
 		return 1;
 	}
 	if (level == SHCL_LOOSE) {
+		/* A decimal rounds from its digits, since a double has already
+		   rounded one past 2^53. */
+		int pct; ShclStr num = loose_number_text(a, e, &pct);
+		if (float_shape_ok(num)) return round_decimal_text(num, pct, out);
 		double f;
 		if (parse_float_text(a, e, level, &f)) {
 			double r = round(f);
@@ -6579,6 +6639,34 @@ static int fold_list_into_empty(shcl_doc *d, size_t empty, size_t list) {
 	return 1;
 }
 
+static int heads_block(ShclArena *a, const ShclNode *node);
+
+/* The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field. In scratch. */
+static int kept_head_value(shcl_doc *d, const ShclNode *nd, ShclValue *out) {
+	if (!heads_block(&d->scratch, nd)) return 0;
+	ShclVecLead lead = triv_leading(nd);
+	if (!lead.len) return 0;
+	ShclStr text = lead.data[lead.len - 1].text;
+	ShclTokens tok; memset(&tok, 0, sizeof tok);
+	tokenize(&d->scratch, text, ':', 0, SHCL_RULES_CURRENT, &tok);
+	if (!tok.has_array) return 0;
+	*out = cell_of_tokens(&d->scratch, &d->scratch, &tok, text);
+	return 1;
+}
+
+/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `lists` holds the stacked lists before `c` by name. */
+static void unstack_joined(shcl_doc *d, const ShclCMap *lists, size_t c) {
+	ShclStr name = NODE(d, c).name;
+	uint64_t h = cmap_hash(name, s_empty());
+	if (!cmap_first(lists, h)) return;
+	ShclValue v;
+	if (!kept_head_value(d, &NODE(d, c), &v)) return;
+	for (ShclCMapEnt *e = cmap_first(lists, h); e; e = cmap_next(e, h)) {
+		ShclNode *l = &NODE(d, e->val);
+		if (s_eq(l->name, name) && stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
+	}
+}
+
 /* A raw block after an empty binding of its name is written with the fence on
    the binding's line, where no comment can follow it, so the emitter writes its
    trailing comment on a line of its own above, after the node's blank. A
@@ -6591,11 +6679,14 @@ static int settle_fence_trailing(shcl_doc *d, size_t n) {
 	while (k < kids.len && !(NODE(d, kids.data[k]).value.kind == V_RAW && triv_trailing(&NODE(d, kids.data[k])).n) && !stacks(&NODE(d, kids.data[k]))) k++;
 	if (k == kids.len) return 0;
 	ShclCMap empties; memset(&empties, 0, sizeof empties);
+	ShclCMap lists; memset(&lists, 0, sizeof lists);
 	size_t folded = 0;
 	for (size_t i = 0; i < kids.len; i++) {
 		size_t c = kids.data[i];
+		unstack_joined(d, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		uint64_t h = cmap_hash(nd->name, s_empty());
+		if (stacks(nd)) cmap_put(&d->scratch, &lists, h, c);
 		size_t empty = NIL; /* entries name the empty sibling, so a hit verifies */
 		for (ShclCMapEnt *e = cmap_first(&empties, h); e; e = cmap_next(e, h))
 			if (s_eq(NODE(d, e->val).name, nd->name)) { empty = e->val; break; }
@@ -9632,8 +9723,12 @@ static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
 	ShclVecSize cands = {0};
 	children_named(d, &d->scratch, parent, name, &cands);
 	size_t empty = NIL;
+	ShclCMap lists; memset(&lists, 0, sizeof lists);
+	uint64_t h = cmap_hash(name, s_empty());
 	for (size_t k = 0; k < cands.len; k++) {
 		size_t c = cands.data[k];
+		unstack_joined(d, &lists, c);
+		if (stacks(&NODE(d, c))) cmap_put(&d->scratch, &lists, h, c);
 		ShclNode *nd = &NODE(d, c);
 		if (empty != NIL && nd->value.kind == V_RAW && nd->trivia && nd->trivia->trailing.n) trailing_to_leading(d, nd);
 		else if (empty != NIL && stacks(nd)) {
@@ -9873,9 +9968,8 @@ static shcl_set_status w_set_marked_as(shcl_doc *d, ShclStr path, ShclValue v, S
 		comment_out_kept(d, NODE(d, idx).parent, NODE(d, idx).name, path, 0, NULL);
 		refile_noted(d, NODE(d, idx).parent, owed);
 	}
-	/* An empty binding or a raw block can put a fence after an empty sibling
-	   of its name. */
-	int fence_side = v.kind == V_EMPTY || v.kind == V_RAW;
+	/* An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload. */
+	int fence_side = v.kind == V_EMPTY || v.kind == V_RAW || stacks(&NODE(d, idx));
 	size_t parent = NODE(d, idx).parent;
 	ShclStr name = NODE(d, idx).name;
 	w_collapse_dup(d, idx);
@@ -13196,26 +13290,68 @@ static int array_kept(ShclArena *t, ShclStr text) {
 	return !line_fault(t, &tok, text, &f);
 }
 
+/* The raw body and fence the kept line at run[x] took, as the comments they
+   fall back to with it, one level under it, where push_kept writes them, put
+   in right after it. A body line keeps its own indent past that level.
+   block is the text after the line's own. Returns how many it put in. */
+static size_t insert_commented_body(shcl_doc *d, ShclVecLead *run, size_t x, ShclStr block) {
+	ShclVecLead out = {0};
+	for (size_t k = 0; k <= x; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
+	size_t depth = run->data[x].depth + 1, n = 0, from = 0;
+	for (size_t i = 0; i <= block.n; i++) {
+		if (i < block.n && block.p[i] != '\n') continue;
+		ShclStr b = trim_wsp_end(s_slice(block, from, i));
+		ShclStr text = s_lit("#");
+		if (b.n) {
+			ShclSB sb = {0};
+			sb_puts(&d->arena, &sb, "# "); sb_putS(&d->arena, &sb, b);
+			text = sb_S(&sb);
+		}
+		ShclLead l = lead_make(text, 0, depth);
+		l.kept = 1;
+		ShclVecLead_push(&d->arena, &out, l);
+		n++;
+		from = i + 1;
+	}
+	for (size_t k = x + 1; k < run->len; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
+	*run = out;
+	return n;
+}
+
 /* Comment out each kept array line in a run but one written in place of the
    line of a field with fields under it, the run's last when heads says so.
    Anywhere else no field binds under it on a reload, so it would bind
    itself. What sat under it goes the same way, since a comment holds no
-   level. True when it wrote any. */
-static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads) {
+   level. A raw body and fence under a line go as comments one level under
+   it, or a reload reads the body as fields; added counts those lines. True
+   when it wrote any. */
+static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads, size_t *added) {
 	int settled = 0;
-	for (size_t k = 0; k < run->len; k++) {
+	for (size_t k = 0; k < run->len;) {
 		ShclLead *l = &run->data[k];
-		if (!l->text.n || l->text.p[0] == '#' || l->text.p[0] == ' ' || l->text.p[0] == '\t' || !array_kept(&d->scratch, l->text) || (heads && k + 1 == run->len)) continue;
+		if (!l->text.n || l->text.p[0] == '#' || l->text.p[0] == ' ' || l->text.p[0] == '\t' || !array_kept(&d->scratch, l->text) || (heads && k + 1 == run->len)) { k++; continue; }
 		size_t depth = l->depth, end = run->len;
 		for (size_t e = k + 1; e < run->len; e++)
 			if (!s_starts(run->data[e].text, "#") && run->data[e].depth <= depth) { end = e; break; }
-		for (size_t x = k; x < end; x++) {
+		size_t x = k;
+		while (x < end) {
 			if (!s_starts(run->data[x].text, "#")) {
-				run->data[x].text = commented(&d->arena, run->data[x].text);
+				ShclStr text = run->data[x].text;
+				const char *nl = (const char *)memchr(text.p, '\n', text.n);
+				size_t cut = nl ? (size_t)(nl - text.p) : text.n;
+				run->data[x].text = commented(&d->arena, s_slice(text, 0, cut));
 				run->data[x].kept = 1;
+				if (nl) {
+					size_t n = insert_commented_body(d, run, x, s_slice(text, cut + 1, text.n));
+					*added += n;
+					end += n;
+					x += n;
+				}
 			}
+			x++;
 		}
 		settled = 1;
+		k = end;
 	}
 	if (settled) restep(run);
 	return settled;
@@ -13228,6 +13364,8 @@ static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads) {
 /* settle_arrays(), true when it wrote any line as a comment. */
 static int settle_arrays_once(shcl_doc *d) {
 	int any = 0;
+	/* Lines a raw body adds once written as comments, each one kept. */
+	size_t added = 0;
 	ShclArena *t = &d->scratch;
 	ShclVecSize stack = {0};
 	for (size_t k = 0; k < NODE(d, ROOT).children.len; k++) ShclVecSize_push(t, &stack, NODE(d, ROOT).children.data[k]);
@@ -13237,26 +13375,38 @@ static int settle_arrays_once(shcl_doc *d) {
 		int heads = heads_block(t, &NODE(d, n));
 		ShclTrivia *tr = NODE(d, n).trivia;
 		if (!tr) continue;
-		any |= settle_array_run(d, &tr->leading, heads);
+		any |= settle_array_run(d, &tr->leading, heads, &added);
 		/* Among a stacked list's items and after them, an array line is kept
 		   for where it sits (E001), and a reload keeps it again. */
 		if (stacks(&NODE(d, n))) {
-			any |= settle_array_run(d, &tr->after, 0);
+			any |= settle_array_run(d, &tr->after, 0, &added);
 			continue;
 		}
-		any |= settle_array_run(d, &tr->inside, 0);
-		any |= settle_array_run(d, &tr->after, 0);
+		any |= settle_array_run(d, &tr->inside, 0, &added);
+		any |= settle_array_run(d, &tr->after, 0, &added);
 		for (size_t from = 0; from < tr->among.len;) {
 			size_t at = tr->among.data[from].before, to = from;
 			while (to < tr->among.len && tr->among.data[to].before == at) to++;
 			ShclVecLead run = {0};
 			for (size_t k = from; k < to; k++) ShclVecLead_push(t, &run, tr->among.data[k].lead);
-			any |= settle_array_run(d, &run, 0);
-			for (size_t k = 0; k < run.len; k++) tr->among.data[from + k].lead = run.data[k];
-			from = to;
+			any |= settle_array_run(d, &run, 0, &added);
+			if (run.len == to - from) {
+				for (size_t k = 0; k < run.len; k++) tr->among.data[from + k].lead = run.data[k];
+			} else {
+				ShclVecAmong out = {0};
+				for (size_t k = 0; k < from; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
+				for (size_t k = 0; k < run.len; k++) {
+					ShclAmong a; a.before = at; a.lead = run.data[k];
+					ShclVecAmong_push(&d->arena, &out, a);
+				}
+				for (size_t k = to; k < tr->among.len; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
+				tr->among = out;
+			}
+			from += run.len;
 		}
 	}
-	any |= settle_array_run(d, &d->orphans, 0);
+	any |= settle_array_run(d, &d->orphans, 0, &added);
+	if (d->kept_owed) d->kept_owed += added;
 	return any;
 }
 

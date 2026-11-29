@@ -4981,6 +4981,19 @@ def main():
 	# if tcloose.read_int("q").status != shcl.Status.BadType or tcloose.read_int("c").status != shcl.Status.BadType:
 	# 	raise SystemExit(f"loose: {tcloose.read_int('q')!r} {tcloose.read_int('c')!r}")
 
+	test_id("dfyb5", "loose_int_rounds_a_long_decimal_from_its_digits")
+	# A Loose int read of a decimal rounds from the text's own digits, so one past 2^53 isn't rounded twice through a double first (2026112810190744).
+	ld_text = "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n"
+	ld_loose = shcl.Document.parse_with(ld_text, shcl.Strictness.Loose)
+	for ld_path, ld_want in (("a", 9007199254740993), ("b", 4503599627370497), ("c", 922337203685477581), ("d", -4503599627370497),
+			("e", 2 ** 63 - 1), ("f", None), ("g", -(2 ** 63)), ("h", 0), ("i", 9007199254740993), ("j", 9007199254740994),
+			("k", 9007199254740993), ("m", 0), ("n", 0), ("o", None), ("p", 3), ("q", 1), ("r", 0)):
+		ld_r = ld_loose.read_int(ld_path)
+		if ld_want is None and ld_r.status != shcl.Status.BadType:
+			raise SystemExit(f"{ld_path}: {ld_r!r}")
+		if ld_want is not None and (ld_r.status != shcl.Status.Good or ld_r.value != ld_want):
+			raise SystemExit(f"{ld_path}: {ld_r!r}")
+
 	test_id("ddwzy", "loose_reads_a_quoted_thousands_number")
 	# Loose reads a quoted thousands number, exact grouping only. Bare stays
 	# text at every level, Standard and Strict refuse it, and the writer keeps
@@ -7883,6 +7896,25 @@ def main():
 	):
 		if fagot != fawant:
 			raise SystemExit(f"typed array setter wrote {fagot!r}, want {fawant!r}")
+
+	test_id("dfya4", "set_stacked_beside_an_e028_line_keeps_its_fields")
+	# set_stacked on the first of 2 same-valued array siblings, when the
+	# second has fields under it (an E028 line), leaves the list in
+	# brackets, so the text reloads with the same paths. Same fixture in
+	# every runner.
+	e28 = shcl.Document.parse_keep_lines("dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n", shcl.Strictness.Standard)
+	if e28.set_stacked("dup(0)", True) != shcl.SetStatus.Ok:
+		raise SystemExit("set_stacked beside an E028 line")
+	e28want = e28.paths()
+	if e28want != ["dup", "dup.x", "dup.q"]:
+		raise SystemExit(f"paths {e28want!r}")
+	e28canon = e28.to_canonical()
+	e28kept = e28.to_text_keep_lines()[0]
+	for e28text in (e28canon, e28kept):
+		if shcl.Document.parse(e28text).paths() != e28want:
+			raise SystemExit(f"{e28text!r} reloads as another tree")
+	if "dup:\n\t- v" in e28canon:
+		raise SystemExit(f"stacked: {e28canon!r}")
 
 	test_id("dftx9", "set_stacked_writes_the_list_stacked")
 	# set_stacked writes a list one `- ` item per line, later array setters

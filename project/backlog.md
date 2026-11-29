@@ -50,47 +50,159 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112514344606, 2026112517314397, 2026112516450897, 2026112517280964
+	- Prereq IDs: 2026112818455533, 2026112818381427
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
 	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
+	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
+	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
 
-- Whole-tree review: Go binding and CLI
-	- ID: 2026112810040889
+- Whole-tree review pass 2: Rust parse and read half
+	- ID: 2026112820090206
 	- Type: Task
 	- Status: Queued
-	- Priority: High
+	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-100408
+	- Opened: 20261128-200902
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Related IDs: 2026112810040707
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
 	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and format detection.
+		- Start from pass 1's Coverage row on 2026112810040707. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
 		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
 		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 
-- Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
-	- ID: 2026112812385527
+- Whole-tree review pass 2: C core and C CLI
+	- ID: 2026112820090230
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040804
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, arena and `SHCL_SETJMP` paths, allocation failure, integer overflow, the file calls and save rules, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040804. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: Python binding and CLI
+	- ID: 2026112820090254
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040931
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, text encoding, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040931. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: Go binding and CLI
+	- ID: 2026112820090279
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040889
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040889. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: C++ interface
+	- ID: 2026112820090304
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040844
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for the lifetime of answers taken from the core arena, the lock, exceptions across the C boundary, and the file calls.
+		- Start from pass 1's Coverage row on 2026112810040844. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 2: installers
+	- ID: 2026112820090327
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040975
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for the download and checksum checks, the paths they write or remove, an upgrade over an older install, PATH edits, and a failure halfway through.
+		- Start from pass 1's Coverage row on 2026112810040975. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
+	- ID: 2026112818302349
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
 	- Target version: v3.0.0
-	- Opened: 20261128-123855
-	- Opened by: me, whole-tree review 2026112810040931
-	- Related IDs: 2026112810040931
-	- Version and build: nov28 at fb3ae71c
-	- Steps to reproduce: make a Latin-1 locale with `localedef -i en_US -f ISO-8859-1 DIR/en_US.ISO-8859-1`, then with `LOCPATH=DIR LC_ALL=en_US.ISO-8859-1` run `shcl set --write --set "city=Z$(printf '\xc3\xbc')rich" f.shcl` through `source/python/cmd/shcl/main.py`.
-	- Incorrect behavior: the file gets the U+00FC as the 4 bytes `c3 83 c2 bc` at exit 0. Python decodes argv by the locale, so each UTF-8 byte becomes its own character, and the save then writes each of those as UTF-8. A query or a path argument with non-ASCII text misses the same way, and an argument with a byte that isn't UTF-8, such as `ff`, passes the argument check that the Rust CLI refuses at exit 1. The Rust CLI writes the 2 bytes `c3 bc`.
-	- Expected behavior: every argument is read as UTF-8 whatever the locale, as the Rust CLI reads it, and bytes that aren't UTF-8 are refused at exit 1.
-	- Reproduced: Yes, 20261128, against the Rust CLI built from the same commit. With `PYTHONUTF8=1` the Python CLI writes `c3 bc`, so UTF-8 mode is a likely fix: `main.py` re-reads argv from its bytes, or the entry point runs with `-X utf8`, and paths go through the same reading. A test can make the locale with `localedef` into a temp folder, as above, and skip when `localedef` is missing.
+	- Opened: 20261128-183023
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Target OS: Windows
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: from a folder on drive C:, call `shcl.Parse("a: 1\n").SaveFile("C:new.shcl")` as a user who can't create files in `C:\`. Under wine the same test, with the drive the test runs on, made all 8 temp names as `G:\.new.shcl.tmpPID.N` and failed. The test hooks `createTemp` to record the names, so it can go in `shcl_windows_test.go`.
+	- Incorrect behavior: the save fails with "can't create a temporary file: Access denied", and no file is written. `rawDir` gives the bare volume `C:` for `C:new.shcl`, and `writeFileHow` then adds a separator, which turns the drive's current folder into its root. Where the root can be written, the temp goes there and is moved into place, so the save works.
+	- Expected behavior: the temp goes beside the file, in the drive's current folder, as in Rust, where `Path::parent` of `C:new.shcl` is `C:` and a join adds no separator. `BackupFileName` already treats `C:cfg.shcl` this way.
+	- Reproduced: Yes, 20261128, under wine only, with a cross-built Go test. Not run on b29w; a fix's test runs there through `private/claude_simple/tools/winbox-savetests/`. Python's `os.path.join('C:', name)` gives `C:name` too, by reading.
+	- Possible cause: the bare-volume arm of `rawDir`, read by `writeFileHow`'s `inDir`. The dangling-link walk in `resolveTarget` joins `rawDir(p) + separator + next` the same way, so a link given as `C:lnk` would resolve to the root as well.
 	- Estimated effort: Low
 	- Decisions:
-		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI isn't distributed: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
 
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
@@ -132,24 +244,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
-
-- A Loose int read of a decimal past 2^53 gives a different integer than the text
-	- ID: 2026112810190744
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261128-101907
-	- Opened by: me
-	- Related IDs: 2026112810040707
-	- Steps to reproduce: a file with `a: 9007199254740993.0` and `b: 4503599627370496.5`, then `shcl get --int --strictness=loose FILE a` and the same for `b`.
-	- Incorrect behavior: `a` reads as 9007199254740992 and `b` as 4503599627370496, at exit 0 with no diagnostic. The same goes for a `%` value, such as `92233720368547758070%`, which reads as 922337203685477632. The Rust, C, Go and Python CLIs all give these numbers.
-	- Expected behavior: 9007199254740993 for `a`, since the text names a whole number, and 4503599627370497 for `b`, since spec.md says Loose rounds half away from zero.
-	- Reproduced: Yes, 20261128, with the Rust, C, Go and Python CLIs from nov28 at bd2c3cdc.
-	- Possible cause: `parse_int_text` sends a Loose decimal with a fraction through `parse_float_text` and rounds the double. A double holds every integer only up to 2^53, so the parse has already rounded the text before the half-away rounding runs. The other 3 bindings give the same numbers, so their twins likely work the same way (not read).
-	- Estimated effort: Low
-	- Decisions: Avg rather than High: it needs Loose, a decimal or percent value past about 9e15, and the workaround is to write the number without a fraction, which reads exact.
-	- Test case: none yet. A corpus `reads.tsv` row at Loose for each of the 2 values would pin it in all 4.
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -243,6 +337,103 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- A line-keeping save moves a child block below its parent's raw block after 2 edits in one run, and doesn't say the lines weren't kept
+	- ID: 2026112820464736
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-204647
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'w:\n\tr:\n\t\tv: 1\n\t~~~\n\tbod\n\t~~~\n' > f.shcl`, then `printf 'bool\tw.r\ttrue\nstring\tw.r.v\t882\n' | shcl set --write f.shcl`.
+	- Incorrect behavior: the file comes out as `w:`, the raw block, then `r: true` and `v: 882` under it, the way `fmt` orders it. So 2 lines the edits didn't touch move, at exit 0 and with no note that the lines weren't kept. Either edit alone changes only its own line, and so do the same 2 edits run as 2 separate `set --write` calls. The Rust, C, Go and Python CLIs write the same bytes. Every path reads the same before the save and after.
+	- Expected behavior: only the 2 edited lines change, as with the 2 separate calls, or the save says it wrote the canonical form.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1`, seed 32069829, then cut down by hand.
+	- Possible cause: not looked into. The first edit gives the empty `r` a value. The second, under it, may then rebuild `w`'s block in canonical order, raw value first, while the line-keeping save still counts its text as kept.
+	- Note: seed 32021880 of the same run looks like the same thing on a bigger block: a set of `server.tls.cert`, in a `server` block that holds a raw block, wrote the whole block in canonical order, with `host\t:` and a colon-less `p` (`E015`) rewritten too. Not cut down.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only the order of lines changes, and every path reads as before. It needs an empty field with children and a raw block under the same parent, and 2 edits in one run.
+	- Test case: none yet. A corpus write case with this input and both ops, with an `expected-keep.shcl`, would pin it in all 4.
+
+- A line-keeping save drops the blank last line of a file that has a folded duplicate leaf
+	- ID: 2026112820400867
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-204008
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'd1: x\nwrap: y\nd1: x\n\n' > f.shcl`, then `shcl set --write --set wrap=861 f.shcl`, and compare the file's last lines with the same steps on `printf 'a: x\nwrap: y\n\n'`.
+	- Incorrect behavior: the load folds the second `d1: x` into the first (`H002`). The save keeps the lines and changes `wrap`, but the blank last line is gone, and the stamp takes its place. Without the fold the blank stays and the stamp goes under it. A last line of tabs alone goes the same way. The Rust, C, Go and Python CLIs write the same bytes. No value is lost.
+	- Expected behavior: a line the edit didn't touch comes back as it was, so the blank stays above the stamp, as it does without the fold.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1`, seed 11851 and 7196, then cut down by hand.
+	- Possible cause: not looked into. The fold's kept line is the last field line, and the kept-lines writer may take the blank under it as part of what the fold owns.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a blank line goes, and only after a fold. No value or field line is lost.
+	- Test case: none yet. A corpus write case with this input and op, with an `expected-keep.shcl`, would pin it in all 4.
+
+- A new field after a leaf whose trailing lines hold a deeper comment set off by a blank moves that comment on the next fmt, so set's output isn't canonical
+	- ID: 2026112820225101
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-202251
+	- Opened by: me, whole-tree review 2026112820090183
+	- Related IDs: 2026112820090183, 2026112811200997
+	- Version and build: nov28b at d49963a1
+	- Steps to reproduce: `printf 'h:\n\ti: 1\n\t# j\n\n\t\t\t# l\n' > g.shcl`, then `shcl set --write --set h.k=5 g.shcl` and `shcl fmt --check g.shcl`.
+	- Incorrect behavior: `set --write` exits 0 and writes the canonical form with `# l` at 2 tabs under `i: 1` and `k: 5` after it. `fmt --check` then exits 6, and `fmt` writes `# l` at 1 tab. The Rust, C, Go and Python CLIs do the same. No value or line is lost.
+	- Expected behavior: the canonical text after an edit formats to itself, so `fmt --check` passes on a file `set --write` just wrote.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `FIXPOINT=1`, seed 3056521, then cut down by hand.
+	- Possible cause: the run set off by a blank is the trailing lines of `i`, and the emitter writes it one level under `i`. Once a sibling follows, a load reads a comment under a leaf with a value one level up, as the next sibling's. The same depth shift as 2026112811200997, reached by a setter rather than a fold. 2 more fixpoint finds in the same run (seeds 3173523 and 3177803) are folds, as in 2026112811200997.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. Only a comment's indent changes, after an edit that adds a sibling under a leaf with a deeper comment set off by a blank. No value or line is lost.
+	- Test case: none yet. A corpus write case with this input and op would pin it in all 4, since the runners check that a case's canonical output formats to itself.
+
+- A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
+	- ID: 2026112818362981
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-183629
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: parse `p: [80, 443]` / `\tx: 1` with the line-keeping parse, call `SetInt("p", 3)`, and read `Comments("p")`. Then parse `ToCanonical()` again and read `Comments("p")` there.
+	- Incorrect behavior: the edited document gives no comments for `p`, and its text is `# p: [80, 443]` / `p: 3` / `\tx: 1`, which reloads with `# p: [80, 443]` as a comment of `p`. A later `ClearComments("p")` then takes a line it didn't before the save. The same for a line `Remove` comments out: after `Remove("*.*")` on a document with `window:` / `\tmargin: 4` / `font:`, the text has `# margin: 4` above `font:`, and only the reload makes it a comment of `font`. The `E019` case, `p: [80, 443`, is a comment of `p` both ways.
+	- Expected behavior: the edited document reads its comments as its text reloads them, so a save and a load don't move a comment from one field to another.
+	- Reproduced: Yes, 20261128. The `SetInt` case is the same in Go and Rust. The `Remove` case is from `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, Go only. Python and C weren't run. That run, which reads comments too, found about 2,000 cases in 105,000 edits, all of them comments that a line an edit commented out moved to.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Low. No value changes and nothing is lost; only which field owns a comment changes, and a program sees it only through the comment calls.
+
+- Go: ReadDuration and ReadSize given a unit outside their constants read a bare number as 0 with status Good
+	- ID: 2026112818310409
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261128-183104
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112812433082
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `shcl.Parse("a: 10").ReadDuration("a", shcl.DurationUnit(99))`, and `ReadSize("a", shcl.SizeUnit(99), false)`. -1 does the same.
+	- Incorrect behavior: both give 0 with `Good`. With the zero unit, `DurationNone` or `SizeNone`, the same read is `BadType`, and a value that names its own unit, such as `10s`, still reads right.
+	- Expected behavior: a unit that isn't one of the constants is refused, or read as the zero unit, rather than giving a wrong value as Good. Rust and Python can't be handed such a unit. C wasn't checked.
+	- Reproduced: Yes, 20261128, with a small Go program over the library.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
+
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
 	- Type: Bug
@@ -260,6 +451,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
+	- 20261128: the Go review 2026112810040889 saw the same class in Go: a save to a path with a NUL byte returns SaveChanged rather than the write's own error.
 
 - Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
 	- ID: 2026112812433082
@@ -846,6 +1038,185 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- Removing the last field under an E028 array line comments out a kept line that opens a raw block but not the block's body, so the body loads as fields and the fields after it stop loading, at exit 0
+	- ID: 2026112818455533
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-184555
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `printf 'tools: [1, 2]\n\tmy script: ~~~sh\n\t\trun: x\n\t\t~~~\n\tport: 8080\ndeep: 2\n' > f.shcl`, then `shcl paths f.shcl`, `shcl set --write --remove=tools.port f.shcl` and `shcl paths f.shcl` again.
+	- Incorrect behavior: the paths before are `tools`, `tools.port` and `deep`, with `E028` on line 1 and `E014` on line 2. The set exits 0 and writes `# tools: [1, 2]` / `\t# my script: ~~~sh` / `\t\trun: x` / `\t\t~~~` / `deep: 2`. That loads with the one path `run`: the block's body is a field now, its closing fence opens a block that never closes (`E005`), and `deep` is inside it. The written file has no Format line either. The Rust, Go, Python and C CLIs write the same bytes.
+	- Expected behavior: a kept line that opens a raw block is commented out with its body and fence, or the edit is refused, so the text after it reads as before. With `tools:` in place of the array line, or a bare name in place of `my script`, the same remove keeps the block and `deep`.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_LEVEL=loose RELOAD_ERRORS=1`, from corpus text, then cut down by hand.
+	- Possible cause: when its last field goes, the `E028` line and the lines kept under it are commented out line by line, and the raw body under the kept name isn't one of them. The reload check on kept lines doesn't cover the commented-out text.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: High. An edit at exit 0 turns a block's body into a live field and stops the fields after it from loading, which is wrong data under the severity rule. The file needs an `E028` and an `E014` first.
+		- me, 20261128: the body and fence go as comments with their line rather than the edit being refused. The item allows either, and a comment keeps the text and matches how every other line under the array line goes. A body line keeps its own indent after the comment mark and its space, and an empty one is a bare `#`.
+	- Actual cause [Bug]: the settle that writes an `E028` array line as a comment, once no field is left under it, writes each kept line under it as a comment by its first line only. A kept line's raw body and fence are part of its text, so they went out as written. All 4 bindings had the same code.
+	- Actual effort: Low
+	- Actual fix [Bug]: the settle writes a kept line's body and fence as comments too, one level under it, each one kept, and the save gate's count of kept lines grows by those lines. design.md's Kept lines under edits says so. In all 4 bindings (`settle_array_run` and its twins).
+	- Swept: the other places a kept line becomes a comment already leave one with a raw body alone: the emitter's settle of a kept `E001` or `E008` line and the setter's comment-out both skip text with a line break, and a misplaced line that opens a raw block is lost at load (checked with the CLI). Go, Python and C have the same guards.
+	- Test case: cli-regress `dfy6m` (the canonical text) and `dfy6n` (`set --write` with the lines kept, and a blank and a deeper line in the body).
+	- Branch: `nov28b-2026112818455533`
+	- Verified: `dfy6m` and `dfy6n` fail on the unfixed Rust, Go, Python and C CLIs, which all wrote the same broken bytes, and pass on the fixed ones. cli-regress over the 4 CLIs (715 rows), crosscheck over the corpus (24,216 comparisons), `--backlog-run-quick rust go python c cli` (lint report clean) and analyze-c passed. The Go reload check over 25,000 documents with errors found nothing new; its 7 finds at seed 8923, on an `E028` line that joins an earlier binding, are the same before and after.
+	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its tests watched to fail before the fix.
+	- Closed: 20261128-191914
+	- Closed reason: Done
+	- Commit: `f27aab1b`
+	- 20261128: the gate step's codeql flagged the C settle loop (cpp/loop-variable-changed at shcl.h:13347). It's a while loop now, the form the Rust twin has. cli-regress dfy6m and dfy6n pass on the C CLI.
+
+- fmt --write moves a late-folded list up beside an E028 array line of the same value, so the fields under that line stop loading, at exit 0
+	- ID: 2026112818381427
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-183814
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112818305213
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `printf 'a:\na: [1]\n\tb: 0\na:\n\t- 1\n' > f.shcl`, then `shcl get f.shcl a.b`, `shcl fmt --write f.shcl` and `shcl get f.shcl a.b` again.
+	- Incorrect behavior: the first `get` prints 0. `fmt --write` exits 0 and writes `a:` / `\t- 1` / `a: [1]` / `\tb: 0`, and the second `get` exits 3, since `b` now sits under list items (`E001`) and drops from the tree. A second `fmt --write` also exits 0, takes out the `a: [1]` line, and leaves `b: 0` under the `- 1` item. The load reported `E028` on line 2 and `H002` on line 4, and the save gate counted nothing lost. The same in the Rust, Go, Python and C CLIs, with the same bytes.
+	- Expected behavior: a canonical save never changes what a path reads. Either the text keeps the 2 `a` apart, as the loaded document has them, or the save refuses.
+	- Reproduced: Yes, 20261128, in all 4 CLIs. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, from a mutation of corpus `185-diag-line-order`'s input, then cut down by hand.
+	- Possible cause: the late fold joins the third `a` to the first, and the writer puts the joined list at the first one's line. On the reload the `E028` line then follows a binding with its own value, joins it, as `E028`'s rule says, and its fields land under list items. The writer's reload check doesn't cover a join with an earlier sibling. 2026112818305213 reaches the same join through `SetStacked`.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: High. A save at exit 0 changes what a path reads, which is wrong data under the severity rule, though the file already had an `E028`. The second save then drops a line.
+		- me, 20261128: the list goes in brackets rather than the save being refused. The item allows either, and it's the rule a stacked list after an empty instance of its name already follows, so the text keeps the 2 `a` apart and every path reads as before. A list whose value differs from the line's stays stacked.
+		- me, 20261128: the setter path gets the same settle, since a set that leaves a list stacked before such a line, `SetStacked` or a set of a stacked list's value, wrote the same text. That's the join 2026112818305213 files.
+	- Actual cause [Bug]: a kept `E028` array line binds by its array value on a reload before the lines under it open a field with no value, so it joins an earlier sibling holding that value. A sibling list written stacked takes it and puts the fields under it among the items (`E001`). The load's late fold gave the first `a` the list, and the emitter wrote it stacked. The settle that puts a stacked list after an empty instance in brackets didn't look the other way.
+	- Actual effort: Avg
+	- Actual fix [Bug]: the load's block settle and the setter's per-name settle put a stacked list in brackets when a later sibling is written from a kept array line of the same value. A reload then joins that line to the bracketed list, which keeps its value, and opens the field beside it, as `E028`'s rule says. spec.md's merge bullet and the changelog say so. In all 4 bindings (`unstack_joined` and `kept_head_value`, Go `unstackJoined`, from `settle_fence_trailing` and `settle_fence_name`).
+	- Swept: both settles that unstack a list beside an empty instance, the load's per-block one and the setter's per-name one, in Rust, Go, Python and C. The setter calls its settle for a list it leaves stacked too, not only for an empty or raw value. A bracket list before such a line already reloads apart, since the joined line opens its own field. A line before the list is an empty instance, which the existing rule covers.
+	- Test case: cli-regress `dfy7k` (the item's input through `fmt`), `dfy7x` (a stacked list set to the line's value), `dfy7m` (another value stays stacked).
+	- Branch: `nov28b-2026112818381427`
+	- Verified: `dfy7k` fails on the unfixed Rust, Go, Python and C CLIs and passes on the fixed ones; the unfixed CLIs also write `dfy7x`'s input stacked. cli-regress over the 4 CLIs (718 rows), crosscheck over the corpus (24,216 comparisons), `--backlog-run-quick rust go python c cli` (lint report clean) and analyze-c passed. The Go reload check (`MODE=reload RELOAD_ERRORS=1 RELOAD_NOCOMMENTS=1`) found 8 at seed 8923 for 3,000 documents before the fix, each a stacked `dup` that took the `E028` line beside it after an edit, and none after, and none over 25,000 documents from seed 8000 and 8,000 at Loose.
+	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its test watched to fail before the fix.
+	- Closed: 20261128-200800
+	- Closed reason: Done
+
+- SetStacked on the first of two same-valued array siblings, when the second has fields under it, reports Ok but writes text that reloads without those fields
+	- ID: 2026112818305213
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-183052
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112818381427
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: parse `dup: [v]` / `dup: [v]` / `\tx: 1` / `\tq: 1` with the line-keeping parse, call `SetStacked("dup(0)", true)`, then parse `ToCanonical()` again and list the paths.
+	- Incorrect behavior: the setter reports Ok, and the edited document has 2 `dup` and the paths `dup`, `dup.x` and `dup.q`. The text it writes is `dup:` / `\t- v` / `dup: [v]` / `\tx: 1` / `\tq: 1`, which reloads as one `dup` with only the path `dup`, and `E001 field mixed with list elements` on the 2 field lines. The kept-lines text reloads the same way. The save goes through, so the program's `dup.x` and `dup.q` stop loading. The input already has an `E028` on its fourth line.
+	- Expected behavior: the setter refuses an edit whose text doesn't reload as the edited document, as the other setters do, or writes text that keeps the 2 apart.
+	- Reproduced: Yes, 20261128, the same in Go, Rust and Python, through small programs over each library. C wasn't run. Found by `private/claude_simple/tools/go-api-fuzz/run.bash` with `MODE=reload RELOAD_ERRORS=1`, which checked 210,000 edits and found only this one.
+	- Possible cause: the stacked list now reads as an earlier binding of the same value, so the `E028` line joins it on reload, and its fields land under a parent with list items. The setter's read-back check doesn't see the join with the next sibling. 2026112818381427 is the same join reached by a plain `fmt --write`, and one fix may cover both.
+	- Estimated effort: Avg
+	- Decisions:
+		- me, 20261128: Avg. The edit needs a file that already has an `E028`, and the reload reports `E001`, so it isn't silent.
+	- Actual cause [Bug]: the same join as 2026112818381427. The setter's per-name settle left the stacked list unbracketed beside a later sibling written from a kept `E028` array line of its value.
+	- Actual fix [Bug]: 2026112818381427's setter settle (squash `964dd0bb`) puts the list in brackets there, so `SetStacked` on `dup(0)` keeps the 2 `dup` apart. No library change in this item.
+	- Swept: Rust, Go, Python and C each have the new test, run through the setter and both the canonical and the kept-lines text. The other setters share the per-name settle, covered by cli-regress `dfy7x`.
+	- Test case: `set_stacked_beside_an_e028_line_keeps_its_fields` in all 4 runners: Rust `dfya2`, Go `dfya3`, Python `dfya4`, C `dfya5`.
+	- Branch: `nov28b-2026112818305213`
+	- Verified: the 4 new tests fail on the library from before `964dd0bb` (the canonical and kept-lines texts reload as one `dup`, stacked) and pass on the current tree.
+	- Acceptance signoff: Self-closed: reproduced in all 4 bindings, its test watched to fail before the fix.
+	- Closed: 20261128-210000
+	- Closed reason: Done
+
+- Whole-tree review: Go binding and CLI
+	- ID: 2026112810040889
+	- Type: Task
+	- Status: Closed
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-100408
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Problem description: one area of the whole-tree review 2026112509394527, which needs every Critical and High bug in the code base filed before beta.2.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so the second review knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28b at 2dabc5b8, the Go CLI built from the tree, against the release Rust CLI from the same sources:
+		- Run and clean, CLI against CLI: `cli-read-difffuzz.py` (9,000 documents, seeds 881100 and 991100), `cli-write-difffuzz.py` (6,000, seeds 882200 and 992200), `cli-schema-difffuzz.py` (2,000, seed 883300), `cli-enum-difffuzz.py` (1,500, seed 885500), `cli-argv-difffuzz.py` (2,000, seed 884400, where only the Rust build line differs), `cli-typed-diff.py`, `cli-edge-diff.py`, `cli-file-cases.bash`, `cli-scale-probe.py` at 20,000 lines (every shape linear), 3,000 random doubles through `set` and `get --float`, 1,120 values with Unicode blanks and digits around them through every `get` type at all 3 levels, a BOM file through `set --write`, and a broken pipe on 4 commands.
+		- Run and clean, the library: `private/claude_simple/tools/go-api-fuzz/run.bash` over 34,000 mutated corpus documents through every reader, setter, text helper, `Merge`, `Validate`, `Generate`, `Migrate`, `Upgrade` and `ParseLimited`, with no panic or hang. Its `RACE=1` mode read 1,500 documents from 8 goroutines each under `-race` with no race, a zero-value `Document` included. Its `MODE=alias` mode found no state shared between a merged document and its layer, and no returned array that aliases the document. Its `MODE=reload` mode checked 210,000 edits on clean documents at all 3 levels, after a merge too, and every one reloaded as the edited document.
+		- Run and clean, the save rules through the library: a parse over an existing file, a file changed or deleted since the load, a second save, a save-as over a file with the bytes the load read, the directory spellings, a FIFO (no wait, `NotRegular`), a create over a file and over a dangling link, `Mode` on a create, a save through a dangling link, the mode and setgid kept, a newer format refused first even with `Force` and `Lossy`, an unreadable file, a migrate load saved over its file, `UpgradeFile` on a 2.x file, CRLF with kept lines, and a hard link. Odd paths (empty, NUL, `/`, `//`, a byte that isn't UTF-8) gave errors and no panic. Every setter refuses text that isn't UTF-8.
+		- Read and clean: `ReadFile`, `readSchemaFile` and `openNoWait`, `ReadNamedSchema`'s URL and network-path checks, `writeFileHow`, `publishFile` and `publishNewFile`, `WriteBackup`, `checkKeptFile`, `UpgradeFile`, `namesADirectory`, `resolveTarget`, `seenBytes.holds`, `readRegular`, `SaveFileWith`, the int and float coercions, the `EqualFold` sites, the sorts and map loops for an order that could change output (schema checks and `init` on the fragment cases ran the same 25 times), and the stdlib calls against the go 1.20 floor. In main.go, `readInput`, `writeTargetOK`, `unchangedSinceRead`, `writeBack`, `doMigrate`'s write and `doUpgrade`.
+		- Read only, Windows: `shcl_windows.go` (`windowsPublishFile` and its backup and retry, the DACL copy in `windowsCreateTemp`, `windowsNotADiskFile`, the carried attributes) and `main_windows.go`. One test ran under wine; nothing ran on b29w.
+		- Not filed: a nil `*Document` handed to `Validate`, `Generate`, `LoadAndValidateWith` or `SuppressDeclaredRepeats`, or as the receiver, panics, as Go's nil pointers do and as `ready` says it leaves them; `Merge(nil)` is a no-op. `Parse` of text that isn't UTF-8 keeps the bytes with no diagnostic, which spec.md leaves to each binding. A path holding a NUL gives `SaveChanged`, which is the class 2026112812455416 already has.
+		- Found: 2026112818381427 (High, `fmt --write` and a late fold beside an `E028` line), 2026112818455533 (High, a remove under an `E028` line frees a raw body), 2026112818302349 (Avg, a drive-relative save on Windows), 2026112818305213 (Avg, `SetStacked` beside an `E028` line), 2026112818362981 (Low, comment ownership after a commented-out line), 2026112818310409 (Low, a unit outside the constants). The 2 Highs, and 2026112818305213, are the same in Rust, Python and C, so they are spec or shared-code bugs rather than Go drift.
+	- Progress log: 20261128: 2 High, 2 Avg and 2 Low Bugs filed. The Highs came from the reload check run on documents that already have errors, which the earlier passes didn't try.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-185052
+	- Closed reason: Done
+
+- Python CLI: under a locale that isn't UTF-8, set --set writes a non-ASCII value double-encoded at exit 0
+	- ID: 2026112812385527
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-123855
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: make a Latin-1 locale with `localedef -i en_US -f ISO-8859-1 DIR/en_US.ISO-8859-1`, then with `LOCPATH=DIR LC_ALL=en_US.ISO-8859-1` run `shcl set --write --set "city=Z$(printf '\xc3\xbc')rich" f.shcl` through `source/python/cmd/shcl/main.py`.
+	- Incorrect behavior: the file gets the U+00FC as the 4 bytes `c3 83 c2 bc` at exit 0. Python decodes argv by the locale, so each UTF-8 byte becomes its own character, and the save then writes each of those as UTF-8. A query or a path argument with non-ASCII text misses the same way, and an argument with a byte that isn't UTF-8, such as `ff`, passes the argument check that the Rust CLI refuses at exit 1. The Rust CLI writes the 2 bytes `c3 bc`.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as the Rust CLI reads it, and bytes that aren't UTF-8 are refused at exit 1.
+	- Reproduced: Yes, 20261128, against the Rust CLI built from the same commit. With `PYTHONUTF8=1` the Python CLI writes `c3 bc`, so UTF-8 mode is a likely fix: `main.py` re-reads argv from its bytes, or the entry point runs with `-X utf8`, and paths go through the same reading. A test can make the locale with `localedef` into a temp folder, as above, and skip when `localedef` is missing.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg. It writes wrong data at exit 0, but the Python CLI isn't distributed: the wheel and sdist hold only `shcl.py`, and users get a prebuilt CLI, so it's parity tooling under the severity rule. The trigger is rare too, a POSIX locale that isn't UTF-8 (C and POSIX turn on UTF-8 mode by themselves), and windows hands argv over as UTF-16, so it doesn't happen there. The library takes `str` from its caller and isn't affected.
+		- me, 20261128: the CLI reruns itself once with `-X utf8` when it starts outside UTF-8 mode, rather than re-reading argv from its bytes. UTF-8 mode also gives paths the UTF-8 reading, in the CLI and in every file call of `shcl.py`, which a re-read argv alone would miss. It costs a second start, only under such a locale. When there's no interpreter to rerun, it carries on in the locale's reading.
+	- Actual cause [Bug]: Python decodes argv, and encodes file names, by the locale's encoding unless UTF-8 mode is on, and only a C or POSIX locale turns it on by itself.
+	- Actual effort: Low
+	- Actual fix [Bug]: `main.py` reruns itself under `-X utf8` from argv's own bytes, keeping the interpreter's options, when the file system encoding isn't UTF-8 and it isn't on windows. A byte that isn't UTF-8 then reaches the existing argument check and exits 1 with the Rust CLI's message.
+	- Swept: the Rust, Go and C CLIs read argv as bytes and don't take the locale's encoding. `main.py` is the only Python CLI.
+	- Test case: check-locale `dfyap` (the saved bytes), `dfyaq` (a UTF-8 path and a quoted UTF-8 key) and `dfyar` (an `ff` byte refused at exit 1), under a Latin-1 locale built from the POSIX source.
+	- Branch: `nov28b-2026112812385527`
+	- Verified: all 3 fail on the unfixed `main.py` (it wrote `c3 83 c2 bc`, read the value back double-encoded, and said "bad PATH" for `ff`) and pass on the fixed one. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
+	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
+	- Closed: 20261128-213000
+	- Closed reason: Done
+
+- A Loose int read of a decimal past 2^53 gives a different integer than the text
+	- ID: 2026112810190744
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261128-101907
+	- Opened by: me
+	- Related IDs: 2026112810040707
+	- Steps to reproduce: a file with `a: 9007199254740993.0` and `b: 4503599627370496.5`, then `shcl get --int --strictness=loose FILE a` and the same for `b`.
+	- Incorrect behavior: `a` reads as 9007199254740992 and `b` as 4503599627370496, at exit 0 with no diagnostic. The same goes for a `%` value, such as `92233720368547758070%`, which reads as 922337203685477632. The Rust, C, Go and Python CLIs all give these numbers.
+	- Expected behavior: 9007199254740993 for `a`, since the text names a whole number, and 4503599627370497 for `b`, since spec.md says Loose rounds half away from zero.
+	- Reproduced: Yes, 20261128, with the Rust, C, Go and Python CLIs from nov28 at bd2c3cdc.
+	- Possible cause: `parse_int_text` sends a Loose decimal with a fraction through `parse_float_text` and rounds the double. A double holds every integer only up to 2^53, so the parse has already rounded the text before the half-away rounding runs. The other 3 bindings give the same numbers, so their twins likely work the same way (not read).
+	- Estimated effort: Low
+	- Actual cause: confirmed as the possible cause, in all 4 bindings. The Loose fallback of the int parse rounded the double that the float parse gave, and a double had already rounded a decimal past 2^53.
+	- Actual fix: the Loose int parse rounds a decimal from its own digits, half away from zero, after the same thousands, currency and `%` handling as the float parse, which now shares that step. Hex, octal and binary text with a `%` still takes the double path. Done in `parse_int_text` (Rust, C), `parseIntText` (Go) and `_parse_int_text` (Python).
+		- Swept: every caller of the int parse goes through the one Loose fallback: scalar and array reads, schema `allowed`, `min` and `max`, and validation. The float parse and its users are unchanged. Durations, sizes and the CLI set ops have their own number parsers, per the sweep on 2026110217340703 (not re-read).
+	- Decisions:
+		- Avg rather than High: it needs Loose, a decimal or percent value past about 9e15, and the workaround is to write the number without a fraction, which reads exact.
+		- me, 20261128: `9223372036854775807.0` now reads as i64 max at Loose, where corpus `067` pinned it `BadType`, since that value is the one the text names. The `067` row, its comment and the conformance README say so.
+		- me, 20261128: a value the digits put past the i64 range stays `BadType`, as before, and so does an exponent too large to name an i64.
+	- Branch: nov28b-2026112810190744
+	- Test case: corpus `067-i64-float-bound` (`dbzq2`) reads, with rows for the 2 values and i64 max, and unit tests `loose_int_rounds_a_long_decimal_from_its_digits` (Rust `dfyb3`, Go `dfyb4`, Python `dfyb5`, C `dfyb6`). The Rust and Go tests and the C corpus `067` row failed on the old code and pass now.
+	- Acceptance signoff: Self-closed: the intent was clear and the regression tests pass in all 4.
+	- Closed: 20261128-213352
+	- Closed reason: Done
+
 - install.ps1 ranks v3.0.0-beta1 above v3.0.0-beta.2, so its dev channel installs beta1
 	- ID: 2026112812083260
 	- Type: Bug
@@ -1069,6 +1440,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
 	- Acceptance signoff: Self-closed: review done, its findings filed.
 	- Closed: 20261128-120958
+	- Closed reason: Done
+
+- Whole-tree review pass 2: Rust write half and CLI
+	- ID: 2026112820090183
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200901
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040755
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls and `upgrade_file`, and `source/rust/src/main.rs` for its options, exit codes and `--write`.
+		- Start from pass 1's Coverage row on 2026112810040755. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov28b at d49963a1, a release build of the Rust library under `private/claude_simple/tools/rust-reload-fuzz/`, the release Rust CLI, and the C, Go and Python CLIs for each find.
+		- Read: `merge` with `merge_top`, `adopt_trivia` and the leaf replace in `overlay`, `set_stacked`, `set_default` and `replace_default`, `needs_quotes`, `emit_element`, `emit_scalar`, `quote_with`, `emit_value_text`, `value_reads_back`, `save_file_with`, `lost_count`, `kept_shortfall` and `taken`, the CLI's `write_back`, `unchanged_since_read` and its `--write` refusal of `--layer`, and pass 1's E028 fix (`unstack_joined`, `kept_head_value` and both settles that call them). Nothing looked wrong.
+		- Probed and found clean: the reload check pass 1's Go tool runs, on mutated corpus documents with error lines kept: about 2.95 million documents and 13.4 million edits, at all 3 levels, after a merge of a mutated layer too, and up to 40 edits in one run. After each edit the canonical and line-keeping texts reloaded with every path reading as the edited document did, and every instance path too in the later 1.4 million documents, ints, arrays and raw bodies included. Comments were left out, since a kept line written as a comment reads as one by design.
+		- Probed and found clean, in the same runs: an Ok `set_string`, `set_raw` or one-element string array read back, no path outside the edited field changed, and no comment line left the canonical text on an edit that sets a value.
+		- Probed and found clean: 1.4 million random string edits, about 680,000 of them taken, from a 50-character alphabet of quotes, brackets, escapes, controls, line and paragraph separators, BOM and wide characters through `set_string`, `set_string_array`, `set_raw` and `set_comment`, on clean and mutated documents at every level, read back from the document, the canonical text and the line-keeping text.
+		- Probed and found clean: 240,000 merges of a mutated document with a mutated layer. Each leaf the layer has once reads the layer's value, and each path only the base has reads the base's, where the parents match by value.
+		- Probed and found clean: 1 million mutated documents through a canonical save, with every comment line and every line an error cites still in the text, as written or commented out. A leading BOM is the only line that goes, as designed.
+		- Probed and found clean: about 33,000 `set --write` and `fmt --write` runs of the Rust CLI on mutated documents with error lines, with `--set`, `--set-literal`, `--set-default` and `--remove`. `paths --json` of each written file matched `paths --json` of the in-memory edit (`private/claude_simple/tools/cli-save-reload.py`). On a build from before pass 1's fixes the same comparison fails on 2026112818381427's input, and the library check found its bug in 30,000 documents, so both checks can see this class.
+		- Probed and found clean: 18 hand cases of a stacked list beside an `E028` array line of its value, spaced, quoted, in backticks, a thousands number at Loose, across a reopened block, and through `--layer` both ways.
+		- Found: 2026112820225101 (Low, a setter's canonical text isn't a fixpoint after a deeper comment set off by a blank), 2026112820400867 (Low, a line-keeping save drops a blank last line after a fold), 2026112820464736 (Low, a line-keeping save reorders a block after 2 edits in one run). All 3 are in all 4 CLIs. No Critical or High.
+		- Not probed: the windows-only save code, which b29w and the hosted windows job cover, `generate`, which checks its own output (`V097`), and `upgrade_file` past what pass 1 probed. The line-keeping check found 2 more shapes it didn't cut down: a deeper comment under a kept line moving up a level once a setter comments that line out (seed 32045434), and a tab-only line moving when a setter folds 2 instances (seed 33015635). Neither changes a value.
+	- Progress log: 20261128: 3 Low Bugs filed, no Critical or High. The fuzz tool is `private/claude_simple/tools/rust-reload-fuzz/`, with its modes in its header comment.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261128-204717
 	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it

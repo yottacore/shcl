@@ -1349,10 +1349,19 @@ fn settle_fence_trailing(arena: &mut [NodeData], n: usize) -> bool {
 		return false;
 	}
 	let mut empties: HashMap<String, usize> = HashMap::new();
+	let mut lists: HashMap<String, Vec<usize>> = HashMap::new();
 	let mut folded = Vec::new();
 	for i in 0..arena[n].children.len() {
 		let c = arena[n].children[i];
+		unstack_joined(
+			arena,
+			lists.get(&arena[c].name).map_or(&[], Vec::as_slice),
+			c,
+		);
 		let nd = &mut arena[c];
+		if stacks(nd) {
+			lists.entry(nd.name.clone()).or_default().push(c);
+		}
 		if fenced(nd) && empties.contains_key(&nd.name) {
 			trailing_to_leading(nd);
 		} else if stacks(nd)
@@ -1370,6 +1379,34 @@ fn settle_fence_trailing(arena: &mut [NodeData], n: usize) -> bool {
 	}
 	arena[n].children.retain(|c| !folded.contains(c));
 	true
+}
+
+/// A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`.
+fn unstack_joined(arena: &mut [NodeData], earlier: &[usize], c: usize) {
+	if earlier.is_empty() {
+		return;
+	}
+	let Some(v) = kept_head_value(&arena[c]) else {
+		return;
+	};
+	let name = arena[c].name.clone();
+	for &l in earlier {
+		if stacks(&arena[l]) && merge_eq(&name, &arena[l].value, &name, &v) {
+			unstack(&mut arena[l]);
+		}
+	}
+}
+
+/// The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field.
+fn kept_head_value(nd: &NodeData) -> Option<Value> {
+	if !heads_block(nd) {
+		return None;
+	}
+	let l = nd.leading().last()?;
+	let mut tok = Tokens::default();
+	tokenize(&l.text, b':', false, Rules::Current, &mut tok);
+	tok.array?;
+	Some(cell_of_tokens(&tok, &l.text))
 }
 
 /// A list after an empty binding of its name, which a stacked header would
@@ -8994,6 +9031,8 @@ impl Document {
 	/// settle_arrays(), true when it wrote any line as a comment.
 	fn settle_arrays_once(&mut self) -> bool {
 		let mut any = false;
+		// Lines a raw body adds once written as comments, each one kept.
+		let mut added = 0;
 		let mut stack = self.arena[ROOT].children.clone();
 		while let Some(n) = stack.pop() {
 			stack.extend_from_slice(&self.arena[n].children);
@@ -9004,26 +9043,28 @@ impl Document {
 			let Some(t) = self.arena[n].trivia.as_deref_mut() else {
 				continue;
 			};
-			any |= settle_array_run(&mut t.leading, heads);
+			any |= settle_array_run(&mut t.leading, heads, &mut added);
 			if listed {
-				any |= settle_array_run(&mut t.after, false);
+				any |= settle_array_run(&mut t.after, false, &mut added);
 				continue;
 			}
-			any |= settle_array_run(&mut t.inside, false);
-			any |= settle_array_run(&mut t.after, false);
+			any |= settle_array_run(&mut t.inside, false, &mut added);
+			any |= settle_array_run(&mut t.after, false, &mut added);
 			let mut from = 0;
 			while from < t.among.len() {
 				let at = t.among[from].0;
 				let to = from + t.among[from..].iter().take_while(|a| a.0 == at).count();
 				let mut run: Vec<Lead> = t.among[from..to].iter().map(|a| a.1.clone()).collect();
-				any |= settle_array_run(&mut run, false);
-				for (slot, l) in t.among[from..to].iter_mut().zip(run) {
-					slot.1 = l;
-				}
-				from = to;
+				any |= settle_array_run(&mut run, false, &mut added);
+				let len = run.len();
+				t.among.splice(from..to, run.into_iter().map(|l| (at, l)));
+				from += len;
 			}
 		}
-		any |= settle_array_run(&mut self.orphans, false);
+		any |= settle_array_run(&mut self.orphans, false, &mut added);
+		if self.kept_owed > 0 {
+			self.kept_owed += added;
+		}
 		any
 	}
 
@@ -9683,33 +9724,70 @@ fn commented(text: &str) -> String {
 	format!("# {}", &text[leading_ws(text).len()..])
 }
 
+/// The raw body and fence a kept line took, as the comments they fall back
+/// to with it, one level under it, where push_kept() writes them. A body
+/// line keeps its own indent past that level.
+fn commented_body(l: &Lead) -> Vec<Lead> {
+	l.text
+		.split('\n')
+		.skip(1)
+		.map(|b| {
+			let b = trim_wsp_end(b);
+			Lead {
+				text: if b.is_empty() {
+					"#".to_string()
+				} else {
+					format!("# {b}")
+				},
+				blank_before: false,
+				depth: l.depth + 1,
+				line: 0,
+				kept: true,
+			}
+		})
+		.collect()
+}
+
 /// Comments out each kept array line in a run but one written in place of
 /// the line of a field with fields under it, the run's last when `heads`
 /// says so. Anywhere else no field binds under it on a reload, so it would
 /// bind itself. What sat under it goes the same way, since a comment holds
-/// no level. True when it wrote any.
-fn settle_array_run(run: &mut [Lead], heads: bool) -> bool {
+/// no level. A raw body and fence under a line go as comments one level
+/// under it, or a reload reads the body as fields; `added` counts those
+/// lines. True when it wrote any.
+fn settle_array_run(run: &mut Vec<Lead>, heads: bool, added: &mut usize) -> bool {
 	let mut settled = false;
-	for k in 0..run.len() {
+	let mut k = 0;
+	while k < run.len() {
 		let l = &run[k];
 		if l.text.starts_with(['#', ' ', '\t'])
 			|| !array_kept(&l.text)
 			|| (heads && k + 1 == run.len())
 		{
+			k += 1;
 			continue;
 		}
 		let depth = l.depth;
-		let end = run[k + 1..]
+		let mut end = run[k + 1..]
 			.iter()
 			.position(|x| !x.text.starts_with('#') && x.depth <= depth)
 			.map_or(run.len(), |e| k + 1 + e);
-		for l in &mut run[k..end] {
-			if !l.text.starts_with('#') {
-				l.text = commented(&l.text);
-				l.kept = true;
+		let mut j = k;
+		while j < end {
+			if !run[j].text.starts_with('#') {
+				let body = commented_body(&run[j]);
+				run[j].text = commented(run[j].text.split('\n').next().unwrap_or_default());
+				run[j].kept = true;
+				let n = body.len();
+				run.splice(j + 1..j + 1, body);
+				*added += n;
+				end += n;
+				j += n;
 			}
+			j += 1;
 		}
 		settled = true;
+		k = end;
 	}
 	if settled {
 		restep(run);
@@ -14149,9 +14227,9 @@ impl Document {
 					self.comment_out_kept(parent, &name, path, false);
 					self.refile_noted(parent, owed);
 				}
-				// An empty binding or a raw block can put a fence after an
-				// empty sibling of its name.
-				let fence_side = matches!(self.arena[node].value, Value::Empty | Value::Raw(_));
+				// An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+				let fence_side = matches!(self.arena[node].value, Value::Empty | Value::Raw(_))
+					|| stacks(&self.arena[node]);
 				let parent = self.arena[node].parent;
 				self.collapse_dup(node);
 				if fence_side {
@@ -14399,7 +14477,12 @@ impl Document {
 	/// the rest of the block.
 	fn settle_fence_name(&mut self, parent: usize, name: &str) {
 		let mut empty = None;
+		let mut lists = Vec::new();
 		for c in self.children_named(parent, name) {
+			unstack_joined(&mut self.arena, &lists, c);
+			if stacks(&self.arena[c]) {
+				lists.push(c);
+			}
 			let nd = &mut self.arena[c];
 			if empty.is_some() && matches!(nd.value, Value::Raw(_)) && !nd.trailing().is_empty() {
 				trailing_to_leading(nd);
@@ -16155,7 +16238,7 @@ fn parse_int_text(e: &Element, level: Strictness) -> Option<i64> {
 	let mut t = e.text.trim();
 	if level == Strictness::Loose {
 		// A whole thousands number goes in exact. One with a decimal part or
-		// a `%` takes the float path below and rounds.
+		// a `%` takes the Loose path below and rounds.
 		if e.quoted()
 			&& let Some((plain, false)) = thousands_number(t)
 			&& !plain.contains('.')
@@ -16198,7 +16281,14 @@ fn parse_int_text(e: &Element, level: Strictness) -> Option<i64> {
 			None
 		};
 	}
-	// Loose: a float (including %) rounds, half away from zero.
+	// Loose: a float (including %) rounds, half away from zero. A decimal
+	// rounds from its digits, since a double has already rounded one past 2^53.
+	if level == Strictness::Loose {
+		let (num, percent) = loose_number_text(e);
+		if float_shape_ok(&num) {
+			return round_decimal_text(&num, percent);
+		}
+	}
 	if level == Strictness::Loose
 		&& let Some(f) = parse_float_text(e, level)
 	{
@@ -16260,24 +16350,90 @@ fn float_shape_ok(t: &str) -> bool {
 	int_part.bytes().all(|b| b.is_ascii_digit()) && frac_part.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// The number a Loose read sees, with the thousands commas, the currency and
+/// a `%` taken off, and whether the `%` was there.
+fn loose_number_text(e: &Element) -> (std::borrow::Cow<'_, str>, bool) {
+	let t = e.text.trim();
+	if e.quoted()
+		&& let Some((p, pct)) = thousands_number(t)
+	{
+		return (std::borrow::Cow::Owned(p), pct);
+	}
+	let t = strip_currency(t);
+	match t.strip_suffix('%') {
+		Some(inner) => (std::borrow::Cow::Borrowed(inner.trim_end()), true),
+		None => (std::borrow::Cow::Borrowed(t), false),
+	}
+}
+
+/// A Loose decimal, in the shape float_shape_ok takes, as the integer it
+/// names, rounded half away from zero from its own digits. None past the i64
+/// range.
+fn round_decimal_text(t: &str, percent: bool) -> Option<i64> {
+	let (neg, body) = match t.strip_prefix('-') {
+		Some(r) => (true, r),
+		None => (false, t.strip_prefix('+').unwrap_or(t)),
+	};
+	let (mantissa, exp) = body.split_once(['e', 'E']).unwrap_or((body, "0"));
+	let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+	let digits: Vec<u8> = whole
+		.bytes()
+		.chain(frac.bytes())
+		.skip_while(|&b| b == b'0')
+		.map(|b| b - b'0')
+		.collect();
+	if digits.is_empty() {
+		return Some(0);
+	}
+	// An exponent past i64 leaves 0 or a value out of range, whatever the digits.
+	let x = exp.parse::<i64>().unwrap_or(if exp.starts_with('-') {
+		i64::MIN
+	} else {
+		i64::MAX
+	});
+	// How many of the digits come before the point.
+	let k = (digits.len() as i64)
+		.saturating_add(x)
+		.saturating_sub(frac.len() as i64 + if percent { 2 } else { 0 });
+	if k > 19 {
+		return None;
+	}
+	let mut m: u64 = 0;
+	for i in 0..k.max(0) as usize {
+		m = m
+			.checked_mul(10)?
+			.checked_add(u64::from(digits.get(i).copied().unwrap_or(0)))?;
+	}
+	let next = if k < 0 {
+		0
+	} else {
+		digits.get(k as usize).copied().unwrap_or(0)
+	};
+	if next >= 5 {
+		m = m.checked_add(1)?;
+	}
+	if neg {
+		if m == (i64::MAX as u64) + 1 {
+			Some(i64::MIN)
+		} else if m <= i64::MAX as u64 {
+			Some(-(m as i64))
+		} else {
+			None
+		}
+	} else if m <= i64::MAX as u64 {
+		Some(m as i64)
+	} else {
+		None
+	}
+}
+
 fn parse_float_text(e: &Element, level: Strictness) -> Option<f64> {
 	let mut t = e.text.trim();
 	let mut percent = false;
-	let plain: String;
+	let plain: std::borrow::Cow<'_, str>;
 	if level == Strictness::Loose {
-		if e.quoted()
-			&& let Some((p, pct)) = thousands_number(t)
-		{
-			plain = p;
-			t = &plain;
-			percent = pct;
-		} else {
-			t = strip_currency(t);
-			if let Some(inner) = t.strip_suffix('%') {
-				t = inner.trim_end();
-				percent = true;
-			}
-		}
+		(plain, percent) = loose_number_text(e);
+		t = &plain;
 	}
 	let v = if float_shape_ok(t) {
 		// A literal past the double range parses as an infinity, which no

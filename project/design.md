@@ -799,7 +799,7 @@ Where a kept line is comes from canonical output before the edit. Under the targ
 
 - `SHCL_TEST_CLOCK`, in the form `YYYY-mm-DD HH:MM:SS OFFSET_MINUTES [NAME]`, stands in for the clock and zone in that note, so tests can pin it. Every test runs on a pinned clock, which is set once before the first test, in `tests/common` for Rust, `TestMain` for Go, and at the top of each Python and C runner. `cli-regress.bash`, `crosscheck.bash`, and `check-doc-examples.bash` set it too. A pair of notes made on the real clock can be a second apart, so a test comparing them would fail now and then.
 
-- A kept line's raw body is part of the line. Every edit keeps or takes the 2 together.
+- A kept line's raw body is part of the line. Every edit keeps or takes the 2 together. Where the settle writes the lines under an `E028` array line as comments, once it has no field under it, a kept line's body and fence go as comments too, one level under it, and each one counts as kept. Left as written, the body read as fields and the fence opened a block that took the rest of the file (2026112818455533).
 
 - The merge exception for a settled line on a replaced leaf dates from 2026-09-28. The line goes the way it would in a merge onto the reload of the saved base, where it's a comment.
 

@@ -80,6 +80,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A Loose int read of a decimal or `%` value past 2^53 rounded through a double, so it could give a different integer than the text, such as `9007199254740993.0` as 9007199254740992 and `4503599627370496.5` as 4503599627370496. It now rounds from the text's digits, half away from zero, so `9223372036854775807.0` reads as an int too.
+
+- A save wrote a stacked list right before a field's kept `E028` array line of the same value, such as `a:` and `- 1` before `a: [1]` with `b: 0` under it. A reload joined the line to the list, so `b` landed among the items and stopped loading, at exit 0. It happened after a list folded onto an earlier empty `a:`, and after a setter left the list stacked. The list is written in brackets there now, as it is after an empty instance of its name.
+
 - A merge put a comment that a blank set off under a block right above the comments of the field below it, so `comments` gave it as that field's. That happened for a layer's comment under a block it shares with the base, a layer's comment that opens such a block, and a comment over a field the layer replaces. The blank under the comment now stays.
 
 - A merge wrote a layer's comments that open a block it shares with the base right under the base's, with no blank between them, and wrote a line both had there twice. It now does what it does at the top of the file: a blank sets the layer's lines off from the base's, and a line the base already has there isn't written again.

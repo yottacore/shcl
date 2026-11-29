@@ -5780,6 +5780,24 @@ int main(int argc, char **argv) {
 	// 		shcl_free(tl);
 	// 	}
 	// }
+	test_id("dfyb6", "loose_int_rounds_a_long_decimal_from_its_digits");
+	/* A Loose int read of a decimal rounds from the text's own digits, so one past 2^53 isn't rounded twice through a double first (2026112810190744). */
+	{
+		const char *dtext = "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n";
+		shcl_doc *ld = shcl_parse_with(dtext, strlen(dtext), SHCL_LOOSE);
+		const char *dpaths[] = { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "m", "n", "o", "p", "q", "r" };
+		const int dgood[] = { 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 };
+		const int64_t dwant[] = { 9007199254740993LL, 4503599627370497LL, 922337203685477581LL, -4503599627370497LL, INT64_MAX, 0, INT64_MIN, 0, 9007199254740993LL, 9007199254740994LL, 9007199254740993LL, 0, 0, 0, 3, 1, 0 };
+		if (!ld) fail("loose_long_decimal", "load");
+		else {
+			for (size_t i = 0; i < 17; i++) {
+				shcl_read_i64 r = shcl_read_int(ld, dpaths[i], 1);
+				if (dgood[i] && (r.status != SHCL_GOOD || r.value != dwant[i])) fail("loose_long_decimal", dpaths[i]);
+				if (!dgood[i] && r.status != SHCL_BAD_TYPE) fail("loose_long_decimal", dpaths[i]);
+			}
+			shcl_free(ld);
+		}
+	}
 	test_id("ddwzz", "loose_reads_a_quoted_thousands_number");
 	/* Loose reads a quoted thousands number, exact grouping only. Bare stays
 	   text at every level, Standard and Strict refuse it, and the writer keeps
@@ -8028,6 +8046,33 @@ int main(int argc, char **argv) {
 		char *dv = shcl_format_array(dtt, &dbn, 1, NULL);
 		if (!dv || strcmp(dv, "[\"2026-07-12T14:30\"]")) fail("format_array", "datetime quoted");
 		free(dv);
+	}
+	test_id("dfya5", "set_stacked_beside_an_e028_line_keeps_its_fields");
+	/* shcl_set_stacked on the first of 2 same-valued array siblings, when
+	   the second has fields under it (an E028 line), leaves the list in
+	   brackets, so the text reloads with the same paths. Same fixture in
+	   every runner. */
+	{
+		static const char src[] = "dup: [v]\ndup: [v]\n\tx: 1\n\tq: 1\n";
+		shcl_doc *d = shcl_parse_keep_lines(src, sizeof src - 1, SHCL_STANDARD);
+		if (shcl_set_stacked(d, "dup(0)", 6, 1) != SHCL_SET_OK) fail("set_stacked e028", "status");
+		shcl_str *wp, *gp;
+		size_t wn = shcl_paths(d, &wp);
+		if (wn != 3 || wp[1].n != 5 || memcmp(wp[1].p, "dup.x", 5) || wp[2].n != 5 || memcmp(wp[2].p, "dup.q", 5)) fail("set_stacked e028", "edited paths");
+		shcl_str canon = shcl_to_canonical(d);
+		for (int pass = 0; pass < 2; pass++) {
+			int kept = 0;
+			shcl_str t = pass ? text_kept(d, &kept) : canon;
+			shcl_doc *b = shcl_parse(t.p, t.n);
+			size_t bn = shcl_paths(b, &gp);
+			int same = bn == wn;
+			for (size_t i = 0; same && i < wn; i++) same = gp[i].n == wp[i].n && !memcmp(gp[i].p, wp[i].p, wp[i].n);
+			if (!same) fail("set_stacked e028", pass ? "kept text reloads as another tree" : "canonical text reloads as another tree");
+			shcl_free(b);
+		}
+		static const char bad[] = "dup:\n\t- v";
+		for (size_t i = 0; i + sizeof bad - 1 <= canon.n; i++) if (!memcmp(canon.p + i, bad, sizeof bad - 1)) fail("set_stacked e028", "stacked");
+		shcl_free(d);
 	}
 	test_id("dftxa", "set_stacked_writes_the_list_stacked");
 	/* shcl_set_stacked writes a list one `- ` item per line, later array

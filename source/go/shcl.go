@@ -1387,9 +1387,14 @@ func settleFenceTrailing(arena []nodeData, n int) bool {
 		return false
 	}
 	empties := map[string]int{}
+	lists := map[string][]int{}
 	var folded []int
 	for _, c := range arena[n].children {
+		unstackJoined(arena, lists[arena[c].name], c)
 		nd := &arena[c]
+		if stacks(nd) {
+			lists[nd.name] = append(lists[nd.name], c)
+		}
 		e, seen := empties[nd.name]
 		switch {
 		case fenced(nd) && seen:
@@ -1415,6 +1420,38 @@ func settleFenceTrailing(arena []nodeData, n int) bool {
 	}
 	arena[n].children = keep
 	return true
+}
+
+// unstackJoined: a field written from its kept array line (E028) after a stacked list of that value. A reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). earlier holds the stacked lists of its name before c.
+func unstackJoined(arena []nodeData, earlier []int, c int) {
+	if len(earlier) == 0 {
+		return
+	}
+	v, ok := keptHeadValue(&arena[c])
+	if !ok {
+		return
+	}
+	name := arena[c].name
+	for _, l := range earlier {
+		if stacks(&arena[l]) && mergeEq(name, &arena[l].value, name, &v) {
+			unstack(&arena[l])
+		}
+	}
+}
+
+// keptHeadValue is the array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field.
+func keptHeadValue(nd *nodeData) (value, bool) {
+	if !headsBlock(nd) {
+		return value{}, false
+	}
+	leads := nd.leading()
+	l := leads[len(leads)-1]
+	var tok Tokens
+	Tokenize(l.text, ':', false, RulesCurrent, &tok)
+	if tok.Array < 0 {
+		return value{}, false
+	}
+	return cellOfTokens(&tok, l.text), true
 }
 
 // foldListIntoEmpty: a list after an empty binding of its name, which a
@@ -9176,6 +9213,8 @@ func (d *Document) refileAll() {
 // settleArraysOnce is settleArrays, true when it wrote any line as a comment.
 func (d *Document) settleArraysOnce() bool {
 	anyNew := false
+	// Lines a raw body adds once written as comments, each one kept.
+	added := 0
 	stack := append([]int(nil), d.arena[root].children...)
 	for len(stack) > 0 {
 		n := stack[len(stack)-1]
@@ -9186,15 +9225,15 @@ func (d *Document) settleArraysOnce() bool {
 		if t == nil {
 			continue
 		}
-		anyNew = settleArrayRun(t.leading, heads) || anyNew
+		anyNew = settleArrayRun(&t.leading, heads, &added) || anyNew
 		// Among a stacked list's items and after them, an array line is kept
 		// for where it sits (E001), and a reload keeps it again.
 		if stacks(&d.arena[n]) {
-			anyNew = settleArrayRun(t.after, false) || anyNew
+			anyNew = settleArrayRun(&t.after, false, &added) || anyNew
 			continue
 		}
-		anyNew = settleArrayRun(t.inside, false) || anyNew
-		anyNew = settleArrayRun(t.after, false) || anyNew
+		anyNew = settleArrayRun(&t.inside, false, &added) || anyNew
+		anyNew = settleArrayRun(&t.after, false, &added) || anyNew
 		for from := 0; from < len(t.among); {
 			at := t.among[from].before
 			to := from
@@ -9205,14 +9244,26 @@ func (d *Document) settleArraysOnce() bool {
 			for _, a := range t.among[from:to] {
 				run = append(run, a.lead)
 			}
-			anyNew = settleArrayRun(run, false) || anyNew
-			for k := range run {
-				t.among[from+k].lead = run[k]
+			anyNew = settleArrayRun(&run, false, &added) || anyNew
+			if len(run) == to-from {
+				for k := range run {
+					t.among[from+k].lead = run[k]
+				}
+			} else {
+				repl := make([]amongLead, 0, len(t.among)-(to-from)+len(run))
+				repl = append(repl, t.among[:from]...)
+				for _, l := range run {
+					repl = append(repl, amongLead{before: at, lead: l})
+				}
+				t.among = append(repl, t.among[to:]...)
 			}
-			from = to
+			from += len(run)
 		}
 	}
-	anyNew = settleArrayRun(d.orphans, false) || anyNew
+	anyNew = settleArrayRun(&d.orphans, false, &added) || anyNew
+	if d.keptOwed > 0 {
+		d.keptOwed += added
+	}
 	return anyNew
 }
 
@@ -9576,12 +9627,16 @@ func commented(text string) string {
 // in place of the line of a field with fields under it, the run's last when
 // heads says so. Anywhere else no field binds under it on a reload, so it
 // would bind itself. What sat under it goes the same way, since a comment
-// holds no level. True when it wrote any.
-func settleArrayRun(run []lead, heads bool) bool {
+// holds no level. A raw body and fence under a line go as comments one level
+// under it, or a reload reads the body as fields; added counts those lines.
+// True when it wrote any.
+func settleArrayRun(runp *[]lead, heads bool, added *int) bool {
+	run := *runp
 	settled := false
-	for k := range run {
+	for k := 0; k < len(run); {
 		l := &run[k]
 		if l.text == "" || strings.IndexByte("# \t", l.text[0]) >= 0 || !arrayKept(l.text) || (heads && k+1 == len(run)) {
+			k++
 			continue
 		}
 		depth := l.depth
@@ -9593,17 +9648,48 @@ func settleArrayRun(run []lead, heads bool) bool {
 			}
 		}
 		for x := k; x < end; x++ {
-			if !strings.HasPrefix(run[x].text, "#") {
-				run[x].text = commented(run[x].text)
-				run[x].kept = true
+			if strings.HasPrefix(run[x].text, "#") {
+				continue
+			}
+			body := commentedBody(run[x])
+			first, _, _ := strings.Cut(run[x].text, "\n")
+			run[x].text = commented(first)
+			run[x].kept = true
+			if len(body) > 0 {
+				run = append(run[:x+1], append(body, run[x+1:]...)...)
+				*added += len(body)
+				end += len(body)
+				x += len(body)
 			}
 		}
 		settled = true
+		k = end
 	}
 	if settled {
 		restep(run)
 	}
+	*runp = run
 	return settled
+}
+
+// commentedBody is the raw body and fence a kept line took, as the comments
+// they fall back to with it, one level under it, where pushKept writes them.
+// A body line keeps its own indent past that level.
+func commentedBody(l lead) []lead {
+	_, block, ok := strings.Cut(l.text, "\n")
+	if !ok {
+		return nil
+	}
+	var out []lead
+	for _, b := range strings.Split(block, "\n") {
+		b = strings.TrimRightFunc(b, isWsp)
+		text := "#"
+		if b != "" {
+			text = "# " + b
+		}
+		out = append(out, lead{text: text, depth: l.depth + 1, kept: true})
+	}
+	return out
 }
 
 // arrayKept reports a field line kept only for the lines under it: a whole
@@ -14025,9 +14111,8 @@ func (d *Document) setValueAs(path string, v value, keepQuotes bool) SetStatus {
 		d.commentOutKept(d.arena[idx].parent, d.arena[idx].name, path, false)
 		d.refileNoted(d.arena[idx].parent, owed)
 	}
-	// An empty binding or a raw block can put a fence after an empty sibling
-	// of its name.
-	fenceSide := v.kind == vEmpty || v.kind == vRaw
+	// An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+	fenceSide := v.kind == vEmpty || v.kind == vRaw || stacks(&d.arena[idx])
 	parent, name := d.arena[idx].parent, d.arena[idx].name
 	d.collapseDup(idx)
 	if fenceSide {
@@ -14289,7 +14374,12 @@ func (d *Document) collapseDup(node int) {
 // write off the rest of the block.
 func (d *Document) settleFenceName(parent int, name string) {
 	empty := -1
+	var lists []int
 	for _, c := range d.childrenNamed(parent, name) {
+		unstackJoined(d.arena, lists, c)
+		if stacks(&d.arena[c]) {
+			lists = append(lists, c)
+		}
 		nd := &d.arena[c]
 		switch {
 		case empty >= 0 && nd.value.kind == vRaw && nd.trailing() != "":
@@ -16149,7 +16239,7 @@ func parseIntText(e *element, level Strictness) (int64, bool) {
 	t := strings.TrimSpace(e.text)
 	if level == Loose {
 		// A whole thousands number goes in exact. One with a decimal part or
-		// a `%` takes the float path below and rounds.
+		// a `%` takes the Loose path below and rounds.
 		if e.quoted() {
 			if plain, pct, ok := thousandsNumber(t); ok && !pct && !strings.Contains(plain, ".") {
 				v, err := strconv.ParseInt(plain, 10, 64)
@@ -16200,8 +16290,12 @@ func parseIntText(e *element, level Strictness) (int64, bool) {
 		}
 		return 0, false
 	}
-	// Loose: a float (including %) rounds, half away from zero.
+	// Loose: a float (including %) rounds, half away from zero. A decimal
+	// rounds from its digits, since a double has already rounded one past 2^53.
 	if level == Loose {
+		if num, percent := looseNumberText(e); floatShapeOK(num) {
+			return roundDecimalText(num, percent)
+		}
 		if f, ok := parseFloatText(e, level); ok {
 			r := math.Round(f)
 			// math.MaxInt64 has no exact float64 - it rounds up to 2^63 - so
@@ -16237,24 +16331,105 @@ func floatShapeOK(t string) bool {
 	return allDigits(intPart) && allDigits(fracPart)
 }
 
+// looseNumberText gives the number a Loose read sees, with the thousands
+// commas, the currency and a `%` taken off, and whether the `%` was there.
+func looseNumberText(e *element) (string, bool) {
+	t := strings.TrimSpace(e.text)
+	if e.quoted() {
+		if plain, pct, ok := thousandsNumber(t); ok {
+			return plain, pct
+		}
+	}
+	t = stripCurrency(t)
+	if inner, ok := strings.CutSuffix(t, "%"); ok {
+		return trimEndWS(inner), true
+	}
+	return t, false
+}
+
+// roundDecimalText gives a Loose decimal, in the shape floatShapeOK takes, as
+// the integer it names, rounded half away from zero from its own digits.
+// False past the int64 range.
+func roundDecimalText(t string, percent bool) (int64, bool) {
+	neg := strings.HasPrefix(t, "-")
+	body := stripSign(t)
+	mantissa, exp := body, "0"
+	if idx := strings.IndexAny(body, "eE"); idx >= 0 {
+		mantissa, exp = body[:idx], body[idx+1:]
+	}
+	whole, frac := mantissa, ""
+	if d := strings.IndexByte(mantissa, '.'); d >= 0 {
+		whole, frac = mantissa[:d], mantissa[d+1:]
+	}
+	digits := strings.TrimLeft(whole+frac, "0")
+	if digits == "" {
+		return 0, true
+	}
+	// An exponent past int64 leaves 0 or a value out of range, whatever the digits.
+	x, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil {
+		x = math.MaxInt64
+		if strings.HasPrefix(exp, "-") {
+			x = math.MinInt64
+		}
+	}
+	// How many of the digits come before the point.
+	shift := int64(len(frac))
+	if percent {
+		shift += 2
+	}
+	k := satAdd(satAdd(int64(len(digits)), x), -shift)
+	if k > 19 {
+		return 0, false
+	}
+	var m uint64
+	for i := int64(0); i < k; i++ {
+		d := uint64(0)
+		if i < int64(len(digits)) {
+			d = uint64(digits[i] - '0')
+		}
+		if m > (math.MaxUint64-d)/10 {
+			return 0, false
+		}
+		m = m*10 + d
+	}
+	if k >= 0 && k < int64(len(digits)) && digits[k] >= '5' {
+		if m == math.MaxUint64 {
+			return 0, false
+		}
+		m++
+	}
+	if neg {
+		if m == uint64(math.MaxInt64)+1 {
+			return math.MinInt64, true
+		}
+		if m <= uint64(math.MaxInt64) {
+			return -int64(m), true
+		}
+		return 0, false
+	}
+	if m <= uint64(math.MaxInt64) {
+		return int64(m), true
+	}
+	return 0, false
+}
+
+// satAdd adds, pinned at the int64 bounds.
+func satAdd(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return math.MinInt64
+	}
+	return a + b
+}
+
 func parseFloatText(e *element, level Strictness) (float64, bool) {
 	t := strings.TrimSpace(e.text)
 	percent := false
 	if level == Loose {
-		plain, pct, ok := "", false, false
-		if e.quoted() {
-			plain, pct, ok = thousandsNumber(t)
-		}
-		if ok {
-			t = plain
-			percent = pct
-		} else {
-			t = stripCurrency(t)
-			if inner, ok := strings.CutSuffix(t, "%"); ok {
-				t = trimEndWS(inner)
-				percent = true
-			}
-		}
+		t, percent = looseNumberText(e)
 	}
 	var v float64
 	if floatShapeOK(t) {
