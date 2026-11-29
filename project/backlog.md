@@ -877,6 +877,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: shell-regress `dbzq9` (with `dbzq8`, whose fixture it reads).
 	- Branch: nov28-2026112812083260
 	- Commit: 5d4ff5cf
+	- 20261128: install.ps1 1.4.1 and the dbzq9 rows synced to main as 5f9e0e69 (Merge instsync5); the merge gate passed all 7 steps.
 
 - Whole-tree review: Rust parse and read half
 	- ID: 2026112810040707
