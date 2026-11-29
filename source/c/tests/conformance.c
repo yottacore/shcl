@@ -2408,6 +2408,16 @@ int main(int argc, char **argv) {
 		if (qr.value != 3 || qr.status != SHCL_GOOD) fail("paths", "quoted segment read failed");
 		shcl_free(pd);
 	}
+	test_id("dfz1h", "an_empty_name_with_no_buffer_quotes_as_an_empty_one");
+	{
+		/* NULL with a length of 0 is an empty name, as C++'s default string_view is. Under UBSan the old code stopped at memchr on NULL (2026112811591806). */
+		shcl_doc *qd = shcl_parse("", 0);
+		shcl_str none = shcl_quote_segment(qd, NULL, 0);
+		shcl_str empty = shcl_quote_segment(qd, "", 0);
+		if (!none.p || none.n != 2 || memcmp(none.p, "\"\"", 2) != 0) fail("quote_null", "an empty name with no buffer");
+		if (!empty.p || empty.n != none.n || memcmp(empty.p, none.p, none.n) != 0) fail("quote_null", "NULL and \"\" quote apart");
+		shcl_free(qd);
+	}
 	// A raw body is the only content kept untrimmed, so it is the only place a
 	// trailing CR survives the load - and one written back becomes CRLF, which
 	// reads as neither. The whole trailing run comes off instead; a CR inside a
@@ -8587,6 +8597,38 @@ int main(int argc, char **argv) {
 		if (shcl_save_file_with(doc, mp, o, NULL, NULL) != SHCL_SAVE_OK) fail(at, "save over a file with a mode");
 		if (stat(mp, &ms) != 0 || (ms.st_mode & 07777) != 0644) fail(at, "a file already there keeps its mode");
 #endif
+		shcl_free(doc);
+		dir_clear(xdir);
+	}
+	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
+	{
+		/* Windows can't spell a name that isn't UTF-8, so every save to one fails with EINVAL, create-only too, where it used to end the process as out of memory (2026112811091721). Elsewhere the bytes are the name. */
+		const char *at = "not_utf8";
+		char xdir[256], bad[320];
+		up_dir(xdir, sizeof xdir, "notutf8");
+		snprintf(bad, sizeof bad, "%s/bad\xff.shcl", xdir);
+		shcl_doc *doc = shcl_parse("a: 1\n", 5);
+		shcl_save_options how[4];
+		memset(how, 0, sizeof how);
+		how[1].force = 1;
+		how[2].create = 1;
+		how[3].create = how[3].force = 1;
+		for (int i = 0; i < 4; i++) {
+			shcl_write_status why = SHCL_WRITE_OK;
+			errno = 0;
+			shcl_save_result r = shcl_save_file_with(doc, bad, how[i], NULL, &why);
+#ifdef _WIN32
+			int e = errno;
+			if (r != SHCL_SAVE_FAILED || why != SHCL_WRITE_OTHER || e != EINVAL) { char m[96]; snprintf(m, sizeof m, "save %d: result %d why %s errno %d", i, (int)r, shcl_write_status_name(why), e); fail(at, m); }
+#else
+			if (r != SHCL_SAVE_OK || !file_is(bad, "a: 1\n" SHCL_STAMP_LINE "\n")) fail(at, "a save to a name with a byte that isn't UTF-8");
+			if (remove(bad) != 0) fail(at, "remove");
+#endif
+		}
+		shcl_file_status st = SHCL_FILE_CLEAN;
+		shcl_doc *ld = shcl_load_file(bad, &st);
+		if (st != SHCL_FILE_NOT_FOUND && st != SHCL_FILE_UNREADABLE) fail(at, "a load from the name read something");
+		shcl_free(ld);
 		shcl_free(doc);
 		dir_clear(xdir);
 	}

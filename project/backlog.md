@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Go: a save on windows to a name that isn't UTF-8 writes a file named with U+FFFD
+	- ID: 2026112909414972
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-094149
+	- Opened by: me, 2026112811091721's sweep
+	- Related IDs: 2026112811091721
+	- Target OS: Windows
+	- Version and build: b2a at d41d112f
+	- Steps to reproduce: on windows, parse `a: 1` and save it with `SaveFileWith` to `"bad\xff.shcl"`, with or without `Create`.
+	- Incorrect behavior: by Go's own code, `syscall.UTF16FromString` turns each byte that isn't UTF-8 into U+FFFD, so the save checks and writes a file whose name has U+FFFD in place of the byte, another file's name. The C core fails the same save with EINVAL, and a Rust `&str` or Python `str` can't hold such a byte.
+	- Expected behavior: the save fails, as the C core's does, and nothing is written.
+	- Reproduced: No. Plausible, read from Go 1.26's `syscall` source, not run.
+	- Estimated effort: Low
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -452,7 +469,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
 	- ID: 2026112811091721
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: b29w with a short-name TEMP: the mingw C runner (`cconf.exe`, built `-static`) runs `dfz1g`, through `private/claude_simple/tools/winbox-savetests/`. Wine ran its windows branch only as a stand-in.
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-110917
@@ -470,7 +488,15 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
+		- me, 20261129: a save without `force` to such a name fails with EINVAL too, rather than `Changed`, since nothing can be at a name windows can't spell. It ended as out of memory before the fix too, through `s_fopen_regular`, which the review's probe didn't reach since it passed `force`.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: `shcl_widen` fails with EINVAL on text that isn't UTF-8, and `s_something_at`, `s_link_at` and `s_file_mtime` sent every NULL from it to `SHCL_OOM`. `s_fopen_regular` set errno to ENOMEM on the same NULL, so the changed check of a save without `force` ended the process the same way.
+	- Actual fix: the 3 checks call `s_unnamed`, which says nothing is at the name and sends only ENOMEM to `SHCL_OOM`. `s_fopen_regular` keeps the errno `shcl_widen` set, and the changed check reads a name that isn't UTF-8 as nothing there. Every save to such a name, with or without `create` and `force`, is `SHCL_SAVE_FAILED`, `Other`, EINVAL, from the write.
+	- Swept: every `shcl_widen` call in `shcl.h` (14) and `main.c` (3). Only the 3 checks and `s_fopen_regular` read a NULL as no memory. The rest return their own failure with the errno `shcl_widen` set. Rust's `&str` and Python's `str` can't hold such a byte. Go's can, and its windows calls turn it into U+FFFD, which is 2026112909414972.
+	- Test case: `dfz1g` (C runner): saves to `bad\xff.shcl` with and without `create` and `force`, and a load from it. On windows each save fails with EINVAL. Elsewhere the name is the bytes, and each save writes it.
+	- Verified: under wine, the mingw build of the C runner exits 70 at `dfz1g` before the fix and passes it after, on the windows branch. A save without `force` gave `shcl: out of memory` before and `result 2 why Other errno 22` after. On Linux the C runner, mem_bounds, the veneer smoke, cli-regress for the C CLI (718 rows) and `--backlog-run-quick c` passed.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `d41d112f`
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -743,7 +769,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
 	- ID: 2026112811591850
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115918
@@ -757,13 +783,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
+		- me, 20261129: the same name as the other bindings, rather than a refusal, since `backup_file_name` has no way to say it refused. `write_backup` and `upgrade_file` still refuse such a path.
 	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: as the incorrect behavior says, the C call reads `file.c_str()` only up to the NUL.
+	- Actual fix: the C call gets the name with each NUL as `\x01`, which is no separator, dot or drive letter, so it puts the tag in the same place. The tag then goes into the name as given, where the 2 texts first differ. A name with no NUL goes straight through.
+	- Swept: every `c_str()` in `shcl.hpp`. The path calls refuse a NUL first, `known_format` and `from_c` handle one, and `format_diagnostic`'s is a diagnostic's code.
+	- Test case: `dfz1k` (veneer smoke): 8 names, a NUL before and after the dot, with no dot, first, after a leading dot, and a real `\x01`, against Python's names for the pinned clock. 6 of them failed before the fix, and all pass now.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `a35bc877`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
 
 - C: quote_segment on an empty name with no buffer passes NULL to memchr
 	- ID: 2026112811591806
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115918
@@ -779,11 +815,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
 	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: `picks_single` called `memchr` before it looked at the length, and `shcl_quote_segment` hands the caller's pointer straight to `emit_name`.
+	- Actual fix: `picks_single` tests the length first. It serves `quote_text` and `writer_mark`, so every quoting path has the test.
+	- Swept: the `memchr` calls on the quoting path. `emit_element`'s 2 get element text the core copied, and `s_dup` gives `""` for an empty one, so they never see NULL. The other `memchr` and `memcpy` sites weren't read one by one, as the review's probe found only this one. Rust, Go and Python have no NULL buffer.
+	- Test case: `dfz1h` (C runner), `shcl_quote_segment` on NULL with length 0 against `""`, and a check in the veneer smoke (`d9v59`) on a default `std::string_view`. Under UBSan, as the sanitizer stage builds it, the old code stopped the runner at `dfz1h`. It passes now.
+	- Verified: the C runner under UBSan with `-fno-sanitize-recover=all` failed at `picks_single` before the fix and passed all 225 cases after. The veneer smoke under ASan and UBSan passed.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `0b18fe97`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
 
 - C: generate() on a schema with faults grows the schema's memory on every call
 	- ID: 2026112811591760
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-115917
@@ -798,8 +844,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
+		- me, 20261129: a generation fault's message read off the schema is valid until the next `shcl_generate` on it drops the fault, where it lasted until `shcl_free` before. The header says so. The C++ `generate` and the C CLI's `init` copy or print the messages before any next call.
 	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: as the possible cause says.
+	- Actual fix: a fault's message goes in an arena of its own on the document, `gen_faults`, which `generate_in` empties right after it drops the last call's faults. `doc_guard` arms it, and `shcl_free` and `shcl_compact` free it.
+	- Swept: all 10 `push_gen_diag` calls go through the one copy. `shcl_compact` copies the faults into its new arena whole, so the next call still drops them. The Rust, Go and Python `generate` return their faults and keep none on the schema, so nothing grows there.
+	- Test case: `dfz1j` (mem_bounds): 4 schemas, 3 with faults, 2,000 calls each, and the schema's arenas hold the same after as after the first call. With the message copied back into the schema's own arena it fails on all 3 faulty ones.
+	- Verified: the `gengrow` probe through C++ grew 6.4 MB over 200,000 calls before, and stayed at about 200 KB from 200,000 to 1,000,000 calls after. mem_bounds under ASan and UBSan passed.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `94b973b3`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
 
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319

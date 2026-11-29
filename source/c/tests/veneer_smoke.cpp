@@ -604,6 +604,22 @@ static int a_create_only_save_refuses_a_file_already_there() {
 }
 #endif
 
+// A NUL in the name is kept, with the tag where Rust, Go and Python put it, rather than the name cut short at the NUL (2026112811591850). The names are Python's for the pinned clock.
+static int a_backup_name_keeps_a_nul() {
+	test_id("dfz1k", "a_backup_name_keeps_a_nul");
+	using namespace std::string_literals;
+	const std::string tag = "_backup_20261004-001500_format-v2";
+	CHECK(shcl::backup_file_name("/x/c.shcl\0x"s, 2) == "/x/c"s + tag + ".shcl\0x"s);
+	CHECK(shcl::backup_file_name("/x/c\0d.shcl"s, 2) == "/x/c\0d"s + tag + ".shcl");
+	CHECK(shcl::backup_file_name("/x/c\0x"s, 2) == "/x/c\0x"s + tag);
+	CHECK(shcl::backup_file_name("\0/c.shcl"s, 2) == "\0/c"s + tag + ".shcl");
+	CHECK(shcl::backup_file_name("/x/.\0"s, 2) == "/x/.\0"s + tag);
+	CHECK(shcl::backup_file_name("/x/a.b\0.c"s, 2) == "/x/a.b\0"s + tag + ".c");
+	CHECK(shcl::backup_file_name("/x/a\x01.c", 2) == "/x/a\x01" + tag + ".c");
+	CHECK(shcl::backup_file_name("c.shcl", 2) == "c" + tag + ".shcl");
+	return test_id_end(fails);
+}
+
 // The line-keeping text call refuses a document from a newer format, as its
 // save does, so a program that writes the text itself can't write a newer
 // format's lines back by these rules. A current one gives its text
@@ -948,6 +964,8 @@ int main() {
 
 	CHECK(shcl::quote_segment("port") == "port");
 	CHECK(shcl::quote_segment("q n") == "\"q n\"");
+	// A default view has no buffer, and quotes as "" does (2026112811591806).
+	CHECK(shcl::quote_segment(std::string_view{}) == "\"\"" && shcl::quote_segment("") == "\"\"");
 	auto cities = doc.instances("city");
 	CHECK(cities.size() == 2 && cities[0] == "Chicago" && cities[1] == "Boston");
 
@@ -1701,6 +1719,8 @@ int main() {
 	fails = 0;
 	const int unfinished = migrate_says_when_it_could_not_finish();
 	fails = 0;
+	const int backup_nul = a_backup_name_keeps_a_nul();
+	fails = 0;
 #ifndef SHCL_NO_FILE_IO
 	const int changed = a_save_over_a_file_changed_since_the_load_is_refused();
 	fails = 0;
@@ -1716,8 +1736,8 @@ int main() {
 	fails = 0;
 	const int no_banner = upgrade_can_leave_the_info_block_off();
 	fails = 0;
-	return changed | spellings | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | smoke;
+	return changed | spellings | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | smoke;
+	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }

@@ -1263,8 +1263,15 @@ Upgrade upgrade_dated(std::string_view text, std::optional<std::int64_t> mtime, 
 }
 
 std::string backup_file_name(const std::string &file, std::uint32_t format) {
-	std::unique_ptr<char, void (*)(void *)> p(shcl_backup_file_name(file.c_str(), format), &std::free);
-	return std::string(p.get());
+	// A NUL would end the C string, and Rust, Go and Python keep what follows it (2026112811591850). So the core gets each NUL as \x01, which is no separator, dot or drive letter, and puts the tag in the same place. Its answer and that text first differ where the tag went, since the tag starts with '_' and goes before a dot or at the end, and the tag goes into the name as given there.
+	std::string safe = file;
+	for (char &c : safe) if (c == '\0') c = '\x01';
+	std::unique_ptr<char, void (*)(void *)> p(shcl_backup_file_name(safe.c_str(), format), &std::free);
+	std::string named(p.get());
+	if (safe == file) return named;
+	std::size_t at = 0;
+	while (at < safe.size() && safe[at] == named[at]) at++;
+	return file.substr(0, at) + named.substr(at, named.size() - safe.size()) + file.substr(at);
 }
 
 #ifndef SHCL_NO_FILE_IO
