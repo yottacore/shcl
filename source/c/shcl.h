@@ -13333,19 +13333,22 @@ static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads, size_t *ad
 		size_t depth = l->depth, end = run->len;
 		for (size_t e = k + 1; e < run->len; e++)
 			if (!s_starts(run->data[e].text, "#") && run->data[e].depth <= depth) { end = e; break; }
-		for (size_t x = k; x < end; x++) {
-			if (s_starts(run->data[x].text, "#")) continue;
-			ShclStr text = run->data[x].text;
-			const char *nl = (const char *)memchr(text.p, '\n', text.n);
-			size_t cut = nl ? (size_t)(nl - text.p) : text.n;
-			run->data[x].text = commented(&d->arena, s_slice(text, 0, cut));
-			run->data[x].kept = 1;
-			if (nl) {
-				size_t n = insert_commented_body(d, run, x, s_slice(text, cut + 1, text.n));
-				*added += n;
-				end += n;
-				x += n;
+		size_t x = k;
+		while (x < end) {
+			if (!s_starts(run->data[x].text, "#")) {
+				ShclStr text = run->data[x].text;
+				const char *nl = (const char *)memchr(text.p, '\n', text.n);
+				size_t cut = nl ? (size_t)(nl - text.p) : text.n;
+				run->data[x].text = commented(&d->arena, s_slice(text, 0, cut));
+				run->data[x].kept = 1;
+				if (nl) {
+					size_t n = insert_commented_body(d, run, x, s_slice(text, cut + 1, text.n));
+					*added += n;
+					end += n;
+					x += n;
+				}
 			}
+			x++;
 		}
 		settled = 1;
 		k = end;

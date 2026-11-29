@@ -126,6 +126,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261128-191914
 	- Closed reason: Done
 	- Commit: `f27aab1b`
+	- 20261128: the gate step's codeql flagged the C settle loop (cpp/loop-variable-changed at shcl.h:13347). It's a while loop now, the form the Rust twin has. cli-regress dfy6m and dfy6n pass on the C CLI.
 
 - fmt --write moves a late-folded list up beside an E028 array line of the same value, so the fields under that line stop loading, at exit 0
 	- ID: 2026112818381427
