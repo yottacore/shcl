@@ -924,6 +924,13 @@ def _want(setter, v, kind):
 		raise TypeError(f"{setter}: want {kind}, got {type(v).__name__}")
 
 
+def _want_count(call, name, v):
+	# Rust and C take these unsigned, so a negative can't be passed there. Here it was read as a count anyway: a mode of -1 made a file anyone can write, and a cap of -1 dropped every line (2026112812433082).
+	_want(call, v, "int")
+	if v < 0:
+		raise ValueError(f"{call}: {name} can't be negative, got {v}")
+
+
 def _want_all(setter, v, kind):
 	# A sequence, not any iterable. A str is a sequence of one-character strings,
 	# so set_string_array("abc") wrote three elements; a generator is consumed by
@@ -8171,7 +8178,10 @@ class Document:
 		only; the write API is the consumer's own arithmetic. As everywhere,
 		the raised LoadError fires only at Strict, and a cap diagnostic is an
 		error, so a capped Strict load fails; at other levels the parsed part
-		stays readable."""
+		stays readable. A negative cap is a ValueError."""
+		_want_count("parse_limited", "max_nodes", max_nodes)
+		_want_count("parse_limited", "max_elements", max_elements)
+		_want_count("parse_limited", "max_diags", max_diags)
 		p = _Parser()
 		p.max_nodes = max_nodes
 		p.max_elements = max_elements
@@ -8288,7 +8298,9 @@ class Document:
 
 	def save_file_with(self, path: str | os.PathLike[str], opts: SaveOptions) -> bool:
 		"""The save the options describe: True when it kept the lines, as
-		save_file_keep_lines says. All the save calls come here."""
+		save_file_keep_lines says. All the save calls come here. A negative
+		mode is a ValueError."""
+		_want_count("save_file_with", "mode", opts.mode)
 		# First, and no option overrides it: whatever else is true, the save
 		# would write a newer format's lines by these rules.
 		if self._newer:
@@ -12309,7 +12321,9 @@ def read_file(path: str | os.PathLike[str], max_bytes: int = 0) -> tuple[str | N
 	0 is no cap). load_file is this plus a parse. A consumer that needs the
 	exact bytes it last saw - to tell its own save coming back as a change
 	notification from somebody else's edit - or a bound on how much it will
-	read before a parse, calls this and parses the text itself."""
+	read before a parse, calls this and parses the text itself. A negative
+	max_bytes is a ValueError."""
+	_want_count("read_file", "max_bytes", max_bytes)
 	# A path is a str or a PathLike, and fspath says so with a TypeError: open()
 	# takes an int as a file descriptor, so read_file(0) read stdin and closed
 	# it.
@@ -12755,7 +12769,8 @@ def backup_file_name(file: str, format: int) -> str:
 	format the file was written for. The tag goes before the last dot of the
 	file name, or on the end when it has none, and a leading dot is part of
 	the name. SHCL_TEST_CLOCK stands in for the clock, as in a setter's
-	note."""
+	note. A negative format is a ValueError."""
+	_want_count("backup_file_name", "format", format)
 	stamp = "".join("-" if c == " " else c for c in _clock_now()[0] if c not in "-:")
 	tag = f"_backup_{stamp}_format-v{format}"
 	start = _file_name_start(file)
@@ -12786,7 +12801,9 @@ def write_backup(file: str, text: str, format: int) -> str:
 	group and mode (on windows its DACL), so a private config never has a
 	readable copy. Returns the backup's name; raises UpgradeBackupTaken or
 	UpgradeFailed. A file that isn't there raises UpgradeNotFound, and a
-	directory or a FIFO UpgradeFailed, as from upgrade_file()."""
+	directory or a FIFO UpgradeFailed, as from upgrade_file(). A negative
+	format is a ValueError."""
+	_want_count("write_backup", "format", format)
 	name = backup_file_name(file, format)
 	_check_kept_file(file)
 	try:

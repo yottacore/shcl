@@ -3078,7 +3078,8 @@ static int parse_duration_text(ShclStr t, shcl_duration_unit bare, int64_t *ms, 
 	*units = 0; *first = SHCL_DURATION_NONE;
 	if (decimal_at(t, &ip, &fp, &end) && end == t.n) {
 		uint64_t v;
-		if (bare == SHCL_DURATION_NONE || !scaled(ip, fp, duration_millis(bare), &v) || v > SHCL_DURATION_MAX_MS) return 0;
+		// By its scale, not by NONE: a unit cast from a number outside the enum has none either, and read 10 as 0 (2026112818310409).
+		if (duration_millis(bare) == 0 || !scaled(ip, fp, duration_millis(bare), &v) || v > SHCL_DURATION_MAX_MS) return 0;
 		*ms = (int64_t)v; return 1;
 	}
 	ShclStr rest = t;
@@ -3114,7 +3115,7 @@ static int parse_size_text(ShclStr t, shcl_size_unit bare, int decimal, int64_t 
 	if (rest.n && (*unit = shcl_size_unit_from_spelling(rest.p, rest.n)) == SHCL_SIZE_NONE) return 0; // NOLINT(bugprone-assignment-in-if-condition): assign, then test
 	shcl_size_unit use = *unit != SHCL_SIZE_NONE ? *unit : bare;
 	uint64_t v;
-	if (use == SHCL_SIZE_NONE || !scaled(ip, fp, size_bytes(use, decimal), &v) || v > (uint64_t)INT64_MAX) return 0;
+	if (size_bytes(use, decimal) == 0 || !scaled(ip, fp, size_bytes(use, decimal), &v) || v > (uint64_t)INT64_MAX) return 0; // by its scale, as a bare duration
 	*bytes = (int64_t)v; return 1;
 }
 /* Whether a name ends in a duration or size unit. Asked before a value's text

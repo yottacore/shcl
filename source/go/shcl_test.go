@@ -3582,6 +3582,90 @@ func TestNodeCapCountsCommentAndKeptLines(t *testing.T) {
 	}
 }
 
+// A bare number takes its unit's scale, and a unit made from a number outside
+// the constants has none, so it is BadType as with no unit at all. It read 10
+// as 0 with Good. Same fixture in the C runner; Rust and Python can't be
+// handed such a unit (2026112818310409).
+func TestABareNumberNeedsAUnitWithAScale(t *testing.T) {
+	defer testID(t, "dfz2c")
+	d := Parse("a: 10\nb: 10s\nc: 10KB\nd-ms: 10\ne-kb: 10\n")
+	for _, u := range []DurationUnit{DurationNone, DurationUnit(99), DurationUnit(-1), DurationDays + 1} {
+		if r := d.ReadDuration("a", u); r.Status != BadType || r.Value != 0 {
+			t.Errorf("duration unit %d: %v %v, want BadType", u, r.Value, r.Status)
+		}
+		// A unit the text or the name gives wins, as before.
+		if r := d.ReadDuration("b", u); r.Status != Good || r.Value != 10*time.Second {
+			t.Errorf("duration unit %d over 10s: %v %v", u, r.Value, r.Status)
+		}
+		if r := d.ReadDuration("d-ms", u); r.Status != Good || r.Value != 10*time.Millisecond {
+			t.Errorf("duration unit %d over d-ms: %v %v", u, r.Value, r.Status)
+		}
+	}
+	for _, u := range []SizeUnit{SizeNone, SizeUnit(99), SizeUnit(-1), SizeTebi + 1} {
+		for _, decimal := range []bool{false, true} {
+			if r := d.ReadSize("a", u, decimal); r.Status != BadType || r.Value != 0 {
+				t.Errorf("size unit %d decimal %v: %v %v, want BadType", u, decimal, r.Value, r.Status)
+			}
+			if r := d.ReadSize("c", u, decimal); r.Status != Good || r.Value == 0 {
+				t.Errorf("size unit %d over 10KB: %v %v", u, r.Value, r.Status)
+			}
+			if r := d.ReadSize("e-kb", u, decimal); r.Status != Good || r.Value == 0 {
+				t.Errorf("size unit %d over e-kb: %v %v", u, r.Value, r.Status)
+			}
+		}
+	}
+	if r := d.ReadDuration("a", DurationSeconds); r.Status != Good || r.Value != 10*time.Second {
+		t.Errorf("seconds: %v %v", r.Value, r.Status)
+	}
+	if r := d.ReadSize("a", SizeKibi, false); r.Status != Good || r.Value != 10<<10 {
+		t.Errorf("KiB: %v %v", r.Value, r.Status)
+	}
+}
+
+// A count Rust and C take unsigned panics when negative, as strings.Repeat's
+// does, rather than being read as a count. A cap of -1 stopped the parse at
+// line 1, and a format of -1 named a backup format-v-1. 0 is still no cap.
+// Python raises ValueError for the same (2026112812433082).
+func TestANegativeCountPanics(t *testing.T) {
+	defer testID(t, "dfz2d")
+	dir := t.TempDir()
+	file := filepath.Join(dir, "c.shcl")
+	if err := os.WriteFile(file, []byte("a: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	panics := func(what, want string, call func()) {
+		t.Helper()
+		defer func() {
+			r := recover()
+			if msg, _ := r.(string); r == nil || !strings.Contains(msg, want) {
+				t.Errorf("%s: recovered %v, want a panic naming %q", what, r, want)
+			}
+		}()
+		call()
+	}
+	for _, n := range []int{-1, math.MinInt} {
+		panics("maxNodes", "ParseLimited: maxNodes", func() { _, _ = ParseLimited("a: 1\n", Standard, n, 0, 0) })
+		panics("maxElements", "ParseLimited: maxElements", func() { _, _ = ParseLimited("a: 1\n", Standard, 0, n, 0) })
+		panics("maxDiags", "ParseLimited: maxDiags", func() { _, _ = ParseLimited("a: 1\n", Standard, 0, 0, n) })
+		panics("maxBytes", "ReadFile: maxBytes", func() { _, _ = ReadFile(file, n) })
+		panics("format", "BackupFileName: format", func() { _ = BackupFileName(file, n) })
+		panics("backup format", "WriteBackup: format", func() { _, _ = WriteBackup(file, "a: 1\n", n) })
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Errorf("a refused backup left %d files", len(left))
+	}
+	// The zeros are untouched.
+	if doc, err := ParseLimited("a: 1\nb: 2\n", Standard, 0, 0, 0); err != nil || len(doc.Diagnostics()) != 0 || doc.GetIntOr("b", 0) != 2 {
+		t.Errorf("uncapped parse: %v", err)
+	}
+	if text, st := ReadFile(file, 0); st != FileClean || text != "a: 1\n" {
+		t.Errorf("uncapped read: %q %v", text, st)
+	}
+	if name := BackupFileName(file, 0); !strings.HasSuffix(name, "_format-v0.shcl") {
+		t.Errorf("format 0: %s", name)
+	}
+}
+
 func TestParseLimitedCaps(t *testing.T) {
 	defer testID(t, "dc1yh")
 	// The caps exist because a document amplifies to many times its byte size
@@ -3635,8 +3719,10 @@ func TestParseLimitedCaps(t *testing.T) {
 	if len(doc.Diagnostics()) != 0 {
 		t.Fatalf("uncapped: %v", doc.Diagnostics())
 	}
-	// A cap near MaxInt is as good as none, and a negative one stops at the
-	// first line. Sizing the arena from either used to panic.
+	// A cap near MaxInt is as good as none. Sizing the arena from it used to
+	// panic. A negative cap stopped the parse at the first line with one E020
+	// until 20261129, when ParseLimited began to refuse it (2026112812433082,
+	// TestANegativeCountPanics); arenaWant still sizes it as the root alone.
 	for _, capAt := range []int{math.MaxInt, math.MaxInt - 1, math.MaxInt - 2} {
 		doc, _ = ParseLimited(text, Standard, capAt, 0, 0)
 		if len(doc.Diagnostics()) != 0 {
@@ -3644,10 +3730,10 @@ func TestParseLimitedCaps(t *testing.T) {
 		}
 	}
 	for _, capAt := range []int{-1, -3, math.MinInt} {
-		doc, _ = ParseLimited(text, Standard, capAt, 0, 0)
-		if n, line := codeCount(doc, "E020"); n != 1 || line != 1 {
-			t.Fatalf("cap %d: %d E020 at %d", capAt, n, line)
-		}
+		// doc, _ = ParseLimited(text, Standard, capAt, 0, 0)
+		// if n, line := codeCount(doc, "E020"); n != 1 || line != 1 {
+		// 	t.Fatalf("cap %d: %d E020 at %d", capAt, n, line)
+		// }
 		// The arena is trimmed after the parse, so the reserve is read here.
 		if w := arenaWant(200000, capAt); w != 1 {
 			t.Fatalf("cap %d reserves %d slots for a parse that stops at line 1", capAt, w)

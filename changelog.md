@@ -158,6 +158,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A capped parse of a file of blank lines takes about half the memory it did: 16 times the file in Rust, Go and C, and 8 times in Python, where it took 17 to 48. The list of lines was held twice in Rust, grown by doubling in C, and copied for line ends in Python, and Go's stamp reading made a second list.
 
+- On Windows, a Go save to a drive-relative path such as `C:cfg.shcl` made its temp file in the root of the drive, rather than in the drive's current folder beside the file. The save failed for a user who can't write there. The dangling-link walk joined such a path the same way. The temp now goes beside the file, as in the other 3.
+
+- In Go and C, a duration or size read of a bare number given a unit outside the constants, such as `DurationUnit(99)` in Go, read as 0 with `Good`. It's `BadType` now, as with no unit. A value with its own unit, or a field name that gives one, reads as before.
+
+- In Python, a negative number for `parse_limited()`'s caps, `read_file()`'s `max_bytes`, the format of `backup_file_name()` and `write_backup()`, or `SaveOptions`' `mode` raises `ValueError`, and a value that isn't an int, a bool included, raises `TypeError`. In Go, `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup` panic on one. A mode of -1 made a file anyone could write, a cap of -1 dropped every line, and a format of -1 named a backup `format-v-1`. Rust and C take these unsigned.
+
 ## v3.0.0-beta1 - 2026-11-05
 
 This release is format 3. It fixes the 2.x design flaws that heavy use turned up. v4 will keep this format and settle the programming interface.

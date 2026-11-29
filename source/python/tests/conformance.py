@@ -3159,6 +3159,43 @@ def main():
 		e.diagnostics.clear()
 		if e.document is not None and not e.document.diagnostics():
 			raise SystemExit("LoadError shares the document's diagnostics list") from None
+	test_id("dfz2f", "a_negative_count_is_a_value_error")
+	# A count Rust and C take unsigned is a ValueError when negative, rather
+	# than being read as a count: a mode of -1 made a file anyone can write, a
+	# cap of -1 dropped every line, and a format of -1 named a backup
+	# format-v-1. A wrong type is a TypeError, and 0 is still no cap. Go panics
+	# for the same (2026112812433082).
+	with tempfile.TemporaryDirectory() as nd:
+		nfile = os.path.join(nd, "c.shcl")
+		with open(nfile, "w", encoding="utf-8", newline="") as fh:
+			fh.write("a: 1\n")
+		ncalls = [
+			("parse_limited max_nodes", lambda n: shcl.Document.parse_limited("a: 1\n", shcl.Strictness.Standard, n, 0, 0)),
+			("parse_limited max_elements", lambda n: shcl.Document.parse_limited("a: 1\n", shcl.Strictness.Standard, 0, n, 0)),
+			("parse_limited max_diags", lambda n: shcl.Document.parse_limited("a: 1\n", shcl.Strictness.Standard, 0, 0, n)),
+			("read_file max_bytes", lambda n: shcl.read_file(nfile, n)),
+			("backup_file_name format", lambda n: shcl.backup_file_name(nfile, n)),
+			("write_backup format", lambda n: shcl.write_backup(nfile, "a: 1\n", n)),
+			("save_file_with mode", lambda n: shcl.Document.parse("a: 1\n").save_file_with(os.path.join(nd, "m.shcl"), shcl.SaveOptions(create=True, mode=n))),
+		]
+		for nwhat, ncall in ncalls:
+			for bad, err in ((-1, ValueError), (-(2**70), ValueError), ("1", TypeError), (True, TypeError), (1.0, TypeError)):
+				try:
+					ncall(bad)
+				except err as e:
+					if err is ValueError and nwhat.split()[-1] not in str(e):
+						FAILS.append(f"{nwhat} {bad!r}: {e} does not name the argument")
+				except Exception as e:
+					FAILS.append(f"{nwhat} {bad!r}: {type(e).__name__} {e}, want {err.__name__}")
+				else:
+					FAILS.append(f"{nwhat} {bad!r}: no {err.__name__}")
+		if sorted(os.listdir(nd)) != ["c.shcl"]:
+			FAILS.append(f"a refused call left {sorted(os.listdir(nd))}")
+	ndoc = shcl.Document.parse_limited("a: 1\nb: 2\n", shcl.Strictness.Standard, 0, 0, 0)
+	if ndoc.diagnostics() or ndoc.get_int("b") != 2:
+		FAILS.append("an uncapped parse_limited changed")
+	if not shcl.backup_file_name("/x/c.shcl", 0).endswith("_format-v0.shcl"):
+		FAILS.append("backup format 0 changed")
 	test_id("dc26x", "parse_limited_caps")
 	# parse_limited: the caps exist because a document amplifies to many times
 	# its byte size in memory, so read_file's byte cap alone cannot bound a

@@ -35,6 +35,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python and Go: a negative Tokens cap caps every array
+	- ID: 2026112910012664
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-100126
+	- Opened by: me, while fixing 2026112812433082
+	- Related IDs: 2026112812433082
+	- Steps to reproduce: `t = Tokens(-1)`, then `tokenize_value("[1, 2]", 0, rules, t)` in Python, or a `Tokens{Cap: -1}` in Go.
+	- Incorrect behavior: `capped` is true and the array stops at 1 element, since the cap is tested as nonzero rather than positive. Rust and C take the cap unsigned.
+	- Expected behavior: a negative cap is refused, as `parse_limited`'s caps are since 2026112812433082, or read as 0, as `tokenize_value`'s offset is (20260918b item 31).
+	- Reproduced: Yes, 20261129, in Python. Go by reading.
+	- Estimated effort: Low
+
 - Go: a save on windows to a name that isn't UTF-8 writes a file named with U+FFFD
 	- ID: 2026112909414972
 	- Type: Bug
@@ -428,7 +443,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
 	- ID: 2026112818302349
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: b29w through `private/claude_simple/tools/winbox-savetests/` with `run-2026112818302349.ps1` as run.ps1: `dfz2e` in a `GOOS=windows` Go test build, and in the build before the fix, where it fails.
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183023
@@ -441,10 +457,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: the temp goes beside the file, in the drive's current folder, as in Rust, where `Path::parent` of `C:new.shcl` is `C:` and a join adds no separator. `BackupFileName` already treats `C:cfg.shcl` this way.
 	- Reproduced: Yes, 20261128, under wine only, with a cross-built Go test. Not run on b29w; a fix's test runs there through `private/claude_simple/tools/winbox-savetests/`. Python's `os.path.join('C:', name)` gives `C:name` too, by reading.
 	- Possible cause: the bare-volume arm of `rawDir`, read by `writeFileHow`'s `inDir`. The dangling-link walk in `resolveTarget` joins `rawDir(p) + separator + next` the same way, so a link given as `C:lnk` would resolve to the root as well.
+	- Actual cause: `rawDir` gives the bare drive `C:` for `C:new.shcl`, and `writeFileHow` added a separator after it, which names the drive's root rather than its current folder. `resolveTarget`'s dangling-link walk joined the same way.
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
+		- me, 20261129: a link whose own text is drive-relative or rooted, such as `C:x` or `\x`, is still joined under the link's folder. That's another case, and this fix leaves it as it was.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: `rawJoin` puts a name in a folder as written, with no separator after a bare drive or after one already there. The temp name and the link walk both go through it.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2e` `TestADriveRelativeSaveKeepsItsTempBesideTheFile` (Go, Windows only).
+		- Under wine only, a stand-in: it failed on the old library, with the temp at `C:\.new.shcl.tmpPID.0`, and passes with the fix. Not yet run on b29w.
+	- Swept: Rust's `Path::join` adds no separator after `C:` (by reading). C's Windows save resolves the target with `GetFullPathNameW` before it names the temp, so a drive-relative path never reaches its join. Python's `os.path.join` gives `C:name` on Windows (by reading). Go's `backupName` splits with `filepath.Split`, and `fileNameStart` already reads `C:cfg.shcl` this way. No other Go site joins with `filepath.Separator` (grep).
+	- Commit: `6bac354b`
 
 - install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
 	- ID: 2026112812091131
@@ -672,7 +696,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Go: ReadDuration and ReadSize given a unit outside their constants read a bare number as 0 with status Good
 	- ID: 2026112818310409
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183104
@@ -683,10 +707,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Incorrect behavior: both give 0 with `Good`. With the zero unit, `DurationNone` or `SizeNone`, the same read is `BadType`, and a value that names its own unit, such as `10s`, still reads right.
 	- Expected behavior: a unit that isn't one of the constants is refused, or read as the zero unit, rather than giving a wrong value as Good. Rust and Python can't be handed such a unit. C wasn't checked.
 	- Reproduced: Yes, 20261128, with a small Go program over the library.
+	- Actual cause: a bare number was refused only for the zero unit, and every other value outside the constants has a scale of 0, so the number read as 0. C's `parse_duration_text` and `parse_size_text` did the same.
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
+		- me, 20261129: such a unit reads as the zero unit, `BadType`, rather than being refused another way. The read already gives `BadType` for no unit, and the item allowed either.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: Go and C refuse a bare number whose unit has no scale.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2c` `TestABareNumberNeedsAUnitWithAScale` (Go) and `dfz2g` `a_bare_number_needs_a_unit_with_a_scale` (C runner). Both failed on the old code, with 0 and `Good` for 99, -1 and one past the last constant, and pass now.
+	- Swept: Go's `parseDurationText` and `parseSizeText`, and the same 2 in C, which every read, the schema check and the array check go through. The multi-part arm takes its units from spellings only. Rust's and Python's units are enums; Python handed a bare int raises `KeyError`, never a value. C's `shcl_duration_unit_spelling` already bounds its index. The C++ veneer goes through C.
+	- Acceptance signoff: Self-closed: the intent was clear, and the tests fail before the fix and pass after.
+	- Closed: 20261129-100212
+	- Closed reason: Done
+	- Commit: `ea0b2964`
 
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
@@ -710,7 +744,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
 	- ID: 2026112812433082
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-124330
@@ -721,10 +755,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Incorrect behavior: the file is created 777, since `_write_file_how` masks -1 to every permission bit. `parse_limited` with -1 drops every line with `E022`, where 0 means no cap. `backup_file_name` gives `format-v-1`. Rust and C take these as unsigned types, so a caller there can't pass a negative. Go's `Mode` is an `os.FileMode`, but its `ParseLimited` and `BackupFileName` take an `int` and give the same 2 answers as Python (run here with a throwaway test).
 	- Expected behavior: a negative int is refused with a `ValueError`, as a wrong type is a `TypeError`, in `SaveOptions` mode, `parse_limited`'s 3 caps, `read_file`'s max_bytes and `backup_file_name`'s format, and the same in Go's `ParseLimited`, `ReadFile` and `BackupFileName`.
 	- Reproduced: Yes, 20261128.
+	- Actual cause: Python and Go take these as plain ints and never checked the sign. `_write_file_how` masks the mode to 0o777, a negative cap is nonzero so it caps, and the format goes into the name as text.
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
+		- me, 20261129: Go panics, as `strings.Repeat` does for a negative count, since `ReadFile` and `BackupFileName` have no error to return. It's the Go library's first panic, so it has a `Check:` entry in questions.md.
+		- me, 20261129: Python checks `mode` at the save rather than in `SaveOptions()`, since a caller can set it after the options are made.
+		- 20261129: `TestParseLimitedCaps` (`dc1yh`): its rows for caps of -1, -3 and the type minimum asserted one `E020` at line 1. They're commented out with the reason, since `ParseLimited` panics there now, which `dfz2d` checks. Its `arenaWant` rows for the same caps still run. That E020 was how the 20260923b item 3 fix described a negative cap, and that fix's point, no arena for the whole document, still holds.
 	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: Python raises `ValueError` for a negative and `TypeError` for a non-int, a bool included, in `parse_limited`'s 3 caps, `read_file`'s `max_bytes`, the format of `backup_file_name` and `write_backup`, and the `mode` `save_file_with` reads. Go panics on a negative in `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup`. spec.md's caps bullet and the changelog say so.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2d` `TestANegativeCountPanics` (Go) and `dfz2f` `a_negative_count_is_a_value_error` (Python). Both failed on the old code and pass now.
+	- Swept: Rust and C take every one unsigned. Go's `SaveOptions.Mode` is an `os.FileMode`. `tokenize_value`'s offset reads a negative as 0 in Go and Python, per 20260918b item 31. The `Tokens` cap in Python and Go takes a negative and caps every array, filed as 2026112910012664. Internal callers pass 0, or a format read off a stamp, which is never negative. Neither CLI calls these with a number from the user.
+	- Acceptance signoff: Self-closed: the tests fail before the fix and pass after. The Go panic has an open `Check:` entry in questions.md.
+	- Closed: 20261129-100212
+	- Closed reason: Done
+	- Commit: `fec5f358`
 
 - Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
 	- ID: 2026112812091225

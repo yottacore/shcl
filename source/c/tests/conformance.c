@@ -2677,6 +2677,36 @@ int main(int argc, char **argv) {
 		if (shcl_status_ok(shcl_read_int(cd, "missing", 7).status)) fail("status_ok", "a missing field is ok");
 		shcl_free(cd);
 	}
+	// A bare number takes its unit's scale, and a unit cast from a number
+	// outside the enum has none, so it is BadType as with no unit at all. It
+	// read 10 as 0 with Good. Same fixture in the Go runner (2026112818310409).
+	test_id("dfz2g", "a_bare_number_needs_a_unit_with_a_scale");
+	{
+		const char *ut = "a: 10\nb: 10s\nc: 10KB\nd-ms: 10\ne-kb: 10\n";
+		shcl_doc *ud = shcl_parse(ut, strlen(ut));
+		const int draws[] = {SHCL_DURATION_NONE, 99, -1, SHCL_DURATION_DAYS + 1}, sraws[] = {SHCL_SIZE_NONE, 99, -1, SHCL_SIZE_TEBI + 1};
+		for (size_t k = 0; k < sizeof draws / sizeof *draws; k++) {
+			shcl_duration_unit du = (shcl_duration_unit)draws[k];
+			shcl_read_i64 r = shcl_read_duration(ud, "a", 1, du);
+			if (r.status != SHCL_BAD_TYPE || r.value != 0) fail("bare duration", "a unit with no scale read the number");
+			r = shcl_read_duration(ud, "b", 1, du);
+			if (r.status != SHCL_GOOD || r.value != 10000) fail("bare duration", "10s stopped reading");
+			r = shcl_read_duration(ud, "d-ms", 4, du);
+			if (r.status != SHCL_GOOD || r.value != 10) fail("bare duration", "the name's unit stopped reading");
+			shcl_size_unit su = (shcl_size_unit)sraws[k];
+			for (int decimal = 0; decimal < 2; decimal++) {
+				r = shcl_read_size(ud, "a", 1, su, decimal);
+				if (r.status != SHCL_BAD_TYPE || r.value != 0) fail("bare size", "a unit with no scale read the number");
+				r = shcl_read_size(ud, "c", 1, su, decimal);
+				if (r.status != SHCL_GOOD || r.value == 0) fail("bare size", "10KB stopped reading");
+				r = shcl_read_size(ud, "e-kb", 4, su, decimal);
+				if (r.status != SHCL_GOOD || r.value == 0) fail("bare size", "the name's unit stopped reading");
+			}
+		}
+		if (shcl_read_duration(ud, "a", 1, SHCL_DURATION_SECONDS).value != 10000) fail("bare duration", "seconds");
+		if (shcl_read_size(ud, "a", 1, SHCL_SIZE_KIBI, 0).value != 10240) fail("bare size", "KiB");
+		shcl_free(ud);
+	}
 	// parse_limited: the caps exist because a document amplifies to many times
 	// its byte size in memory, so shcl_read_file's byte cap alone cannot bound
 	// a load. Same fixture in every runner.
