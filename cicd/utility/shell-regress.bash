@@ -609,6 +609,42 @@ SRVEOF
 	# shellcheck disable=SC2016  ## install.ps1's own $dest, matched literally
 	grep -qF 'Remove-OldWrapper -Dest $dest' "${repoDir}/install.ps1" || fBad "install.ps1 no longer calls Remove-OldWrapper on an install"
 
+	fTest dfz39 2026112812091225-install-ps1-whole-or-nothing
+	##	2026112812091225: install.ps1 moved the binary in before it copied the
+	##	drop-ins, so a failure partway left the new binary beside the old
+	##	version's files. A file where code\ goes fails before anything moves,
+	##	and so does a code\ it can't write into. The function is lifted, since
+	##	the script stops anywhere but Windows.
+	iw="${tmpDir}/instwhole"
+	mkdir -p "${iw}/src" "${iw}/file" "${iw}/ro/code" "${iw}/clean/code"
+	printf 'new\n' > "${iw}/src/shcl.exe"; printf 'new\n' > "${iw}/src/lib.rs"; printf 'new\n' > "${iw}/src/shcl.go"
+	for d in file ro clean; do printf 'old\n' > "${iw}/${d}/shcl.exe"; done
+	printf 'old\n' > "${iw}/file/code"; printf 'old\n' > "${iw}/ro/code/lib.rs"; printf 'old\n' > "${iw}/clean/code/lib.rs"
+	chmod 555 "${iw}/ro/code"
+	#  shellcheck disable=2016  ## PowerShell's own $variables, quoted so bash leaves them alone.
+	{
+		echo 'Set-StrictMode -Version Latest'
+		echo '$ErrorActionPreference = "Stop"'
+		sed -n '/^\tfunction Install-ShclFile/,/^\t}/p' "${repoDir}/install.ps1"
+		echo "\$src = '${iw}/src'"
+		echo '$files = @(@{ Src = "$src/shcl.exe"; Dir = ""; Name = "shcl.exe" }, @{ Src = "$src/lib.rs"; Dir = "code"; Name = "lib.rs" }, @{ Src = "$src/shcl.go"; Dir = "code"; Name = "shcl.go" })'
+		echo "foreach (\$d in 'file', 'ro', 'clean') {"
+		echo "	try { Install-ShclFile -Dest (Join-Path -Path '${iw}' -ChildPath \$d) -File \$files; Write-Output \"\${d}: ok\" } catch { Write-Output \"\${d}: \$(\$_.Exception.Message)\" }"
+		echo '}'
+	} > "${tmpDir}/instwhole.ps1"
+	out="$(pwsh -NoProfile -File "${tmpDir}/instwhole.ps1" 2>&1 || true)"
+	chmod 755 "${iw}/ro/code"
+	for d in file ro; do
+		[[ "${out}" == *"${d}: nothing there was replaced: "* ]] || fBad "install.ps1 stopped partway (${d}) without saying nothing was replaced: ${out@Q}"
+		[[ "$(cat "${iw}/${d}/shcl.exe")" == old ]] || fBad "install.ps1 stopped partway (${d}) and left the new binary beside the old files"
+		[[ -z "$(find "${iw}/${d}" -name '.*.new')" ]] || fBad "install.ps1 stopped partway (${d}) and left staged files: $(find "${iw}/${d}" -name '.*.new' | tr '\n' ' ')"
+	done
+	[[ "$(cat "${iw}/ro/code/lib.rs")" == old && ! -e "${iw}/ro/code/shcl.go" ]] || fBad "install.ps1 stopped partway and left the drop-ins mixed"
+	[[ "${out}" == *"clean: ok"* && "$(cat "${iw}/clean/shcl.exe" "${iw}/clean/code/lib.rs" "${iw}/clean/code/shcl.go")" == $'new\nnew\nnew' && -z "$(find "${iw}/clean" -name '.*.new')" ]] \
+		|| fBad "install.ps1 did not lay down every file of a clean install: ${out@Q}"
+	# shellcheck disable=SC2016  ## install.ps1's own $dest, matched literally
+	grep -qF 'Install-ShclFile -Dest $dest -File $files' "${repoDir}/install.ps1" || fBad "install.ps1 no longer installs through Install-ShclFile"
+
 	fTest df0aj 2026110613470317-install-ps1-tar-by-full-path
 	##	2026110613470317: the payload went to whatever `tar` came first on PATH,
 	##	and a GNU tar there reads C:\... as a remote host. A stand-in System32
@@ -754,6 +790,60 @@ while IFS= read -r row; do
 done < <(find "${tmpDir}/sys/opt" "${tmpDir}/sys/usr/local/bin" "${tmpDir}/sys/usr/local/share/man" -printf '%m %y %p\n' | sort)
 [[ -L "${tmpDir}/sys/usr/local/share/man/man1/shcl.1" ]] || fBad "install.bash did not link the man page"
 
+fTest dfz3a 2026110215285717-install-bash-freebsd-move
+##	2026110215285717: a FreeBSD system install moves from /opt/shcl to
+##	/usr/local/shcl, and the old one goes, so nobody ends up with 2. The
+##	lay-down runs on a staged payload in a sandbox, over an old install whose
+##	links point into it. One old dir has a file of someone else's, and stays.
+eval "$(sed -n '/^fWidenModes()/,/^}/p;/^fTopMissing()/,/^}/p;/^fLinkOwner()/,/^}/p;/^fRemoveLaidDown()/,/^}/p;/^fLayDown()/,/^}/p' "${repoDir}/install.bash")"
+for how in clean kept; do
+	fb="${tmpDir}/fbmove-${how}"
+	mkdir -p "${fb}/stage/code" "${fb}/stage/man" "${fb}/stage/completions" "${fb}/opt/shcl/code" "${fb}/opt/shcl/man" "${fb}/usr/local/bin" "${fb}/usr/local/share/man/man1"
+	printf 'new\n' > "${fb}/stage/shcl"; printf 'new\n' > "${fb}/stage/code/lib.rs"; printf 'new\n' > "${fb}/stage/man/shcl.1"; printf 'new\n' > "${fb}/stage/completions/_shcl"
+	printf 'old\n' > "${fb}/opt/shcl/shcl"; printf 'old\n' > "${fb}/opt/shcl/code/lib.rs"; printf 'old\n' > "${fb}/opt/shcl/man/shcl.1"
+	[[ "${how}" == kept ]] && printf 'mine\n' > "${fb}/opt/shcl/notes.txt"
+	ln -s "${fb}/opt/shcl/shcl" "${fb}/usr/local/bin/shcl"; ln -s "${fb}/opt/shcl/man/shcl.1" "${fb}/usr/local/share/man/man1/shcl.1"
+	out="$(
+		# shellcheck disable=SC2034  ## the installer's own globals, as the lifted functions read them
+		asroot="" tmp="${fb}/stage" dest="${fb}/usr/local/shcl" olddest="${fb}/opt/shcl" link="${fb}/usr/local/bin/shcl"
+		# shellcheck disable=SC2034
+		manlink="${fb}/usr/local/share/man/man1/shcl.1" target=system have_dropins=1 have_docs=1 installed=3.0.0-beta1 version=3.0.0-beta.2
+		[[ "$(fLinkOwner "${link}" "${dest}" "${olddest}")" == ours ]] || echo "old link not ours"
+		fLayDown
+		printf '%s\n' "${moved_note:-}"
+	)"
+	[[ "$(readlink "${fb}/usr/local/bin/shcl")" == "${fb}/usr/local/shcl/shcl" && "$(readlink "${fb}/usr/local/share/man/man1/shcl.1")" == "${fb}/usr/local/shcl/man/shcl.1" ]] \
+		|| fBad "install.bash left a link into /opt/shcl after the FreeBSD move (${how})"
+	[[ "$(cat "${fb}/usr/local/shcl/shcl" "${fb}/usr/local/shcl/code/lib.rs")" == $'new\nnew' ]] || fBad "install.bash did not lay the FreeBSD move down in /usr/local/shcl (${how})"
+	if [[ "${how}" == clean ]]; then
+		[[ ! -e "${fb}/opt/shcl" && "${out}" == "removed the install in ${fb}/opt/shcl" ]] || fBad "install.bash left the old /opt/shcl after the FreeBSD move: ${out@Q}"
+	else
+		[[ -f "${fb}/opt/shcl/notes.txt" && ! -e "${fb}/opt/shcl/shcl" && ! -e "${fb}/opt/shcl/code" && "${out}" == *", and left the folder, since it has files this installer didn't put there" ]] \
+			|| fBad "install.bash mishandled an old /opt/shcl with a file of someone else's in it: ${out@Q}"
+	fi
+done
+##	The uninstall takes an old /opt/shcl too, with or without a new install
+##	beside it. Its block is lifted and run on the same kind of sandbox.
+# shellcheck disable=SC2016  ## install.bash's own text, matched literally
+unCode="$(sed -n '/^fDie() /p;/^if (( uninstall )); then$/,/^fi$/p' "${repoDir}/install.bash")"
+for how in alone both; do
+	fb="${tmpDir}/fbun-${how}"
+	mkdir -p "${fb}/opt/shcl/code" "${fb}/usr/local/bin"
+	printf 'old\n' > "${fb}/opt/shcl/shcl"; printf 'old\n' > "${fb}/opt/shcl/code/lib.rs"
+	ln -s "${fb}/opt/shcl/shcl" "${fb}/usr/local/bin/shcl"
+	[[ "${how}" == both ]] && { mkdir -p "${fb}/usr/local/shcl"; printf 'new\n' > "${fb}/usr/local/shcl/shcl"; ln -sfn "${fb}/usr/local/shcl/shcl" "${fb}/usr/local/bin/shcl"; }
+	out="$(
+		# shellcheck disable=SC2034  ## the installer's own globals, as the lifted block reads them
+		uninstall=1 assume_yes=1 asroot="" target=system dest="${fb}/usr/local/shcl" olddest="${fb}/opt/shcl" sysdest="${fb}/usr/local/shcl" sysold="${fb}/opt/shcl"
+		# shellcheck disable=SC2034
+		link="${fb}/usr/local/bin/shcl" manlink="${fb}/usr/local/share/man/man1/shcl.1"
+		eval "${unCode}"
+		echo "fell through"
+	)"
+	[[ ! -e "${fb}/opt/shcl" && ! -e "${fb}/usr/local/shcl" && ! -L "${fb}/usr/local/bin/shcl" && "${out}" == *$'\nremoved' && "${out}" == *"${fb}/opt/shcl"* ]] \
+		|| fBad "install.bash --uninstall left part of an old /opt/shcl install (${how}): ${out@Q}"
+done
+
 fTest dcv6j 20260918b-41-man-link-not-ours
 ##	20260918b item 41: the man link kept the older test, a symlink or nothing,
 ##	so a man1/shcl.1 linking to a stow or hand-built copy was repointed at ours
@@ -832,6 +922,9 @@ nBadBefore="${nBad}"
 	mkdir -p "${udir}/code" "${udir}/scripts" "${udir}/man" "${udir}/completions"
 	for f in code/lib.rs code/shcl.go code/shcl.py code/shcl.h code/shcl.hpp scripts/shcl.bash scripts/shcl.ps1 man/shcl.1 completions/shcl.bash completions/_shcl .shcl.new; do
 		printf 'x\n' > "${udir}/${f}"
+		##	2026112812091225: an install stops partway with each file staged
+		##	under a hidden name beside its own.
+		[[ "${f}" == code/* || "${f}" == man/* || "${f}" == completions/* ]] && printf 'x\n' > "${udir}/${f%/*}/.${f##*/}.new"
 	done
 	printf 'mine\n' > "${udir}/code/local.rs"
 	# shellcheck disable=SC2034  ## the lifted function's own global
@@ -840,6 +933,7 @@ nBadBefore="${nBad}"
 	[[ -f "${udir}/code/local.rs" ]] || fBad "install.bash uninstall deleted a file it never installed"
 	[[ -e "${udir}/code/lib.rs" ]] && fBad "install.bash uninstall left an installed file behind"
 	[[ -e "${udir}/.shcl.new" ]] && fBad "install.bash uninstall left the staging file behind"
+	[[ -z "$(find "${udir}" -name '.*.new')" ]] || fBad "install.bash uninstall left staged files behind: $(find "${udir}" -name '.*.new' | tr '\n' ' ')"
 	for d in scripts man completions; do
 		[[ -e "${udir}/${d}" ]] && fBad "install.bash uninstall left ${d} behind"
 	done
@@ -1082,11 +1176,23 @@ SRVEOF
 	tokenPid=$!
 	for _ in {1..50}; do [[ -s "${tdir}/port" ]] && break; sleep 0.1; done
 	printf 'ca_certificate = %s\n' "${tdir}/cert.pem" > "${tdir}/wgetrc"
+	##	2026112812091131: the token rode on the API calls' command line, where
+	##	any local user reads it from ps. A function in front of each tool logs
+	##	every argv the arm passes.
 	for tool in curl wget; do
-		defs="$(sed -n "/^\tfWget() { ${tool} /p;/^\tfWget() { local /p;/^\tfFetch() { /p;/^\tfFetchApi() { /p;/^\tfApiStatus() { ${tool} /p" "${repoDir}/install.bash" | { if [[ "${tool}" == curl ]]; then grep -v 'fWget\|() { wget '; else grep -v '() { curl '; fi; } || true)"
+		if [[ "${tool}" == curl ]]; then
+			defs="$(sed -n '/^if command -v curl >\/dev\/null; then$/,/^elif /{/^\tf/p;}' "${repoDir}/install.bash")"
+		else
+			defs="$(sed -n '/^elif command -v wget >\/dev\/null; then$/,/^else$/{/^\tf/p;}' "${repoDir}/install.bash")"
+		fi
 		(
 			eval "${defs}"
+			# shellcheck disable=SC2329  ## the eval'd install.bash lines call it
+			curl(){ printf '%s\n' "$*" >> "${tdir}/argv-curl.log"; command curl "$@"; }
+			# shellcheck disable=SC2329  ## the eval'd install.bash lines call it
+			wget(){ printf '%s\n' "$*" >> "${tdir}/argv-wget.log"; command wget "$@"; }
 			export GITHUB_TOKEN=regress-token CURL_CA_BUNDLE="${tdir}/cert.pem" WGETRC="${tdir}/wgetrc"
+			tmp="${tdir}/tmp-${tool}"; mkdir -m 700 "${tmp}"
 			url="https://127.0.0.1:$(cat "${tdir}/port")"
 			fFetch "${url}/download/${tool}" "${tdir}/out-${tool}" || echo "fFetch failed" >> "${tdir}/${tool}.err"
 			fFetchApi "${url}/api/${tool}" "${tdir}/api-${tool}" || echo "fFetchApi failed" >> "${tdir}/${tool}.err"
@@ -1099,6 +1205,12 @@ SRVEOF
 			|| fBad "install.bash's ${tool} download sent GITHUB_TOKEN"
 		[[ "$(grep -c "^/api/${tool} auth=Bearer regress-token$" "${tdir}/origin.log" 2>/dev/null || true)" == "2" ]] \
 			|| fBad "install.bash's ${tool} API calls did not both pass GITHUB_TOKEN"
+		[[ "$(grep -c . "${tdir}/argv-${tool}.log" 2>/dev/null || true)" -ge 3 ]] || fBad "install.bash's ${tool} arm ran past the argv wrapper"
+		grep -q 'regress-token' "${tdir}/argv-${tool}.log" 2>/dev/null && fBad "install.bash's ${tool} arm put GITHUB_TOKEN on a command line"
+		for f in "${tdir}/tmp-${tool}"/*; do
+			[[ -e "${f}" ]] || continue
+			[[ "$(stat -c %a "${f}")" == 600 ]] || fBad "install.bash's ${tool} arm left the token in a file others can read: ${f}"
+		done
 	done
 else
 	fTestSkip
@@ -2087,6 +2199,21 @@ if fHave setsid && fHave openssl; then
 			[[ "${out}" == *"no prebuilt FreeBSD arm64 binary"* && "${out}" != *"shcl 3.0.0"* ]] || fBad "install.bash on FreeBSD arm64 got past the platform gate: ${out@Q}"
 		fi
 	done
+	##	2026110215285717: a FreeBSD system install plans /usr/local/shcl, and
+	##	Linux keeps /opt/shcl. Only the plan runs, which reads those paths and
+	##	writes nothing. sudo is a stub, and never gets as far as being called.
+	printf '#!/bin/sh\nexit 1\n' > "${tmpDir}/bsdbin/sudo"; chmod 755 "${tmpDir}/bsdbin/sudo"
+	# shellcheck disable=SC2016  ## the stub's own $1
+	printf '#!/bin/sh\ncase "$1" in -s) echo FreeBSD ;; -m) echo amd64 ;; *) echo FreeBSD ;; esac\n' > "${tmpDir}/bsdbin/uname"
+	for os in FreeBSD Linux; do
+		[[ "${os}" == Linux ]] && sed -i 's/FreeBSD/Linux/g; s/amd64/x86_64/' "${tmpDir}/bsdbin/uname"
+		want="/usr/local/shcl"; [[ "${os}" == Linux ]] && want="/opt/shcl"
+		# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+		out="$(HOME="${tmpDir}/bsdhome" PATH="${tmpDir}/bsdbin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --target=system </dev/null 2>&1 || true)"
+		[[ "${out}" == *") -> ${want} ("*$'\n'"  binary   ${want}/shcl (symlink /usr/local/bin/shcl)"$'\n'* ]] \
+			|| fBad "install.bash on ${os} does not plan a system install in ${want}: ${out@Q}"
+	done
+	rm -f "${tmpDir}/bsdbin/sudo"
 else
 	fTestSkip
 fi
@@ -2235,6 +2362,59 @@ if fHave setsid && fHave openssl; then
 	[[ "${rc}" == 0 && "${out}" == *"installed shcl 3.0.0-beta1"* && "${out}" != *"safe-rm"* ]] \
 		|| fBad "install.bash under a TMPDIR with .. in its name: exit ${rc}: ${out@Q}"
 	[[ -z "$(find "${ut}" -mindepth 1 -maxdepth 1 2>/dev/null)" ]] || fBad "install.bash left its temp folder in a TMPDIR with .. in its name"
+
+	fTest dfz37 2026112812091178-install-bash-home-trailing-slash
+	##	2026112812091178: with a trailing slash on HOME, the update took its own
+	##	link for someone else's, and the uninstall left it dangling. The link
+	##	from an install under HOME=x/ has a doubled slash, and counts as ours too.
+	uh="${ui}/home-slash"; mkdir -p "${uh}"
+	for step in "${uh}" "${uh}/" "${uh}//"; do
+		rc=0
+		# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+		out="$(HOME="${step}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1)" || rc=$?
+		[[ "${rc}" == 0 && "${out}" == *"installed shcl 3.0.0-beta1"* && "${out}" != *"${uh}//"* ]] \
+			|| fBad "install.bash with HOME=${step@Q} did not update its own install: exit ${rc}: ${out@Q}"
+	done
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${uh}/" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --uninstall --yes </dev/null 2>&1 || true)"
+	[[ ! -e "${uh}/.local/bin/shcl" && ! -L "${uh}/.local/bin/shcl" && ! -L "${uh}/.local/share/man/man1/shcl.1" && ! -e "${uh}/.local/share/shcl" ]] \
+		|| fBad "install.bash --uninstall with HOME=x/ left its links or files: ${out@Q}"
+	mkdir -p "${uh}/.local/share/shcl" "${uh}/.local/bin"; printf 'old\n' > "${uh}/.local/share/shcl/shcl"
+	ln -sfn "${uh}//.local/share/shcl/shcl" "${uh}/.local/bin/shcl"
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --uninstall --yes </dev/null 2>&1 || true)"
+	[[ ! -L "${uh}/.local/bin/shcl" ]] || fBad "install.bash --uninstall left a link with a doubled slash in it: ${out@Q}"
+	eval "$(sed -n '/^fOnPath()/,/^}/p' "${repoDir}/install.bash")"
+	PATH="/x/home//.local/bin/:/usr/bin" fOnPath /x/home/.local/bin || fBad "install.bash calls a PATH entry with a doubled slash off the PATH"
+	PATH="/x/home/.local/bin:/usr/bin:/bin" fOnPath /x/home//.local/bin/ || fBad "install.bash calls the link dir off the PATH when HOME has a trailing slash"
+
+	fTest dfz38 2026112812091225-install-bash-whole-or-nothing
+	##	2026112812091225: the binary was swapped before the drop-ins, so a
+	##	failure partway left the new binary beside the old version's files, on
+	##	a raw mkdir error. A file where code/ goes fails the mkdir, and a
+	##	read-only completions/ fails the last copy, after the others are staged.
+	for how in file readonly; do
+		uh="${ui}/home-half-${how}"; ud="${uh}/.local/share/shcl"
+		mkdir -p "${ud}/man" "${ud}/completions" "${uh}/.local/bin"
+		printf '#!/bin/sh\necho "shcl v2.0.0"\n' > "${ud}/shcl"; chmod 755 "${ud}/shcl"; ln -s "${ud}/shcl" "${uh}/.local/bin/shcl"
+		printf 'old\n' > "${ud}/man/shcl.1"; printf 'old\n' > "${ud}/completions/_shcl"
+		if [[ "${how}" == file ]]; then printf 'old\n' > "${ud}/code"; else mkdir "${ud}/code"; printf 'old\n' > "${ud}/code/lib.rs"; chmod 555 "${ud}/completions"; fi
+		rc=0
+		# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+		out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1)" || rc=$?
+		chmod 755 "${ud}/completions"
+		[[ "${rc}" == 1 && "$(grep -c '^install.bash: ' <<<"${out}")" == 1 && "${out}" == *"install.bash: couldn't install into ${ud}, so nothing there was replaced: "* ]] \
+			|| fBad "install.bash stopped partway (${how}) without one plain line: exit ${rc}: ${out@Q}"
+		[[ "$("${ud}/shcl" --version)" == "shcl v2.0.0" && "$(cat "${ud}/man/shcl.1" "${ud}/completions/_shcl")" == $'old\nold' ]] \
+			|| fBad "install.bash stopped partway (${how}) and left the old install mixed with the new one"
+		[[ -z "$(find "${ud}" -name '.*.new')" ]] || fBad "install.bash stopped partway (${how}) and left staged files: $(find "${ud}" -name '.*.new' | tr '\n' ' ')"
+	done
+	uh="${ui}/home-half-file"; ud="${uh}/.local/share/shcl"
+	rm -f "${ud}/code"
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1 || true)"
+	{ cmp -s "${ud}/shcl" "${ui}/rel/shcl-3.0.0-beta1-linux-x86_64" && cmp -s "${ud}/code/lib.rs" "${ui}/x/source/rust/src/lib.rs" && cmp -s "${ud}/completions/_shcl" "${ui}/x/source/completions/_shcl"; } \
+		|| fBad "install.bash did not lay down the whole release once the cause was fixed: ${out@Q}"
 
 	fTest df38m 2026110613470322-install-bash-back-to-stable
 	##	2026110613470322: after `--release dev`, a plain run put 2.0.0 over the
@@ -4179,7 +4359,7 @@ fTest dc0bx install-ps1-smoke-before-publish
 ps1="${repoDir}/install.ps1"
 if [[ -f "${ps1}" ]]; then
 	smokeLine="$({ grep -n "Invoke-ShclSmoke -Exe \$tmpExe" "${ps1}" || true ;} | head -n1 | cut -d: -f1)"
-	publishLine="$({ grep -n "Move-Item -Force -LiteralPath (Join-Path -Path \$dest -ChildPath '.shcl.exe.new')" "${ps1}" || true ;} | head -n1 | cut -d: -f1)"
+	publishLine="$({ grep -n "Install-ShclFile -Dest \$dest" "${ps1}" || true ;} | head -n1 | cut -d: -f1)"
 	if [[ -z "${smokeLine}" ]]; then
 		fBad "install.ps1 never runs the downloaded binary from the temp dir"
 	elif [[ -z "${publishLine}" ]]; then

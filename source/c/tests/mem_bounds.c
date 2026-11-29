@@ -787,6 +787,31 @@ int main(void) {
 #endif
 	}
 
+	/* Each call drops the last call's faults, and their messages used to stay in the schema's arena, about 32 bytes a call for good (2026112811591760). After the first call nothing grows, faults or not. */
+	test_id("dfz1j", "generating_from_a_faulty_schema_in_a_loop_stays_flat");
+	{
+		static const char *const faulty[] = {
+			"field: a\n\ttype: nosuch\n",
+			"field: server.port\n\ttype: int\n\trequired: yes\n\tmin: 1\n\tmax: 10\n\tdefault: 99\n",
+			"field: srv\n\trepeat: 0..5\nbad line\n",
+			"field: a\n\trequired: yes\n",
+		};
+		for (size_t k = 0; k < sizeof faulty / sizeof *faulty; k++) {
+			shcl_doc *gs = shcl_parse(faulty[k], strlen(faulty[k]));
+			if (!gs) { fail("faulty schema: no memory"); break; }
+			gok = 0;
+			(void)shcl_generate(gs, 1, &gok);
+			shcl_reads_release(gs);
+			size_t own = arena_bytes(&gs->arena), faults = arena_bytes(&gs->gen_faults), ndiag = shcl_diag_count(gs);
+			for (int i = 0; i < 2000; i++) { (void)shcl_generate(gs, 1, &gok); shcl_reads_release(gs); }
+			printf("mem_bounds: generation %zu: arena %zu -> %zu, faults %zu -> %zu, %zu diagnostic(s)\n", k, own, arena_bytes(&gs->arena), faults, arena_bytes(&gs->gen_faults), shcl_diag_count(gs));
+			if (arena_bytes(&gs->arena) != own || arena_bytes(&gs->gen_faults) != faults) fail("generating from one schema grew it");
+			if (shcl_diag_count(gs) != ndiag) fail("generation faults accumulated across calls");
+			if (k < 3 && (gok || ndiag == 0 || shcl_diag_message(gs, ndiag - 1).n == 0)) fail("a faulty schema's last fault has no message");
+			shcl_free(gs);
+		}
+	}
+
 	int last_failed = failures > open_base;
 	if (!failures) printf("mem_bounds: OK\n");
 	test_id_end(last_failed);

@@ -504,7 +504,8 @@ void shcl_named_schema_free(shcl_named_schema *ns);
 // of its own is a lone V099, as `init` refuses it. Bytes live in the schema's
 // read arena; valid until shcl_free, or until shcl_reads_release. Generation
 // faults from an earlier call on the same schema are dropped first, so the list
-// describes this call; the schema's own diagnostics stay. A failed allocation
+// describes this call; the schema's own diagnostics stay. A fault's message is
+// valid until that next call drops it, or until shcl_free. A failed allocation
 // goes to SHCL_OOM, as for any other call on a built document, once the call
 // has given back what it held; it never returns text the self-check did not
 // read.
@@ -1850,6 +1851,8 @@ struct shcl_doc {
 	// instead of growing until shcl_free. Freed with the document either way,
 	// so a caller that never calls it sees the documented lifetime unchanged.
 	ShclArena reads;
+	// The messages of shcl_generate's faults, given back when the next call drops them, so generating from one faulty schema in a loop stays flat (2026112811591760).
+	ShclArena gen_faults;
 	ShclVecNode nodes;
 	/* Armed for the length of a parse and cleared before it returns: the two
 	   vectors above are malloc storage, so they cannot read it off an arena. */
@@ -1946,6 +1949,7 @@ static void doc_guard(shcl_doc *d, jmp_buf *panic) {
 	d->panic = panic;
 	arena_guard(&d->arena, panic); arena_guard(&d->scratch, panic);
 	arena_guard(&d->reads, panic); arena_guard(&d->index_arena, panic);
+	arena_guard(&d->gen_faults, panic);
 }
 #define ROOT ((size_t)0)
 #define NODE(d, i) ((d)->nodes.data[i])
@@ -3074,7 +3078,8 @@ static int parse_duration_text(ShclStr t, shcl_duration_unit bare, int64_t *ms, 
 	*units = 0; *first = SHCL_DURATION_NONE;
 	if (decimal_at(t, &ip, &fp, &end) && end == t.n) {
 		uint64_t v;
-		if (bare == SHCL_DURATION_NONE || !scaled(ip, fp, duration_millis(bare), &v) || v > SHCL_DURATION_MAX_MS) return 0;
+		// By its scale, not by NONE: a unit cast from a number outside the enum has none either, and read 10 as 0 (2026112818310409).
+		if (duration_millis(bare) == 0 || !scaled(ip, fp, duration_millis(bare), &v) || v > SHCL_DURATION_MAX_MS) return 0;
 		*ms = (int64_t)v; return 1;
 	}
 	ShclStr rest = t;
@@ -3110,7 +3115,7 @@ static int parse_size_text(ShclStr t, shcl_size_unit bare, int decimal, int64_t 
 	if (rest.n && (*unit = shcl_size_unit_from_spelling(rest.p, rest.n)) == SHCL_SIZE_NONE) return 0; // NOLINT(bugprone-assignment-in-if-condition): assign, then test
 	shcl_size_unit use = *unit != SHCL_SIZE_NONE ? *unit : bare;
 	uint64_t v;
-	if (use == SHCL_SIZE_NONE || !scaled(ip, fp, size_bytes(use, decimal), &v) || v > (uint64_t)INT64_MAX) return 0;
+	if (size_bytes(use, decimal) == 0 || !scaled(ip, fp, size_bytes(use, decimal), &v) || v > (uint64_t)INT64_MAX) return 0; // by its scale, as a bare duration
 	*bytes = (int64_t)v; return 1;
 }
 /* Whether a name ends in a duration or size unit. Asked before a value's text
@@ -6458,9 +6463,9 @@ static void push_diag(shcl_doc *d, size_t line, shcl_severity sev, const char *c
 	ShclVecDiag_push(&d->arena, &d->diags, dg);
 }
 /* A generation fault on the schema document. The text outlives the call, so it
-   is copied into the schema's arena here. */
+   is copied into the schema's fault arena here, which the next call empties. */
 static void push_gen_diag(shcl_doc *schema, size_t line, shcl_severity sev, const char *code, ShclStr msg) {
-	ShclDiag dg; dg.line = line; dg.sev = sev; dg.message = s_dup(&schema->arena, msg); dg.code = code; dg.generated = 1;
+	ShclDiag dg; dg.line = line; dg.sev = sev; dg.message = s_dup(&schema->gen_faults, msg); dg.code = code; dg.generated = 1;
 	ShclVecDiag_push(&schema->arena, &schema->diags, dg);
 }
 /* Every parse diagnostic goes through here, so the cap sees them all. A
@@ -11918,7 +11923,7 @@ shcl_status shcl_read_string_array_to(shcl_doc *d, const char *path, size_t plen
 
 /* The quotes the writer picks: double, or single when the text has a `"` and
    no `'`. A backslash plays no part. */
-static int picks_single(ShclStr t) { return memchr(t.p, '"', t.n) && !memchr(t.p, '\'', t.n); }
+static int picks_single(ShclStr t) { return t.n && memchr(t.p, '"', t.n) && !memchr(t.p, '\'', t.n); } // t.n first: an empty name from a caller can come with no buffer, and memchr on NULL is undefined at any length (2026112811591806)
 
 /* A character the writer escapes: by its first name when the list has one,
    otherwise as a code point with at least four hex digits. */
@@ -14528,7 +14533,7 @@ shcl_doc *shcl_parse_with(const char *text, size_t len, shcl_strictness s) { ret
    arithmetic. A cap diagnostic is an error, so shcl_error_count answers
    whether a Strict load would have failed; the parsed part stays readable. */
 shcl_doc *shcl_parse_limited(const char *text, size_t len, shcl_strictness s, size_t max_nodes, size_t max_elements, size_t max_diags) { return do_parse(text, len, s, max_nodes, max_elements, max_diags, 0); }
-void shcl_free(shcl_doc *d) { if (!d) return; shcl_free(d->probe_doc); free(d->nodes.data); free(d->kept_near); free(d->read_text); free(d->saved_text); arena_free(&d->arena); arena_free(&d->scratch); arena_free(&d->reads); arena_free(&d->index_arena); free(d); }
+void shcl_free(shcl_doc *d) { if (!d) return; shcl_free(d->probe_doc); free(d->nodes.data); free(d->kept_near); free(d->read_text); free(d->saved_text); arena_free(&d->arena); arena_free(&d->scratch); arena_free(&d->reads); arena_free(&d->index_arena); arena_free(&d->gen_faults); free(d); }
 void shcl_reads_release(shcl_doc *d) { if (d) arena_reset(&d->reads); }
 void shcl_compact(shcl_doc *d) {
 	if (!d) return;
@@ -14592,7 +14597,7 @@ void shcl_compact(shcl_doc *d) {
 	shcl_doc old = *d;
 	*d = *n;
 	free(n);
-	free(old.nodes.data); free(old.kept_near); arena_free(&old.arena); arena_free(&old.scratch); arena_free(&old.reads); arena_free(&old.index_arena);
+	free(old.nodes.data); free(old.kept_near); arena_free(&old.arena); arena_free(&old.scratch); arena_free(&old.reads); arena_free(&old.index_arena); arena_free(&old.gen_faults);
 }
 int shcl_strict_failed(const shcl_doc *d) {
 	if (d->strictness != SHCL_STRICT) return 0;
@@ -16296,6 +16301,12 @@ static wchar_t *shcl_widen(const char *s) {
 	return w;
 }
 
+// For a check that asks what is at a path, after shcl_widen came back NULL: a name that isn't UTF-8 names no file, so 0, and the write that follows fails with EINVAL as every other file call does. Only ENOMEM is out of memory (2026112811091721).
+static int s_unnamed(void) {
+	if (errno == ENOMEM) { SHCL_OOM(); abort(); }
+	return 0;
+}
+
 // The Win32 calls report through GetLastError and leave errno alone, and
 // errno is what the header promises a failed write describes. The common
 // causes map; the rest is EIO, which at least is not "Success".
@@ -16809,7 +16820,7 @@ static int s_link_at(const char *path) {
 	return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 #else
 	wchar_t *w = shcl_widen(path);
-	if (!w) { SHCL_OOM(); abort(); }
+	if (!w) return s_unnamed(); // a name windows can't spell has nothing at it
 	DWORD a = GetFileAttributesW(w);
 	free(w);
 	return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
@@ -17021,7 +17032,7 @@ static FILE *s_fopen_regular(const char *path, int *not_regular) {
 	// A folder won't open to read there, so it's asked first. Windows has no
 	// FIFO at a path.
 	wchar_t *w = shcl_widen(path);
-	if (!w) { errno = ENOMEM; return NULL; }
+	if (!w) return NULL; // EINVAL for a name that isn't UTF-8, ENOMEM for no memory
 	DWORD a = GetFileAttributesW(w);
 	free(w);
 	if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY)) { *not_regular = 1; return NULL; }
@@ -17321,7 +17332,7 @@ void shcl_named_schema_free(shcl_named_schema *ns) {
 static int s_something_at(const char *path) {
 #ifdef _WIN32
 	wchar_t *w = shcl_widen(path);
-	if (!w) { SHCL_OOM(); abort(); }
+	if (!w) return s_unnamed();
 	int there = GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
 	free(w);
 	return there;
@@ -17346,7 +17357,7 @@ static shcl_migration s_convert(const char *text, size_t len, const char *format
 static int s_file_mtime(const char *path, int64_t *out) {
 #ifdef _WIN32
 	wchar_t *w = shcl_widen(path);
-	if (!w) { SHCL_OOM(); abort(); }
+	if (!w) return s_unnamed();
 	struct _stat64 st;
 	int ok = _wstat64(w, &st) == 0;
 	free(w);
@@ -17495,6 +17506,10 @@ static int s_file_holds(const shcl_doc *d, const char *path) {
 	if (not_regular) return 1;
 	if (st == SHCL_FILE_NOT_FOUND || err == ENOTDIR || err == ELOOP) return 1;
 	if (err == ENOMEM) { SHCL_OOM(); abort(); }
+#ifdef _WIN32
+	// A name that isn't UTF-8 names no file there, so the write gives its EINVAL rather than this a Changed.
+	if (err == EINVAL && !shcl_utf8_valid(path, strlen(path))) return 1;
+#endif
 	return 0;
 }
 
@@ -18151,6 +18166,8 @@ static shcl_str generate_in(shcl_doc *schema, int no_banner, int *ok, ShclGenOwn
 			schema->diags.data[w++] = schema->diags.data[i];
 		}
 		schema->diags.len = w;
+		// Their messages went with them. After the list, so none left in it points here.
+		arena_reset(&schema->gen_faults);
 	}
 	shcl_str r;
 	// A starter config from what survived a broken load would leave out the

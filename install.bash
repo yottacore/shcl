@@ -25,8 +25,9 @@
 ##		                         dev: newest release including pre-releases.
 ##		--target <user|system>   user (default): ~/.local/share/shcl plus a symlink
 ##		                         at ~/.local/bin/shcl. No sudo.
-##		                         system: /opt/shcl plus a symlink at
-##		                         /usr/local/bin/shcl (sudo if not root).
+##		                         system: /opt/shcl, or /usr/local/shcl on
+##		                         FreeBSD, plus a symlink at /usr/local/bin/shcl
+##		                         (sudo if not root).
 ##		--yes | -y               skip the confirmation prompt.
 ##		--version                print this installer's version and exit.
 ##		--help | -h              print the options and exit.
@@ -56,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.6.0"
+installer_version="1.7.0"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -112,8 +113,9 @@ Options (both --opt=VALUE and --opt VALUE work):
                            dev: newest release including pre-releases.
   --target <user|system>   user (default): ~/.local/share/shcl plus a symlink
                            at ~/.local/bin/shcl. No sudo.
-                           system: /opt/shcl plus a symlink at
-                           /usr/local/bin/shcl (sudo if not root).
+                           system: /opt/shcl, or /usr/local/shcl on FreeBSD,
+                           plus a symlink at /usr/local/bin/shcl (sudo if
+                           not root).
   --yes, -y                skip the confirmation prompt.
   --version                print this installer's version and exit.
   --help, -h               print this text and exit.
@@ -177,18 +179,23 @@ esac
 ## GITHUB_TOKEN goes to the API calls alone. Every release download redirects
 ## to another host, and wget sends a --header on to it, so fFetch doesn't send
 ## one.
+## The token never goes on a command line, since any local user can read that
+## from ps while the call runs. curl reads the header from a here-string, and wget from
+## a copy of the user's wgetrc that only they can read.
 if command -v curl >/dev/null; then
 	fFetch() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$2" "$1"; }
-	fFetchApi() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 ${GITHUB_TOKEN:+-H "Authorization: Bearer ${GITHUB_TOKEN}"} -o "$2" "$1"; }
-	fApiStatus() { curl -fsS -o /dev/null -w '%{http_code}' --proto '=https' --tlsv1.2 ${GITHUB_TOKEN:+-H "Authorization: Bearer ${GITHUB_TOKEN}"} "$1" 2>/dev/null || true; }
+	fFetchApi() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 ${GITHUB_TOKEN:+-H @-} -o "$2" "$1" <<<"${GITHUB_TOKEN:+Authorization: Bearer ${GITHUB_TOKEN}}"; }
+	fApiStatus() { curl -fsS -o /dev/null -w '%{http_code}' --proto '=https' --tlsv1.2 ${GITHUB_TOKEN:+-H @-} "$1" 2>/dev/null <<<"${GITHUB_TOKEN:+Authorization: Bearer ${GITHUB_TOKEN}}" || true; }
 elif command -v wget >/dev/null; then
 	## wget's --https-only applies to recursive downloads only, so a redirect to
 	## plain http went through. wget's own record of each response names every
 	## hop, and a Location header with plain http refuses the file.
 	fWget() { local hops rc=0; { hops="$(wget -q --https-only --secure-protocol=TLSv1_2 --server-response "$@" 2>&1 >&3 3>&-)" || rc=$?; } 3>&1; if grep -qiE '^[[:space:]]*Location:[[:space:]]*http:' <<< "${hops}"; then echo "refused a redirect to plain http" >&2; return 1; fi; return "${rc}"; }
 	fFetch() { fWget -O "$2" "$1" || { rm -f -- "$2"; return 1; }; }
-	fFetchApi() { fWget ${GITHUB_TOKEN:+--header="Authorization: Bearer ${GITHUB_TOKEN}"} -O "$2" "$1" || { rm -f -- "$2"; return 1; }; }
-	fApiStatus() { wget -q --https-only --secure-protocol=TLSv1_2 ${GITHUB_TOKEN:+--header="Authorization: Bearer ${GITHUB_TOKEN}"} --server-response -O /dev/null "$1" 2>&1 | awk '/^  HTTP/ { code = $2 } END { print code }'; }
+	## Prints the wgetrc the API calls use: the user's own one, or that plus the token's header in the temp folder, mode 600. wget still reads the system wgetrc first.
+	fWgetRc() { local rc="${tmp:?}/api.wgetrc"; [[ -n "${GITHUB_TOKEN:-}" ]] || { printf '%s\n' "${WGETRC:-}"; return 0; }; [[ -s "${rc}" ]] || ( umask 077; { cat -- "${WGETRC:-${HOME}/.wgetrc}" 2>/dev/null || true; printf '\nheader = Authorization: Bearer %s\n' "${GITHUB_TOKEN}"; } > "${rc}" ) || return 1; printf '%s\n' "${rc}"; }
+	fFetchApi() { local rc; rc="$(fWgetRc)" || return 1; WGETRC="${rc}" fWget -O "$2" "$1" || { rm -f -- "$2"; return 1; }; }
+	fApiStatus() { local rc; rc="$(fWgetRc)" || return 0; WGETRC="${rc}" wget -q --https-only --secure-protocol=TLSv1_2 --server-response -O /dev/null "$1" 2>&1 | awk '/^  HTTP/ { code = $2 } END { print code }'; }
 else
 	fDie "need curl or wget"
 fi
@@ -201,8 +208,20 @@ fSha256(){ openssl dgst -sha256 -r "$1" | cut -d' ' -f1; }
 
 ## The man dir is the one man already reads for that target, so `man shcl` works
 ## without a MANPATH edit, in the same way the binary symlink works on PATH.
+## FreeBSD keeps what isn't in the base system under /usr/local, and has no
+## /opt until something makes one, so a system install goes in /usr/local/shcl
+## there. One from before installer 1.7.0 is in /opt/shcl, and the install and
+## uninstall take that one too, so nobody ends up with 2.
+sysdest="/opt/shcl"
+sysold=""
+if [[ "${osname}" == freebsd ]]; then
+	sysdest="/usr/local/shcl"
+	sysold="/opt/shcl"
+fi
+olddest=""
 if [[ "${target}" == "system" ]]; then
-	dest="/opt/shcl"
+	dest="${sysdest}"
+	olddest="${sysold}"
 	link="/usr/local/bin/shcl"
 	manlink="/usr/local/share/man/man1/shcl.1"
 	asroot=""
@@ -213,9 +232,11 @@ if [[ "${target}" == "system" ]]; then
 		asroot="sudo"
 	fi
 else
-	dest="${HOME}/.local/share/shcl"
-	link="${HOME}/.local/bin/shcl"
-	manlink="${HOME}/.local/share/man/man1/shcl.1"
+	## HOME=/x/home/ gave /x/home//.local/..., and our own link never matched it.
+	home="$(printf '%s\n' "${HOME}" | tr -s /)"; home="${home%/}"
+	dest="${home}/.local/share/shcl"
+	link="${home}/.local/bin/shcl"
+	manlink="${home}/.local/share/man/man1/shcl.1"
 	asroot=""
 fi
 
@@ -237,9 +258,28 @@ fRemoveLaidDown(){   ## fRemoveLaidDown DEST
 		exit 0
 	' sh "${dest}" .shcl.new \
 		code/lib.rs code/shcl.go code/shcl.py code/shcl.h code/shcl.hpp \
+		code/.lib.rs.new code/.shcl.go.new code/.shcl.py.new code/.shcl.h.new code/.shcl.hpp.new \
 		scripts/shcl.bash scripts/shcl.ps1 \
-		man/shcl.1 \
-		completions/shcl.bash completions/_shcl
+		man/shcl.1 man/.shcl.1.new \
+		completions/shcl.bash completions/_shcl completions/.shcl.bash.new completions/._shcl.new
+}
+
+## fLinkOwner says what's at the bin path: nothing, our own link, a real file,
+## or a link somewhere else. A link to a cargo-built or hand-built copy is as
+## much a working install as a real file, and both used to be replaced without
+## a word. The uninstall uses it too, so it never removes a link that isn't ours.
+## The target's slashes are squeezed, since a link written under HOME=/x/home/
+## has a doubled one. A link into OLDDEST, where an older install went, is ours.
+fLinkOwner(){   ## fLinkOwner LINK DEST [OLDDEST]
+	local link="$1" dest="$2" old="${3:-}" tgt
+	if [[ -L "${link}" ]]; then
+		tgt="$(printf '%s\n' "$(readlink -- "${link}")" | tr -s /)"
+		if [[ "${tgt}" == "${dest}/"* || ( -n "${old}" && "${tgt}" == "${old}/"* ) ]]; then printf 'ours\n'; else printf 'elsewhere %s\n' "$(readlink -- "${link}")"; fi
+	elif [[ -e "${link}" ]]; then
+		printf 'file\n'
+	else
+		printf 'free\n'
+	fi
 }
 
 ## The uninstall reverses what the install lays down, and nothing else. It
@@ -251,18 +291,22 @@ if (( uninstall )); then
 	## "removed". The usual case is a system install from before user became
 	## the default.
 	ours=0
-	[[ -e "${dest}" ]] && ours=1
-	[[ -L "${link}" && "$(readlink -- "${link}")" == "${dest}/"* ]] && ours=1
-	[[ -L "${manlink}" && "$(readlink -- "${manlink}")" == "${dest}/"* ]] && ours=1
+	old=""
+	[[ -n "${olddest}" && -e "${olddest}/shcl" ]] && old="${olddest}"
+	[[ -e "${dest}" || -n "${old}" ]] && ours=1
+	[[ "$(fLinkOwner "${link}" "${dest}" "${olddest}")" == ours ]] && ours=1
+	[[ "$(fLinkOwner "${manlink}" "${dest}" "${olddest}")" == ours ]] && ours=1
 	if (( ! ours )); then
 		printf 'nothing to remove: no shcl install under %s\n' "${dest}"
-		if [[ "${target}" == user && -e /opt/shcl ]]; then
-			echo "a system install is in /opt/shcl; --target=system removes that one"
+		if [[ "${target}" == user ]]; then
+			for d in "${sysdest}" ${sysold:+"${sysold}"}; do
+				[[ -e "${d}" ]] && printf 'a system install is in %s; --target=system removes that one\n' "${d}"
+			done
 		fi
 		echo
 		exit 0
 	fi
-	printf 'removing shcl: %s, %s and %s\n' "${dest}" "${link}" "${manlink}"
+	printf 'removing shcl: %s, %s and %s\n' "${dest}${old:+, ${old}}" "${link}" "${manlink}"
 	if (( ! assume_yes )); then
 		reply=""
 		if ! read -r -p "Proceed? [y/N] " reply 2>/dev/null </dev/tty; then
@@ -273,21 +317,21 @@ if (( uninstall )); then
 	## Only remove our own links. A bin/shcl or man1/shcl.1 that isn't a symlink
 	## into dest was put there by hand or by a package, and removing it would
 	## break that install.
-	[[ -L "${link}" && "$(readlink -- "${link}")" == "${dest}/"* ]] && ${asroot} rm -f "${link}"
-	[[ -L "${manlink}" && "$(readlink -- "${manlink}")" == "${dest}/"* ]] && ${asroot} rm -f "${manlink}"
-	${asroot} rm -f "${dest}/shcl"
-	fRemoveLaidDown "${dest}"
+	[[ "$(fLinkOwner "${link}" "${dest}" "${olddest}")" == ours ]] && ${asroot} rm -f "${link}"
+	[[ "$(fLinkOwner "${manlink}" "${dest}" "${olddest}")" == ours ]] && ${asroot} rm -f "${manlink}"
 	## Only an empty dir goes, and the output says so when it doesn't. The dir
 	## can have files that this installer never put there, such as a package's
 	## or someone's own, and "removed" was wrong for them. install.ps1 says the
 	## same.
-	if [[ -d "${dest}" ]]; then
-		if ${asroot} rmdir "${dest}" 2>/dev/null; then
-			echo "removed"
-		else
-			echo "removed what this installer laid down"
-			printf "left %s in place, since it has files this installer didn't put there\n" "${dest}"
-		fi
+	left=""
+	for d in "${dest}" ${old:+"${old}"}; do
+		${asroot} rm -f "${d}/shcl"
+		fRemoveLaidDown "${d}"
+		if [[ -d "${d}" ]] && ! ${asroot} rmdir "${d}" 2>/dev/null; then left="${left:+${left} and }${d}"; fi
+	done
+	if [[ -n "${left}" ]]; then
+		echo "removed what this installer laid down"
+		printf "left %s in place, since it has files this installer didn't put there\n" "${left}"
 	else
 		echo "removed"
 	fi
@@ -298,22 +342,7 @@ fi
 ## Never install over a real file. A bin/shcl that isn't a symlink is a
 ## hand-placed install from the DIY route, and replacing it would throw that
 ## work away. It's checked before any download, so the refusal costs nothing.
-## fLinkOwner says what's at the bin path: nothing, our own link, a real file,
-## or a link somewhere else. A link to a cargo-built or hand-built copy is as
-## much a working install as a real file, and both used to be replaced without
-## a word. The uninstall already declines to remove a link that isn't ours.
-fLinkOwner(){   ## fLinkOwner LINK DEST
-	local link="$1" dest="$2" tgt
-	if [[ -L "${link}" ]]; then
-		tgt="$(readlink -- "${link}")"
-		if [[ "${tgt}" == "${dest}/"* ]]; then printf 'ours\n'; else printf 'elsewhere %s\n' "${tgt}"; fi
-	elif [[ -e "${link}" ]]; then
-		printf 'file\n'
-	else
-		printf 'free\n'
-	fi
-}
-owner="$(fLinkOwner "${link}" "${dest}")"
+owner="$(fLinkOwner "${link}" "${dest}" "${olddest}")"
 case "${owner}" in
 	free|ours) ;;
 	file) fDie "${link} exists and isn't a symlink - move it aside first, then re-run" ;;
@@ -427,9 +456,12 @@ fIsOlder(){   ## fIsOlder A B
 existing="new install"
 installed=""
 older=0
-if [[ -e "${dest}/shcl" ]]; then
+from="${dest}"
+[[ ! -e "${dest}/shcl" && -n "${olddest}" && -e "${olddest}/shcl" ]] && from="${olddest}"
+if [[ -e "${from}/shcl" ]]; then
 	existing="updates the existing install"
-	installed="$(fInstalledVersion "${dest}/shcl")"
+	[[ "${from}" == "${dest}" ]] || existing="moves the existing install from ${from}"
+	installed="$(fInstalledVersion "${from}/shcl")"
 	if [[ -n "${installed}" ]] && fIsOlder "${version}" "${installed}"; then
 		older=1
 		existing="replaces the newer ${installed} with an older release"
@@ -455,6 +487,7 @@ elif [[ "${installed}" != "${version}" ]]; then
 	[[ -n "${planDrop}" ]] && printf "  removes  %s, since this release doesn't include them\n" "${planDrop}"
 fi
 [[ -d "${dest}/scripts" ]] && printf '  removes  the retired wrappers in %s/scripts/\n' "${dest}"
+[[ -n "${olddest}" && -e "${olddest}/shcl" ]] && printf '  removes  the install in %s, from before system installs went in %s\n' "${olddest}" "${dest}"
 [[ -n "${asroot}" ]] && printf '  uses sudo for %s and %s\n' "${dest}" "${link}"
 (( older )) && [[ "${release}" == stable ]] && printf '  note     to keep %s, re-run with --release dev\n' "${installed}"
 if (( ! assume_yes )); then
@@ -582,22 +615,45 @@ fTopMissing(){
 	printf '%s' "${top}"
 }
 
-## Lay the payload in ${tmp} down under ${dest} and link it. The binary goes
-## in through a hidden temp file and an mv in the same dir, so a running copy
-## only ever sees the complete old or new file. It's a function so that the
-## same steps can run on a staged payload without the downloads in front.
+## Lay the payload in ${tmp} down under ${dest} and link it. Every dir is made,
+## and every file is copied in under a hidden name beside its own, before any
+## of them replaces what's there. So a failure partway, such as a file where
+## code/ goes or a full disk, leaves the old install whole, and the binary
+## never gets ahead of the old drop-ins and man page. Each file then goes in
+## with an mv in the same dir, so a running copy only ever sees the complete
+## old or new file. It's a function so that the same steps can run on a staged
+## payload without the downloads in front.
 fLayDown(){
-	local desttop linkdir mandir manowner
+	local desttop linkdir mandir manowner err f i
+	local -a dirs src dst stg
 	man_note=""
 	desttop="$(fTopMissing "${dest}")"
 	linkdir="$(fTopMissing "$(dirname "${link}")")"
-	${asroot} mkdir -p "${dest}" "$(dirname "${link}")"
-	${asroot} cp "${tmp}/shcl" "${dest}/.shcl.new"
-	${asroot} mv -f "${dest}/.shcl.new" "${dest}/shcl"
+	mandir=""
+	dirs=("${dest}" "$(dirname "${link}")")
+	src=("${tmp}/shcl")
 	if (( have_dropins )); then
-		${asroot} mkdir -p "${dest}/code"
-		${asroot} cp "${tmp}"/code/* "${dest}/code/"
+		dirs+=("${dest}/code")
+		for f in "${tmp}"/code/*; do src+=("${f}"); done
 	fi
+	if (( have_docs )); then
+		mandir="$(fTopMissing "$(dirname "${manlink}")")"
+		dirs+=("${dest}/man" "${dest}/completions" "$(dirname "${manlink}")")
+		for f in "${tmp}"/man/* "${tmp}"/completions/*; do src+=("${f}"); done
+	fi
+	for f in "${src[@]}"; do f="${dest}/${f#"${tmp}"/}"; dst+=("${f}"); stg+=("${f%/*}/.${f##*/}.new"); done
+	err="$(${asroot} mkdir -p "${dirs[@]}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
+	for (( i = 0; i < ${#src[@]}; i++ )); do
+		if [[ -d "${dst[i]}" ]]; then err="${dst[i]} is a folder"
+		elif err="$(${asroot} cp "${src[i]}" "${stg[i]}" 2>&1)"; then continue
+		fi
+		${asroot} rm -f "${stg[@]}" 2>/dev/null || true
+		fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
+	done
+	## The binary goes first, and a rename in one dir doesn't fail for space.
+	for (( i = 0; i < ${#src[@]}; i++ )); do
+		err="$(${asroot} mv -f "${stg[i]}" "${dst[i]}" 2>&1)" || fDie "couldn't install into ${dest}, so it's partly the new release - fix the cause and re-run: $(head -n1 <<<"${err}")"
+	done
 	## When the install was another version, the files this release doesn't
 	## include are removed by name. A newer release's drop-ins, man page, and
 	## completions left beside an older binary describe the wrong format. On
@@ -610,7 +666,7 @@ fLayDown(){
 			dropped="the drop-ins"
 		fi
 		if (( ! have_docs )) && [[ -d "${dest}/man" || -d "${dest}/completions" ]]; then
-			[[ "$(fLinkOwner "${manlink}" "${dest}")" == ours ]] && ${asroot} rm -f "${manlink}"
+			[[ "$(fLinkOwner "${manlink}" "${dest}" "${olddest:-}")" == ours ]] && ${asroot} rm -f "${manlink}"
 			${asroot} rm -f "${dest}/man/shcl.1" "${dest}/completions/shcl.bash" "${dest}/completions/_shcl"
 			${asroot} rmdir "${dest}/man" "${dest}/completions" 2>/dev/null || true
 			dropped="${dropped:+${dropped}, }the man page and completions"
@@ -620,18 +676,13 @@ fLayDown(){
 	## the copies an older install left, and scripts/ once that empties it.
 	${asroot} rm -f "${dest}/scripts/shcl.bash" "${dest}/scripts/shcl.ps1"
 	${asroot} rmdir "${dest}/scripts" 2>/dev/null || true
-	mandir=""
 	if (( have_docs )); then
-		mandir="$(fTopMissing "$(dirname "${manlink}")")"
-		${asroot} mkdir -p "${dest}/man" "${dest}/completions" "$(dirname "${manlink}")"
-		${asroot} cp "${tmp}"/man/* "${dest}/man/"
-		${asroot} cp "${tmp}"/completions/* "${dest}/completions/"
 		## The same rule as the bin link. A real man1/shcl.1 came from a
 		## package, and a link to another copy, such as stow or a hand-built
 		## install, is someone else's too. That link used to be repointed here,
 		## and then the uninstall took it for ours and deleted it. Now it's left
 		## alone, and the receipt says so.
-		manowner="$(fLinkOwner "${manlink}" "${dest}")"
+		manowner="$(fLinkOwner "${manlink}" "${dest}" "${olddest:-}")"
 		case "${manowner}" in
 			free|ours) ${asroot} ln -sfn "${dest}/man/shcl.1" "${manlink}" ;;
 			file)      man_note="${manlink} isn't a symlink" ;;
@@ -642,14 +693,28 @@ fLayDown(){
 	if [[ "${target}" == "system" ]]; then
 		fWidenModes "${asroot}" "${desttop:-${dest}}" ${linkdir:+"${linkdir}"} ${mandir:+"${mandir}"}
 	fi
+	## The links point here now, so what's left of an older install's dir
+	## goes, by name, the way the uninstall removes it. A man link still into
+	## it is one this release didn't replace.
+	moved_note=""
+	if [[ -n "${olddest:-}" && -e "${olddest}/shcl" ]]; then
+		[[ "$(fLinkOwner "${manlink}" "${olddest}")" == ours ]] && ${asroot} rm -f "${manlink}"
+		${asroot} rm -f "${olddest}/shcl"
+		fRemoveLaidDown "${olddest}"
+		moved_note="removed the install in ${olddest}"
+		${asroot} rmdir "${olddest}" 2>/dev/null || moved_note="${moved_note}, and left the folder, since it has files this installer didn't put there"
+	fi
 }
 
 ## Is DIR on the PATH? It compares by element and ignores a trailing slash on
 ## either side, because the shell resolves `bin/` fine and a plain string
-## compare didn't.
+## compare didn't. Doubled slashes are squeezed on both sides too, as a PATH
+## built from HOME=/x/home/ has them.
 fOnPath(){
 	local dir="${1%/}" elem
+	dir="$(printf '%s\n' "${dir}" | tr -s /)"
 	while IFS= read -r -d: elem || [[ -n "${elem}" ]]; do
+		elem="$(printf '%s\n' "${elem}" | tr -s /)"
 		[[ "${elem%/}" == "${dir}" ]] && return 0
 	done <<<"${PATH}:"
 	return 1
@@ -664,6 +729,7 @@ else
 	printf 'installed shcl %s -> %s\n' "${version}" "${link}"
 fi
 [[ -n "${dropped}" ]] && printf "note: removed %s the %s install had, since this release doesn't include them\n" "${dropped}" "${installed:-earlier}"
+[[ -n "${moved_note}" ]] && printf 'note: %s\n' "${moved_note}"
 if [[ -n "${man_note}" ]]; then
 	printf "note: %s, so it was left alone and this install's man page isn't linked there\n" "${man_note}"
 fi

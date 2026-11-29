@@ -8572,8 +8572,11 @@ func (d *Document) strictGate() (*Document, error) {
 // parse-time only; the write API is the consumer's own arithmetic. As
 // everywhere, the error fires only at Strict, and a cap diagnostic is an
 // error, so a capped Strict load fails; at other levels the parsed part stays
-// readable.
+// readable. A negative cap panics, as a negative count does in strings.Repeat.
 func ParseLimited(text string, strictness Strictness, maxNodes, maxElements, maxDiags int) (*Document, error) {
+	mustCount("ParseLimited", "maxNodes", maxNodes)
+	mustCount("ParseLimited", "maxElements", maxElements)
+	mustCount("ParseLimited", "maxDiags", maxDiags)
 	p := newParser()
 	p.maxNodes = maxNodes
 	p.maxElements = maxElements
@@ -11359,8 +11362,10 @@ func fileMtime(path string) *int64 {
 // or a file past maxBytes; 0 is no cap). LoadFile is this plus a parse. A
 // consumer that needs the exact bytes it last saw - to tell its own save coming
 // back as a change notification from somebody else's edit - or a bound on how
-// much it will read before a parse, calls this and parses the text itself.
+// much it will read before a parse, calls this and parses the text itself. A
+// negative maxBytes panics, as ParseLimited's caps do.
 func ReadFile(path string, maxBytes int) (string, FileStatus) {
+	mustCount("ReadFile", "maxBytes", maxBytes)
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -11675,10 +11680,6 @@ func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
 	// As written, since a clean would put the temp beside `nodir/..` rather
 	// than in the missing folder the kernel refuses.
 	dir := rawDir(target)
-	inDir := dir + string(filepath.Separator)
-	if os.IsPathSeparator(dir[len(dir)-1]) {
-		inDir = dir
-	}
 	base := filepath.Base(target)
 	// At most the first 64 bytes of the name, cut where a character starts, so the
 	// temp's own length is fixed. Keeping the whole name put the temp over the
@@ -11745,7 +11746,7 @@ func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
 	var tmp string
 	var last error
 	for attempt := 0; attempt < 8; attempt++ {
-		tmp = inDir + "." + base + ".tmp" + strconv.Itoa(os.Getpid()) + "." + strconv.Itoa(attempt)
+		tmp = rawJoin(dir, "."+base+".tmp"+strconv.Itoa(os.Getpid())+"."+strconv.Itoa(attempt))
 		from := ""
 		if existErr == nil {
 			from = target
@@ -11904,8 +11905,10 @@ func (e *UpgradeError) Unwrap() error { return e.Err }
 // `NAME_backup_YYYYmmDD-HHMMSS_format-vN.EXT`, in local time, with N the
 // format the file was written for. The tag goes before the last dot of the
 // file name, or on the end when it has none, and a leading dot is part of the
-// name. SHCL_TEST_CLOCK stands in for the clock, as in a setter's note.
+// name. SHCL_TEST_CLOCK stands in for the clock, as in a setter's note. A
+// negative format panics, as ParseLimited's caps do.
 func BackupFileName(file string, format int) string {
+	mustCount("BackupFileName", "format", format)
 	when, _, _ := clockNow()
 	stamp := strings.Map(func(r rune) rune {
 		switch r {
@@ -11923,6 +11926,13 @@ func BackupFileName(file string, format int) string {
 		return file[:at] + tag + file[at:]
 	}
 	return file + tag
+}
+
+// mustCount refuses a negative count. Rust and C take these unsigned, so one can't be passed there, and here it was read as a count anyway: a cap of -1 stopped the parse at the first line, and a format of -1 named a backup format-v-1 (2026112812433082). Python raises ValueError for the same.
+func mustCount(call, name string, n int) {
+	if n < 0 {
+		panic(fmt.Sprintf("shcl.%s: %s can't be negative, got %d", call, name, n))
+	}
 }
 
 // fileNameStart says where the file name starts in a path: after the last
@@ -11949,8 +11959,9 @@ func fileNameStart(file string) int {
 // original's group and mode (on windows its DACL), so a private config never
 // has a readable copy. Returns the backup's name; a failure is an
 // *UpgradeError. A file that isn't there is UpgradeNotFound, and a directory or
-// a FIFO is UpgradeIO, as from UpgradeFile.
+// a FIFO is UpgradeIO, as from UpgradeFile. A negative format panics.
 func WriteBackup(file, text string, format int) (string, error) {
+	mustCount("WriteBackup", "format", format)
 	name := BackupFileName(file, format)
 	if err := checkKeptFile(file); err != nil {
 		return "", err
@@ -12128,7 +12139,7 @@ func resolveTarget(file string) (string, error) {
 		if filepath.IsAbs(next) {
 			p = next
 		} else {
-			p = rawDir(p) + string(filepath.Separator) + next
+			p = rawJoin(rawDir(p), next)
 		}
 	}
 	if _, err := os.Readlink(p); err == nil {
@@ -12155,6 +12166,14 @@ func rawDir(p string) string {
 		return p[:i] // the root keeps its separator
 	}
 	return p[:i-1]
+}
+
+// rawJoin is name in dir, as written, with no clean. A bare drive such as `C:` is that drive's current folder, so a separator after it would put name in the drive's root instead (2026112818302349).
+func rawJoin(dir, name string) string {
+	if os.IsPathSeparator(dir[len(dir)-1]) || (len(dir) == 2 && dir[1] == ':' && filepath.VolumeName(dir) == dir) {
+		return dir + name
+	}
+	return dir + string(filepath.Separator) + name
 }
 
 // statGID reads the group off a stat result. syscall.Stat_t does not exist on
@@ -16854,7 +16873,8 @@ func scaled(intDigits, fracDigits string, scale uint64) (uint64, bool) {
 func parseDurationText(t string, bare DurationUnit) (int64, []DurationUnit, bool) {
 	t = trimWsp(t)
 	if i, f, end, ok := decimalAt(t); ok && end == len(t) {
-		if bare == DurationNone {
+		// By its scale, not by DurationNone: a unit made from a number outside the constants has none either, and read 10 as 0 (2026112818310409).
+		if bare.millis() == 0 {
 			return 0, nil, false
 		}
 		ms, ok := scaled(i, f, bare.millis())
@@ -16918,7 +16938,8 @@ func parseSizeText(t string, bare SizeUnit, decimal bool) (int64, SizeUnit, bool
 	if use == SizeNone {
 		use = bare
 	}
-	if use == SizeNone {
+	// By its scale, as parseDurationText's bare number.
+	if use.bytes(decimal) == 0 {
 		return 0, SizeNone, false
 	}
 	n, ok := scaled(i, f, use.bytes(decimal))

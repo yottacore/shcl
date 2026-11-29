@@ -322,3 +322,52 @@ func TestTempFileTakesTargetsDACL(t *testing.T) {
 		t.Errorf("a temp file with no DACL to copy has %s, want %s", got, born)
 	}
 }
+
+// A save to a drive-relative path, `C:new.shcl`, puts its temp in that drive's
+// current folder, beside the file, as in Rust. rawDir gives the bare `C:`, and
+// a separator added after it made every temp in the drive's root, so the save
+// failed for a user who can't write there (2026112818302349).
+func TestADriveRelativeSaveKeepsItsTempBesideTheFile(t *testing.T) {
+	defer testID(t, "dfz2e")
+	for _, c := range []struct{ dir, name, want string }{
+		{"C:", "x", "C:x"}, {`C:\`, "x", `C:\x`}, {`C:\a`, "x", `C:\a\x`}, {".", "x", `.\x`}, {`\\h\s\`, "x", `\\h\s\x`}, {`\\h\s\d`, "x", `\\h\s\d\x`},
+	} {
+		if got := rawJoin(c.dir, c.name); got != c.want {
+			t.Errorf("rawJoin(%q, %q) = %q, want %q", c.dir, c.name, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	was, werr := os.Getwd()
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(was) }()
+	drive := filepath.VolumeName(dir)
+	var temps []string
+	oldCreate := createTemp
+	defer func() { createTemp = oldCreate }()
+	createTemp = func(from, tmp string, perm os.FileMode) (*os.File, error) {
+		temps = append(temps, tmp)
+		return oldCreate(from, tmp, perm)
+	}
+	if err := Parse("a: 1\n").SaveFile(drive + "new.shcl"); err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) == 0 {
+		t.Fatal("no temp was made")
+	}
+	for _, tmp := range temps {
+		if !strings.HasPrefix(tmp, drive+".new.shcl.tmp") {
+			t.Errorf("temp %q is not in %s's current folder", tmp, drive)
+		}
+	}
+	if text, ok := readText(filepath.Join(dir, "new.shcl")); !ok || !strings.HasPrefix(text, "a: 1\n") {
+		t.Errorf("the file in the current folder holds %q", text)
+	}
+	if _, err := os.Lstat(drive + `\new.shcl`); err == nil {
+		t.Errorf("the save wrote %s", drive+`\new.shcl`)
+	}
+}
