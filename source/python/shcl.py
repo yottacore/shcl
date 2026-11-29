@@ -1298,9 +1298,13 @@ def _settle_fence_trailing(arena, n):
 			or _stacks(arena[c]) for c in kids):
 		return False
 	empties: dict[str, int] = {}
+	lists: dict[str, list[int]] = {}
 	folded = set()
 	for c in kids:
+		_unstack_joined(arena, lists.get(arena[c].name, ()), c)
 		nd = arena[c]
+		if _stacks(nd):
+			lists.setdefault(nd.name, []).append(c)
 		t = nd.trivia
 		e = empties.get(nd.name)
 		if nd.value.kind == "raw" and t is not None and t.trailing and e is not None:
@@ -1315,6 +1319,31 @@ def _settle_fence_trailing(arena, n):
 		return False
 	arena[n].children = [c for c in kids if c not in folded]
 	return True
+
+
+def _unstack_joined(arena, earlier, c):
+	"""A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`."""
+	if not earlier:
+		return
+	v = _kept_head_value(arena[c])
+	if v is None:
+		return
+	key = _merge_key(arena[c].name, v)
+	for k in earlier:
+		if _stacks(arena[k]) and _merge_key(arena[k].name, arena[k].value) == key:
+			_unstack(arena[k])
+
+
+def _kept_head_value(nd):
+	"""The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field."""
+	if not _heads_block(nd):
+		return None
+	text = nd.leading()[-1].text
+	tok = Tokens()
+	tokenize(text, ":", False, Rules.Current, tok)
+	if tok.array is None:
+		return None
+	return _cell_of_tokens(tok, tok.src)
 
 
 def _fold_list_into_empty(arena, empty, lst):
@@ -9597,9 +9626,8 @@ class Document:
 			owed = self._kept_owed
 			self._comment_out_kept(self.arena[idx].parent, self.arena[idx].name, path, False)
 			self._refile_noted(self.arena[idx].parent, owed)
-		# An empty binding or a raw block can put a fence after an empty
-		# sibling of its name.
-		fence_side = value.kind == "raw" or value.is_empty()
+		# An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+		fence_side = value.kind == "raw" or value.is_empty() or _stacks(self.arena[idx])
 		parent, name = self.arena[idx].parent, self.arena[idx].name
 		self._collapse_dup(idx)
 		if fence_side:
@@ -9769,7 +9797,11 @@ class Document:
 		instances can change, and walking them off the index keeps a write off
 		the rest of the block."""
 		empty = -1
+		lists: list[int] = []
 		for c in self._children_named(parent, name):
+			_unstack_joined(self.arena, lists, c)
+			if _stacks(self.arena[c]):
+				lists.append(c)
 			nd = self.arena[c]
 			t = nd.trivia
 			if empty >= 0 and nd.value.kind == "raw" and t is not None and t.trailing:

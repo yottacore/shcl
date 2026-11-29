@@ -1572,6 +1572,13 @@ rows=(
 	## too, one level under their line.
 	'dfy6m|array-line-raw-body-remove|set --remove=tools.port -|tools: [1, 2]\n\tmy script: ~~~sh\n\t\trun: x\n\t\t~~~\n\tport: 8080\ndeep: 2\n|0|# tools: [1, 2]\n\t# my script: ~~~sh\n\t\t# run: x\n\t\t# ~~~\ndeep: 2\n## SHCL format 3.0\n|E028'
 	'dfy6n|array-line-raw-body-remove-write|set --write --remove=tools.port %ARW%|-|0|-|E028|# tools: [1, 2]\n\t# my script: ~~~sh\n\t\t# run: x\n\t\t#\n\t\t# \tdeeper\n\t\t# ~~~\ndeep: 2\n## SHCL format 3.0\n'
+	## 2026-11-28: a stacked list written before a field's E028 array line of
+	## the same value took the line on a reload, so the fields under it landed
+	## among the items and stopped loading, at exit 0. The list goes in
+	## brackets there, after a setter too. Another value keeps it stacked.
+	'dfy7k|array-line-after-folded-list|fmt -|a:\na: [1]\n\tb: 0\na:\n\t- 1\n|0|a: [1]\na: [1]\n\tb: 0\n## SHCL format 3.0\n|E028'
+	'dfy7m|array-line-after-folded-list-other-value|fmt -|a:\na: [2]\n\tb: 0\na:\n\t- 1\n|0|a:\n\t- 1\na: [2]\n\tb: 0\n## SHCL format 3.0\n|E028'
+	'dfy7x|array-line-after-set-stacked-list|set --set-literal=dup(0)=[v] -|dup:\n\t- w\ndup: [v]\n\tq: 1\n|0|dup: [v]\ndup: [v]\n\tq: 1\n## SHCL format 3.0\n|E028'
 	'dc44a|single-file-diags-unnamed|fmt %B%|-|0|-|^line 3: Error: E014'
 	## 2026-10-05: a line with no colon that is one name is E015 whatever its
 	## name, and binds the name it reads as. With a colon, the name rule still

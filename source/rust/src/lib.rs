@@ -1349,10 +1349,19 @@ fn settle_fence_trailing(arena: &mut [NodeData], n: usize) -> bool {
 		return false;
 	}
 	let mut empties: HashMap<String, usize> = HashMap::new();
+	let mut lists: HashMap<String, Vec<usize>> = HashMap::new();
 	let mut folded = Vec::new();
 	for i in 0..arena[n].children.len() {
 		let c = arena[n].children[i];
+		unstack_joined(
+			arena,
+			lists.get(&arena[c].name).map_or(&[], Vec::as_slice),
+			c,
+		);
 		let nd = &mut arena[c];
+		if stacks(nd) {
+			lists.entry(nd.name.clone()).or_default().push(c);
+		}
 		if fenced(nd) && empties.contains_key(&nd.name) {
 			trailing_to_leading(nd);
 		} else if stacks(nd)
@@ -1370,6 +1379,34 @@ fn settle_fence_trailing(arena: &mut [NodeData], n: usize) -> bool {
 	}
 	arena[n].children.retain(|c| !folded.contains(c));
 	true
+}
+
+/// A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`.
+fn unstack_joined(arena: &mut [NodeData], earlier: &[usize], c: usize) {
+	if earlier.is_empty() {
+		return;
+	}
+	let Some(v) = kept_head_value(&arena[c]) else {
+		return;
+	};
+	let name = arena[c].name.clone();
+	for &l in earlier {
+		if stacks(&arena[l]) && merge_eq(&name, &arena[l].value, &name, &v) {
+			unstack(&mut arena[l]);
+		}
+	}
+}
+
+/// The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field.
+fn kept_head_value(nd: &NodeData) -> Option<Value> {
+	if !heads_block(nd) {
+		return None;
+	}
+	let l = nd.leading().last()?;
+	let mut tok = Tokens::default();
+	tokenize(&l.text, b':', false, Rules::Current, &mut tok);
+	tok.array?;
+	Some(cell_of_tokens(&tok, &l.text))
 }
 
 /// A list after an empty binding of its name, which a stacked header would
@@ -14190,9 +14227,9 @@ impl Document {
 					self.comment_out_kept(parent, &name, path, false);
 					self.refile_noted(parent, owed);
 				}
-				// An empty binding or a raw block can put a fence after an
-				// empty sibling of its name.
-				let fence_side = matches!(self.arena[node].value, Value::Empty | Value::Raw(_));
+				// An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+				let fence_side = matches!(self.arena[node].value, Value::Empty | Value::Raw(_))
+					|| stacks(&self.arena[node]);
 				let parent = self.arena[node].parent;
 				self.collapse_dup(node);
 				if fence_side {
@@ -14440,7 +14477,12 @@ impl Document {
 	/// the rest of the block.
 	fn settle_fence_name(&mut self, parent: usize, name: &str) {
 		let mut empty = None;
+		let mut lists = Vec::new();
 		for c in self.children_named(parent, name) {
+			unstack_joined(&mut self.arena, &lists, c);
+			if stacks(&self.arena[c]) {
+				lists.push(c);
+			}
 			let nd = &mut self.arena[c];
 			if empty.is_some() && matches!(nd.value, Value::Raw(_)) && !nd.trailing().is_empty() {
 				trailing_to_leading(nd);

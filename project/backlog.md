@@ -69,7 +69,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - fmt --write moves a late-folded list up beside an E028 array line of the same value, so the fields under that line stop loading, at exit 0
 	- ID: 2026112818381427
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-183814
@@ -84,6 +84,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Decisions:
 		- me, 20261128: High. A save at exit 0 changes what a path reads, which is wrong data under the severity rule, though the file already had an `E028`. The second save then drops a line.
+		- me, 20261128: the list goes in brackets rather than the save being refused. The item allows either, and it's the rule a stacked list after an empty instance of its name already follows, so the text keeps the 2 `a` apart and every path reads as before. A list whose value differs from the line's stays stacked.
+		- me, 20261128: the setter path gets the same settle, since a set that leaves a list stacked before such a line, `SetStacked` or a set of a stacked list's value, wrote the same text. That's the join 2026112818305213 files.
+	- Actual cause [Bug]: a kept `E028` array line binds by its array value on a reload before the lines under it open a field with no value, so it joins an earlier sibling holding that value. A sibling list written stacked takes it and puts the fields under it among the items (`E001`). The load's late fold gave the first `a` the list, and the emitter wrote it stacked. The settle that puts a stacked list after an empty instance in brackets didn't look the other way.
+	- Actual effort: Avg
+	- Actual fix [Bug]: the load's block settle and the setter's per-name settle put a stacked list in brackets when a later sibling is written from a kept array line of the same value. A reload then joins that line to the bracketed list, which keeps its value, and opens the field beside it, as `E028`'s rule says. spec.md's merge bullet and the changelog say so. In all 4 bindings (`unstack_joined` and `kept_head_value`, Go `unstackJoined`, from `settle_fence_trailing` and `settle_fence_name`).
+	- Swept: both settles that unstack a list beside an empty instance, the load's per-block one and the setter's per-name one, in Rust, Go, Python and C. The setter calls its settle for a list it leaves stacked too, not only for an empty or raw value. A bracket list before such a line already reloads apart, since the joined line opens its own field. A line before the list is an empty instance, which the existing rule covers.
+	- Test case: cli-regress `dfy7k` (the item's input through `fmt`), `dfy7x` (a stacked list set to the line's value), `dfy7m` (another value stays stacked).
+	- Branch: `nov28b-2026112818381427`
+	- Verified: `dfy7k` fails on the unfixed Rust, Go, Python and C CLIs and passes on the fixed ones; the unfixed CLIs also write `dfy7x`'s input stacked. cli-regress over the 4 CLIs (718 rows), crosscheck over the corpus (24,216 comparisons), `--backlog-run-quick rust go python c cli` (lint report clean) and analyze-c passed. The Go reload check (`MODE=reload RELOAD_ERRORS=1 RELOAD_NOCOMMENTS=1`) found 8 at seed 8923 for 3,000 documents before the fix, each a stacked `dup` that took the `E028` line beside it after an edit, and none after, and none over 25,000 documents from seed 8000 and 8,000 at Loose.
+	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its test watched to fail before the fix.
+	- Closed: 20261128-200800
+	- Closed reason: Done
 
 - A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
 	- ID: 2026112818362981

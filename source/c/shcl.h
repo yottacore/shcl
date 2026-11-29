@@ -6579,6 +6579,34 @@ static int fold_list_into_empty(shcl_doc *d, size_t empty, size_t list) {
 	return 1;
 }
 
+static int heads_block(ShclArena *a, const ShclNode *node);
+
+/* The array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field. In scratch. */
+static int kept_head_value(shcl_doc *d, const ShclNode *nd, ShclValue *out) {
+	if (!heads_block(&d->scratch, nd)) return 0;
+	ShclVecLead lead = triv_leading(nd);
+	if (!lead.len) return 0;
+	ShclStr text = lead.data[lead.len - 1].text;
+	ShclTokens tok; memset(&tok, 0, sizeof tok);
+	tokenize(&d->scratch, text, ':', 0, SHCL_RULES_CURRENT, &tok);
+	if (!tok.has_array) return 0;
+	*out = cell_of_tokens(&d->scratch, &d->scratch, &tok, text);
+	return 1;
+}
+
+/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `lists` holds the stacked lists before `c` by name. */
+static void unstack_joined(shcl_doc *d, const ShclCMap *lists, size_t c) {
+	ShclStr name = NODE(d, c).name;
+	uint64_t h = cmap_hash(name, s_empty());
+	if (!cmap_first(lists, h)) return;
+	ShclValue v;
+	if (!kept_head_value(d, &NODE(d, c), &v)) return;
+	for (ShclCMapEnt *e = cmap_first(lists, h); e; e = cmap_next(e, h)) {
+		ShclNode *l = &NODE(d, e->val);
+		if (s_eq(l->name, name) && stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
+	}
+}
+
 /* A raw block after an empty binding of its name is written with the fence on
    the binding's line, where no comment can follow it, so the emitter writes its
    trailing comment on a line of its own above, after the node's blank. A
@@ -6591,11 +6619,14 @@ static int settle_fence_trailing(shcl_doc *d, size_t n) {
 	while (k < kids.len && !(NODE(d, kids.data[k]).value.kind == V_RAW && triv_trailing(&NODE(d, kids.data[k])).n) && !stacks(&NODE(d, kids.data[k]))) k++;
 	if (k == kids.len) return 0;
 	ShclCMap empties; memset(&empties, 0, sizeof empties);
+	ShclCMap lists; memset(&lists, 0, sizeof lists);
 	size_t folded = 0;
 	for (size_t i = 0; i < kids.len; i++) {
 		size_t c = kids.data[i];
+		unstack_joined(d, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		uint64_t h = cmap_hash(nd->name, s_empty());
+		if (stacks(nd)) cmap_put(&d->scratch, &lists, h, c);
 		size_t empty = NIL; /* entries name the empty sibling, so a hit verifies */
 		for (ShclCMapEnt *e = cmap_first(&empties, h); e; e = cmap_next(e, h))
 			if (s_eq(NODE(d, e->val).name, nd->name)) { empty = e->val; break; }
@@ -9632,8 +9663,12 @@ static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
 	ShclVecSize cands = {0};
 	children_named(d, &d->scratch, parent, name, &cands);
 	size_t empty = NIL;
+	ShclCMap lists; memset(&lists, 0, sizeof lists);
+	uint64_t h = cmap_hash(name, s_empty());
 	for (size_t k = 0; k < cands.len; k++) {
 		size_t c = cands.data[k];
+		unstack_joined(d, &lists, c);
+		if (stacks(&NODE(d, c))) cmap_put(&d->scratch, &lists, h, c);
 		ShclNode *nd = &NODE(d, c);
 		if (empty != NIL && nd->value.kind == V_RAW && nd->trivia && nd->trivia->trailing.n) trailing_to_leading(d, nd);
 		else if (empty != NIL && stacks(nd)) {
@@ -9873,9 +9908,8 @@ static shcl_set_status w_set_marked_as(shcl_doc *d, ShclStr path, ShclValue v, S
 		comment_out_kept(d, NODE(d, idx).parent, NODE(d, idx).name, path, 0, NULL);
 		refile_noted(d, NODE(d, idx).parent, owed);
 	}
-	/* An empty binding or a raw block can put a fence after an empty sibling
-	   of its name. */
-	int fence_side = v.kind == V_EMPTY || v.kind == V_RAW;
+	/* An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload. */
+	int fence_side = v.kind == V_EMPTY || v.kind == V_RAW || stacks(&NODE(d, idx));
 	size_t parent = NODE(d, idx).parent;
 	ShclStr name = NODE(d, idx).name;
 	w_collapse_dup(d, idx);

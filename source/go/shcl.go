@@ -1387,9 +1387,14 @@ func settleFenceTrailing(arena []nodeData, n int) bool {
 		return false
 	}
 	empties := map[string]int{}
+	lists := map[string][]int{}
 	var folded []int
 	for _, c := range arena[n].children {
+		unstackJoined(arena, lists[arena[c].name], c)
 		nd := &arena[c]
+		if stacks(nd) {
+			lists[nd.name] = append(lists[nd.name], c)
+		}
 		e, seen := empties[nd.name]
 		switch {
 		case fenced(nd) && seen:
@@ -1415,6 +1420,38 @@ func settleFenceTrailing(arena []nodeData, n int) bool {
 	}
 	arena[n].children = keep
 	return true
+}
+
+// unstackJoined: a field written from its kept array line (E028) after a stacked list of that value. A reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). earlier holds the stacked lists of its name before c.
+func unstackJoined(arena []nodeData, earlier []int, c int) {
+	if len(earlier) == 0 {
+		return
+	}
+	v, ok := keptHeadValue(&arena[c])
+	if !ok {
+		return
+	}
+	name := arena[c].name
+	for _, l := range earlier {
+		if stacks(&arena[l]) && mergeEq(name, &arena[l].value, name, &v) {
+			unstack(&arena[l])
+		}
+	}
+}
+
+// keptHeadValue is the array a field's kept line written in place of its own line binds on a reload, before the lines under it open the field.
+func keptHeadValue(nd *nodeData) (value, bool) {
+	if !headsBlock(nd) {
+		return value{}, false
+	}
+	leads := nd.leading()
+	l := leads[len(leads)-1]
+	var tok Tokens
+	Tokenize(l.text, ':', false, RulesCurrent, &tok)
+	if tok.Array < 0 {
+		return value{}, false
+	}
+	return cellOfTokens(&tok, l.text), true
 }
 
 // foldListIntoEmpty: a list after an empty binding of its name, which a
@@ -14074,9 +14111,8 @@ func (d *Document) setValueAs(path string, v value, keepQuotes bool) SetStatus {
 		d.commentOutKept(d.arena[idx].parent, d.arena[idx].name, path, false)
 		d.refileNoted(d.arena[idx].parent, owed)
 	}
-	// An empty binding or a raw block can put a fence after an empty sibling
-	// of its name.
-	fenceSide := v.kind == vEmpty || v.kind == vRaw
+	// An empty binding or a raw block can put a fence after an empty sibling of its name, and a stacked list can take a later sibling's kept array line on a reload.
+	fenceSide := v.kind == vEmpty || v.kind == vRaw || stacks(&d.arena[idx])
 	parent, name := d.arena[idx].parent, d.arena[idx].name
 	d.collapseDup(idx)
 	if fenceSide {
@@ -14338,7 +14374,12 @@ func (d *Document) collapseDup(node int) {
 // write off the rest of the block.
 func (d *Document) settleFenceName(parent int, name string) {
 	empty := -1
+	var lists []int
 	for _, c := range d.childrenNamed(parent, name) {
+		unstackJoined(d.arena, lists, c)
+		if stacks(&d.arena[c]) {
+			lists = append(lists, c)
+		}
 		nd := &d.arena[c]
 		switch {
 		case empty >= 0 && nd.value.kind == vRaw && nd.trailing() != "":
