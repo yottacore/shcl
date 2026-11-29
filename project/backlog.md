@@ -35,87 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- fmt writes a dotted E028 line with lines under it as a comment, so its error is gone after fmt
-	- ID: 2026112911231110
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-112311
-	- Opened by: me, in review pass 2 (2026112820090206)
-	- Related IDs: 2026112820090206
-	- Steps to reproduce: `printf 'a.b: [1, 2]\n\tc: 1\n' > f.shcl`, then `shcl fmt f.shcl`, and `shcl check` on its output.
-	- Incorrect behavior: fmt writes `a:`, then `\t# a.b: [1, 2]`, then `\tb:` with `c: 1` under it. The `E028` line is a comment, and a check of the output passes. design.md's Load outcomes table says an `E028` line is retained and written in place of the field's own line, and spec.md says the same. The block form `a:` / `\tb: [1, 2]` / `\t\tc: 1` stays `E028` through fmt. Other value faults on a dotted line, such as `E017`, stay as written above the block. Values read the same.
-	- Expected behavior: the line stays a kept `E028` line through fmt, or the 2 docs say a dotted one goes out as a comment. Written as it was, above the block, it would have no lines under it and bind the array, so the comment is the safe spelling until there's another.
-	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes.
-	- Estimated effort: Low
-	- Note: 2 nearby shapes keep the kept line but write the field's own line beside it, which the same 2 docs don't allow either, though nothing changes on reload. Other value faults on a dotted line, such as `a.b: "open` with `\tc: 1` under it, go out as the kept line, then `a:` and `\tb:` with `c: 1` under them. A kept line over a raw block, `printf 'a: "open\n\t~~~\n\tbody\n\t~~~\n'`, goes out as the kept line, then `a:` with the block under it.
-	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
-
-- fmt moves a kept line or comment beside a kept value-fault line with nothing bound after it, as far as the end of the file
-	- ID: 2026112911231088
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-112310
-	- Opened by: me, in review pass 2 (2026112820090206)
-	- Related IDs: 2026112820090206, 2026112811200997
-	- Steps to reproduce: `printf 'a:\n\tb:\n\t\tc: 1\n\t  d: 2\n\tx: "open\n' > f.shcl`, then `shcl fmt f.shcl`. Two more shapes: `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n' > g.shcl`, and `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n\t  # c\n' > h.shcl`.
-	- Incorrect behavior: in f, the `E012` line `\t  d: 2` comes out as `# d: 2` at the top level, after the last line of the file, so a reload no longer reports it. In g, fmt writes the space-indented `d: 2` line after the `E017` line instead of before it. In h, the comment under the `E017` line goes to the top level at the end. With a line that binds after the `E017` line, such as `\ty: 1`, each stays in place. Every value reads the same, and the line's text is still in the file.
-	- Expected behavior: fmt writes each kept line and comment where it was, as written, as it does when a line that binds comes after them.
-	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. A value fault from `E019` (`x: [1, #2`) does the same.
-	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
-	- Estimated effort: Avg
-	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
-
-- fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
-	- ID: 2026112911231065
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-112310
-	- Opened by: me, in review pass 2 (2026112820090206)
-	- Related IDs: 2026112820090206, 2026112811200997
-	- Steps to reproduce: `printf 'srv[web]:\n\t- y\nsrv: web\n\tport: 80\n' > f.shcl`, then `shcl fmt f.shcl | shcl check /dev/stdin`. A second shape: `printf 'srv:\n\t- 1\n  tls:\n\tname: x\n    on: true\n' > g.shcl`, then the same.
-	- Incorrect behavior: in f, `- y` is `E011` under the `E029` line, and fmt writes it after `port: 80`, where it's `E008`. In g, fmt writes the `E001` line `name: x` above the space-indented `tls:` line, so the `on: true` line goes from `E012` to `E018` under it. Every value reads the same, every line is still there, and the output is a fixpoint.
-	- Expected behavior: a kept line stays among the kept lines it was written with, so a reload reports each line as the first load did.
-	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. Found by `private/claude_simple/tools/rust-read-probe/` in `diags` mode.
-	- Estimated effort: Avg
-
-- Python and Go: a negative Tokens cap caps every array
-	- ID: 2026112910012664
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-100126
-	- Opened by: me, while fixing 2026112812433082
-	- Related IDs: 2026112812433082
-	- Steps to reproduce: `t = Tokens(-1)`, then `tokenize_value("[1, 2]", 0, rules, t)` in Python, or a `Tokens{Cap: -1}` in Go.
-	- Incorrect behavior: `capped` is true and the array stops at 1 element, since the cap is tested as nonzero rather than positive. Rust and C take the cap unsigned.
-	- Expected behavior: a negative cap is refused, as `parse_limited`'s caps are since 2026112812433082, or read as 0, as `tokenize_value`'s offset is (20260918b item 31).
-	- Reproduced: Yes, 20261129, in Python. Go by reading.
-	- Estimated effort: Low
-
-- Go: a save on windows to a name that isn't UTF-8 writes a file named with U+FFFD
-	- ID: 2026112909414972
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-094149
-	- Opened by: me, 2026112811091721's sweep
-	- Related IDs: 2026112811091721
-	- Target OS: Windows
-	- Version and build: b2a at d41d112f
-	- Steps to reproduce: on windows, parse `a: 1` and save it with `SaveFileWith` to `"bad\xff.shcl"`, with or without `Create`.
-	- Incorrect behavior: by Go's own code, `syscall.UTF16FromString` turns each byte that isn't UTF-8 into U+FFFD, so the save checks and writes a file whose name has U+FFFD in place of the byte, another file's name. The C core fails the same save with EINVAL, and a Rust `&str` or Python `str` can't hold such a byte.
-	- Expected behavior: the save fails, as the C core's does, and nothing is written.
-	- Reproduced: No. Plausible, read from Go 1.26's `syscall` source, not run.
-	- Estimated effort: Low
-
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -145,44 +64,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
 		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
-
-- Whole-tree review pass 2: Rust parse and read half
-	- ID: 2026112820090206
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200902
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026112810040707
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and format detection.
-		- Start from pass 1's Coverage row on 2026112810040707. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- 20261129: Also read the parser state machine, the schema builder and validator, and the generator, which pass 1 didn't read line by line. `parse_int_text` changed after pass 1, so it's in scope. Format detection, migrate and upgrade moved to their own area, 2026112908555001.
-	- Coverage: b2a at cd1fa979, a release build of the Rust library under `private/claude_simple/tools/rust-read-probe/`, and release builds of the 4 CLIs.
-		- Read: the main loop of `Parser::parse` with every arm (child fence, stacked item, `*` line, field line, caps), `resolve_parent`, `misplaced`, `skip_under_dead`, `hold_open`, `open_lazy`, `attach_path`, `strict_gate` and `parse_limited`. `build_schema` and `parse_field`. `validate`, `v_contexts`, `v_check_from`, `v_repeated`, `v_node` and `v_unknown`. `generate` with its self-check, and `gen_default_text`. The number parsers after 3ab65fa0 (`parse_int_text`, `radix_body`, `float_shape_ok`, `loose_number_text`, `round_decimal_text`, `parse_float_text`, `parse_int_text_wide`, `thousands_number`), `parse_bool_text`, `resolve_from`, `paths`, `read_line` and `read_children`. Nothing looked wrong in them.
-		- Probed and found clean, all on mutated corpus documents with error lines, at all 3 levels: about 700,000 `parse_limited` loads with random node, element and diagnostic caps against the uncapped load. A fired cap always left lost lines, the diagnostic list kept to its cap, a diagnostic cap kept the error count, the Strict answer and every read, and every Ok read of a capped load matched the uncapped one.
-		- Probed and found clean: about 1.6 million documents paired with their own case's schema, where validation of the document and of its canonical reload gave the same findings. About 1.25 million mutated schemas through `validate` and `generate`, where a generated text loaded with no error, validated, and read the same after fmt.
-		- Probed and found clean: about 1.3 million documents where `instance_paths`, `fields`, `read_line`, `children`, `paths` and `count` agree, each instance's line is a field line, and each scalar instance is found again through a quoted value selector. That check was watched to fail with a wrong selector body.
-		- Probed and found clean: about 750,000 documents through a canonical save and reload, and a line-keeping save with no edit. Every read stayed the same, and the canonical text was a fixpoint. 60,000 more documents and 240,000 setter edits through `rust-reload-fuzz` at seed 61000000 with `NOCOMMENTS=1` found nothing.
-		- Probed and found clean: the schema type check against the typed read, 13 types by 60 values at each level (`private/claude_simple/tools/schema-vs-read.py`). They agree, apart from an empty value, which passes every type by design. `init` on the 46 corpus schemas with each valued optional line uncommented (`init-uncomment.py`), and on 1,600 random schemas, where each default reads back as the schema's (`init-default-readback.py`).
-		- Probed and found clean through all 4 CLIs: 31 Loose int spellings around rounding and the i64 bounds, 32 duration and size bounds, and int reads with Unicode spaces and controls in quotes. `cli-read-difffuzz.py` on 3,000 documents at seed 77700001 found no disagreement, and neither did 22 minutes of `cli-schema-difffuzz.py` at seed 88800001, stopped before its 1,500. Parse and fmt time stayed linear on runs of pending comments, kept lines and held-open lines at 20,000 and 80,000.
-		- Found: 2026112911231065, 2026112911231088 and 2026112911231110, all Low and in all 4 CLIs. fmt moves or comments out a kept line with no edit, so a reload reports another error or none. Every value reads the same and the text stays in the file. No Critical or High.
-		- Looked at and left alone: a line holding only a NBSP, or a bare `é` with no colon, is `E015` and binds a field of that name, as spec.md's repair rule says for a name that breaks only the spelling rule. In `init`, a commented valued parent with a live dotted child names 2 instances once the parent is uncommented, which `generate`'s own comment records as the choice.
-		- Not read line by line: the parser's helpers for trivia and folds (`attach_trivia`, `hang_deeper_pending`, `give_pending`, `give_set_off`, `fold_late_dups`, `fold_dups_from`, `emit_repeated_leaf_hints`), `consume_raw`, `bind_block`, `add_star_element`, `PathTrie`, `v_suggest`, `expand_mounts`, `gen_path_text` and `gen_selector_text`. They're covered only by the probes above.
-	- Progress log: 20261129: 3 Low Bugs filed, no Critical or High. The probe is `private/claude_simple/tools/rust-read-probe/`, with its modes in its header comment.
-	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261129-114025
-	- Closed reason: Done
 
 - Whole-tree review pass 2: C core and C CLI
 	- ID: 2026112820090230
@@ -505,104 +386,39 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 
-- Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
-	- ID: 2026112818302349
+- fmt writes a dotted E028 line with lines under it as a comment, so its error is gone after fmt
+	- ID: 2026112911231110
 	- Type: Bug
-	- Status: Closed
+	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-183023
-	- Opened by: me, whole-tree review 2026112810040889
-	- Related IDs: 2026112810040889
-	- Target OS: Windows
-	- Version and build: nov28b at 2dabc5b8
-	- Steps to reproduce: from a folder on drive C:, call `shcl.Parse("a: 1\n").SaveFile("C:new.shcl")` as a user who can't create files in `C:\`. Under wine the same test, with the drive the test runs on, made all 8 temp names as `G:\.new.shcl.tmpPID.N` and failed. The test hooks `createTemp` to record the names, so it can go in `shcl_windows_test.go`.
-	- Incorrect behavior: the save fails with "can't create a temporary file: Access denied", and no file is written. `rawDir` gives the bare volume `C:` for `C:new.shcl`, and `writeFileHow` then adds a separator, which turns the drive's current folder into its root. Where the root can be written, the temp goes there and is moved into place, so the save works.
-	- Expected behavior: the temp goes beside the file, in the drive's current folder, as in Rust, where `Path::parent` of `C:new.shcl` is `C:` and a join adds no separator. `BackupFileName` already treats `C:cfg.shcl` this way.
-	- Reproduced: Yes, 20261128, under wine only, with a cross-built Go test. Not run on b29w; a fix's test runs there through `private/claude_simple/tools/winbox-savetests/`. Python's `os.path.join('C:', name)` gives `C:name` too, by reading.
-	- Possible cause: the bare-volume arm of `rawDir`, read by `writeFileHow`'s `inDir`. The dangling-link walk in `resolveTarget` joins `rawDir(p) + separator + next` the same way, so a link given as `C:lnk` would resolve to the root as well.
-	- Actual cause: `rawDir` gives the bare drive `C:` for `C:new.shcl`, and `writeFileHow` added a separator after it, which names the drive's root rather than its current folder. `resolveTarget`'s dangling-link walk joined the same way.
+	- Target version: v3.0.0
+	- Opened: 20261129-112311
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206
+	- Steps to reproduce: `printf 'a.b: [1, 2]\n\tc: 1\n' > f.shcl`, then `shcl fmt f.shcl`, and `shcl check` on its output.
+	- Incorrect behavior: fmt writes `a:`, then `\t# a.b: [1, 2]`, then `\tb:` with `c: 1` under it. The `E028` line is a comment, and a check of the output passes. design.md's Load outcomes table says an `E028` line is retained and written in place of the field's own line, and spec.md says the same. The block form `a:` / `\tb: [1, 2]` / `\t\tc: 1` stays `E028` through fmt. Other value faults on a dotted line, such as `E017`, stay as written above the block. Values read the same.
+	- Expected behavior: the line stays a kept `E028` line through fmt, or the 2 docs say a dotted one goes out as a comment. Written as it was, above the block, it would have no lines under it and bind the array, so the comment is the safe spelling until there's another.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes.
 	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
-		- me, 20261129: a link whose own text is drive-relative or rooted, such as `C:x` or `\x`, is still joined under the link's folder. That's another case, and this fix leaves it as it was.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual fix: `rawJoin` puts a name in a folder as written, with no separator after a bare drive or after one already there. The temp name and the link walk both go through it.
-	- Branch: b2a-2026112818302349
-	- Test case: `dfz2e` `TestADriveRelativeSaveKeepsItsTempBesideTheFile` (Go, Windows only).
-		- Under wine only, a stand-in: it failed on the old library, with the temp at `C:\.new.shcl.tmpPID.0`, and passes with the fix. Not yet run on b29w.
-	- Swept: Rust's `Path::join` adds no separator after `C:` (by reading). C's Windows save resolves the target with `GetFullPathNameW` before it names the temp, so a drive-relative path never reaches its join. Python's `os.path.join` gives `C:name` on Windows (by reading). Go's `backupName` splits with `filepath.Split`, and `fileNameStart` already reads `C:cfg.shcl` this way. No other Go site joins with `filepath.Separator` (grep).
-	- Commit: `6bac354b`
-	- Verified: 20261129, on b29w with a short-name TEMP: `dfz2e` passed in the Go test build of the round's code, and failed on the build before the fix, with the temp at `C:\.new.shcl.tmp13228.0`.
-	- Acceptance signoff: Self-closed: `dfz2e` passed on b29w, and failed there on the old build.
-	- Closed reason: Done
-	- Closed: 20261129-121439
+	- Note: 2 nearby shapes keep the kept line but write the field's own line beside it, which the same 2 docs don't allow either, though nothing changes on reload. Other value faults on a dotted line, such as `a.b: "open` with `\tc: 1` under it, go out as the kept line, then `a:` and `\tb:` with `c: 1` under them. A kept line over a raw block, `printf 'a: "open\n\t~~~\n\tbody\n\t~~~\n'`, goes out as the kept line, then `a:` with the block under it.
+	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
 
-- install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
-	- ID: 2026112812091131
+- fmt moves a kept line or comment beside a kept value-fault line with nothing bound after it, as far as the end of the file
+	- ID: 2026112911231088
 	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
+	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-120911
-	- Opened by: me, whole-tree review 2026112810040975
-	- Related IDs: 2026112810040975
-	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
-	- Steps to reproduce: run install.bash with GITHUB_TOKEN set and a curl on PATH that logs its arguments, such as the probe tool `installer-probe.bash` with a logging wrapper in front of its stub.
-	- Incorrect behavior: the API call runs `curl ... -H "Authorization: Bearer TOKEN"`, and wget gets `--header=...`, so the token is in /proc/PID/cmdline and `ps` output for any local user while the call runs. fApiStatus sends it a second time when the call fails.
-	- Expected behavior: the token never appears on a command line. curl can read the header from stdin with `-H @-`, and wget from a config file only the user can read. install.ps1 sends it inside the process, which is fine.
-	- Reproduced: Yes, 20261128, a wrapper logged `-H|Authorization: Bearer ghp_SECRET` on the API call.
-	- Estimated effort: Low
-	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
-	- Decisions:
-		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
-		- me, 20261129: curl gets the header from a here-string rather than a pipe. Under pipefail a pipe's writer can die of SIGPIPE when curl doesn't read it, which fails a call that worked.
-		- me, 20261129: wget's copy starts from the user's own wgetrc, `WGETRC` or `~/.wgetrc`, so their settings still apply. `--config` would have dropped those and the system one too.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: the API calls put the header in curl's `-H` and wget's `--header` arguments.
-	- Actual fix: install.bash 1.7.0 hands curl the header on stdin with `-H @-`. wget gets it through `WGETRC`, from a copy of the user's wgetrc with a `header =` line added, mode 600 in the installer's temp folder. Without a token the calls are as before.
-	- Test case: shell-regress `dcv6g`, extended. It logs every argv each arm passes and fails on the token in any of them, checks the token still reaches the API, and checks a file the arm leaves is mode 600. It failed on install.bash 1.6.0 in both arms and passes now. The mode check failed with the umask taken out.
-	- Swept: fFetchApi and fApiStatus in both arms. fFetch sends no token. install-dev.bash doesn't use one (grep `GITHUB_TOKEN`, `Authorization`), and install.ps1 sends it inside the process.
-	- Branch: b2a-2026112812091131
-	- Commit: `2eada1bc`, `d4b56c45`
-	- Acceptance signoff: Self-closed: the reproduction's check fails on the old code and passes now.
-	- Closed: 20261129-103615
-
-- C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
-	- ID: 2026112811091721
-	- Type: Bug
-	- Status: Closed
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-110917
-	- Opened by: me, whole-tree review 2026112810040804
-	- Related IDs: 2026112810040804
-	- Target OS: Windows
-	- Version and build: nov28 at e4ba6607
-	- Steps to reproduce:
-		- Build a program with mingw that parses `a: 1` and calls `shcl_save_file_with` on `"bad\xff.shcl"`, once with `force` and once with `create` set. The probe is `private/claude_simple/tools/c-widen-probe.c`.
-	- Incorrect behavior: the plain save returns `SHCL_SAVE_FAILED` with errno EINVAL. The create-only save prints `shcl: out of memory` and the process exits 70, or aborts under an `SHCL_OOM` hook that returns.
-	- Expected behavior: the create-only save fails the way the plain one does, with `SHCL_SAVE_FAILED` and EINVAL, and the process keeps running.
-	- Reproduced: 20261128, under wine 10.0 with the mingw build: `plain save: result 2 why Other errno 22`, then `shcl: out of memory` and exit 70. Not run on b29w.
-	- Possible cause: `s_something_at` treats any `shcl_widen` failure as an allocation failure, but `shcl_widen` also fails with EINVAL on text that isn't UTF-8. `s_link_at` and `s_file_mtime` have the same shape, and today their callers refuse such a path first.
-	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose NULL goes to `SHCL_OOM`: `s_link_at`, `s_something_at`, `s_file_mtime`.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
-		- me, 20261129: a save without `force` to such a name fails with EINVAL too, rather than `Changed`, since nothing can be at a name windows can't spell. It ended as out of memory before the fix too, through `s_fopen_regular`, which the review's probe didn't reach since it passed `force`.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: `shcl_widen` fails with EINVAL on text that isn't UTF-8, and `s_something_at`, `s_link_at` and `s_file_mtime` sent every NULL from it to `SHCL_OOM`. `s_fopen_regular` set errno to ENOMEM on the same NULL, so the changed check of a save without `force` ended the process the same way.
-	- Actual fix: the 3 checks call `s_unnamed`, which says nothing is at the name and sends only ENOMEM to `SHCL_OOM`. `s_fopen_regular` keeps the errno `shcl_widen` set, and the changed check reads a name that isn't UTF-8 as nothing there. Every save to such a name, with or without `create` and `force`, is `SHCL_SAVE_FAILED`, `Other`, EINVAL, from the write.
-	- Swept: every `shcl_widen` call in `shcl.h` (14) and `main.c` (3). Only the 3 checks and `s_fopen_regular` read a NULL as no memory. The rest return their own failure with the errno `shcl_widen` set. Rust's `&str` and Python's `str` can't hold such a byte. Go's can, and its windows calls turn it into U+FFFD, which is 2026112909414972.
-	- Test case: `dfz1g` (C runner): saves to `bad\xff.shcl` with and without `create` and `force`, and a load from it. On windows each save fails with EINVAL. Elsewhere the name is the bytes, and each save writes it.
-	- Verified: under wine, the mingw build of the C runner exits 70 at `dfz1g` before the fix and passes it after, on the windows branch. A save without `force` gave `shcl: out of memory` before and `result 2 why Other errno 22` after. On Linux the C runner, mem_bounds, the veneer smoke, cli-regress for the C CLI (718 rows) and `--backlog-run-quick c` passed.
-	- Verified: 20261129, on b29w with a short-name TEMP: the mingw `-static` C runner built from b2a passed `dfz1g` and all 225 cases, with no out of memory exit.
-	- Branch: `b2a-2026112811091721`
-	- Commit: `d41d112f`
-	- Acceptance signoff: Self-closed: `dfz1g` passed on b29w.
-	- Closed reason: Done
-	- Closed: 20261129-121451
+	- Target version: v3.0.0
+	- Opened: 20261129-112310
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206, 2026112811200997
+	- Steps to reproduce: `printf 'a:\n\tb:\n\t\tc: 1\n\t  d: 2\n\tx: "open\n' > f.shcl`, then `shcl fmt f.shcl`. Two more shapes: `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n' > g.shcl`, and `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n\t  # c\n' > h.shcl`.
+	- Incorrect behavior: in f, the `E012` line `\t  d: 2` comes out as `# d: 2` at the top level, after the last line of the file, so a reload no longer reports it. In g, fmt writes the space-indented `d: 2` line after the `E017` line instead of before it. In h, the comment under the `E017` line goes to the top level at the end. With a line that binds after the `E017` line, such as `\ty: 1`, each stays in place. Every value reads the same, and the line's text is still in the file.
+	- Expected behavior: fmt writes each kept line and comment where it was, as written, as it does when a line that binds comes after them.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. A value fault from `E019` (`x: [1, #2`) does the same.
+	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
+	- Estimated effort: Avg
+	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -696,6 +512,53 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
+	- ID: 2026112911231065
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-112310
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206, 2026112811200997
+	- Steps to reproduce: `printf 'srv[web]:\n\t- y\nsrv: web\n\tport: 80\n' > f.shcl`, then `shcl fmt f.shcl | shcl check /dev/stdin`. A second shape: `printf 'srv:\n\t- 1\n  tls:\n\tname: x\n    on: true\n' > g.shcl`, then the same.
+	- Incorrect behavior: in f, `- y` is `E011` under the `E029` line, and fmt writes it after `port: 80`, where it's `E008`. In g, fmt writes the `E001` line `name: x` above the space-indented `tls:` line, so the `on: true` line goes from `E012` to `E018` under it. Every value reads the same, every line is still there, and the output is a fixpoint.
+	- Expected behavior: a kept line stays among the kept lines it was written with, so a reload reports each line as the first load did.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. Found by `private/claude_simple/tools/rust-read-probe/` in `diags` mode.
+	- Estimated effort: Avg
+
+- Python and Go: a negative Tokens cap caps every array
+	- ID: 2026112910012664
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-100126
+	- Opened by: me, while fixing 2026112812433082
+	- Related IDs: 2026112812433082
+	- Steps to reproduce: `t = Tokens(-1)`, then `tokenize_value("[1, 2]", 0, rules, t)` in Python, or a `Tokens{Cap: -1}` in Go.
+	- Incorrect behavior: `capped` is true and the array stops at 1 element, since the cap is tested as nonzero rather than positive. Rust and C take the cap unsigned.
+	- Expected behavior: a negative cap is refused, as `parse_limited`'s caps are since 2026112812433082, or read as 0, as `tokenize_value`'s offset is (20260918b item 31).
+	- Reproduced: Yes, 20261129, in Python. Go by reading.
+	- Estimated effort: Low
+
+- Go: a save on windows to a name that isn't UTF-8 writes a file named with U+FFFD
+	- ID: 2026112909414972
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-094149
+	- Opened by: me, 2026112811091721's sweep
+	- Related IDs: 2026112811091721
+	- Target OS: Windows
+	- Version and build: b2a at d41d112f
+	- Steps to reproduce: on windows, parse `a: 1` and save it with `SaveFileWith` to `"bad\xff.shcl"`, with or without `Create`.
+	- Incorrect behavior: by Go's own code, `syscall.UTF16FromString` turns each byte that isn't UTF-8 into U+FFFD, so the save checks and writes a file whose name has U+FFFD in place of the byte, another file's name. The C core fails the same save with EINVAL, and a Rust `&str` or Python `str` can't hold such a byte.
+	- Expected behavior: the save fails, as the C core's does, and nothing is written.
+	- Reproduced: No. Plausible, read from Go 1.26's `syscall` source, not run.
+	- Estimated effort: Low
+
 - A line-keeping save moves a child block below its parent's raw block after 2 edits in one run, and doesn't say the lines weren't kept
 	- ID: 2026112820464736
 	- Type: Bug
@@ -775,35 +638,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. No value changes and nothing is lost; only which field owns a comment changes, and a program sees it only through the comment calls.
 
-- Go: ReadDuration and ReadSize given a unit outside their constants read a bare number as 0 with status Good
-	- ID: 2026112818310409
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-183104
-	- Opened by: me, whole-tree review 2026112810040889
-	- Related IDs: 2026112810040889, 2026112812433082
-	- Version and build: nov28b at 2dabc5b8
-	- Steps to reproduce: `shcl.Parse("a: 10").ReadDuration("a", shcl.DurationUnit(99))`, and `ReadSize("a", shcl.SizeUnit(99), false)`. -1 does the same.
-	- Incorrect behavior: both give 0 with `Good`. With the zero unit, `DurationNone` or `SizeNone`, the same read is `BadType`, and a value that names its own unit, such as `10s`, still reads right.
-	- Expected behavior: a unit that isn't one of the constants is refused, or read as the zero unit, rather than giving a wrong value as Good. Rust and Python can't be handed such a unit. C wasn't checked.
-	- Reproduced: Yes, 20261128, with a small Go program over the library.
-	- Actual cause: a bare number was refused only for the zero unit, and every other value outside the constants has a scale of 0, so the number read as 0. C's `parse_duration_text` and `parse_size_text` did the same.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
-		- me, 20261129: such a unit reads as the zero unit, `BadType`, rather than being refused another way. The read already gives `BadType` for no unit, and the item allowed either.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual fix: Go and C refuse a bare number whose unit has no scale.
-	- Branch: b2a-2026112818302349
-	- Test case: `dfz2c` `TestABareNumberNeedsAUnitWithAScale` (Go) and `dfz2g` `a_bare_number_needs_a_unit_with_a_scale` (C runner). Both failed on the old code, with 0 and `Good` for 99, -1 and one past the last constant, and pass now.
-	- Swept: Go's `parseDurationText` and `parseSizeText`, and the same 2 in C, which every read, the schema check and the array check go through. The multi-part arm takes its units from spellings only. Rust's and Python's units are enums; Python handed a bare int raises `KeyError`, never a value. C's `shcl_duration_unit_spelling` already bounds its index. The C++ veneer goes through C.
-	- Acceptance signoff: Self-closed: the intent was clear, and the tests fail before the fix and pass after.
-	- Closed: 20261129-100212
-	- Closed reason: Done
-	- Commit: `ea0b2964`
-
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
 	- Type: Bug
@@ -822,190 +656,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
 	- 20261128: the Go review 2026112810040889 saw the same class in Go: a save to a path with a NUL byte returns SaveChanged rather than the write's own error.
-
-- Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
-	- ID: 2026112812433082
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-124330
-	- Opened by: me, whole-tree review 2026112810040931
-	- Related IDs: 2026112810040931
-	- Version and build: nov28 at fb3ae71c
-	- Steps to reproduce: `Document.parse('a: 1\n').save_file_with('m.shcl', SaveOptions(create=True, mode=-1))`, then `stat -c %a m.shcl`. Also `Document.parse_limited('a: 1\nb: 2\n', Strictness.Standard, -1, -1, -1)` and `backup_file_name('/x/c.shcl', -1)`.
-	- Incorrect behavior: the file is created 777, since `_write_file_how` masks -1 to every permission bit. `parse_limited` with -1 drops every line with `E022`, where 0 means no cap. `backup_file_name` gives `format-v-1`. Rust and C take these as unsigned types, so a caller there can't pass a negative. Go's `Mode` is an `os.FileMode`, but its `ParseLimited` and `BackupFileName` take an `int` and give the same 2 answers as Python (run here with a throwaway test).
-	- Expected behavior: a negative int is refused with a `ValueError`, as a wrong type is a `TypeError`, in `SaveOptions` mode, `parse_limited`'s 3 caps, `read_file`'s max_bytes and `backup_file_name`'s format, and the same in Go's `ParseLimited`, `ReadFile` and `BackupFileName`.
-	- Reproduced: Yes, 20261128.
-	- Actual cause: Python and Go take these as plain ints and never checked the sign. `_write_file_how` masks the mode to 0o777, a negative cap is nonzero so it caps, and the format goes into the name as text.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
-		- me, 20261129: Go panics, as `strings.Repeat` does for a negative count, since `ReadFile` and `BackupFileName` have no error to return. It's the Go library's first panic, so it has a `Check:` entry in questions.md.
-		- me, 20261129: Python checks `mode` at the save rather than in `SaveOptions()`, since a caller can set it after the options are made.
-		- 20261129: `TestParseLimitedCaps` (`dc1yh`): its rows for caps of -1, -3 and the type minimum asserted one `E020` at line 1. They're commented out with the reason, since `ParseLimited` panics there now, which `dfz2d` checks. Its `arenaWant` rows for the same caps still run. That E020 was how the 20260923b item 3 fix described a negative cap, and that fix's point, no arena for the whole document, still holds.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual fix: Python raises `ValueError` for a negative and `TypeError` for a non-int, a bool included, in `parse_limited`'s 3 caps, `read_file`'s `max_bytes`, the format of `backup_file_name` and `write_backup`, and the `mode` `save_file_with` reads. Go panics on a negative in `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup`. spec.md's caps bullet and the changelog say so.
-	- Branch: b2a-2026112818302349
-	- Test case: `dfz2d` `TestANegativeCountPanics` (Go) and `dfz2f` `a_negative_count_is_a_value_error` (Python). Both failed on the old code and pass now.
-	- Swept: Rust and C take every one unsigned. Go's `SaveOptions.Mode` is an `os.FileMode`. `tokenize_value`'s offset reads a negative as 0 in Go and Python, per 20260918b item 31. The `Tokens` cap in Python and Go takes a negative and caps every array, filed as 2026112910012664. Internal callers pass 0, or a format read off a stamp, which is never negative. Neither CLI calls these with a number from the user.
-	- Acceptance signoff: Self-closed: the tests fail before the fix and pass after. The Go panic has an open `Check:` entry in questions.md.
-	- Closed: 20261129-100212
-	- Closed reason: Done
-	- Commit: `fec5f358`
-
-- Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
-	- ID: 2026112812091225
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-120912
-	- Opened by: me, whole-tree review 2026112810040975
-	- Related IDs: 2026112810040975
-	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
-	- Steps to reproduce: with the probe tool `installer-probe.bash`, install 3.0.0-beta1 with drop-ins, add 3.0.0-beta.2, replace `~/.local/share/shcl/code` with a plain file, then run install.bash `--release dev --yes`.
-	- Incorrect behavior: it exits 1 on a raw "mkdir: cannot create directory ...code: File exists". `shcl --version` now says 3.0.0-beta.2, while `man/shcl.1` and the completions are still beta1's. A failed copy into `code/` would leave it mixed the same way (read, not run). install.ps1 has the same order, Move-Item before the drop-ins copy, with its own "can't write" line (read only).
-	- Expected behavior: the old install stays whole, or every file comes from the new release, and one plain line says what failed.
-	- Reproduced: Yes, 20261128, install.bash with installer-probe.bash. install.ps1 read only.
-	- Estimated effort: Low
-	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
-	- Decisions:
-		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
-		- me, 20261129: the binary moves in first, after every file is staged, in both installers. On Windows a running shcl.exe is what most often refuses the swap, and when it does nothing has been replaced yet, so the staged files go and the old install stands. A rename in one folder doesn't fail for space.
-		- me, 20261129: a failure after the first rename says the install is partly the new release and to re-run, rather than trying to undo the renames.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: both installers moved the new binary into place first, and only then made `code/` and copied the drop-ins, and in install.bash the man page and completions.
-	- Actual fix: install.bash's fLayDown makes every folder and copies every file in under `.NAME.new` beside its own before any of them replaces what's there. A failure removes what it staged and stops on one line, "couldn't install into DEST, so nothing there was replaced", with the reason. Then each file is renamed into place. install.ps1 1.4.2 does the same in a new `Install-ShclFile`. Both uninstalls remove the staged names too, for an install cut off partway.
-	- Test case: shell-regress `dfz38` (install.bash end to end, with a file where `code/` goes, a read-only `completions/`, then a clean run), `dfz39` (install.ps1's `Install-ShclFile` under pwsh 7) and `dcr5y` (extended, the uninstall removes the staged names). `dfz38` and `dcr5y` failed on install.bash 1.6.1 and pass now. `dfz39` failed with each move done right after its copy, as the old order did. `dc0bx` now finds install.ps1's publish step at `Install-ShclFile`.
-	- Swept: install.bash fLayDown (binary, `code/`, `man/`, `completions/`), install.ps1's install block (binary and `code\`), fRemoveLaidDown and Remove-ShclFile for the staged names.
-	- Branch: b2a-2026112812091131
-	- Commit: `32620f55`
-	- Verified: 20261129, on b29w with b2a's install.ps1: under pwsh 7 and 5.1, a file where `code\` goes and a held-open shcl.exe each exited 1 with every `whole:` line True and every `staged:` line none, and the last run gave `last run whole release: True`. The target was put back as found.
-	- Acceptance signoff: Self-closed: install.ps1's whole-or-nothing run passed on b29w.
-	- Closed reason: Done
-	- Closed: 20261129-121451
-
-- install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
-	- ID: 2026112812091178
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-120911
-	- Opened by: me, whole-tree review 2026112810040975
-	- Related IDs: 2026112810040975
-	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
-	- Steps to reproduce: install with `HOME=/x/home`, then run install.bash again with `HOME=/x/home/`, once plain and once with `--uninstall --yes`. The probe tool `installer-probe.bash` does both, with `PROBE_HOME`.
-	- Incorrect behavior: the update stops with "/x/home//.local/bin/shcl is a symlink to /x/home/.local/share/shcl/shcl - move it aside first". The uninstall removes the binary, leaves `~/.local/bin/shcl` dangling, and reports that it removed what it laid down.
-	- Expected behavior: the link counts as ours however HOME is spelled. The install dir is built as `${HOME}/.local/share/shcl` and compared with the text readlink gives back, so the doubled slash never matches.
-	- Reproduced: Yes, 20261128, with installer-probe.bash.
-	- Estimated effort: Low
-	- Sweep: fLinkOwner and the uninstall's 3 `ours` tests, for the bin link and the man link alike. install.ps1 makes no links, and Join-Path drops a trailing backslash on LOCALAPPDATA.
-	- Decisions:
-		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: the install dir was built from HOME as given, so `HOME=/x/home/` gave a doubled slash that never matched the text readlink gives back.
-	- Actual fix: install.bash squeezes doubled slashes out of HOME and drops a trailing one before it builds its paths. fLinkOwner squeezes the link's target too, so a link written under `HOME=x/` by an older installer counts as ours. The uninstall's link tests go through fLinkOwner, and fOnPath squeezes both sides.
-	- Test case: shell-regress `dfz37`. HOME as `x`, `x/` and `x//` each updates its own install, an uninstall under `x/` takes the links and files, an uninstall under `x` takes a link with a doubled slash, and fOnPath matches either way. It failed on install.bash 1.6.0 with the reported message and passes now.
-	- Swept: every fLinkOwner caller (the owner check, the 2 man link sites in fLayDown, the uninstall's `ours` test and its 2 removals). fOnPath. fShadowedBy compares with `-ef`, so spelling doesn't matter there. install.ps1 makes no links.
-	- Branch: b2a-2026112812091131
-	- Commit: `ab6f9f81`
-	- Acceptance signoff: Self-closed: the reproduction fails on the old code and passes now.
-	- Closed: 20261129-103615
-
-- C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
-	- ID: 2026112811591850
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-115918
-	- Opened by: me, whole-tree review 2026112810040844
-	- Related IDs: 2026112810040844
-	- Version and build: nov28 at c74676f3
-	- Steps to reproduce: call C++ `shcl::backup_file_name` on `/x/c.shcl\0x` with format 2, and Python `shcl.backup_file_name` on the same text. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `backupnul` does the C++ half.
-	- Incorrect behavior: C++ gives `/x/c_backup_STAMP_format-v2.shcl`, the name for `/x/c.shcl`, since it hands the C call `file.c_str()`. Python, and Rust by its code, give `/x/c_backup_STAMP_format-v2.shcl\0x`.
-	- Expected behavior: the same name in every binding, or the NUL refused the way the C++ file calls refuse it (2026110312163208).
-	- Reproduced: Yes, 20261128, the C++ probe and the Python call.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
-		- me, 20261129: the same name as the other bindings, rather than a refusal, since `backup_file_name` has no way to say it refused. `write_backup` and `upgrade_file` still refuse such a path.
-	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: as the incorrect behavior says, the C call reads `file.c_str()` only up to the NUL.
-	- Actual fix: the C call gets the name with each NUL as `\x01`, which is no separator, dot or drive letter, so it puts the tag in the same place. The tag then goes into the name as given, where the 2 texts first differ. A name with no NUL goes straight through.
-	- Swept: every `c_str()` in `shcl.hpp`. The path calls refuse a NUL first, `known_format` and `from_c` handle one, and `format_diagnostic`'s is a diagnostic's code.
-	- Test case: `dfz1k` (veneer smoke): 8 names, a NUL before and after the dot, with no dot, first, after a leading dot, and a real `\x01`, against Python's names for the pinned clock. 6 of them failed before the fix, and all pass now.
-	- Branch: `b2a-2026112811091721`
-	- Commit: `a35bc877`
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
-	- Closed: 20261129-094156
-	- Closed reason: Done
-
-- C: quote_segment on an empty name with no buffer passes NULL to memchr
-	- ID: 2026112811591806
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-115918
-	- Opened by: me, whole-tree review 2026112810040844
-	- Related IDs: 2026112810040844
-	- Version and build: nov28 at c74676f3
-	- Steps to reproduce: build a program with `-fsanitize=undefined` that calls C++ `shcl::quote_segment(std::string_view{})`, or C `shcl_quote_segment(d, NULL, 0)`. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `nulltext` does it.
-	- Incorrect behavior: UBSan reports `null pointer passed as argument 1, which is declared to never be null` at `picks_single`'s `memchr`, called from `quote_text`, `escape_name`, `emit_name` and `shcl_quote_segment`. The answer comes back right, but a NULL pointer to memchr is undefined even with a length of 0, so a compiler may drop a later NULL check.
-	- Expected behavior: an empty name with no buffer quotes as an empty one does, with no undefined call.
-	- Reproduced: Yes, 20261128, under ASan and UBSan with `-D_GLIBCXX_ASSERTIONS`.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
-	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: `picks_single` called `memchr` before it looked at the length, and `shcl_quote_segment` hands the caller's pointer straight to `emit_name`.
-	- Actual fix: `picks_single` tests the length first. It serves `quote_text` and `writer_mark`, so every quoting path has the test.
-	- Swept: the `memchr` calls on the quoting path. `emit_element`'s 2 get element text the core copied, and `s_dup` gives `""` for an empty one, so they never see NULL. The other `memchr` and `memcpy` sites weren't read one by one, as the review's probe found only this one. Rust, Go and Python have no NULL buffer.
-	- Test case: `dfz1h` (C runner), `shcl_quote_segment` on NULL with length 0 against `""`, and a check in the veneer smoke (`d9v59`) on a default `std::string_view`. Under UBSan, as the sanitizer stage builds it, the old code stopped the runner at `dfz1h`. It passes now.
-	- Verified: the C runner under UBSan with `-fno-sanitize-recover=all` failed at `picks_single` before the fix and passed all 225 cases after. The veneer smoke under ASan and UBSan passed.
-	- Branch: `b2a-2026112811091721`
-	- Commit: `0b18fe97`
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
-	- Closed: 20261129-094156
-	- Closed reason: Done
-
-- C: generate() on a schema with faults grows the schema's memory on every call
-	- ID: 2026112811591760
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-115917
-	- Opened by: me, whole-tree review 2026112810040844
-	- Related IDs: 2026112810040844
-	- Version and build: nov28 at c74676f3
-	- Steps to reproduce: parse a schema with a fault, such as `field: a` with `type: nosuch`, and call C++ `shcl::generate` or C `shcl_generate` on it 200,000 times. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `gengrow` does it.
-	- Incorrect behavior: the process grows by about 32 bytes a call, 6.4 MB over 200,000 calls. A schema with no faults, corpus 026's, stays flat.
-	- Expected behavior: repeated generation from one schema stays flat whether or not it has faults, as `shcl_generate`'s own comment says a caller may generate from one schema repeatedly.
-	- Reproduced: Yes, 20261128, RSS read from /proc over 200,000 calls in a plain -O2 build.
-	- Possible cause: each fault's message is copied into the schema's own arena (`s_dup(&schema->arena, msg)` where `dg.generated = 1` is set). The next call drops the old faults from the list, but their bytes stay in the arena until the schema is freed.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
-		- me, 20261129: a generation fault's message read off the schema is valid until the next `shcl_generate` on it drops the fault, where it lasted until `shcl_free` before. The header says so. The C++ `generate` and the C CLI's `init` copy or print the messages before any next call.
-	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
-	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
-	- Actual cause: as the possible cause says.
-	- Actual fix: a fault's message goes in an arena of its own on the document, `gen_faults`, which `generate_in` empties right after it drops the last call's faults. `doc_guard` arms it, and `shcl_free` and `shcl_compact` free it.
-	- Swept: all 10 `push_gen_diag` calls go through the one copy. `shcl_compact` copies the faults into its new arena whole, so the next call still drops them. The Rust, Go and Python `generate` return their faults and keep none on the schema, so nothing grows there.
-	- Test case: `dfz1j` (mem_bounds): 4 schemas, 3 with faults, 2,000 calls each, and the schema's arenas hold the same after as after the first call. With the message copied back into the schema's own arena it fails on all 3 faulty ones.
-	- Verified: the `gengrow` probe through C++ grew 6.4 MB over 200,000 calls before, and stayed at about 200 KB from 200,000 to 1,000,000 calls after. mem_bounds under ASan and UBSan passed.
-	- Branch: `b2a-2026112811091721`
-	- Commit: `94b973b3`
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
-	- Closed: 20261129-094156
-	- Closed reason: Done
 
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319
@@ -1246,36 +896,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
-- Some install paths differ from the shared install table
-	- ID: 2026110215285717
-	- Type: Enhancement
-	- Status: Closed
-	- Priority: Low
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261102-152857
-	- Opened by: Code review 20261102 item 17
-	- Problem description: a FreeBSD system install goes to `/opt/shcl`, where the table has `/usr/local/shcl/`. A macOS user install goes to `~/.local/share/shcl`, where the table has `~/Library/Application Support/shcl/`. The `~/.local/bin` link matches. The Linux layout call came before the macOS and FreeBSD builds.
-	- Requirements:
-		- A move finds the old install and replaces it, so nobody ends up with 2.
-	- Answered question: move them to the table's paths, or keep today's?
-		- Use your best judgement that makes sense for each platform.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261120: FreeBSD moves to `/usr/local/shcl/`. FreeBSD keeps everything outside the base system under `/usr/local`, it has no `/opt` until something makes one, and shcl's own FreeBSD package already installs there. The move requirement above covers an old `/opt/shcl`.
-		- me, 20261120: macOS stays at `~/.local/share/shcl`. The folder has a binary, a man page and completions, which shell tools on macOS keep under `~/.local` too, and a path with a space in it breaks unquoted shell use. Staying also means no move. This differs from the shared table's macOS row for that reason.
-			- me, 20261120: JC was asked whether the shared table should win, and the call came back to me. It stays. rustup, uv, pipx, deno and bun all install under the home folder's dot folders on macOS, and pipx moved out of `~/Library/Application Support` over the space in its name. Apple means that folder for an app's data files, not for programs.
-		- me, 20261129: an old `/opt/shcl` with a file this installer didn't put there keeps that file and its folder, and the receipt says so. The uninstall has the same rule.
-		- me, 20261129: the old install is found by its binary, `/opt/shcl/shcl`, so a folder of that name with nothing of ours in it is left alone.
-	- 20261129: Target moved to v3.0.0-beta.2. Its change stays inside the installers, which pass 2 hasn't reviewed yet, so beta.2 users test the move from `/opt/shcl`, and the installers don't change again before 3.0.0.
-	- Done: install.bash 1.7.0 puts a FreeBSD system install in `/usr/local/shcl`, and Linux keeps `/opt/shcl`. An install in `/opt/shcl` is planned as a move. Links into it count as ours and are pointed at the new one, and once that's in place the old one is removed by name, with its folder when that empties it. `--uninstall --target=system` removes both, and a user uninstall names a system install in either place. The help, the header and the target table in `project/install.md` say so. macOS keeps `~/.local/share/shcl`, per the call above.
-	- Test case: shell-regress `dfz3a` (the lay-down and the uninstall, lifted, over a sandboxed old `/opt/shcl`, with and without someone else's file in it) and `ddgev`, extended (the FreeBSD system plan names `/usr/local/shcl`, and Linux's `/opt/shcl`). Both failed on install.bash 1.6.1 and pass now.
-	- Branch: b2a-2026112812091131
-	- Commit: `7d5168a8`
-	- Verified: 20261129, as root on vmFreeBSD: main's install.bash put the dev release in `/opt/shcl`, then b2a's 1.7.0 gave `new=0` with "removed the install in /opt/shcl", both links into `/usr/local/shcl` and no `/opt/shcl`, then `uninstall=0` with nothing of shcl left.
-	- Acceptance signoff: Self-closed: the move from `/opt/shcl` passed on vmFreeBSD.
-	- Closed reason: Done
-	- Closed: 20261129-121451
-
 - User-facing text skips contractions and has a few words from the style list
 	- ID: 2026110215285720
 	- Type: Enhancement
@@ -1488,6 +1108,386 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 2: Rust parse and read half
+	- ID: 2026112820090206
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040707
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and format detection.
+		- Start from pass 1's Coverage row on 2026112810040707. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- 20261129: Also read the parser state machine, the schema builder and validator, and the generator, which pass 1 didn't read line by line. `parse_int_text` changed after pass 1, so it's in scope. Format detection, migrate and upgrade moved to their own area, 2026112908555001.
+	- Coverage: b2a at cd1fa979, a release build of the Rust library under `private/claude_simple/tools/rust-read-probe/`, and release builds of the 4 CLIs.
+		- Read: the main loop of `Parser::parse` with every arm (child fence, stacked item, `*` line, field line, caps), `resolve_parent`, `misplaced`, `skip_under_dead`, `hold_open`, `open_lazy`, `attach_path`, `strict_gate` and `parse_limited`. `build_schema` and `parse_field`. `validate`, `v_contexts`, `v_check_from`, `v_repeated`, `v_node` and `v_unknown`. `generate` with its self-check, and `gen_default_text`. The number parsers after 3ab65fa0 (`parse_int_text`, `radix_body`, `float_shape_ok`, `loose_number_text`, `round_decimal_text`, `parse_float_text`, `parse_int_text_wide`, `thousands_number`), `parse_bool_text`, `resolve_from`, `paths`, `read_line` and `read_children`. Nothing looked wrong in them.
+		- Probed and found clean, all on mutated corpus documents with error lines, at all 3 levels: about 700,000 `parse_limited` loads with random node, element and diagnostic caps against the uncapped load. A fired cap always left lost lines, the diagnostic list kept to its cap, a diagnostic cap kept the error count, the Strict answer and every read, and every Ok read of a capped load matched the uncapped one.
+		- Probed and found clean: about 1.6 million documents paired with their own case's schema, where validation of the document and of its canonical reload gave the same findings. About 1.25 million mutated schemas through `validate` and `generate`, where a generated text loaded with no error, validated, and read the same after fmt.
+		- Probed and found clean: about 1.3 million documents where `instance_paths`, `fields`, `read_line`, `children`, `paths` and `count` agree, each instance's line is a field line, and each scalar instance is found again through a quoted value selector. That check was watched to fail with a wrong selector body.
+		- Probed and found clean: about 750,000 documents through a canonical save and reload, and a line-keeping save with no edit. Every read stayed the same, and the canonical text was a fixpoint. 60,000 more documents and 240,000 setter edits through `rust-reload-fuzz` at seed 61000000 with `NOCOMMENTS=1` found nothing.
+		- Probed and found clean: the schema type check against the typed read, 13 types by 60 values at each level (`private/claude_simple/tools/schema-vs-read.py`). They agree, apart from an empty value, which passes every type by design. `init` on the 46 corpus schemas with each valued optional line uncommented (`init-uncomment.py`), and on 1,600 random schemas, where each default reads back as the schema's (`init-default-readback.py`).
+		- Probed and found clean through all 4 CLIs: 31 Loose int spellings around rounding and the i64 bounds, 32 duration and size bounds, and int reads with Unicode spaces and controls in quotes. `cli-read-difffuzz.py` on 3,000 documents at seed 77700001 found no disagreement, and neither did 22 minutes of `cli-schema-difffuzz.py` at seed 88800001, stopped before its 1,500. Parse and fmt time stayed linear on runs of pending comments, kept lines and held-open lines at 20,000 and 80,000.
+		- Found: 2026112911231065, 2026112911231088 and 2026112911231110, all Low and in all 4 CLIs. fmt moves or comments out a kept line with no edit, so a reload reports another error or none. Every value reads the same and the text stays in the file. No Critical or High.
+		- Looked at and left alone: a line holding only a NBSP, or a bare `é` with no colon, is `E015` and binds a field of that name, as spec.md's repair rule says for a name that breaks only the spelling rule. In `init`, a commented valued parent with a live dotted child names 2 instances once the parent is uncommented, which `generate`'s own comment records as the choice.
+		- Not read line by line: the parser's helpers for trivia and folds (`attach_trivia`, `hang_deeper_pending`, `give_pending`, `give_set_off`, `fold_late_dups`, `fold_dups_from`, `emit_repeated_leaf_hints`), `consume_raw`, `bind_block`, `add_star_element`, `PathTrie`, `v_suggest`, `expand_mounts`, `gen_path_text` and `gen_selector_text`. They're covered only by the probes above.
+	- Progress log: 20261129: 3 Low Bugs filed, no Critical or High. The probe is `private/claude_simple/tools/rust-read-probe/`, with its modes in its header comment.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-114025
+	- Closed reason: Done
+
+- Go: on Windows, a save to a drive-relative path such as C:cfg.shcl makes its temp file in the drive's root folder, so it fails for a user who can't write there
+	- ID: 2026112818302349
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-183023
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889
+	- Target OS: Windows
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: from a folder on drive C:, call `shcl.Parse("a: 1\n").SaveFile("C:new.shcl")` as a user who can't create files in `C:\`. Under wine the same test, with the drive the test runs on, made all 8 temp names as `G:\.new.shcl.tmpPID.N` and failed. The test hooks `createTemp` to record the names, so it can go in `shcl_windows_test.go`.
+	- Incorrect behavior: the save fails with "can't create a temporary file: Access denied", and no file is written. `rawDir` gives the bare volume `C:` for `C:new.shcl`, and `writeFileHow` then adds a separator, which turns the drive's current folder into its root. Where the root can be written, the temp goes there and is moved into place, so the save works.
+	- Expected behavior: the temp goes beside the file, in the drive's current folder, as in Rust, where `Path::parent` of `C:new.shcl` is `C:` and a join adds no separator. `BackupFileName` already treats `C:cfg.shcl` this way.
+	- Reproduced: Yes, 20261128, under wine only, with a cross-built Go test. Not run on b29w; a fix's test runs there through `private/claude_simple/tools/winbox-savetests/`. Python's `os.path.join('C:', name)` gives `C:name` too, by reading.
+	- Possible cause: the bare-volume arm of `rawDir`, read by `writeFileHow`'s `inDir`. The dangling-link walk in `resolveTarget` joins `rawDir(p) + separator + next` the same way, so a link given as `C:lnk` would resolve to the root as well.
+	- Actual cause: `rawDir` gives the bare drive `C:` for `C:new.shcl`, and `writeFileHow` added a separator after it, which names the drive's root rather than its current folder. `resolveTarget`'s dangling-link walk joined the same way.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg. The save fails with a message and nothing is lost, and a full path is an easy workaround.
+		- me, 20261129: a link whose own text is drive-relative or rooted, such as `C:x` or `\x`, is still joined under the link's folder. That's another case, and this fix leaves it as it was.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: `rawJoin` puts a name in a folder as written, with no separator after a bare drive or after one already there. The temp name and the link walk both go through it.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2e` `TestADriveRelativeSaveKeepsItsTempBesideTheFile` (Go, Windows only).
+		- Under wine only, a stand-in: it failed on the old library, with the temp at `C:\.new.shcl.tmpPID.0`, and passes with the fix. Passed on b29w on 20261129, see Verified.
+	- Swept: Rust's `Path::join` adds no separator after `C:` (by reading). C's Windows save resolves the target with `GetFullPathNameW` before it names the temp, so a drive-relative path never reaches its join. Python's `os.path.join` gives `C:name` on Windows (by reading). Go's `backupName` splits with `filepath.Split`, and `fileNameStart` already reads `C:cfg.shcl` this way. No other Go site joins with `filepath.Separator` (grep).
+	- Commit: `6bac354b`
+	- Verified: 20261129, on b29w with a short-name TEMP: `dfz2e` passed in the Go test build of the round's code, and failed on the build before the fix, with the temp at `C:\.new.shcl.tmp13228.0`.
+	- Acceptance signoff: Self-closed: `dfz2e` passed on b29w, and failed there on the old build.
+	- Closed reason: Done
+	- Closed: 20261129-121439
+
+- install.bash passes GITHUB_TOKEN on the curl or wget command line, where other local users can read it
+	- ID: 2026112812091131
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: run install.bash with GITHUB_TOKEN set and a curl on PATH that logs its arguments, such as the probe tool `installer-probe.bash` with a logging wrapper in front of its stub.
+	- Incorrect behavior: the API call runs `curl ... -H "Authorization: Bearer TOKEN"`, and wget gets `--header=...`, so the token is in /proc/PID/cmdline and `ps` output for any local user while the call runs. fApiStatus sends it a second time when the call fails.
+	- Expected behavior: the token never appears on a command line. curl can read the header from stdin with `-H @-`, and wget from a config file only the user can read. install.ps1 sends it inside the process, which is fine.
+	- Reproduced: Yes, 20261128, a wrapper logged `-H|Authorization: Bearer ghp_SECRET` on the API call.
+	- Estimated effort: Low
+	- Sweep: fFetchApi and fApiStatus, in both the curl and wget arms. fFetch never sends the token.
+	- Decisions:
+		- me, 20261128: Avg rather than High. Reading it takes a local account on the same box during a call of under a second, and the error text asks only for a token with public read access. A broader token set for other work is the one at risk.
+		- me, 20261129: curl gets the header from a here-string rather than a pipe. Under pipefail a pipe's writer can die of SIGPIPE when curl doesn't read it, which fails a call that worked.
+		- me, 20261129: wget's copy starts from the user's own wgetrc, `WGETRC` or `~/.wgetrc`, so their settings still apply. `--config` would have dropped those and the system one too.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: the API calls put the header in curl's `-H` and wget's `--header` arguments.
+	- Actual fix: install.bash 1.7.0 hands curl the header on stdin with `-H @-`. wget gets it through `WGETRC`, from a copy of the user's wgetrc with a `header =` line added, mode 600 in the installer's temp folder. Without a token the calls are as before.
+	- Test case: shell-regress `dcv6g`, extended. It logs every argv each arm passes and fails on the token in any of them, checks the token still reaches the API, and checks a file the arm leaves is mode 600. It failed on install.bash 1.6.0 in both arms and passes now. The mode check failed with the umask taken out.
+	- Swept: fFetchApi and fApiStatus in both arms. fFetch sends no token. install-dev.bash doesn't use one (grep `GITHUB_TOKEN`, `Authorization`), and install.ps1 sends it inside the process.
+	- Branch: b2a-2026112812091131
+	- Commit: `2eada1bc`, `d4b56c45`
+	- Acceptance signoff: Self-closed: the reproduction's check fails on the old code and passes now.
+	- Closed: 20261129-103615
+
+- C: a create-only save to a path that isn't UTF-8 ends the process on windows as out of memory
+	- ID: 2026112811091721
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-110917
+	- Opened by: me, whole-tree review 2026112810040804
+	- Related IDs: 2026112810040804
+	- Target OS: Windows
+	- Version and build: nov28 at e4ba6607
+	- Steps to reproduce:
+		- Build a program with mingw that parses `a: 1` and calls `shcl_save_file_with` on `"bad\xff.shcl"`, once with `force` and once with `create` set. The probe is `private/claude_simple/tools/c-widen-probe.c`.
+	- Incorrect behavior: the plain save returns `SHCL_SAVE_FAILED` with errno EINVAL. The create-only save prints `shcl: out of memory` and the process exits 70, or aborts under an `SHCL_OOM` hook that returns.
+	- Expected behavior: the create-only save fails the way the plain one does, with `SHCL_SAVE_FAILED` and EINVAL, and the process keeps running.
+	- Reproduced: 20261128, under wine 10.0 with the mingw build: `plain save: result 2 why Other errno 22`, then `shcl: out of memory` and exit 70. Not run on b29w.
+	- Possible cause: `s_something_at` treats any `shcl_widen` failure as an allocation failure, but `shcl_widen` also fails with EINVAL on text that isn't UTF-8. `s_link_at` and `s_file_mtime` have the same shape, and today their callers refuse such a path first.
+	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose NULL goes to `SHCL_OOM`: `s_link_at`, `s_something_at`, `s_file_mtime`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Avg, not High. The header says paths are UTF-8 on every platform, so only a caller that breaks that reaches it, and only on windows with `create`. The CLIs refuse such an argv first. Every other file call refuses the same path with EINVAL, so this one is the odd one out.
+		- me, 20261129: a save without `force` to such a name fails with EINVAL too, rather than `Changed`, since nothing can be at a name windows can't spell. It ended as out of memory before the fix too, through `s_fopen_regular`, which the review's probe didn't reach since it passed `force`.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: `shcl_widen` fails with EINVAL on text that isn't UTF-8, and `s_something_at`, `s_link_at` and `s_file_mtime` sent every NULL from it to `SHCL_OOM`. `s_fopen_regular` set errno to ENOMEM on the same NULL, so the changed check of a save without `force` ended the process the same way.
+	- Actual fix: the 3 checks call `s_unnamed`, which says nothing is at the name and sends only ENOMEM to `SHCL_OOM`. `s_fopen_regular` keeps the errno `shcl_widen` set, and the changed check reads a name that isn't UTF-8 as nothing there. Every save to such a name, with or without `create` and `force`, is `SHCL_SAVE_FAILED`, `Other`, EINVAL, from the write.
+	- Swept: every `shcl_widen` call in `shcl.h` (14) and `main.c` (3). Only the 3 checks and `s_fopen_regular` read a NULL as no memory. The rest return their own failure with the errno `shcl_widen` set. Rust's `&str` and Python's `str` can't hold such a byte. Go's can, and its windows calls turn it into U+FFFD, which is 2026112909414972.
+	- Test case: `dfz1g` (C runner): saves to `bad\xff.shcl` with and without `create` and `force`, and a load from it. On windows each save fails with EINVAL. Elsewhere the name is the bytes, and each save writes it.
+	- Verified: under wine, the mingw build of the C runner exits 70 at `dfz1g` before the fix and passes it after, on the windows branch. A save without `force` gave `shcl: out of memory` before and `result 2 why Other errno 22` after. On Linux the C runner, mem_bounds, the veneer smoke, cli-regress for the C CLI (718 rows) and `--backlog-run-quick c` passed.
+	- Verified: 20261129, on b29w with a short-name TEMP: the mingw `-static` C runner built from b2a passed `dfz1g` and all 225 cases, with no out of memory exit.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `d41d112f`
+	- Acceptance signoff: Self-closed: `dfz1g` passed on b29w.
+	- Closed reason: Done
+	- Closed: 20261129-121451
+
+- Go: ReadDuration and ReadSize given a unit outside their constants read a bare number as 0 with status Good
+	- ID: 2026112818310409
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-183104
+	- Opened by: me, whole-tree review 2026112810040889
+	- Related IDs: 2026112810040889, 2026112812433082
+	- Version and build: nov28b at 2dabc5b8
+	- Steps to reproduce: `shcl.Parse("a: 10").ReadDuration("a", shcl.DurationUnit(99))`, and `ReadSize("a", shcl.SizeUnit(99), false)`. -1 does the same.
+	- Incorrect behavior: both give 0 with `Good`. With the zero unit, `DurationNone` or `SizeNone`, the same read is `BadType`, and a value that names its own unit, such as `10s`, still reads right.
+	- Expected behavior: a unit that isn't one of the constants is refused, or read as the zero unit, rather than giving a wrong value as Good. Rust and Python can't be handed such a unit. C wasn't checked.
+	- Reproduced: Yes, 20261128, with a small Go program over the library.
+	- Actual cause: a bare number was refused only for the zero unit, and every other value outside the constants has a scale of 0, so the number read as 0. C's `parse_duration_text` and `parse_size_text` did the same.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that converts a number to the unit type by hand can pass one.
+		- me, 20261129: such a unit reads as the zero unit, `BadType`, rather than being refused another way. The read already gives `BadType` for no unit, and the item allowed either.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: Go and C refuse a bare number whose unit has no scale.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2c` `TestABareNumberNeedsAUnitWithAScale` (Go) and `dfz2g` `a_bare_number_needs_a_unit_with_a_scale` (C runner). Both failed on the old code, with 0 and `Good` for 99, -1 and one past the last constant, and pass now.
+	- Swept: Go's `parseDurationText` and `parseSizeText`, and the same 2 in C, which every read, the schema check and the array check go through. The multi-part arm takes its units from spellings only. Rust's and Python's units are enums; Python handed a bare int raises `KeyError`, never a value. C's `shcl_duration_unit_spelling` already bounds its index. The C++ veneer goes through C.
+	- Acceptance signoff: Self-closed: the intent was clear, and the tests fail before the fix and pass after.
+	- Closed: 20261129-100212
+	- Closed reason: Done
+	- Commit: `ea0b2964`
+
+- Python and Go: calls whose count or mode is unsigned in Rust and C take a negative int, and Python SaveOptions mode -1 creates a file anyone can write
+	- ID: 2026112812433082
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-124330
+	- Opened by: me, whole-tree review 2026112810040931
+	- Related IDs: 2026112810040931
+	- Version and build: nov28 at fb3ae71c
+	- Steps to reproduce: `Document.parse('a: 1\n').save_file_with('m.shcl', SaveOptions(create=True, mode=-1))`, then `stat -c %a m.shcl`. Also `Document.parse_limited('a: 1\nb: 2\n', Strictness.Standard, -1, -1, -1)` and `backup_file_name('/x/c.shcl', -1)`.
+	- Incorrect behavior: the file is created 777, since `_write_file_how` masks -1 to every permission bit. `parse_limited` with -1 drops every line with `E022`, where 0 means no cap. `backup_file_name` gives `format-v-1`. Rust and C take these as unsigned types, so a caller there can't pass a negative. Go's `Mode` is an `os.FileMode`, but its `ParseLimited` and `BackupFileName` take an `int` and give the same 2 answers as Python (run here with a throwaway test).
+	- Expected behavior: a negative int is refused with a `ValueError`, as a wrong type is a `TypeError`, in `SaveOptions` mode, `parse_limited`'s 3 caps, `read_file`'s max_bytes and `backup_file_name`'s format, and the same in Go's `ParseLimited`, `ReadFile` and `BackupFileName`.
+	- Reproduced: Yes, 20261128.
+	- Actual cause: Python and Go take these as plain ints and never checked the sign. `_write_file_how` masks the mode to 0o777, a negative cap is nonzero so it caps, and the format goes into the name as text.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. Only a program that passes a negative number by mistake gets it, and the mode one needs `create` or a new file.
+		- me, 20261129: Go panics, as `strings.Repeat` does for a negative count, since `ReadFile` and `BackupFileName` have no error to return. It's the Go library's first panic, so it has a `Check:` entry in questions.md.
+		- me, 20261129: Python checks `mode` at the save rather than in `SaveOptions()`, since a caller can set it after the options are made.
+		- 20261129: `TestParseLimitedCaps` (`dc1yh`): its rows for caps of -1, -3 and the type minimum asserted one `E020` at line 1. They're commented out with the reason, since `ParseLimited` panics there now, which `dfz2d` checks. Its `arenaWant` rows for the same caps still run. That E020 was how the 20260923b item 3 fix described a negative cap, and that fix's point, no arena for the whole document, still holds.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual fix: Python raises `ValueError` for a negative and `TypeError` for a non-int, a bool included, in `parse_limited`'s 3 caps, `read_file`'s `max_bytes`, the format of `backup_file_name` and `write_backup`, and the `mode` `save_file_with` reads. Go panics on a negative in `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup`. spec.md's caps bullet and the changelog say so.
+	- Branch: b2a-2026112818302349
+	- Test case: `dfz2d` `TestANegativeCountPanics` (Go) and `dfz2f` `a_negative_count_is_a_value_error` (Python). Both failed on the old code and pass now.
+	- Swept: Rust and C take every one unsigned. Go's `SaveOptions.Mode` is an `os.FileMode`. `tokenize_value`'s offset reads a negative as 0 in Go and Python, per 20260918b item 31. The `Tokens` cap in Python and Go takes a negative and caps every array, filed as 2026112910012664. Internal callers pass 0, or a format read off a stamp, which is never negative. Neither CLI calls these with a number from the user.
+	- Acceptance signoff: Self-closed: the tests fail before the fix and pass after. The Go panic has an open `Check:` entry in questions.md.
+	- Closed: 20261129-100212
+	- Closed reason: Done
+	- Commit: `fec5f358`
+
+- Both installers swap the binary before the drop-ins, so a failure halfway leaves a new binary beside the old version's files
+	- ID: 2026112812091225
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-120912
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: with the probe tool `installer-probe.bash`, install 3.0.0-beta1 with drop-ins, add 3.0.0-beta.2, replace `~/.local/share/shcl/code` with a plain file, then run install.bash `--release dev --yes`.
+	- Incorrect behavior: it exits 1 on a raw "mkdir: cannot create directory ...code: File exists". `shcl --version` now says 3.0.0-beta.2, while `man/shcl.1` and the completions are still beta1's. A failed copy into `code/` would leave it mixed the same way (read, not run). install.ps1 has the same order, Move-Item before the drop-ins copy, with its own "can't write" line (read only).
+	- Expected behavior: the old install stays whole, or every file comes from the new release, and one plain line says what failed.
+	- Reproduced: Yes, 20261128, install.bash with installer-probe.bash. install.ps1 read only.
+	- Estimated effort: Low
+	- Sweep: install.bash fLayDown, install.ps1's install block from New-Item to Remove-OldWrapper.
+	- Decisions:
+		- me, 20261128: Low. It needs a broken tree or a full disk partway through, and a rerun once the cause is fixed repairs the install.
+		- me, 20261129: the binary moves in first, after every file is staged, in both installers. On Windows a running shcl.exe is what most often refuses the swap, and when it does nothing has been replaced yet, so the staged files go and the old install stands. A rename in one folder doesn't fail for space.
+		- me, 20261129: a failure after the first rename says the install is partly the new release and to re-run, rather than trying to undo the renames.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: both installers moved the new binary into place first, and only then made `code/` and copied the drop-ins, and in install.bash the man page and completions.
+	- Actual fix: install.bash's fLayDown makes every folder and copies every file in under `.NAME.new` beside its own before any of them replaces what's there. A failure removes what it staged and stops on one line, "couldn't install into DEST, so nothing there was replaced", with the reason. Then each file is renamed into place. install.ps1 1.4.2 does the same in a new `Install-ShclFile`. Both uninstalls remove the staged names too, for an install cut off partway.
+	- Test case: shell-regress `dfz38` (install.bash end to end, with a file where `code/` goes, a read-only `completions/`, then a clean run), `dfz39` (install.ps1's `Install-ShclFile` under pwsh 7) and `dcr5y` (extended, the uninstall removes the staged names). `dfz38` and `dcr5y` failed on install.bash 1.6.1 and pass now. `dfz39` failed with each move done right after its copy, as the old order did. `dc0bx` now finds install.ps1's publish step at `Install-ShclFile`.
+	- Swept: install.bash fLayDown (binary, `code/`, `man/`, `completions/`), install.ps1's install block (binary and `code\`), fRemoveLaidDown and Remove-ShclFile for the staged names.
+	- Branch: b2a-2026112812091131
+	- Commit: `32620f55`
+	- Verified: 20261129, on b29w with b2a's install.ps1: under pwsh 7 and 5.1, a file where `code\` goes and a held-open shcl.exe each exited 1 with every `whole:` line True and every `staged:` line none, and the last run gave `last run whole release: True`. The target was put back as found.
+	- Acceptance signoff: Self-closed: install.ps1's whole-or-nothing run passed on b29w.
+	- Closed reason: Done
+	- Closed: 20261129-121451
+
+- install.bash with a trailing slash on HOME refuses to update its own install, and its uninstall leaves the link
+	- ID: 2026112812091178
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-120911
+	- Opened by: me, whole-tree review 2026112810040975
+	- Related IDs: 2026112810040975
+	- Version and build: nov28 at 2f8ebc45, install.bash 1.6.0
+	- Steps to reproduce: install with `HOME=/x/home`, then run install.bash again with `HOME=/x/home/`, once plain and once with `--uninstall --yes`. The probe tool `installer-probe.bash` does both, with `PROBE_HOME`.
+	- Incorrect behavior: the update stops with "/x/home//.local/bin/shcl is a symlink to /x/home/.local/share/shcl/shcl - move it aside first". The uninstall removes the binary, leaves `~/.local/bin/shcl` dangling, and reports that it removed what it laid down.
+	- Expected behavior: the link counts as ours however HOME is spelled. The install dir is built as `${HOME}/.local/share/shcl` and compared with the text readlink gives back, so the doubled slash never matches.
+	- Reproduced: Yes, 20261128, with installer-probe.bash.
+	- Estimated effort: Low
+	- Sweep: fLinkOwner and the uninstall's 3 `ours` tests, for the bin link and the man link alike. install.ps1 makes no links, and Join-Path drops a trailing backslash on LOCALAPPDATA.
+	- Decisions:
+		- me, 20261128: Low. A HOME with a trailing slash is rare, the update refuses out loud, and nothing that is not ours is touched.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: the install dir was built from HOME as given, so `HOME=/x/home/` gave a doubled slash that never matched the text readlink gives back.
+	- Actual fix: install.bash squeezes doubled slashes out of HOME and drops a trailing one before it builds its paths. fLinkOwner squeezes the link's target too, so a link written under `HOME=x/` by an older installer counts as ours. The uninstall's link tests go through fLinkOwner, and fOnPath squeezes both sides.
+	- Test case: shell-regress `dfz37`. HOME as `x`, `x/` and `x//` each updates its own install, an uninstall under `x/` takes the links and files, an uninstall under `x` takes a link with a doubled slash, and fOnPath matches either way. It failed on install.bash 1.6.0 with the reported message and passes now.
+	- Swept: every fLinkOwner caller (the owner check, the 2 man link sites in fLayDown, the uninstall's `ours` test and its 2 removals). fOnPath. fShadowedBy compares with `-ef`, so spelling doesn't matter there. install.ps1 makes no links.
+	- Branch: b2a-2026112812091131
+	- Commit: `ab6f9f81`
+	- Acceptance signoff: Self-closed: the reproduction fails on the old code and passes now.
+	- Closed: 20261129-103615
+
+- C++: backup_file_name cuts a path at a NUL, where the other bindings keep the rest
+	- ID: 2026112811591850
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: call C++ `shcl::backup_file_name` on `/x/c.shcl\0x` with format 2, and Python `shcl.backup_file_name` on the same text. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `backupnul` does the C++ half.
+	- Incorrect behavior: C++ gives `/x/c_backup_STAMP_format-v2.shcl`, the name for `/x/c.shcl`, since it hands the C call `file.c_str()`. Python, and Rust by its code, give `/x/c_backup_STAMP_format-v2.shcl\0x`.
+	- Expected behavior: the same name in every binding, or the NUL refused the way the C++ file calls refuse it (2026110312163208).
+	- Reproduced: Yes, 20261128, the C++ probe and the Python call.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. `write_backup` and `upgrade_file` refuse such a path, so no file is written under the wrong name. Only a program that builds the name itself sees the difference.
+		- me, 20261129: the same name as the other bindings, rather than a refusal, since `backup_file_name` has no way to say it refused. `write_backup` and `upgrade_file` still refuse such a path.
+	- Sweep: every other C++ call that hands a `std::string` to C as `c_str()` refuses a NUL first (`cut_short`, `read_named_schema`'s own check). `backup_file_name` is the only one that doesn't.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: as the incorrect behavior says, the C call reads `file.c_str()` only up to the NUL.
+	- Actual fix: the C call gets the name with each NUL as `\x01`, which is no separator, dot or drive letter, so it puts the tag in the same place. The tag then goes into the name as given, where the 2 texts first differ. A name with no NUL goes straight through.
+	- Swept: every `c_str()` in `shcl.hpp`. The path calls refuse a NUL first, `known_format` and `from_c` handle one, and `format_diagnostic`'s is a diagnostic's code.
+	- Test case: `dfz1k` (veneer smoke): 8 names, a NUL before and after the dot, with no dot, first, after a leading dot, and a real `\x01`, against Python's names for the pinned clock. 6 of them failed before the fix, and all pass now.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `a35bc877`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
+
+- C: quote_segment on an empty name with no buffer passes NULL to memchr
+	- ID: 2026112811591806
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-115918
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: build a program with `-fsanitize=undefined` that calls C++ `shcl::quote_segment(std::string_view{})`, or C `shcl_quote_segment(d, NULL, 0)`. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `nulltext` does it.
+	- Incorrect behavior: UBSan reports `null pointer passed as argument 1, which is declared to never be null` at `picks_single`'s `memchr`, called from `quote_text`, `escape_name`, `emit_name` and `shcl_quote_segment`. The answer comes back right, but a NULL pointer to memchr is undefined even with a length of 0, so a compiler may drop a later NULL check.
+	- Expected behavior: an empty name with no buffer quotes as an empty one does, with no undefined call.
+	- Reproduced: Yes, 20261128, under ASan and UBSan with `-D_GLIBCXX_ASSERTIONS`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. The answer is right on every compiler tried, and only a default `std::string_view` or a C caller passing NULL reaches it.
+	- Sweep: every other C++ call was handed a default `std::string_view` or an empty vector for each text, path and array argument (cases `nullparse` to `null2`), and only this one reported. Other `memchr` and `memcpy` sites in `shcl.h` that a NULL with length 0 could reach weren't read one by one.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: `picks_single` called `memchr` before it looked at the length, and `shcl_quote_segment` hands the caller's pointer straight to `emit_name`.
+	- Actual fix: `picks_single` tests the length first. It serves `quote_text` and `writer_mark`, so every quoting path has the test.
+	- Swept: the `memchr` calls on the quoting path. `emit_element`'s 2 get element text the core copied, and `s_dup` gives `""` for an empty one, so they never see NULL. The other `memchr` and `memcpy` sites weren't read one by one, as the review's probe found only this one. Rust, Go and Python have no NULL buffer.
+	- Test case: `dfz1h` (C runner), `shcl_quote_segment` on NULL with length 0 against `""`, and a check in the veneer smoke (`d9v59`) on a default `std::string_view`. Under UBSan, as the sanitizer stage builds it, the old code stopped the runner at `dfz1h`. It passes now.
+	- Verified: the C runner under UBSan with `-fno-sanitize-recover=all` failed at `picks_single` before the fix and passed all 225 cases after. The veneer smoke under ASan and UBSan passed.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `0b18fe97`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
+
+- C: generate() on a schema with faults grows the schema's memory on every call
+	- ID: 2026112811591760
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-115917
+	- Opened by: me, whole-tree review 2026112810040844
+	- Related IDs: 2026112810040844
+	- Version and build: nov28 at c74676f3
+	- Steps to reproduce: parse a schema with a fault, such as `field: a` with `type: nosuch`, and call C++ `shcl::generate` or C `shcl_generate` on it 200,000 times. `private/claude_simple/tools/cxx-veneer-probe.cpp` case `gengrow` does it.
+	- Incorrect behavior: the process grows by about 32 bytes a call, 6.4 MB over 200,000 calls. A schema with no faults, corpus 026's, stays flat.
+	- Expected behavior: repeated generation from one schema stays flat whether or not it has faults, as `shcl_generate`'s own comment says a caller may generate from one schema repeatedly.
+	- Reproduced: Yes, 20261128, RSS read from /proc over 200,000 calls in a plain -O2 build.
+	- Possible cause: each fault's message is copied into the schema's own arena (`s_dup(&schema->arena, msg)` where `dg.generated = 1` is set). The next call drops the old faults from the list, but their bytes stay in the arena until the schema is freed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261128: Low. It's slow growth that only a long-running program generating from a faulty schema over and over would see, and nothing is read wrong.
+		- me, 20261129: a generation fault's message read off the schema is valid until the next `shcl_generate` on it drops the fault, where it lasted until `shcl_free` before. The header says so. The C++ `generate` and the C CLI's `init` copy or print the messages before any next call.
+	- Sweep: the C++ `generate` strips the same faults again after the call, so both C and C++ callers grow. The Rust, Go and Python `generate` weren't checked.
+	- 20261129: Target moved to v3.0.0-beta.2. Its fix stays inside one area that pass 2 hasn't reviewed yet, so that review reads the fixed code.
+	- Actual cause: as the possible cause says.
+	- Actual fix: a fault's message goes in an arena of its own on the document, `gen_faults`, which `generate_in` empties right after it drops the last call's faults. `doc_guard` arms it, and `shcl_free` and `shcl_compact` free it.
+	- Swept: all 10 `push_gen_diag` calls go through the one copy. `shcl_compact` copies the faults into its new arena whole, so the next call still drops them. The Rust, Go and Python `generate` return their faults and keep none on the schema, so nothing grows there.
+	- Test case: `dfz1j` (mem_bounds): 4 schemas, 3 with faults, 2,000 calls each, and the schema's arenas hold the same after as after the first call. With the message copied back into the schema's own arena it fails on all 3 faulty ones.
+	- Verified: the `gengrow` probe through C++ grew 6.4 MB over 200,000 calls before, and stayed at about 200 KB from 200,000 to 1,000,000 calls after. mem_bounds under ASan and UBSan passed.
+	- Branch: `b2a-2026112811091721`
+	- Commit: `94b973b3`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261129-094156
+	- Closed reason: Done
+
+- Some install paths differ from the shared install table
+	- ID: 2026110215285717
+	- Type: Enhancement
+	- Status: Closed
+	- Priority: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261102-152857
+	- Opened by: Code review 20261102 item 17
+	- Problem description: a FreeBSD system install goes to `/opt/shcl`, where the table has `/usr/local/shcl/`. A macOS user install goes to `~/.local/share/shcl`, where the table has `~/Library/Application Support/shcl/`. The `~/.local/bin` link matches. The Linux layout call came before the macOS and FreeBSD builds.
+	- Requirements:
+		- A move finds the old install and replaces it, so nobody ends up with 2.
+	- Answered question: move them to the table's paths, or keep today's?
+		- Use your best judgement that makes sense for each platform.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261120: FreeBSD moves to `/usr/local/shcl/`. FreeBSD keeps everything outside the base system under `/usr/local`, it has no `/opt` until something makes one, and shcl's own FreeBSD package already installs there. The move requirement above covers an old `/opt/shcl`.
+		- me, 20261120: macOS stays at `~/.local/share/shcl`. The folder has a binary, a man page and completions, which shell tools on macOS keep under `~/.local` too, and a path with a space in it breaks unquoted shell use. Staying also means no move. This differs from the shared table's macOS row for that reason.
+			- me, 20261120: JC was asked whether the shared table should win, and the call came back to me. It stays. rustup, uv, pipx, deno and bun all install under the home folder's dot folders on macOS, and pipx moved out of `~/Library/Application Support` over the space in its name. Apple means that folder for an app's data files, not for programs.
+		- me, 20261129: an old `/opt/shcl` with a file this installer didn't put there keeps that file and its folder, and the receipt says so. The uninstall has the same rule.
+		- me, 20261129: the old install is found by its binary, `/opt/shcl/shcl`, so a folder of that name with nothing of ours in it is left alone.
+	- 20261129: Target moved to v3.0.0-beta.2. Its change stays inside the installers, which pass 2 hasn't reviewed yet, so beta.2 users test the move from `/opt/shcl`, and the installers don't change again before 3.0.0.
+	- Done: install.bash 1.7.0 puts a FreeBSD system install in `/usr/local/shcl`, and Linux keeps `/opt/shcl`. An install in `/opt/shcl` is planned as a move. Links into it count as ours and are pointed at the new one, and once that's in place the old one is removed by name, with its folder when that empties it. `--uninstall --target=system` removes both, and a user uninstall names a system install in either place. The help, the header and the target table in `project/install.md` say so. macOS keeps `~/.local/share/shcl`, per the call above.
+	- Test case: shell-regress `dfz3a` (the lay-down and the uninstall, lifted, over a sandboxed old `/opt/shcl`, with and without someone else's file in it) and `ddgev`, extended (the FreeBSD system plan names `/usr/local/shcl`, and Linux's `/opt/shcl`). Both failed on install.bash 1.6.1 and pass now.
+	- Branch: b2a-2026112812091131
+	- Commit: `7d5168a8`
+	- Verified: 20261129, as root on vmFreeBSD: main's install.bash put the dev release in `/opt/shcl`, then b2a's 1.7.0 gave `new=0` with "removed the install in /opt/shcl", both links into `/usr/local/shcl` and no `/opt/shcl`, then `uninstall=0` with nothing of shcl left.
+	- Acceptance signoff: Self-closed: the move from `/opt/shcl` passed on vmFreeBSD.
+	- Closed reason: Done
+	- Closed: 20261129-121451
 
 - Removing the last field under an E028 array line comments out a kept line that opens a raw block but not the block's body, so the body loads as fields and the fields after it stop loading, at exit 0
 	- ID: 2026112818455533
