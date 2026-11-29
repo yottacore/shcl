@@ -35,6 +35,53 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- fmt writes a dotted E028 line with lines under it as a comment, so its error is gone after fmt
+	- ID: 2026112911231110
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-112311
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206
+	- Steps to reproduce: `printf 'a.b: [1, 2]\n\tc: 1\n' > f.shcl`, then `shcl fmt f.shcl`, and `shcl check` on its output.
+	- Incorrect behavior: fmt writes `a:`, then `\t# a.b: [1, 2]`, then `\tb:` with `c: 1` under it. The `E028` line is a comment, and a check of the output passes. design.md's Load outcomes table says an `E028` line is retained and written in place of the field's own line, and spec.md says the same. The block form `a:` / `\tb: [1, 2]` / `\t\tc: 1` stays `E028` through fmt. Other value faults on a dotted line, such as `E017`, stay as written above the block. Values read the same.
+	- Expected behavior: the line stays a kept `E028` line through fmt, or the 2 docs say a dotted one goes out as a comment. Written as it was, above the block, it would have no lines under it and bind the array, so the comment is the safe spelling until there's another.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes.
+	- Estimated effort: Low
+	- Note: 2 nearby shapes keep the kept line but write the field's own line beside it, which the same 2 docs don't allow either, though nothing changes on reload. Other value faults on a dotted line, such as `a.b: "open` with `\tc: 1` under it, go out as the kept line, then `a:` and `\tb:` with `c: 1` under them. A kept line over a raw block, `printf 'a: "open\n\t~~~\n\tbody\n\t~~~\n'`, goes out as the kept line, then `a:` with the block under it.
+
+- fmt moves a kept line or comment beside a kept value-fault line with nothing bound after it, as far as the end of the file
+	- ID: 2026112911231088
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-112310
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206, 2026112811200997
+	- Steps to reproduce: `printf 'a:\n\tb:\n\t\tc: 1\n\t  d: 2\n\tx: "open\n' > f.shcl`, then `shcl fmt f.shcl`. Two more shapes: `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n' > g.shcl`, and `printf 'a:\n\tb: 1\n  d: 2\n\tx: "open\n\t  # c\n' > h.shcl`.
+	- Incorrect behavior: in f, the `E012` line `\t  d: 2` comes out as `# d: 2` at the top level, after the last line of the file, so a reload no longer reports it. In g, fmt writes the space-indented `d: 2` line after the `E017` line instead of before it. In h, the comment under the `E017` line goes to the top level at the end. With a line that binds after the `E017` line, such as `\ty: 1`, each stays in place. Every value reads the same, and the line's text is still in the file.
+	- Expected behavior: fmt writes each kept line and comment where it was, as written, as it does when a line that binds comes after them.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. A value fault from `E019` (`x: [1, #2`) does the same.
+	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
+	- Estimated effort: Avg
+
+- fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
+	- ID: 2026112911231065
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-112310
+	- Opened by: me, in review pass 2 (2026112820090206)
+	- Related IDs: 2026112820090206, 2026112811200997
+	- Steps to reproduce: `printf 'srv[web]:\n\t- y\nsrv: web\n\tport: 80\n' > f.shcl`, then `shcl fmt f.shcl | shcl check /dev/stdin`. A second shape: `printf 'srv:\n\t- 1\n  tls:\n\tname: x\n    on: true\n' > g.shcl`, then the same.
+	- Incorrect behavior: in f, `- y` is `E011` under the `E029` line, and fmt writes it after `port: 80`, where it's `E008`. In g, fmt writes the `E001` line `name: x` above the space-indented `tls:` line, so the `on: true` line goes from `E012` to `E018` under it. Every value reads the same, every line is still there, and the output is a fixpoint.
+	- Expected behavior: a kept line stays among the kept lines it was written with, so a reload reports each line as the first load did.
+	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. Found by `private/claude_simple/tools/rust-read-probe/` in `diags` mode.
+	- Estimated effort: Avg
+
 - Python and Go: a negative Tokens cap caps every array
 	- ID: 2026112910012664
 	- Type: Bug
@@ -100,7 +147,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: Rust parse and read half
 	- ID: 2026112820090206
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200902
@@ -118,6 +165,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 	- 20261129: Also read the parser state machine, the schema builder and validator, and the generator, which pass 1 didn't read line by line. `parse_int_text` changed after pass 1, so it's in scope. Format detection, migrate and upgrade moved to their own area, 2026112908555001.
+	- Coverage: b2a at cd1fa979, a release build of the Rust library under `private/claude_simple/tools/rust-read-probe/`, and release builds of the 4 CLIs.
+		- Read: the main loop of `Parser::parse` with every arm (child fence, stacked item, `*` line, field line, caps), `resolve_parent`, `misplaced`, `skip_under_dead`, `hold_open`, `open_lazy`, `attach_path`, `strict_gate` and `parse_limited`. `build_schema` and `parse_field`. `validate`, `v_contexts`, `v_check_from`, `v_repeated`, `v_node` and `v_unknown`. `generate` with its self-check, and `gen_default_text`. The number parsers after 3ab65fa0 (`parse_int_text`, `radix_body`, `float_shape_ok`, `loose_number_text`, `round_decimal_text`, `parse_float_text`, `parse_int_text_wide`, `thousands_number`), `parse_bool_text`, `resolve_from`, `paths`, `read_line` and `read_children`. Nothing looked wrong in them.
+		- Probed and found clean, all on mutated corpus documents with error lines, at all 3 levels: about 700,000 `parse_limited` loads with random node, element and diagnostic caps against the uncapped load. A fired cap always left lost lines, the diagnostic list kept to its cap, a diagnostic cap kept the error count, the Strict answer and every read, and every Ok read of a capped load matched the uncapped one.
+		- Probed and found clean: about 1.6 million documents paired with their own case's schema, where validation of the document and of its canonical reload gave the same findings. About 1.25 million mutated schemas through `validate` and `generate`, where a generated text loaded with no error, validated, and read the same after fmt.
+		- Probed and found clean: about 1.3 million documents where `instance_paths`, `fields`, `read_line`, `children`, `paths` and `count` agree, each instance's line is a field line, and each scalar instance is found again through a quoted value selector. That check was watched to fail with a wrong selector body.
+		- Probed and found clean: about 750,000 documents through a canonical save and reload, and a line-keeping save with no edit. Every read stayed the same, and the canonical text was a fixpoint. 60,000 more documents and 240,000 setter edits through `rust-reload-fuzz` at seed 61000000 with `NOCOMMENTS=1` found nothing.
+		- Probed and found clean: the schema type check against the typed read, 13 types by 60 values at each level (`private/claude_simple/tools/schema-vs-read.py`). They agree, apart from an empty value, which passes every type by design. `init` on the 46 corpus schemas with each valued optional line uncommented (`init-uncomment.py`), and on 1,600 random schemas, where each default reads back as the schema's (`init-default-readback.py`).
+		- Probed and found clean through all 4 CLIs: 31 Loose int spellings around rounding and the i64 bounds, 32 duration and size bounds, and int reads with Unicode spaces and controls in quotes. `cli-read-difffuzz.py` on 3,000 documents at seed 77700001 found no disagreement, and neither did 22 minutes of `cli-schema-difffuzz.py` at seed 88800001, stopped before its 1,500. Parse and fmt time stayed linear on runs of pending comments, kept lines and held-open lines at 20,000 and 80,000.
+		- Found: 2026112911231065, 2026112911231088 and 2026112911231110, all Low and in all 4 CLIs. fmt moves or comments out a kept line with no edit, so a reload reports another error or none. Every value reads the same and the text stays in the file. No Critical or High.
+		- Looked at and left alone: a line holding only a NBSP, or a bare `é` with no colon, is `E015` and binds a field of that name, as spec.md's repair rule says for a name that breaks only the spelling rule. In `init`, a commented valued parent with a live dotted child names 2 instances once the parent is uncommented, which `generate`'s own comment records as the choice.
+		- Not read line by line: the parser's helpers for trivia and folds (`attach_trivia`, `hang_deeper_pending`, `give_pending`, `give_set_off`, `fold_late_dups`, `fold_dups_from`, `emit_repeated_leaf_hints`), `consume_raw`, `bind_block`, `add_star_element`, `PathTrie`, `v_suggest`, `expand_mounts`, `gen_path_text` and `gen_selector_text`. They're covered only by the probes above.
+	- Progress log: 20261129: 3 Low Bugs filed, no Critical or High. The probe is `private/claude_simple/tools/rust-read-probe/`, with its modes in its header comment.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-114025
+	- Closed reason: Done
 
 - Whole-tree review pass 2: C core and C CLI
 	- ID: 2026112820090230
