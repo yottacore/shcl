@@ -35,66 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- install.ps1 under Windows PowerShell 5.1 with pwsh 7's PSModulePath stops on a raw Get-FileHash error after the download
-	- ID: 2026112918473628
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-184736
-	- Opened by: me, whole-tree review pass 2 2026112820090327
-	- Related IDs: 2026112820090327
-	- Target OS: Windows
-	- Test environment: b29w, Windows PowerShell 5.1
-	- Version and build: b2c at 790c8643, install.ps1 1.4.2
-	- Steps to reproduce: start powershell.exe with pwsh 7's PSModulePath in its environment, without the fix-up pwsh makes for a child it starts with `&`, and run install.ps1. The tool `installer-fixture/win-run.ps1` does it in its "with this shell's PSModulePath" case, against a stand-in release.
-	- Incorrect behavior: the plan and the binary download go through, then it stops on "The term 'Get-FileHash' is not recognized" as a raw multi-line error, at exit 1. Nothing is installed. 5.1's Get-FileHash is a script function in its own Utility module, and pwsh 7's module folders come first, so it doesn't load. The version check at the top, there so a missing Get-FileHash is said plainly, doesn't see this.
-	- Expected behavior: the checksum doesn't depend on module loading. install.ps1 already checks the signature through .NET, and `[Security.Cryptography.SHA256]` does the hash the same way. Failing that, one plain line that names the cause.
-	- Reproduced: Yes, 20261129, on b29w. With pwsh 7's PSModulePath, exit 1 at Get-FileHash and the install left as it was. With PSModulePath cleared, the same run installs.
-	- Estimated effort: Low
-	- Sweep: both Get-FileHash calls in install.ps1, for the binary and the drop-ins. The stand-in replaced Invoke-WebRequest and Invoke-RestMethod, so whether those load under that module path wasn't run.
-	- Decisions:
-		- me, 20261129: Low. It fails closed with a diagnostic, and it takes a launcher that hands pwsh 7's module path to 5.1, since pwsh fixes it for a child it starts itself.
-
-- A cut-off download of install.bash runs the part that arrived, and can end at exit 0 with nothing installed
-	- ID: 2026112918471358
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-184713
-	- Opened by: me, whole-tree review pass 2 2026112820090327
-	- Related IDs: 2026112820090327
-	- Version and build: b2c at 790c8643, install.bash 1.7.0
-	- Steps to reproduce: run install.bash cut off at the line before its `fLayDown` call, as `bash <(head -n 722 install.bash) --release dev --yes`, against a stand-in release such as the tool `installer-fixture/` builds.
-	- Incorrect behavior: it prints the plan and both downloading lines, then exits 0 with no installed line, no error, and nothing in place. bash runs a script from `<(curl ...)` or a pipe as it arrives, and curl's exit 18 never reaches it. A cut inside a function or an `if` block doesn't parse, so only whole top-level statements run, and no cut was found that damages an install.
-	- Expected behavior: a cut-off script runs nothing, and the one-liner fails. The usual guard is a body in one function called on the last line, as rustup's and nvm's installers have. install.ps1 already keeps its body in one `& { }` block, so a cut copy doesn't parse.
-	- Reproduced: Yes, 20261129, on b23 against the stand-in release, at exit 0 both from a file and through `bash <(...)`.
-	- Estimated effort: Low
-	- Sweep: install.bash's top-level statements. install.ps1's one block.
-	- Decisions:
-		- me, 20261129: Low. It takes a dropped connection during a 30 KB download, it fails safe, and an install already there isn't touched. The exit 0 is what's wrong.
-
-- C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
-	- ID: 2026112918244223
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-182442
-	- Opened by: me, whole-tree review pass 2 2026112820090304
-	- Related IDs: 2026112820090304, 2026112810040844
-	- Version and build: b2c at db3a619d
-	- Steps to reproduce: build `private/claude_simple/tools/cxx-veneer-probe2.cpp` with g++ and `-fsanitize=address,undefined`, and run `probe2 throwinj DIR`. It replaces operator new with one that throws `std::bad_alloc` at the Nth allocation, for each N in turn, on 18 calls, and compares the schema's diagnostics after each throw.
-	- Incorrect behavior: a throw while `read_named_schema` copies the text, path or message into its `NamedSchema` skips `shcl_named_schema_free`, and LeakSanitizer reports the 64 KB file buffer and 2 `s_join_n` paths. A throw while `generate` copies the faults leaves the schema's diagnostics list half compacted, so `diagnostics()` and `error_count()` on the schema then include the call's `V099` fault, until the next `generate` on it drops it.
-	- Expected behavior: a call that throws leaves no C memory behind and the schema as it was, as the other 16 calls in the probe do.
-	- Reproduced: Yes, 20261129, g++ 14 with ASan and UBSan. Both sites, at the first allocation of the copy.
-	- Possible cause: `read_named_schema` frees the C answer after building `NamedSchema` from it, with nothing owning it while the strings are made. `generate` pushes each fault into a vector while it moves the kept diagnostics down, and sets `d->diags.len` only after the loop.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261129: Low. It takes a C++ allocation failing just after the C call has made its answer, and a caller that catches `std::bad_alloc` and goes on. Pass 1 (2026112810040844) read both sites and left them, since `SHCL_OOM` ends the process, but a throw from operator new never reaches `SHCL_OOM`.
-	- Sweep: every C answer in `shcl.hpp` that a std copy follows. The rest are owned first (`unique_ptr`, `UpgradedOwn`, `Scratch`) or live in an arena the next read releases. The probe found these 2 and no others among its 18 calls.
-
 - C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
 	- ID: 2026112914530390
 	- Type: Bug
@@ -209,81 +149,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
 		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
-
-- Whole-tree review pass 2: C++ interface
-	- ID: 2026112820090304
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200903
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112811591850, 2026112811591806, 2026112811591760
-	- Related IDs: 2026112810040844
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for the lifetime of answers taken from the core arena, the lock, exceptions across the C boundary, and the file calls.
-		- Start from pass 1's Coverage row on 2026112810040844. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: nov29 at db3a619d (b2c), g++ 14.2. Pass 1's probe cases rerun on round A's C fixes: the 22 single-thread cases under ASan, UBSan and -D_GLIBCXX_ASSERTIONS gave no report, nulltext included, which reported at picks_single before; the 3 thread cases under TSan gave none; gengrow on a faulty schema stayed at about 270 KB over 200,000 calls in a plain -O2 build, where it grew 6.4 MB before.
-		- Probed and found clean, edits and reloads on documents with error lines: `private/claude_simple/tools/cxx-errdoc-edit.cpp` makes 7 edits (set_string, set_int, remove, set_comment, clear_comments, set_empty, set_int_array) at every instance path of each corpus input, 8,871 edits over 224 inputs, 2,797 of them over the 80 with an Error line. Each is saved through `save_file_with` with keep_lines and force, read back and reloaded. 260 were refused by the lost-content gate. Every other save reloads with the same instance paths, values, kinds, counts and raw bodies as the edited document held, reads the edited value, keeps every Error line the unedited save keeps, as written or as a comment, and saves again to the same bytes. The 80 with an Error line gave no report under ASan and UBSan, built with g++ and with clang. The only differences are by design: a kept line the settle writes as a comment adds a comment on reload (corpus 128, 199), and a save restamps an old Format line in a banner (161, 180, 190, 218).
-		- Probed and found clean, compact and merge on the same 224 inputs: an edit then `compact()` gives the same canonical text, keep-lines text, lost count, diagnostics and paths as without it. A merge keeps every value; its changes are the documented ones: every list in brackets, a kept line written as a comment, and an element comment moved above its list.
-		- Probed and found clean, the file calls pass 1 only read (`private/claude_simple/tools/cxx-veneer-probe2.cpp`, cases nulpaths, upgerr, wbkerr, saveopts): a path with a NUL to each of the 4 loads, read_file, write_file_atomic, the 4 saves, write_backup and upgrade_file is refused, and the file without the NUL is left as it was. A NUL in `from` names no format (BadFrom, and E030 on a load). `read_named_schema` with a NUL before a separator is Unreadable and after the last one reads the schema. Every `UpgradeError` kind upgrade_file and write_backup give (NotFound, Io for a folder and a FIFO, BadFrom, ErrorsLeft with its lines, BackupTaken with the file untouched) and a 2.0 upgrade with its backup. `SaveOptions` mode, create over a file and a dangling link, force, banner with keep_lines, and the Changed refusal.
-		- Probed, exceptions: `throwinj` in the same file makes operator new throw at every allocation of 18 calls in turn. 16 leave no leak and the documents as they were. `read_named_schema` leaks and `generate` leaves its fault on the schema: 2026112918244223, Low.
-		- Probed and found clean, threads: 4 threads reading one const document with kept error lines (corpus 001, 013, 128, 199, 221) through to_text_keep_lines, comments, raw, fields, diagnostics and validate, under TSan, every answer the same as one thread's. 4 threads each on documents of their own, through every free function and parse, edit, save, load, compact, merge, generate and validate. TSan's only report there is glibc's `tzset` inside `backup_file_name`, which glibc locks itself, so it was suppressed for the run.
-		- Probed and found clean, a clang build: `veneer_smoke.cpp` with clang++ 19 against libstdc++ 14, with the pipeline's warning flags, at C++17 and C++20, with `SHCL_NO_FILE_IO`, and under ASan, UBSan and TSan, builds with no warning and passes. Pass 1's probe cases under clang's ASan and UBSan gave no report.
-		- Read and left alone: the `SHCL_NO_FILE_IO` clock uses `gmtime` and `localtime`, which share one buffer, so 2 threads naming a backup at once in such a build could get the other's time in the stamp. Only the name's stamp is at stake, and such a build writes no backup.
-		- The 4 open pass 2 Highs: C++ reaches both format ones, run through `upgrade_file`, and both C ones on windows by reading, since the veneer hands the path to the same C calls. Each has a line saying so.
-		- Not covered: an MSVC build, libc++, and the mingw build on b29w.
-	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also rerun the sanitizer cases in `cxx-veneer-probe.cpp` on the fixed C core.
-	- Progress log: 20261129: 1 Low Bug filed (2026112918244223), none Critical or High. Lines added on the 4 open pass 2 Highs.
-	- Test case: n/a, a review. The Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its finding filed.
-	- Closed: 20261129-182700
-	- Closed reason: Done
-
-- Whole-tree review pass 2: installers
-	- ID: 2026112820090327
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200903
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
-	- Related IDs: 2026112810040975
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for the download and checksum checks, the paths they write or remove, an upgrade over an older install, PATH edits, and a failure halfway through.
-		- Start from pass 1's Coverage row on 2026112810040975. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run install.ps1 end to end on b29w, which pass 1 read only, and install.bash on vmFreeBSD and vmKt6m.
-	- Coverage: b2c at 790c8643, `install.bash` 1.7.0 and `install.ps1` 1.4.2 read in full. Both ran end to end against a local stand-in release signed with a throwaway key, through copies with only the key swapped, so the real signature check, checksums and lay-down ran with nothing fetched. The tool is `installer-fixture/`.
-		- Run clean on vmFreeBSD (FreeBSD 15.1, OpenSSL 3.5) as `bsdtest` in the user target and as `collierjr` through sudo in the system target. Run clean on vmKt6m (macOS 15.8) as `mactest` with the stock Bash 3.2 and LibreSSL 3.3.6 in the user target, and as `collierjr` through sudo in the system target. Each ran a new install, an update over 2.0.0, a move back to 2.0.0, a release without drop-ins, and back to beta.2. A bad binary hash, a bad drop-ins hash, a binary cut short with no error, sums changed after signing, and the binary, drop-ins and sums downloads each cut off all stopped at exit 1 on one line, with the install and TMPDIR as they were. The uninstall left a folder that had a foreign file in it, then removed the rest. The FreeBSD system install went to `/usr/local/shcl` and didn't make `/opt`.
-		- BSD `sort -V` on both boxes gave beta1, beta.2, beta.10, rc1, then the final, as GNU does. LibreSSL's `dgst -r` prints the form `fSha256` cuts. macOS 15 lists `/opt` as a firmlink, so a system install can make it on a stock Mac.
-		- Run clean on b29w: install.ps1 under pwsh 7 and Windows PowerShell 5.1, in the user and system targets, with `Invoke-WebRequest` and `Invoke-RestMethod` stubbed to serve the stand-in. The same cases as above, each failure on one plain line at exit 1, with the install and TEMP as they were. The iex form threw without closing the shell or leaking strict mode, and a short 8.3 TEMP ran clean. Both PATH values read back byte for byte after the uninstall.
-		- Read and found clean: install.ps1 keeps its body in one `& { }` block, so a cut-off copy doesn't parse. Nothing in install.bash reads stdin while bash reads the script from it, and the `curl | bash -s` form ran to an install.
-		- Not filed: install.ps1's uninstall takes its PATH entry out without the change broadcast the install sends, so a running Explorer hands the old PATH to new windows until the next broadcast or logon (read only). The folder is gone by then, so it was judged harmless.
-		- Not applicable: the requirement on documents with error lines is for the binding areas, since neither installer reads a shcl document.
-		- Found: 2026112918471358 (Low) and 2026112918473628 (Low).
-		- Not covered: the wget arm end to end, GITHUB_TOKEN through a real API call, Invoke-WebRequest's own redirect and TLS handling (stubbed here), and the Linux system target through sudo.
-	- Progress log: 20261129: 2 Low Bugs filed, no Critical or High.
-	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261129-185201
-	- Closed reason: Done
 
 - Whole-tree review pass 3: Rust parse and read half
 	- ID: 2026112908555110
@@ -669,6 +534,66 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- install.ps1 under Windows PowerShell 5.1 with pwsh 7's PSModulePath stops on a raw Get-FileHash error after the download
+	- ID: 2026112918473628
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-184736
+	- Opened by: me, whole-tree review pass 2 2026112820090327
+	- Related IDs: 2026112820090327
+	- Target OS: Windows
+	- Test environment: b29w, Windows PowerShell 5.1
+	- Version and build: b2c at 790c8643, install.ps1 1.4.2
+	- Steps to reproduce: start powershell.exe with pwsh 7's PSModulePath in its environment, without the fix-up pwsh makes for a child it starts with `&`, and run install.ps1. The tool `installer-fixture/win-run.ps1` does it in its "with this shell's PSModulePath" case, against a stand-in release.
+	- Incorrect behavior: the plan and the binary download go through, then it stops on "The term 'Get-FileHash' is not recognized" as a raw multi-line error, at exit 1. Nothing is installed. 5.1's Get-FileHash is a script function in its own Utility module, and pwsh 7's module folders come first, so it doesn't load. The version check at the top, there so a missing Get-FileHash is said plainly, doesn't see this.
+	- Expected behavior: the checksum doesn't depend on module loading. install.ps1 already checks the signature through .NET, and `[Security.Cryptography.SHA256]` does the hash the same way. Failing that, one plain line that names the cause.
+	- Reproduced: Yes, 20261129, on b29w. With pwsh 7's PSModulePath, exit 1 at Get-FileHash and the install left as it was. With PSModulePath cleared, the same run installs.
+	- Estimated effort: Low
+	- Sweep: both Get-FileHash calls in install.ps1, for the binary and the drop-ins. The stand-in replaced Invoke-WebRequest and Invoke-RestMethod, so whether those load under that module path wasn't run.
+	- Decisions:
+		- me, 20261129: Low. It fails closed with a diagnostic, and it takes a launcher that hands pwsh 7's module path to 5.1, since pwsh fixes it for a child it starts itself.
+
+- A cut-off download of install.bash runs the part that arrived, and can end at exit 0 with nothing installed
+	- ID: 2026112918471358
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-184713
+	- Opened by: me, whole-tree review pass 2 2026112820090327
+	- Related IDs: 2026112820090327
+	- Version and build: b2c at 790c8643, install.bash 1.7.0
+	- Steps to reproduce: run install.bash cut off at the line before its `fLayDown` call, as `bash <(head -n 722 install.bash) --release dev --yes`, against a stand-in release such as the tool `installer-fixture/` builds.
+	- Incorrect behavior: it prints the plan and both downloading lines, then exits 0 with no installed line, no error, and nothing in place. bash runs a script from `<(curl ...)` or a pipe as it arrives, and curl's exit 18 never reaches it. A cut inside a function or an `if` block doesn't parse, so only whole top-level statements run, and no cut was found that damages an install.
+	- Expected behavior: a cut-off script runs nothing, and the one-liner fails. The usual guard is a body in one function called on the last line, as rustup's and nvm's installers have. install.ps1 already keeps its body in one `& { }` block, so a cut copy doesn't parse.
+	- Reproduced: Yes, 20261129, on b23 against the stand-in release, at exit 0 both from a file and through `bash <(...)`.
+	- Estimated effort: Low
+	- Sweep: install.bash's top-level statements. install.ps1's one block.
+	- Decisions:
+		- me, 20261129: Low. It takes a dropped connection during a 30 KB download, it fails safe, and an install already there isn't touched. The exit 0 is what's wrong.
+
+- C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
+	- ID: 2026112918244223
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-182442
+	- Opened by: me, whole-tree review pass 2 2026112820090304
+	- Related IDs: 2026112820090304, 2026112810040844
+	- Version and build: b2c at db3a619d
+	- Steps to reproduce: build `private/claude_simple/tools/cxx-veneer-probe2.cpp` with g++ and `-fsanitize=address,undefined`, and run `probe2 throwinj DIR`. It replaces operator new with one that throws `std::bad_alloc` at the Nth allocation, for each N in turn, on 18 calls, and compares the schema's diagnostics after each throw.
+	- Incorrect behavior: a throw while `read_named_schema` copies the text, path or message into its `NamedSchema` skips `shcl_named_schema_free`, and LeakSanitizer reports the 64 KB file buffer and 2 `s_join_n` paths. A throw while `generate` copies the faults leaves the schema's diagnostics list half compacted, so `diagnostics()` and `error_count()` on the schema then include the call's `V099` fault, until the next `generate` on it drops it.
+	- Expected behavior: a call that throws leaves no C memory behind and the schema as it was, as the other 16 calls in the probe do.
+	- Reproduced: Yes, 20261129, g++ 14 with ASan and UBSan. Both sites, at the first allocation of the copy.
+	- Possible cause: `read_named_schema` frees the C answer after building `NamedSchema` from it, with nothing owning it while the strings are made. `generate` pushes each fault into a vector while it moves the kept diagnostics down, and sets `d->diags.len` only after the loop.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. It takes a C++ allocation failing just after the C call has made its answer, and a caller that catches `std::bad_alloc` and goes on. Pass 1 (2026112810040844) read both sites and left them, since `SHCL_OOM` ends the process, but a throw from operator new never reaches `SHCL_OOM`.
+	- Sweep: every C answer in `shcl.hpp` that a std copy follows. The rest are owned first (`unique_ptr`, `UpgradedOwn`, `Scratch`) or live in an arena the next read releases. The probe found these 2 and no others among its 18 calls.
 
 - Go on windows: with the backup and restore privileges on, as in an elevated session, reads and saves go through a deny entry in a file's ACL that the Rust CLI refuses at
 	- ID: 2026112916483528
@@ -1380,6 +1305,81 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 2: C++ interface
+	- ID: 2026112820090304
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112811591850, 2026112811591806, 2026112811591760
+	- Related IDs: 2026112810040844
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for the lifetime of answers taken from the core arena, the lock, exceptions across the C boundary, and the file calls.
+		- Start from pass 1's Coverage row on 2026112810040844. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: nov29 at db3a619d (b2c), g++ 14.2. Pass 1's probe cases rerun on round A's C fixes: the 22 single-thread cases under ASan, UBSan and -D_GLIBCXX_ASSERTIONS gave no report, nulltext included, which reported at picks_single before; the 3 thread cases under TSan gave none; gengrow on a faulty schema stayed at about 270 KB over 200,000 calls in a plain -O2 build, where it grew 6.4 MB before.
+		- Probed and found clean, edits and reloads on documents with error lines: `private/claude_simple/tools/cxx-errdoc-edit.cpp` makes 7 edits (set_string, set_int, remove, set_comment, clear_comments, set_empty, set_int_array) at every instance path of each corpus input, 8,871 edits over 224 inputs, 2,797 of them over the 80 with an Error line. Each is saved through `save_file_with` with keep_lines and force, read back and reloaded. 260 were refused by the lost-content gate. Every other save reloads with the same instance paths, values, kinds, counts and raw bodies as the edited document held, reads the edited value, keeps every Error line the unedited save keeps, as written or as a comment, and saves again to the same bytes. The 80 with an Error line gave no report under ASan and UBSan, built with g++ and with clang. The only differences are by design: a kept line the settle writes as a comment adds a comment on reload (corpus 128, 199), and a save restamps an old Format line in a banner (161, 180, 190, 218).
+		- Probed and found clean, compact and merge on the same 224 inputs: an edit then `compact()` gives the same canonical text, keep-lines text, lost count, diagnostics and paths as without it. A merge keeps every value; its changes are the documented ones: every list in brackets, a kept line written as a comment, and an element comment moved above its list.
+		- Probed and found clean, the file calls pass 1 only read (`private/claude_simple/tools/cxx-veneer-probe2.cpp`, cases nulpaths, upgerr, wbkerr, saveopts): a path with a NUL to each of the 4 loads, read_file, write_file_atomic, the 4 saves, write_backup and upgrade_file is refused, and the file without the NUL is left as it was. A NUL in `from` names no format (BadFrom, and E030 on a load). `read_named_schema` with a NUL before a separator is Unreadable and after the last one reads the schema. Every `UpgradeError` kind upgrade_file and write_backup give (NotFound, Io for a folder and a FIFO, BadFrom, ErrorsLeft with its lines, BackupTaken with the file untouched) and a 2.0 upgrade with its backup. `SaveOptions` mode, create over a file and a dangling link, force, banner with keep_lines, and the Changed refusal.
+		- Probed, exceptions: `throwinj` in the same file makes operator new throw at every allocation of 18 calls in turn. 16 leave no leak and the documents as they were. `read_named_schema` leaks and `generate` leaves its fault on the schema: 2026112918244223, Low.
+		- Probed and found clean, threads: 4 threads reading one const document with kept error lines (corpus 001, 013, 128, 199, 221) through to_text_keep_lines, comments, raw, fields, diagnostics and validate, under TSan, every answer the same as one thread's. 4 threads each on documents of their own, through every free function and parse, edit, save, load, compact, merge, generate and validate. TSan's only report there is glibc's `tzset` inside `backup_file_name`, which glibc locks itself, so it was suppressed for the run.
+		- Probed and found clean, a clang build: `veneer_smoke.cpp` with clang++ 19 against libstdc++ 14, with the pipeline's warning flags, at C++17 and C++20, with `SHCL_NO_FILE_IO`, and under ASan, UBSan and TSan, builds with no warning and passes. Pass 1's probe cases under clang's ASan and UBSan gave no report.
+		- Read and left alone: the `SHCL_NO_FILE_IO` clock uses `gmtime` and `localtime`, which share one buffer, so 2 threads naming a backup at once in such a build could get the other's time in the stamp. Only the name's stamp is at stake, and such a build writes no backup.
+		- The 4 open pass 2 Highs: C++ reaches both format ones, run through `upgrade_file`, and both C ones on windows by reading, since the veneer hands the path to the same C calls. Each has a line saying so.
+		- Not covered: an MSVC build, libc++, and the mingw build on b29w.
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also rerun the sanitizer cases in `cxx-veneer-probe.cpp` on the fixed C core.
+	- Progress log: 20261129: 1 Low Bug filed (2026112918244223), none Critical or High. Lines added on the 4 open pass 2 Highs.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261129-182700
+	- Closed reason: Done
+
+- Whole-tree review pass 2: installers
+	- ID: 2026112820090327
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200903
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
+	- Related IDs: 2026112810040975
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for the download and checksum checks, the paths they write or remove, an upgrade over an older install, PATH edits, and a failure halfway through.
+		- Start from pass 1's Coverage row on 2026112810040975. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run install.ps1 end to end on b29w, which pass 1 read only, and install.bash on vmFreeBSD and vmKt6m.
+	- Coverage: b2c at 790c8643, `install.bash` 1.7.0 and `install.ps1` 1.4.2 read in full. Both ran end to end against a local stand-in release signed with a throwaway key, through copies with only the key swapped, so the real signature check, checksums and lay-down ran with nothing fetched. The tool is `installer-fixture/`.
+		- Run clean on vmFreeBSD (FreeBSD 15.1, OpenSSL 3.5) as `bsdtest` in the user target and as `collierjr` through sudo in the system target. Run clean on vmKt6m (macOS 15.8) as `mactest` with the stock Bash 3.2 and LibreSSL 3.3.6 in the user target, and as `collierjr` through sudo in the system target. Each ran a new install, an update over 2.0.0, a move back to 2.0.0, a release without drop-ins, and back to beta.2. A bad binary hash, a bad drop-ins hash, a binary cut short with no error, sums changed after signing, and the binary, drop-ins and sums downloads each cut off all stopped at exit 1 on one line, with the install and TMPDIR as they were. The uninstall left a folder that had a foreign file in it, then removed the rest. The FreeBSD system install went to `/usr/local/shcl` and didn't make `/opt`.
+		- BSD `sort -V` on both boxes gave beta1, beta.2, beta.10, rc1, then the final, as GNU does. LibreSSL's `dgst -r` prints the form `fSha256` cuts. macOS 15 lists `/opt` as a firmlink, so a system install can make it on a stock Mac.
+		- Run clean on b29w: install.ps1 under pwsh 7 and Windows PowerShell 5.1, in the user and system targets, with `Invoke-WebRequest` and `Invoke-RestMethod` stubbed to serve the stand-in. The same cases as above, each failure on one plain line at exit 1, with the install and TEMP as they were. The iex form threw without closing the shell or leaking strict mode, and a short 8.3 TEMP ran clean. Both PATH values read back byte for byte after the uninstall.
+		- Read and found clean: install.ps1 keeps its body in one `& { }` block, so a cut-off copy doesn't parse. Nothing in install.bash reads stdin while bash reads the script from it, and the `curl | bash -s` form ran to an install.
+		- Not filed: install.ps1's uninstall takes its PATH entry out without the change broadcast the install sends, so a running Explorer hands the old PATH to new windows until the next broadcast or logon (read only). The folder is gone by then, so it was judged harmless.
+		- Not applicable: the requirement on documents with error lines is for the binding areas, since neither installer reads a shcl document.
+		- Found: 2026112918471358 (Low) and 2026112918473628 (Low).
+		- Not covered: the wget arm end to end, GITHUB_TOKEN through a real API call, Invoke-WebRequest's own redirect and TLS handling (stubbed here), and the Linux system target through sudo.
+	- Progress log: 20261129: 2 Low Bugs filed, no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-185201
+	- Closed reason: Done
 
 - Whole-tree review pass 2: C core and C CLI
 	- ID: 2026112820090230
