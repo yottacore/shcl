@@ -35,6 +35,84 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The installers' "to remove it again" hint can name a command that doesn't run
+	- ID: 2026113013212428
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-132124
+	- Opened by: me, whole-tree review pass 3 2026112908555180
+	- Related IDs: 2026112908555180
+	- Version and build: p3b at a5f121dd, install.bash 1.7.0, install.ps1 1.4.2
+	- Steps to reproduce: in a folder holding a file named `bash`, run `bash -s -- --release dev --yes < install.bash`, the `curl ... | bash -s` form the header documents. Then run install.bash from a folder with a space in its name, such as `~/my dl/install.bash --release dev --yes`.
+	- Incorrect behavior: from the folder with a file named `bash`, the receipt ends "to remove it again: bash --uninstall --target=user", which runs bash with an unknown option. Under a pipe $0 is `bash`, and `[[ -f "$0" ]]` finds the stray file. fUsage's comment names this same trap, and the rerun hint missed it. From `~/my dl/` the hint prints the path unquoted, so pasting it runs `~/my` with `dl/install.bash` as its argument. install.ps1 puts its own path in single quotes without doubling a quote in it, so a file run from `C:\Users\O'Brien\Downloads` gives a hint that doesn't parse.
+	- Expected behavior: the hint is a command that runs as pasted: the one-liner unless the script itself is a file on disk, and a file path quoted for its shell.
+	- Reproduced: Yes, 20261130, on b23 for both install.bash cases. From /tmp the piped run names the one-liner. For install.ps1, the hint's own expression with that path, run under pwsh 7, gives text the PowerShell parser refuses. install.ps1 itself wasn't run from such a folder.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Low. Each case takes an odd folder name or a stray file, and only the hint is wrong.
+	- Sweep: every use of $0 in install.bash (fUsage reads none, the rerun hint) and install-dev.bash (none). The rerun hint in install.ps1, which picks the one-liner by `$invokedAsFile`.
+
+- install.bash's curl arm prints curl's own error line ahead of its own on a failed download or API call
+	- ID: 2026113013212407
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-132124
+	- Opened by: me, whole-tree review pass 3 2026112908555180
+	- Related IDs: 2026112908555180, 2026112820090327
+	- Version and build: p3b at a5f121dd, install.bash 1.7.0
+	- Steps to reproduce: run install.bash with real curl and a GITHUB_TOKEN that GitHub rejects, or with a curl wrapper on PATH that turns the binary's URL into one that 404s. `installer-real/drive.bash local` runs both arms.
+	- Incorrect behavior: the curl arm prints "curl: (22) The requested URL returned error: 401" (or 404) and then install.bash's own line, so a failure is 2 lines. The wget arm prints only install.bash's line. fFetch and fFetchApi pass `-S`, which shows curl's errors. Pass 2's "one line" results came from a stub curl, which printed nothing of its own.
+	- Expected behavior: one plain line, as the wget arm and install.ps1 give, with the cause in it where it helps, such as the HTTP status.
+	- Reproduced: Yes, 20261130, on b23 against the real API and release, for the 401 and a 404.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Low. The extra line is cosmetic and names the cause, and the installer's own line still says what failed.
+	- Sweep: fFetch and fFetchApi in the curl arm. fApiStatus already sends stderr to /dev/null.
+
+- install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
+	- ID: 2026113013212385
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261130-132123
+	- Opened by: me, whole-tree review pass 3 2026112908555180
+	- Related IDs: 2026112908555180
+	- Version and build: p3b at a5f121dd, project/install.md, checked against v3.0.0-beta1
+	- Steps to reproduce: from `git archive v3.0.0-beta1 source/rust rust-toolchain.toml`, run install.md's DIY build command, `cargo build --release --manifest-path source/rust/Cargo.toml`, then compare the binary's sha256 with the `linux-x86_64` line of the release's signed sums. `installer-real/drive.bash repro` does both builds.
+	- Incorrect behavior: install.md says "Release builds are reproducible. Build a tag yourself and compare against the published checksum", but its own command gives 096e23f8..., where the published binary is 5e2481b3.... The release build is stamped with SHCL_BUILD, so it prints `shcl v3.0.0-beta1 build dexp2`, and a build without it prints `shcl v3.0.0-beta1`. Nothing public says to set it. A reader who follows the page gets a mismatch on a good release.
+	- Expected behavior: the DIY section gives the whole recipe, such as `SHCL_BUILD=<the word the release's --version prints>` on the pinned toolchain, so the documented steps give the published checksum. With `SHCL_BUILD=dexp2` the same build matches byte for byte, so the claim holds and only the steps are short.
+	- Reproduced: Yes, 20261130, on b23 with toolchain 1.96.0: the plain build differs, and the stamped build matches the published sha256.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Avg, the top for a docs gap. The release is fine and the claim is true, but the page's own check fails on a good release, and it's the check a careful user runs.
+	- Sweep: README.md's "binaries are reproducible from the tag", install.md's DIY section, changelog.md's 3.0 entry and design.md's CI/CD bullet on reproducible builds. The packages and the drop-ins tarball have their own checks (shell-regress `dd5he`, `dd5hf`).
+
+- install.bash's wget arm works only with GNU Wget 1.x, so wget2 drops GITHUB_TOKEN and busybox wget reads as the network being down
+	- ID: 2026113013205644
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-132056
+	- Opened by: me, whole-tree review pass 3 2026112908555180
+	- Related IDs: 2026112908555180, 2026112812091131
+	- Target OS: Linux
+	- Test environment: fedora:latest (Fedora 44, GNU Wget2 2.3.0) and alpine:3.22 (BusyBox 1.37) containers, curl hidden
+	- Version and build: p3b at a5f121dd, install.bash 1.7.0
+	- Steps to reproduce: in a Fedora 44 container, install wget2-wget, move curl out of PATH, and run install.bash with GITHUB_TOKEN set to a token GitHub rejects. Then, on Alpine with bash and openssl but no curl, run install.bash --release dev --yes. The tool `installer-real/` has the cases.
+	- Incorrect behavior: under wget2 the run installs as if no token were set, since wget2 reads WGET2RC rather than WGETRC, so the token never reaches the API and a rate-limited user stays limited. wget2's `-q` also silences `--server-response`, so fApiStatus reads an empty status and a 401 or 403 gets the generic "none published yet, or network down" line, and the hop check sees no Location line. wget2 refuses an http redirect itself under `--https-only`, but exits 0 without writing the file, so fFetch reports success (read, not run through the installer). BusyBox wget refuses `--https-only` as an unknown option, and the run stops on "can't fetch the dev release (none published yet, or network down)".
+	- Expected behavior: the wget arm is taken only for a wget it knows how to drive, and anything else is reported as a missing downloader, such as "need curl or GNU Wget". Or wget2 gets its own arm, with WGET2RC and a status read that doesn't depend on `-q` output.
+	- Reproduced: Yes, 20261130, both containers against the real API and release. wget2 with WGETRC naming a rejected token exits 0, and with WGET2RC exits 6. A real https-to-http redirect through fWget under wget2 gives exit 0 and no file. BusyBox wget prints "unrecognized option: https-only", which the installer hides.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Low. It takes a box with no curl and a wget that isn't GNU Wget 1.x. Fedora ships curl in its base, and on Alpine the prebuilt binary doesn't run on musl anyway. Each case fails closed or installs the release it should, and no token leaks. What's wrong is the dropped token and the misleading message.
+	- Sweep: fFetch, fFetchApi, fApiStatus, fWget and fWgetRc in the wget arm. The curl arm isn't affected. install.ps1 has no wget arm.
+
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
 	- Type: Bug
@@ -215,7 +293,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: installers
 	- ID: 2026112908555180
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -234,6 +312,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3b at a5f121dd, `install.bash` 1.7.0 and `install.ps1` 1.4.2, the same text pass 2 read. New method: both installers run end to end against the real published releases, v2.0.0 for stable and v3.0.0-beta1 for dev, with the real key, signature, checksums and redirects, and nothing stubbed. Neither earlier pass ran a real release. Also hand cases from install.md's and the README's install claims, one per claim. The tool is `installer-real/`.
+		- Pass 2's Not covered lines: the wget arm ran end to end on b23 with curl hidden, a new install, an update, a rerun and a 404. A GITHUB_TOKEN that GitHub rejects went through the real API in both arms and in install.ps1, and each gave the 401 line. A token GitHub accepts wasn't run. Invoke-WebRequest's own redirects and TLS ran on b29w under pwsh 7 and Windows PowerShell 5.1, and the Linux system target ran as root and through sudo in an Ubuntu 24.04 container.
+		- Run clean on b23, user target: stable, dev over it, stable back with the older-release plan line, a rerun at the same version with every file and link byte for byte the same, and the uninstall. `man -w shcl` finds the page with only the bin link's folder on PATH. Both arms refuse a real https-to-http redirect: curl by `--proto-redir`, and GNU Wget by the hop check.
+		- Run clean in a container, system target: as root under umask 077, and through sudo as a plain user under umask 077. Every dir and file came out 755 or 644, another user ran the binary and read the drop-ins and man page, an older release over a newer gave the note, the uninstall took everything it laid down, a user uninstall pointed at the system install, and a run without sudo stopped on one line before any download.
+		- Run clean on vmDebARM64 (Debian 13, glibc 2.41) as `tester`: dev, stable over it, the piped form and the uninstall, with the arm64 binary reading a file. Run clean on b29w under pwsh 7 and 5.1, user target: stable, a rerun, dev, stable back, the rejected token, the iex form, a short 8.3 TEMP, and the uninstall, with the user PATH back as found and no temp folder left.
+		- Run clean, install.ps1's own `Select-ReleaseTag`, `Save-ReleaseAsset`, `Test-ReleaseSignature` and `Get-HttpStatus`, pulled out by the PowerShell parser and run under pwsh 7 on Linux against the real API: both channels pick the right tag, every signature verifies and every hash matches, a changed sums file fails the signature, and a 404, a 401 and a DNS failure each give the right status.
+		- Hand cases from the docs, clean: the repo's `shcl-signing.pub` is the key both installers carry. install.md's `openssl dgst -verify` and `sha256sum -c --ignore-missing` steps pass on v2.0.0 and v3.0.0-beta1, and each signed sums file names every asset the release has. The published binaries need at most GLIBC_2.34 with libgcc_s on x86_64 and GLIBC_2.30 on arm64, as both installers and install.md say. On musl (Alpine) the smoke run stops it on the glibc line with nothing left in HOME or TMPDIR.
+		- The b2fix changes, upgrade's refusals and C's `\\?\` long form, don't reach this area. The installers run only `shcl --version`, and no installer code changed since pass 2.
+		- Read and left alone: install.ps1's comment above the tag pick still says a suffix compares with its digit runs zero-padded, which 1.4.1 replaced with the char by char compare its `Select-ReleaseTag` comment describes. Only the comment is stale. A plain run on Fedora takes curl, so wget2 is reached only with curl removed.
+		- Found: 2026113013212385 (Avg, install.md's reproducible-build steps give another checksum, since they don't set the build word), 2026113013205644 (Low, the wget arm works only with GNU Wget 1.x), 2026113013212407 (Low, the curl arm prints curl's error line as well) and 2026113013212428 (Low, the rerun hint can name a command that doesn't run). No Critical or High.
+		- Not covered: a GITHUB_TOKEN that GitHub accepts, the system target on b29w against the real release (pass 2 ran it with stubs), macOS and FreeBSD against the real release, a glibc below the floor (debian:bullseye-slim no longer installs curl), and wget2's exit 0 with no file run through the whole installer.
+	- Progress log: 20261130: 1 Avg and 3 Low Bugs filed, no Critical or High. The installers ran against the real releases on b23, b29w and vmDebARM64, and in Ubuntu 24.04, Fedora 44 and Alpine containers.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261130-132300
+	- Closed reason: Done
 
 - Go's index rebuild timing test dc413 failed once on vmDebARM64 in the full run's box step
 	- ID: 2026113010333490
