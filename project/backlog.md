@@ -35,66 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Go on windows: with the backup and restore privileges on, as in an elevated session, reads and saves go through a deny entry in a file's ACL that the Rust CLI refuses at
-	- ID: 2026112916483528
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-164835
-	- Opened by: me, whole-tree review pass 2 (2026112820090279)
-	- Related IDs: 2026112820090279
-	- Target OS: Windows
-	- Version and build: b2b at c633ad43, the Go CLI cross-built with go 1.26
-	- Steps to reproduce: on b29w over ssh, where `whoami /priv` shows SeBackupPrivilege and SeRestorePrivilege enabled, write `a: 1` to a.shcl, run `icacls a.shcl /deny *S-1-1-0:(RD)`, then `shcl get a.shcl a` and `shcl set --write --set c=2 a.shcl`. For the save, `icacls a.shcl /deny *S-1-1-0:(D)` instead. `private/claude_simple/tools/winbox-go-review/run-acl.ps1` has the read case beside the other ACL cases.
-	- Incorrect behavior: the Go CLI prints 1, and the set writes its edit at exit 0, under a deny of read or of delete to Everyone. `upgrade --write` reads and upgrades the file too. The Rust CLI, and PowerShell's own `[IO.File]::ReadAllText`, stop at `Access is denied` with exit 8 and nothing written. Without the deny the 2 agree. By reading, the Go library's ReadFile, LoadFile and UpgradeFile go through the same opens.
-	- Expected behavior: the Go CLI and library honor the ACL as the Rust CLI does, or the spec says a privileged caller may read and replace past a deny entry.
-	- Reproduced: Yes, 20261129, on b29w, for (RD), (R) and (GR) on get, check, fmt, set and a line-keeping set, and for (D) on set and upgrade. The Rust CLI built from the same tree is the control. The C and Python CLIs weren't run on it.
-	- Possible cause: by reading, Go's `syscall.Open` adds FILE_FLAG_BACKUP_SEMANTICS to a read-only open, so that it can open a folder, and with SeBackupPrivilege enabled that skips the DACL check. Which call in `windowsPublishFile` gets past the delete deny wasn't traced: the ReplaceFile call, or the `os.Rename` it falls back to.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261129: Low. Only a caller already holding a privilege that can read and replace any file gets past the entry, so nothing is exposed that it couldn't reach, and the file holds what the user asked for. It's a difference from Rust, not a hole.
-
-- Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
-	- ID: 2026112915531499
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-155314
-	- Opened by: me, whole-tree review pass 2 (2026112820090254)
-	- Related IDs: 2026112820090254
-	- Version and build: b2b at 88ff984e, Python 3.13
-	- Steps to reproduce: `shcl.read_named_schema('##    Schema   s.shcl\na: 1\n', pathlib.Path('c.shcl'))`, and `shcl.write_backup(pathlib.Path('c.shcl'), 'a: 1\n', 2)` or `shcl.backup_file_name(pathlib.Path('c.shcl'), 2)`.
-	- Incorrect behavior: each raises `AttributeError: 'PosixPath' object has no attribute 'rfind'`. An int or None gives the same. `load_file`, `read_file`, `save_file_with`, `upgrade_file` and `write_file_atomic` take a Path, and refuse an int or None with a `TypeError`. A program that loads its config through a Path and passes the same Path on gets the crash.
-	- Expected behavior: the 3 take `str | os.PathLike[str]` as the other file calls do, and a wrong type is a `TypeError`.
-	- Reproduced: Yes, 20261129, on Linux under Python 3.13.
-	- Possible cause: the 3 are typed `file: str` and call `file.rfind` (`_file_name_start`) before any `os.fspath`.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261129: Low. The 3 are typed and documented as taking a str, so a Path breaks the documented call, and it fails loudly with nothing written.
-
-- upgrade --write on a file past MAX_PATH fails at exit 8 on windows, in the Rust and C CLIs
-	- ID: 2026112914530435
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-145304
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef, the x86_64-pc-windows-gnu Rust CLI and the mingw `-static` C CLI
-	- Steps to reproduce: as for the long path in `private/claude_simple/tools/winbox-c-review/run-upgrade-long.ps1`: `shcl upgrade --write` on a dated 2.0 file 3 folders of 120 characters deep.
-	- Incorrect behavior: both exit 8 and leave the file as it was. Rust says the backup path `...\\u_backup_20261004-001500_format-v2.shcl: The system cannot find the path specified. (os error 3)`, and C says `...\\u.shcl: no such file`. `fmt --write` and `set --write` on the same path work in both, and so does `upgrade --write` on the `\\?\` spelling.
-	- Expected behavior: the upgrade and its backup are written, as at a short path.
-	- Reproduced: Yes, 20261129, on b29w.
-	- Possible cause: Rust's backup write and C's `shcl_upgrade_file` read don't go through the long-path form the save uses.
-	- Estimated effort: Low
-	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
-	- 20261129: the Rust CLI also exits 8 on `set --write` through a dangling link whose target is relative, 3 folders of 120 characters deep, with `The system cannot find the path specified. (os error 3)`, and writes nothing. An absolute target there and a relative one at a short path both create the file. `private/claude_simple/tools/winbox-py-review/run-dangle.ps1` runs the 3, and `winbox-c-review/run-long.ps1` case `long-dangling-set` is the first (2026112820090254).
-	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
-
 - C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
 	- ID: 2026112914530390
 	- Type: Bug
@@ -115,62 +55,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
 	- Decisions:
 		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
-
-- The C fs property test leaves its 2 work folders behind on windows after a pass
-	- ID: 2026112914411068
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-144110
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef
-	- Steps to reproduce: on b29w, run the mingw `-static` build of `source/c/tests/fs_property.c` with `SHCL_FS_DIR` set to an empty folder and `SHCL_FS_SECS=20`. `private/claude_simple/tools/winbox-c-review/race.ps1` does it and lists what's left.
-	- Incorrect behavior: both tests pass and `shcl-fs-c-<pid>-rows` and `shcl-fs-c-<pid>-drawn` stay in the folder. On Linux the same run leaves nothing.
-	- Expected behavior: a passing run removes both, as `fs_remove_tree` is called for.
-	- Reproduced: Yes, 20261129, on b29w, twice.
-	- Possible cause: not found. Something under the tree, such as a read-only file, a link or a long name, stops the windows arm of `fs_remove_tree`.
-	- Estimated effort: Low
-
-- A save to an NTFS stream name such as a.shcl:s fails and leaves an empty .a.shcl beside it
-	- ID: 2026112914411028
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-144110
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef
-	- Steps to reproduce: on b29w, with `a.shcl` holding `a: 1`, `shcl set --write --set a=1 a.shcl:s`. `private/claude_simple/tools/winbox-c-review/run.ps1` cases `ads-new` and `ads-fmt`.
-	- Incorrect behavior: the Rust and C CLIs both exit 8 with the platform's invalid-parameter error, and leave a 0-byte `.a.shcl` in the folder. `a.shcl` and its stream are left as they were.
-	- Expected behavior: the save fails with nothing left behind.
-	- Reproduced: Yes, 20261129, on b29w, the Rust and C CLIs. Go and Python not run.
-	- Possible cause: the temp name is the target's name with a dot in front, so it names stream `s...` of a new file `.a.shcl`. The cleanup removes the stream, and the file it made stays.
-	- Estimated effort: Low
-	- Sweep: the temp name in the save of all 4 bindings, and `shcl_write_backup` and its twins.
-
-- C CLI on windows: an argument with a lone surrogate becomes U+FFFD, and --write creates a file of another name
-	- ID: 2026112914410986
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-144109
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef
-	- Steps to reproduce: on b29w, from pwsh, `shcl set --write --set a=1 ([string][char]0xD800 + '.shcl')`. `private/claude_simple/tools/winbox-c-review/run.ps1` case `lone-surrogate`.
-	- Incorrect behavior: the C CLI exits 0 and creates a file named U+FFFD `.shcl`. The Rust CLI exits 1 with `invalid argument encoding (expected UTF-8)` and writes nothing.
-	- Expected behavior: exit 1 with the Rust CLI's message, as the C CLI gives for a non-UTF-8 argument elsewhere.
-	- Reproduced: Yes, 20261129, on b29w with the mingw `-static` C CLI.
-	- Possible cause: `utf8_argv` calls `WideCharToMultiByte` without `WC_ERR_INVALID_CHARS`, which puts U+FFFD in for a lone surrogate rather than failing.
-	- Estimated effort: Low
-	- Sweep: the Go CLI's windows argv, which wasn't run. Python's wasn't either.
 
 - C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
 	- ID: 2026112914394950
@@ -193,75 +77,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
 	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
-
-- find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
-	- ID: 2026112914105323
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-141053
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001, 2026112016323606
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: `printf '"a\\"b": 1\n' > f.shcl; touch -d '2026-10-20 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The file holds `"a\"b": 1`.
-	- Incorrect behavior: upgrade says nothing to upgrade, and every load reports `E014` on the line and reads nothing there. 1.0 to 3.0-a37 all read it clean, as the name `a"b`, and a program pinned to 3.0-a37 could have written it on that date. The value twin, `a: "t\"wo"`, is a tell, so the same date finds 3.0-a37 and the upgrade writes `a: 't"wo'`. In all 4 CLIs.
-	- Expected behavior: the name half counts as the value half does, so the most legal reading picks 3.0-a37 and the step spells the name as `'a"b'`.
-	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. It's the one miss in 34 spellings from the Tells table dated in each era (`private/claude_simple/tools/format-tells-check.py`).
-	- Possible cause: `line_tells` counts `E014` only on a bare name led by a digit, and `quote_tells` runs only on the value half.
-	- Estimated effort: Low
-	- Sweep: `line_tells` and its twins in Go, Python and C.
-
-- A load with migrate and upgrade without from read a 1.x or 2.0 file's raw body differently
-	- ID: 2026112914090753
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-140907
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001, 2026112008173348
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: `printf 'b: ~~~\n\t  x\n\t    y\n~~~\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl`. Then `shcl upgrade f.shcl`, and in Python `Document.load_file_opts(f, Strictness.Standard, LoadOptions(migrate=True))` and `read_raw('b')`.
-	- Incorrect behavior: upgrade says nothing to upgrade, since the file loads clean, so a plain load after it reads the body as `\t  x\n\t    y`. The load with `migrate` finds the format to be 2.0 by the mtime and reads `x\n  y`, as v2.0.0 does. So a program that runs `upgrade_file` on every start and then loads reads one value, and one that loads with `migrate` reads another, from the same file. A comma list or a backslash in single quotes in the same kind of file reads as typed both ways.
-	- Expected behavior: the 2 calls give a clean 1.0 to 2.0 file the same reading.
-	- Reproduced: Yes, 20261129, Python binding, against the v2.0.0 CLI. 21 of 1,473 generated documents that neither call refused differed, all in a raw body's shared indent in the 1.0 to 2.0 eras.
-	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
-	- Estimated effort: Low
-
-- upgrade with from calls a file current when the only change would be a value migrate counts lost
-	- ID: 2026112914053184
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261129-140531
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: `printf 'ports: [80, 443]\n' > f.shcl; shcl upgrade --from=2.0 f.shcl; shcl migrate --from=2.0 f.shcl`.
-	- Incorrect behavior: upgrade exits 0 with "nothing to upgrade, left as is". migrate exits 7 and counts the line as bound under 2.x and lost now. v2.0.0 reads `ports` as the one element `80, 443`, with `E015`, and the current rules read 2 elements. With a second line that converts, such as `x: "a\tb"`, upgrade does say 1 value isn't in the fresh file. All 4 CLIs do the same.
-	- Expected behavior: the upgrade reports the lost value the same way whether or not another line changes, so a program passing `from` isn't told the file needs nothing.
-	- Reproduced: Yes, 20261129, in all 4 CLIs, against the v2.0.0 CLI.
-	- Possible cause: `upgrade_dated` returns current for a file that loads clean when the rewrite leaves the text as it was, before it reads `m.lost`.
-	- Estimated effort: Low
-
-- upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
-	- ID: 2026112914022852
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-140228
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: ``printf 'a:\n\t* `x, y`\n\t* z\n' > f.shcl; shcl upgrade --from=2.0 f.shcl``, then `get --array` of `a` in the output.
-	- Incorrect behavior: v2.0.0 refuses the first item with `E010`, a bare comma in a list element, and reads `a` as `z` alone. The upgrade exits 0 and writes the 2 items as `-` items, the first still in backticks, so `a` reads as `x, y` and `z`. No format read `x, y` there, since a backtick was text before 3.0-9ef. 3.0-1f8 to 3.0-a37 refuse the item the same way, and their steps rewrite it too.
-	- Expected behavior: a line the old format refused stays as typed, as the steps keep other refused lines, so `a` still reads as `z` and the line is reported.
-	- Reproduced: Yes, 20261129, in all 4 CLIs, which give the same bytes, against the v2.0.0 and a37aa2ce CLIs.
-	- Possible cause: the 2.x rewrite turns every `*` item into a `-` item, since these rules refuse `*`, without asking whether the old rules refused the item too.
-	- Estimated effort: Low
 
 - upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
 	- ID: 2026112914012958
@@ -331,124 +146,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
 
-- Whole-tree review pass 2: C core and C CLI
-	- ID: 2026112820090230
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200902
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760
-	- Related IDs: 2026112810040804
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, arena and `SHCL_SETJMP` paths, allocation failure, integer overflow, the file calls and save rules, and any place it reads text differently from Rust.
-		- Start from pass 1's Coverage row on 2026112810040804. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: b2b at 7cf0b4ef, the C CLI built with ASan and UBSan, once with `SHCL_ARENA_MALLOC`, against the release Rust CLI, and the mingw `-static` C builds against the x86_64-pc-windows-gnu Rust CLI on b29w.
-		- Probed and found clean, Rust against C with ASan, at seeds pass 1 didn't use: 23,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 23,000 through `set` (`cli-write-difffuzz.py`), and 8,000 through `set` with every op the CLIs take, the defaults and the float, bool and datetime arrays included (`cli-write-difffuzz-allops.py`, new).
-		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the C CLI, 19,000 mutated corpus documents with 16,939 writes at exit 0 read back. `cli-mutdiff.py` (new), Rust against C with ASan: 1,000 mutated corpus documents through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory edit, `set --write` plain, with `--lossy` and with `--set-literal`, and `fmt --write`, with no disagreement. An earlier run of it was stopped after 48 minutes with none found.
-		- Probed and found clean: an allocation-failure sweep over the library (`c-oom-sweep.c`, new), with `SHCL_OOM` longjmping out, on all 225 corpus inputs with their schemas, 306,563 failure points under ASan and UBSan with `SHCL_ARENA_MALLOC`. Each runs a parse with lines kept, 10 setters, merge, both texts, compact, validate, load and validate, generate twice, migrate and upgrade. Nothing crashed, no parse or validate reached `SHCL_OOM`, a failed compact left the text as it was, and every document freed after the hook. 8 schema cases ran again under gcc -O2. gcc 14, gcc 15 and mingw gcc 14 give no `-Wclobbered` at -O1 to -O3 or -Os.
-		- Fuzzed, 4 minutes each from the corpus inputs: `c-api-fuzz.c` 6,499 inputs and `c-fixpoint-fuzz.c` about 51,000, with nothing found.
-		- On b29w: the C runner's 225 cases with `dfz1g`, and the C fs property test (`df4ep`, `df4eq`), passed. 51 path cases through both CLIs (`winbox-c-review/run.ps1`): trailing dots and spaces, device names and `\\.\NUL`, long, `\\?\`, admin-share UNC, drive-relative, forward-slash and 8.3 paths, trailing separators and folders, NTFS streams, read-only and hidden files, non-ASCII, astral and lone-surrogate names, case, a junction, a symlink, a locked file, Schema lines and `--layer` naming devices and folders, migrate backups and CRLF. Then 12 reads, layers, Schema lines, `init` and migrates past MAX_PATH or with non-ASCII names (`run-long.ps1`), 7 saves through links (`run-links.ps1`), the changed-check race (`race.ps1`), library saves on 5 kinds of name (`c-save-names.c`) and upgrade by mtime (`run-upgrade-long.ps1`).
-		- Read and found clean in `main.c`: `open_rb`, `path_absent`, `write_target_ok`, `holds_bytes`, `unchanged_since_read`, `dir_takes_a_temp`, `read_input`, `read_stream`, `edit_distance` and `suggest`. In `shcl.h`: every narrow file call sits in a POSIX branch, and the fixed-size stack buffers hold what's written to them.
-		- Found: 2026112914394950 and 2026112914530390 (High), 2026112914530435 (Avg), and 2026112914410986, 2026112914411028 and 2026112914411068 (Low). Both Highs are windows only and C only, and were found on b29w. Pass 1 ran its path cases under wine and didn't see them, and the same changed-check race on Linux passes in both CLIs.
-		- Not read line by line, and covered only by the probes above, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator past its key parse, generate, and migrate and upgrade's rewrites. Go and Python weren't run on the windows cases.
-	- Progress log: 20261129: 6 Bugs filed, 2 of them High. The C CLI and the Rust CLI agreed on every Linux probe. Both Highs came from windows path cases on b29w, where the C code calls windows with a name it didn't build the way the save does.
-	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261129-152813
-	- Closed reason: Done
-	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the C CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the widen paths on b29w.
-
-- Whole-tree review pass 2: Python binding and CLI
-	- ID: 2026112820090254
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200902
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112812433082
-	- Related IDs: 2026112810040931
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, text encoding, Windows paths, and any place it reads text differently from Rust.
-		- Start from pass 1's Coverage row on 2026112810040931. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: b2b at 88ff984e, the Python CLI under Python 3.13 against the release Rust CLI on Linux, a real Python 3.9 in a container, and Python 3.14 against the x86_64-pc-windows-gnu Rust CLI on b29w.
-		- Probed and found clean, Python against Rust, at seeds pass 1 didn't use: 7,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 11,500 through `set` (`cli-write-difffuzz.py`), and 11,500 through `set` with every op (`cli-write-difffuzz-allops.py`).
-		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Python CLI, 9,000 mutated corpus documents with 7,963 writes at exit 0 read back, and `cli-mutdiff.py`, Python against Rust, 3,000 mutated corpus documents through every command it runs, the written bytes included.
-		- Probed and found clean, a new method: `cli-unicode-difffuzz.py` (new), 4,200 documents and edits built from astral, combining, joiner and bidi characters, NEL, the line and paragraph separators, C1 controls, a BOM mid-line, fullwidth and Arabic-Indic digits, the Kelvin sign, dotless i and sharp s. It compares stderr as well as exit code and stdout, over `fmt`, `check`, `paths --json`, `tokens`, `count`, `children`, `instances`, `get` in every type, `set` by option and by ops, and `set --write`.
-		- Probed and found clean: the library's file calls on odd names and text (`py-file-calls-probe.py`, new): lone and escaped surrogates, NUL, empty, 255 and 256 bytes, a multibyte name past the cap, a newline, `.` and a trailing separator, through read, load, every save option, `upgrade_file`, `write_backup` and `read_named_schema`. Also lone surrogates, NUL, BOM, NEL, the separators and VT in `set_string` and `parse`, BOM, CRLF, CR-only, no last newline, error lines and non-UTF-8 files saved twice, a FIFO, a folder, a read-only folder, an unreadable file, and live, dangling, looping and non-UTF-8 links. No exception escaped but the documented ones, and the only wrong answer was the 256-byte name read as changed, already 2026112812455416.
-		- Probed and found clean: Python 3.9.25, the floor in pyproject.toml, runs the conformance suite (225 cases), the file-call probe and 600 documents of `py-api-exc-fuzz.py` clean, and `cli-read-difffuzz.py` against Rust found nothing in the 200 s it had.
-		- Probed and found clean on b29w, which pass 1 only read: the conformance suite under a short-name TEMP, the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Python and Rust CLIs (`winbox-py-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails, and Python keeps the other program's edit in all 5 race names. The other 6 differences are the system's error wording. The library's file calls on 6 spellings of a name, from a long-named and a short-named working folder (`py-win-api-probe.py`, new), give the same result for each.
-		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, selectors, dotted paths, quotes and fences, and 600-deep lists, through `fmt`, `check`, `paths` and `tokens`. `cli-scale-probe.py` at 2,000 and 8,000 lines, where every shape grows linearly. CRLF, CR, BOM, NEL and blank-line ops scripts agree with Rust.
-		- Read and found clean: `utf8_mode_or_reexec` and `main` in `main.py`, new since pass 1, which also ran under a Latin-1 locale with `-X utf8=0` and with `PYTHONUTF8=0` and printed the right text without looping, and `_stdin_is_terminal`. In `shcl.py`: `_create_like`, `_publish_file`, `_windows_publish_file`, `_backup_name`, `_publish_new_file`, `_check_kept_file`, `_create_backup` and `_read_capped`. Every `strip`, `split` and `re` use was checked for a str-only reading, and there are none in the parser.
-		- Found: 2026112915531499 (Low). A line on 2026112914530435: the Rust CLI fails past MAX_PATH on a dangling link with a relative target, where Python writes it.
-		- Not run: the console checks, since ssh has no console, and the windows arms of `_create_like` were run but their DACL copy wasn't inspected. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
-	- Progress log: 20261129: 1 Low Bug filed, and a line on an open Avg item. No Critical or High in this area. The Python CLI agreed with the Rust CLI on every Linux probe, stderr included in the new Unicode one.
-	- Test case: n/a, a review. The Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261129-163440
-	- Closed reason: Done
-	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Python CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools.
-
-- Whole-tree review pass 2: Go binding and CLI
-	- ID: 2026112820090279
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261128-200902
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112818302349, 2026112818310409, 2026112812433082
-	- Related IDs: 2026112810040889
-	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
-		- Start from pass 1's Coverage row on 2026112810040889. Probe what it only read, rather than repeating what it probed.
-		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
-		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: b2b at c633ad43, the Go CLI built from the tree against the release Rust CLI on Linux, and both cross-built for windows on b29w.
-		- Probed and found clean on b29w, which pass 1 only read: the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Go and Rust CLIs (`winbox-go-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails and Go writes, already 2026112914530435, and Go keeps the other program's edit in all 5 race names. The other 6 differences are Rust's `(os error N)` suffix.
-		- Probed and found clean on b29w: the Go test binary, with the fs property tests, under a short-name TEMP. What a save keeps of an owner-only, an inherited and a widened DACL, hidden, system, read-only, not-indexed, temporary and compressed files, a hard link, a folder without write, and a file without WRITE_DAC, through both CLIs (`winbox-go-review/run-acl.ps1` and `run-attrs.ps1`, new): the DACL and the attributes are kept as Rust keeps them. Drive-relative saves on a subst drive whose current folder isn't its root put the file and its temp in that folder, through `set`, `fmt` and `upgrade`.
-		- Probed and found clean on b29w: the library's file calls on 6 spellings of a name, at a short path and past MAX_PATH (`go-win-api-probe/`, new): load, save, a create-only save over a file and a new one, a parse saved over a file, the changed check, a file deleted since the load, a line-keeping save, `UpgradeFile` by mtime, `WriteBackup` over a taken name, `ReadFile` and `ReadNamedSchema`. Every spelling gave the same answer.
-		- Probed and found clean on Linux: the changed-check race in `set --write` against an edit, a delete, a folder, a FIFO and a link swapped in, and `--write` to a file under a folder it can't search, under a file, through a link loop and with a 300-byte name, in `set`, `fmt`, `upgrade` and `migrate`. Go and Rust agree but for the system's wording.
-		- Probed and found clean on Linux, Go against Rust, at seeds pass 1 didn't use: 48,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 38,000 through `set` (`cli-write-difffuzz.py`), 31,000 with every op (`cli-write-difffuzz-allops.py`), 7,500 through `cli-unicode-difffuzz.py`, stderr included, 8,000 through the listing commands (`cli-enum-difffuzz.py`) and 10,000 schema, `init`, layer, tokens, migrate and upgrade cases (`cli-schema-difffuzz.py`).
-		- Probed and found clean, a new method: `cli-number-difffuzz.py` (new), 20,300 documents of decimal, exponent, thousands, currency, percent, duration and size texts at the int64 and double edges, bare and quoted, through `get` as int, float, duration and size at all 3 levels, stderr included. It covers round A's Loose int read from the digits (`roundDecimalText`) and the unit fix 2026112818310409.
-		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Go CLI, 75,000 mutated corpus documents at Standard with 66,363 writes at exit 0 read back, and 25,000 at Loose with 22,121. `cli-mutdiff.py`, Go against Rust, 18,000 mutated corpus documents at Standard and 6,000 each at Loose and Strict, through every command it runs, the written bytes included.
-		- Probed and found clean, the library: `go-api-fuzz` in reload mode on documents with error lines (`RELOAD_ERRORS=1`, `RELOAD_NOCOMMENTS=1`), 580,000 documents and 1,901,756 edits, at Standard, at Loose after a merge and at Strict after a merge. Its default mode on 60,000 mutated documents found no panic or hang, and `RACE=1` read 3,000 from 8 goroutines each with no race. `go vet` and staticcheck, every check but 5 style ones, pass on the library and the CLI for linux and windows.
-		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, quotes, dotted paths and selectors, 700-deep blocks and lists, 600 fences, 200,000 commas, a 600,000-character line and 30,000 keys, through `fmt`, `check`, `paths`, `tokens`, `get` and `count`, each under a second and the same as Rust. A BOM and CRs in an ops script and in `tokens` input split the same.
-		- Probed on b29w: Schema lines naming a UNC path, forward-slash UNC, `\\?\UNC`, `\\?\` and `\??\` local paths, `\\.\`, GLOBALROOT, a pipe, CON, `file:` and `https:` URLs, `..`, mixed separators, a trailing space, an 8.3 name, and a local link to a UNC path (`winbox-go-review/run-schema.ps1`, new). Go and Rust give the same answers. Both follow the link to the network, since the network check reads the line's text.
-		- Read and found clean: round A's Go changes since pass 1, `rawJoin` with `rawDir`, `mustCount` at its 4 calls, the unit checks by scale in `parseDurationText` and `parseSizeText`, `looseNumberText` and `roundDecimalText`, `unstackJoined` and `keptHeadValue`, and the raw body `settleArrayRun` writes as comments. All of `shcl_windows.go` and `main_windows.go`, now probed too. In `main.go`: `doSet`, `goneSinceRead`, `doUpgrade`, `doInit` and the `tokens` line split.
-		- Found: 2026112916483528 (Low). With SeBackupPrivilege and SeRestorePrivilege on, which an elevated session over ssh to b29w has, the Go CLI reads and replaces a file through a deny entry in its ACL where Rust refuses. No Critical or High.
-		- Not run: C and Python on that deny case, a run under a token without those privileges, the console checks, the go 1.20 floor toolchain (the hosted go-floor job), and Go on macOS and FreeBSD. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
-	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Go CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the Go save tests on b29w through `winbox-savetests/`.
-	- Progress log: 20261129: 1 Low Bug filed, no Critical or High. The Go CLI agreed with the Rust CLI on every Linux probe and on b29w's path, link, race, ACL, attribute and Schema line cases, but for the Low and for long paths where Rust fails (2026112914530435).
-	- Test case: n/a, a review. The Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its finding filed.
-	- Closed: 20261129-171207
-	- Closed reason: Done
-
 - Whole-tree review pass 2: C++ interface
 	- ID: 2026112820090304
 	- Type: Task
@@ -494,44 +191,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run install.ps1 end to end on b29w, which pass 1 read only, and install.bash on vmFreeBSD and vmKt6m.
-
-- Whole-tree review pass 2: format detection, migrate and upgrade
-	- ID: 2026112908555001
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-085550
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026112810040707, 2026112820090183
-	- Problem description: one area of the second whole-tree review 2026112509394527. Pass 1 didn't read migrate or upgrade line by line, and pass 2's Rust write half didn't probe `upgrade_file`. That code filed 5 Highs from 2026-11-20 to 11-27, more than any other.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings, and `migrate` and `upgrade` in the 4 CLIs.
-		- Build a CLI from each old tag and consumer pin in `project/design_docs/20261110-182127_format-versions.md`, with `git archive` and `cargo build --offline --release`. Compare its read of each test document with what an upgrade to 3.0 reads back.
-		- Probe the 4 steps that pick a file's format: the stamp, the mtime, the tells and the most legal reading, with stamps and mtimes on both sides of each format's date.
-		- Run upgrades on documents with error lines, raw bodies, comma lists and backtick values. At exit 0 no value changes and no line is lost.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: b2b at 31ed5e70. A release CLI from each of the 8 tags and 15 pins in the format versions doc, and the 4 current CLIs, built in one run dir by `private/claude_simple/tools/format-oracle-build.bash`. Each format is checked against the CLI of its first commit, as check-formats does.
-		- Read: in Rust, the stamp reading (`format_line_read`, `stamp_format`, `names_newer`, `named_formats`, `known_format`, `from_format`), `find_format`, `pick_format`, `most_legal`, `line_tells`, `value_told`, `quote_tells`, `TELL_RUNS`, `FORMAT_DAYS`, `FORMAT_STEPS`, `first_rewrite`, `convert`, `migrate_from`, `upgrade_dated`, `upgrade_text`, the stamp writers (`restamp_as`, `stamped_eol`), `load_file_any`'s migrate half, and the CLI's `do_upgrade` and `do_migrate`. In C, `shcl_find_format`, `named_formats`, `shcl_known_format`, `from_format` and `pick_format`. Go and Python were checked by the differential runs below, not read line by line.
-		- Probed: `upgrade` in the 4 CLIs, with and without `--from`, on about 2,700 generated documents with error lines, raw bodies, comma lists, backtick values, `*` and `-` items, odd names and stamp lines, and on the corpus inputs at dev, v1.0.0, v2.0.0, 1f880093, b10c2009, a37aa2ce, 9effd271 and v3.0.0-beta1, each dated inside each format's era: about 84,000 runs (`private/claude_simple/tools/format-upgrade-probe.py`). The 4 CLIs gave the same exit code and bytes in every run. No comment line was lost at exit 0. Where a format's own CLI loads a file clean, `find_format` never picked a format that reads it otherwise.
-		- Probed: 7,656 upgrades of a line with a fence value and an odd or refused head, followed by plain fields, in each era (`format-fence-probe.py`). That found the first High below.
-		- Probed and found clean: a 33,000-line file dated in a pin's era upgrades in 0.5 s CPU in Rust, 0.35 in C, 0.85 in Go and 12.5 in Python, and 4 times the lines took 3.2 times the CPU in Rust.
-		- Probed: `find_format` on 18 stamp spellings at both sides of each format's day, with no mtime and one before 2026-07-14, and on 34 spellings from the Tells table dated in each era against the old CLIs (`format-tells-check.py`). One miss, filed. `--from` parsing in the 4 CLIs over 15 names, for `upgrade` and `migrate`: all agree.
-		- Probed and found clean: a second upgrade of each fresh text, with and without `from` and `banner`, 4,700 cases, came back current or the same (`format-upgrade-fixpoint.py`). `upgrade --write` keeps a BOM, CRLF, the file mode and a missing last newline, in all 4.
-		- Probed: a load with `migrate` against an upgrade without `from` on 3,300 generated documents (`format-load-vs-upgrade.py`). They differ only in the raw body case filed below.
-		- Examined and left, as recorded decisions: a 1.x or 2.0 file that loads clean is left as it is by upgrade, so a comma list, a backslash in single quotes or a backtick value in it reads by these rules (spec.md's UpgradeFile bullet). A line the old format refused that reads now, such as a paren selector, a bracket value under a pin, or an apostrophe word after 3.0-9ef, changes the reading only where that line was an error (2026111908443663). A raw block that never closes stays as typed (2026112008173348). A pin stamp in the middle of a file comes out as the block's `##    Format   3.0` row, which is cosmetic.
-		- Not read line by line, and covered only by the probes above: `migrate_text`, `migrate_line`, `value_edits` and the `v2_*` helpers, `swap_banner`, and the Go and Python twins of everything read. Not probed: `upgrade_file`'s changed check and backup under a race, the Windows save path, the C++ interface, and `migrate --check` and `--write` past hand cases.
-		- Found: 2026112913584407 (High), 2026112914012958 (High), 2026112914022852 (Avg), 2026112914053184 (Low), 2026112914090753 (Avg), 2026112914105323 (Avg).
-	- Progress log: 20261129: 2 High, 3 Avg and 1 Low Bugs filed. The Highs are in upgrade's steps, not in format detection: a line the old format refused that opens a raw block now, and the fold of a 2.x value with its `*` list when the mtime found the format.
-	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261129-142533
-	- Closed reason: Done
 
 - Whole-tree review pass 3: Rust parse and read half
 	- ID: 2026112908555110
@@ -718,6 +377,79 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 
+- upgrade --write on a file past MAX_PATH fails at exit 8 on windows, in the Rust and C CLIs
+	- ID: 2026112914530435
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-145304
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the x86_64-pc-windows-gnu Rust CLI and the mingw `-static` C CLI
+	- Steps to reproduce: as for the long path in `private/claude_simple/tools/winbox-c-review/run-upgrade-long.ps1`: `shcl upgrade --write` on a dated 2.0 file 3 folders of 120 characters deep.
+	- Incorrect behavior: both exit 8 and leave the file as it was. Rust says the backup path `...\\u_backup_20261004-001500_format-v2.shcl: The system cannot find the path specified. (os error 3)`, and C says `...\\u.shcl: no such file`. `fmt --write` and `set --write` on the same path work in both, and so does `upgrade --write` on the `\\?\` spelling.
+	- Expected behavior: the upgrade and its backup are written, as at a short path.
+	- Reproduced: Yes, 20261129, on b29w.
+	- Possible cause: Rust's backup write and C's `shcl_upgrade_file` read don't go through the long-path form the save uses.
+	- Estimated effort: Low
+	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
+	- 20261129: the Rust CLI also exits 8 on `set --write` through a dangling link whose target is relative, 3 folders of 120 characters deep, with `The system cannot find the path specified. (os error 3)`, and writes nothing. An absolute target there and a relative one at a short path both create the file. `private/claude_simple/tools/winbox-py-review/run-dangle.ps1` runs the 3, and `winbox-c-review/run-long.ps1` case `long-dangling-set` is the first (2026112820090254).
+	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
+
+- find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
+	- ID: 2026112914105323
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-141053
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112016323606
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf '"a\\"b": 1\n' > f.shcl; touch -d '2026-10-20 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The file holds `"a\"b": 1`.
+	- Incorrect behavior: upgrade says nothing to upgrade, and every load reports `E014` on the line and reads nothing there. 1.0 to 3.0-a37 all read it clean, as the name `a"b`, and a program pinned to 3.0-a37 could have written it on that date. The value twin, `a: "t\"wo"`, is a tell, so the same date finds 3.0-a37 and the upgrade writes `a: 't"wo'`. In all 4 CLIs.
+	- Expected behavior: the name half counts as the value half does, so the most legal reading picks 3.0-a37 and the step spells the name as `'a"b'`.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. It's the one miss in 34 spellings from the Tells table dated in each era (`private/claude_simple/tools/format-tells-check.py`).
+	- Possible cause: `line_tells` counts `E014` only on a bare name led by a digit, and `quote_tells` runs only on the value half.
+	- Estimated effort: Low
+	- Sweep: `line_tells` and its twins in Go, Python and C.
+
+- A load with migrate and upgrade without from read a 1.x or 2.0 file's raw body differently
+	- ID: 2026112914090753
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-140907
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112008173348
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'b: ~~~\n\t  x\n\t    y\n~~~\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl`. Then `shcl upgrade f.shcl`, and in Python `Document.load_file_opts(f, Strictness.Standard, LoadOptions(migrate=True))` and `read_raw('b')`.
+	- Incorrect behavior: upgrade says nothing to upgrade, since the file loads clean, so a plain load after it reads the body as `\t  x\n\t    y`. The load with `migrate` finds the format to be 2.0 by the mtime and reads `x\n  y`, as v2.0.0 does. So a program that runs `upgrade_file` on every start and then loads reads one value, and one that loads with `migrate` reads another, from the same file. A comma list or a backslash in single quotes in the same kind of file reads as typed both ways.
+	- Expected behavior: the 2 calls give a clean 1.0 to 2.0 file the same reading.
+	- Reproduced: Yes, 20261129, Python binding, against the v2.0.0 CLI. 21 of 1,473 generated documents that neither call refused differed, all in a raw body's shared indent in the 1.0 to 2.0 eras.
+	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
+	- Estimated effort: Low
+
+- upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
+	- ID: 2026112914022852
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-140228
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: ``printf 'a:\n\t* `x, y`\n\t* z\n' > f.shcl; shcl upgrade --from=2.0 f.shcl``, then `get --array` of `a` in the output.
+	- Incorrect behavior: v2.0.0 refuses the first item with `E010`, a bare comma in a list element, and reads `a` as `z` alone. The upgrade exits 0 and writes the 2 items as `-` items, the first still in backticks, so `a` reads as `x, y` and `z`. No format read `x, y` there, since a backtick was text before 3.0-9ef. 3.0-1f8 to 3.0-a37 refuse the item the same way, and their steps rewrite it too.
+	- Expected behavior: a line the old format refused stays as typed, as the steps keep other refused lines, so `a` still reads as `z` and the line is reported.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, which give the same bytes, against the v2.0.0 and a37aa2ce CLIs.
+	- Possible cause: the 2.x rewrite turns every `*` item into a `-` item, since these rules refuse `*`, without asking whether the old rules refused the item too.
+	- Estimated effort: Low
+
 - fmt writes a dotted E028 line with lines under it as a comment, so its error is gone after fmt
 	- ID: 2026112911231110
 	- Type: Bug
@@ -843,6 +575,118 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Go on windows: with the backup and restore privileges on, as in an elevated session, reads and saves go through a deny entry in a file's ACL that the Rust CLI refuses at
+	- ID: 2026112916483528
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-164835
+	- Opened by: me, whole-tree review pass 2 (2026112820090279)
+	- Related IDs: 2026112820090279
+	- Target OS: Windows
+	- Version and build: b2b at c633ad43, the Go CLI cross-built with go 1.26
+	- Steps to reproduce: on b29w over ssh, where `whoami /priv` shows SeBackupPrivilege and SeRestorePrivilege enabled, write `a: 1` to a.shcl, run `icacls a.shcl /deny *S-1-1-0:(RD)`, then `shcl get a.shcl a` and `shcl set --write --set c=2 a.shcl`. For the save, `icacls a.shcl /deny *S-1-1-0:(D)` instead. `private/claude_simple/tools/winbox-go-review/run-acl.ps1` has the read case beside the other ACL cases.
+	- Incorrect behavior: the Go CLI prints 1, and the set writes its edit at exit 0, under a deny of read or of delete to Everyone. `upgrade --write` reads and upgrades the file too. The Rust CLI, and PowerShell's own `[IO.File]::ReadAllText`, stop at `Access is denied` with exit 8 and nothing written. Without the deny the 2 agree. By reading, the Go library's ReadFile, LoadFile and UpgradeFile go through the same opens.
+	- Expected behavior: the Go CLI and library honor the ACL as the Rust CLI does, or the spec says a privileged caller may read and replace past a deny entry.
+	- Reproduced: Yes, 20261129, on b29w, for (RD), (R) and (GR) on get, check, fmt, set and a line-keeping set, and for (D) on set and upgrade. The Rust CLI built from the same tree is the control. The C and Python CLIs weren't run on it.
+	- Possible cause: by reading, Go's `syscall.Open` adds FILE_FLAG_BACKUP_SEMANTICS to a read-only open, so that it can open a folder, and with SeBackupPrivilege enabled that skips the DACL check. Which call in `windowsPublishFile` gets past the delete deny wasn't traced: the ReplaceFile call, or the `os.Rename` it falls back to.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. Only a caller already holding a privilege that can read and replace any file gets past the entry, so nothing is exposed that it couldn't reach, and the file holds what the user asked for. It's a difference from Rust, not a hole.
+
+- Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
+	- ID: 2026112915531499
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-155314
+	- Opened by: me, whole-tree review pass 2 (2026112820090254)
+	- Related IDs: 2026112820090254
+	- Version and build: b2b at 88ff984e, Python 3.13
+	- Steps to reproduce: `shcl.read_named_schema('##    Schema   s.shcl\na: 1\n', pathlib.Path('c.shcl'))`, and `shcl.write_backup(pathlib.Path('c.shcl'), 'a: 1\n', 2)` or `shcl.backup_file_name(pathlib.Path('c.shcl'), 2)`.
+	- Incorrect behavior: each raises `AttributeError: 'PosixPath' object has no attribute 'rfind'`. An int or None gives the same. `load_file`, `read_file`, `save_file_with`, `upgrade_file` and `write_file_atomic` take a Path, and refuse an int or None with a `TypeError`. A program that loads its config through a Path and passes the same Path on gets the crash.
+	- Expected behavior: the 3 take `str | os.PathLike[str]` as the other file calls do, and a wrong type is a `TypeError`.
+	- Reproduced: Yes, 20261129, on Linux under Python 3.13.
+	- Possible cause: the 3 are typed `file: str` and call `file.rfind` (`_file_name_start`) before any `os.fspath`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. The 3 are typed and documented as taking a str, so a Path breaks the documented call, and it fails loudly with nothing written.
+
+- The C fs property test leaves its 2 work folders behind on windows after a pass
+	- ID: 2026112914411068
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144110
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, run the mingw `-static` build of `source/c/tests/fs_property.c` with `SHCL_FS_DIR` set to an empty folder and `SHCL_FS_SECS=20`. `private/claude_simple/tools/winbox-c-review/race.ps1` does it and lists what's left.
+	- Incorrect behavior: both tests pass and `shcl-fs-c-<pid>-rows` and `shcl-fs-c-<pid>-drawn` stay in the folder. On Linux the same run leaves nothing.
+	- Expected behavior: a passing run removes both, as `fs_remove_tree` is called for.
+	- Reproduced: Yes, 20261129, on b29w, twice.
+	- Possible cause: not found. Something under the tree, such as a read-only file, a link or a long name, stops the windows arm of `fs_remove_tree`.
+	- Estimated effort: Low
+
+- A save to an NTFS stream name such as a.shcl:s fails and leaves an empty .a.shcl beside it
+	- ID: 2026112914411028
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144110
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, with `a.shcl` holding `a: 1`, `shcl set --write --set a=1 a.shcl:s`. `private/claude_simple/tools/winbox-c-review/run.ps1` cases `ads-new` and `ads-fmt`.
+	- Incorrect behavior: the Rust and C CLIs both exit 8 with the platform's invalid-parameter error, and leave a 0-byte `.a.shcl` in the folder. `a.shcl` and its stream are left as they were.
+	- Expected behavior: the save fails with nothing left behind.
+	- Reproduced: Yes, 20261129, on b29w, the Rust and C CLIs. Go and Python not run.
+	- Possible cause: the temp name is the target's name with a dot in front, so it names stream `s...` of a new file `.a.shcl`. The cleanup removes the stream, and the file it made stays.
+	- Estimated effort: Low
+	- Sweep: the temp name in the save of all 4 bindings, and `shcl_write_backup` and its twins.
+
+- C CLI on windows: an argument with a lone surrogate becomes U+FFFD, and --write creates a file of another name
+	- ID: 2026112914410986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-144109
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef
+	- Steps to reproduce: on b29w, from pwsh, `shcl set --write --set a=1 ([string][char]0xD800 + '.shcl')`. `private/claude_simple/tools/winbox-c-review/run.ps1` case `lone-surrogate`.
+	- Incorrect behavior: the C CLI exits 0 and creates a file named U+FFFD `.shcl`. The Rust CLI exits 1 with `invalid argument encoding (expected UTF-8)` and writes nothing.
+	- Expected behavior: exit 1 with the Rust CLI's message, as the C CLI gives for a non-UTF-8 argument elsewhere.
+	- Reproduced: Yes, 20261129, on b29w with the mingw `-static` C CLI.
+	- Possible cause: `utf8_argv` calls `WideCharToMultiByte` without `WC_ERR_INVALID_CHARS`, which puts U+FFFD in for a lone surrogate rather than failing.
+	- Estimated effort: Low
+	- Sweep: the Go CLI's windows argv, which wasn't run. Python's wasn't either.
+
+- upgrade with from calls a file current when the only change would be a value migrate counts lost
+	- ID: 2026112914053184
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-140531
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'ports: [80, 443]\n' > f.shcl; shcl upgrade --from=2.0 f.shcl; shcl migrate --from=2.0 f.shcl`.
+	- Incorrect behavior: upgrade exits 0 with "nothing to upgrade, left as is". migrate exits 7 and counts the line as bound under 2.x and lost now. v2.0.0 reads `ports` as the one element `80, 443`, with `E015`, and the current rules read 2 elements. With a second line that converts, such as `x: "a\tb"`, upgrade does say 1 value isn't in the fresh file. All 4 CLIs do the same.
+	- Expected behavior: the upgrade reports the lost value the same way whether or not another line changes, so a program passing `from` isn't told the file needs nothing.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the v2.0.0 CLI.
+	- Possible cause: `upgrade_dated` returns current for a file that loads clean when the rewrite leaves the text as it was, before it reads `m.lost`.
+	- Estimated effort: Low
 
 - fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
 	- ID: 2026112911231065
@@ -1442,6 +1286,162 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 2: C core and C CLI
+	- ID: 2026112820090230
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760
+	- Related IDs: 2026112810040804
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, arena and `SHCL_SETJMP` paths, allocation failure, integer overflow, the file calls and save rules, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040804. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: b2b at 7cf0b4ef, the C CLI built with ASan and UBSan, once with `SHCL_ARENA_MALLOC`, against the release Rust CLI, and the mingw `-static` C builds against the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Probed and found clean, Rust against C with ASan, at seeds pass 1 didn't use: 23,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 23,000 through `set` (`cli-write-difffuzz.py`), and 8,000 through `set` with every op the CLIs take, the defaults and the float, bool and datetime arrays included (`cli-write-difffuzz-allops.py`, new).
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the C CLI, 19,000 mutated corpus documents with 16,939 writes at exit 0 read back. `cli-mutdiff.py` (new), Rust against C with ASan: 1,000 mutated corpus documents through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory edit, `set --write` plain, with `--lossy` and with `--set-literal`, and `fmt --write`, with no disagreement. An earlier run of it was stopped after 48 minutes with none found.
+		- Probed and found clean: an allocation-failure sweep over the library (`c-oom-sweep.c`, new), with `SHCL_OOM` longjmping out, on all 225 corpus inputs with their schemas, 306,563 failure points under ASan and UBSan with `SHCL_ARENA_MALLOC`. Each runs a parse with lines kept, 10 setters, merge, both texts, compact, validate, load and validate, generate twice, migrate and upgrade. Nothing crashed, no parse or validate reached `SHCL_OOM`, a failed compact left the text as it was, and every document freed after the hook. 8 schema cases ran again under gcc -O2. gcc 14, gcc 15 and mingw gcc 14 give no `-Wclobbered` at -O1 to -O3 or -Os.
+		- Fuzzed, 4 minutes each from the corpus inputs: `c-api-fuzz.c` 6,499 inputs and `c-fixpoint-fuzz.c` about 51,000, with nothing found.
+		- On b29w: the C runner's 225 cases with `dfz1g`, and the C fs property test (`df4ep`, `df4eq`), passed. 51 path cases through both CLIs (`winbox-c-review/run.ps1`): trailing dots and spaces, device names and `\\.\NUL`, long, `\\?\`, admin-share UNC, drive-relative, forward-slash and 8.3 paths, trailing separators and folders, NTFS streams, read-only and hidden files, non-ASCII, astral and lone-surrogate names, case, a junction, a symlink, a locked file, Schema lines and `--layer` naming devices and folders, migrate backups and CRLF. Then 12 reads, layers, Schema lines, `init` and migrates past MAX_PATH or with non-ASCII names (`run-long.ps1`), 7 saves through links (`run-links.ps1`), the changed-check race (`race.ps1`), library saves on 5 kinds of name (`c-save-names.c`) and upgrade by mtime (`run-upgrade-long.ps1`).
+		- Read and found clean in `main.c`: `open_rb`, `path_absent`, `write_target_ok`, `holds_bytes`, `unchanged_since_read`, `dir_takes_a_temp`, `read_input`, `read_stream`, `edit_distance` and `suggest`. In `shcl.h`: every narrow file call sits in a POSIX branch, and the fixed-size stack buffers hold what's written to them.
+		- Found: 2026112914394950 and 2026112914530390 (High), 2026112914530435 (Avg), and 2026112914410986, 2026112914411028 and 2026112914411068 (Low). Both Highs are windows only and C only, and were found on b29w. Pass 1 ran its path cases under wine and didn't see them, and the same changed-check race on Linux passes in both CLIs.
+		- Not read line by line, and covered only by the probes above, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator past its key parse, generate, and migrate and upgrade's rewrites. Go and Python weren't run on the windows cases.
+	- Progress log: 20261129: 6 Bugs filed, 2 of them High. The C CLI and the Rust CLI agreed on every Linux probe. Both Highs came from windows path cases on b29w, where the C code calls windows with a name it didn't build the way the save does.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-152813
+	- Closed reason: Done
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the C CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the widen paths on b29w.
+
+- Whole-tree review pass 2: Python binding and CLI
+	- ID: 2026112820090254
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112812433082
+	- Related IDs: 2026112810040931
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, text encoding, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040931. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: b2b at 88ff984e, the Python CLI under Python 3.13 against the release Rust CLI on Linux, a real Python 3.9 in a container, and Python 3.14 against the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Probed and found clean, Python against Rust, at seeds pass 1 didn't use: 7,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 11,500 through `set` (`cli-write-difffuzz.py`), and 11,500 through `set` with every op (`cli-write-difffuzz-allops.py`).
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Python CLI, 9,000 mutated corpus documents with 7,963 writes at exit 0 read back, and `cli-mutdiff.py`, Python against Rust, 3,000 mutated corpus documents through every command it runs, the written bytes included.
+		- Probed and found clean, a new method: `cli-unicode-difffuzz.py` (new), 4,200 documents and edits built from astral, combining, joiner and bidi characters, NEL, the line and paragraph separators, C1 controls, a BOM mid-line, fullwidth and Arabic-Indic digits, the Kelvin sign, dotless i and sharp s. It compares stderr as well as exit code and stdout, over `fmt`, `check`, `paths --json`, `tokens`, `count`, `children`, `instances`, `get` in every type, `set` by option and by ops, and `set --write`.
+		- Probed and found clean: the library's file calls on odd names and text (`py-file-calls-probe.py`, new): lone and escaped surrogates, NUL, empty, 255 and 256 bytes, a multibyte name past the cap, a newline, `.` and a trailing separator, through read, load, every save option, `upgrade_file`, `write_backup` and `read_named_schema`. Also lone surrogates, NUL, BOM, NEL, the separators and VT in `set_string` and `parse`, BOM, CRLF, CR-only, no last newline, error lines and non-UTF-8 files saved twice, a FIFO, a folder, a read-only folder, an unreadable file, and live, dangling, looping and non-UTF-8 links. No exception escaped but the documented ones, and the only wrong answer was the 256-byte name read as changed, already 2026112812455416.
+		- Probed and found clean: Python 3.9.25, the floor in pyproject.toml, runs the conformance suite (225 cases), the file-call probe and 600 documents of `py-api-exc-fuzz.py` clean, and `cli-read-difffuzz.py` against Rust found nothing in the 200 s it had.
+		- Probed and found clean on b29w, which pass 1 only read: the conformance suite under a short-name TEMP, the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Python and Rust CLIs (`winbox-py-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails, and Python keeps the other program's edit in all 5 race names. The other 6 differences are the system's error wording. The library's file calls on 6 spellings of a name, from a long-named and a short-named working folder (`py-win-api-probe.py`, new), give the same result for each.
+		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, selectors, dotted paths, quotes and fences, and 600-deep lists, through `fmt`, `check`, `paths` and `tokens`. `cli-scale-probe.py` at 2,000 and 8,000 lines, where every shape grows linearly. CRLF, CR, BOM, NEL and blank-line ops scripts agree with Rust.
+		- Read and found clean: `utf8_mode_or_reexec` and `main` in `main.py`, new since pass 1, which also ran under a Latin-1 locale with `-X utf8=0` and with `PYTHONUTF8=0` and printed the right text without looping, and `_stdin_is_terminal`. In `shcl.py`: `_create_like`, `_publish_file`, `_windows_publish_file`, `_backup_name`, `_publish_new_file`, `_check_kept_file`, `_create_backup` and `_read_capped`. Every `strip`, `split` and `re` use was checked for a str-only reading, and there are none in the parser.
+		- Found: 2026112915531499 (Low). A line on 2026112914530435: the Rust CLI fails past MAX_PATH on a dangling link with a relative target, where Python writes it.
+		- Not run: the console checks, since ssh has no console, and the windows arms of `_create_like` were run but their DACL copy wasn't inspected. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
+	- Progress log: 20261129: 1 Low Bug filed, and a line on an open Avg item. No Critical or High in this area. The Python CLI agreed with the Rust CLI on every Linux probe, stderr included in the new Unicode one.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-163440
+	- Closed reason: Done
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Python CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools.
+
+- Whole-tree review pass 2: Go binding and CLI
+	- ID: 2026112820090279
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261128-200902
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026112818302349, 2026112818310409, 2026112812433082
+	- Related IDs: 2026112810040889
+	- Problem description: one area of the second whole-tree review 2026112509394527, on the tree after pass 1's Highs were fixed. Beta.2 needs 2 passes in a row that file no new Critical or High.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, Windows paths, and any place it reads text differently from Rust.
+		- Start from pass 1's Coverage row on 2026112810040889. Probe what it only read, rather than repeating what it probed.
+		- Pass 1's Highs in the Go area showed only on documents that already have error lines, and all 4 bindings shared them. Run edits and reloads on such documents too.
+		- Use the severity rule in the template notes. Critical or High is wrong data, data loss, a crash or hang, a security hole, or a broken install.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. Avg and Low findings get filed too.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: b2b at c633ad43, the Go CLI built from the tree against the release Rust CLI on Linux, and both cross-built for windows on b29w.
+		- Probed and found clean on b29w, which pass 1 only read: the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Go and Rust CLIs (`winbox-go-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails and Go writes, already 2026112914530435, and Go keeps the other program's edit in all 5 race names. The other 6 differences are Rust's `(os error N)` suffix.
+		- Probed and found clean on b29w: the Go test binary, with the fs property tests, under a short-name TEMP. What a save keeps of an owner-only, an inherited and a widened DACL, hidden, system, read-only, not-indexed, temporary and compressed files, a hard link, a folder without write, and a file without WRITE_DAC, through both CLIs (`winbox-go-review/run-acl.ps1` and `run-attrs.ps1`, new): the DACL and the attributes are kept as Rust keeps them. Drive-relative saves on a subst drive whose current folder isn't its root put the file and its temp in that folder, through `set`, `fmt` and `upgrade`.
+		- Probed and found clean on b29w: the library's file calls on 6 spellings of a name, at a short path and past MAX_PATH (`go-win-api-probe/`, new): load, save, a create-only save over a file and a new one, a parse saved over a file, the changed check, a file deleted since the load, a line-keeping save, `UpgradeFile` by mtime, `WriteBackup` over a taken name, `ReadFile` and `ReadNamedSchema`. Every spelling gave the same answer.
+		- Probed and found clean on Linux: the changed-check race in `set --write` against an edit, a delete, a folder, a FIFO and a link swapped in, and `--write` to a file under a folder it can't search, under a file, through a link loop and with a 300-byte name, in `set`, `fmt`, `upgrade` and `migrate`. Go and Rust agree but for the system's wording.
+		- Probed and found clean on Linux, Go against Rust, at seeds pass 1 didn't use: 48,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 38,000 through `set` (`cli-write-difffuzz.py`), 31,000 with every op (`cli-write-difffuzz-allops.py`), 7,500 through `cli-unicode-difffuzz.py`, stderr included, 8,000 through the listing commands (`cli-enum-difffuzz.py`) and 10,000 schema, `init`, layer, tokens, migrate and upgrade cases (`cli-schema-difffuzz.py`).
+		- Probed and found clean, a new method: `cli-number-difffuzz.py` (new), 20,300 documents of decimal, exponent, thousands, currency, percent, duration and size texts at the int64 and double edges, bare and quoted, through `get` as int, float, duration and size at all 3 levels, stderr included. It covers round A's Loose int read from the digits (`roundDecimalText`) and the unit fix 2026112818310409.
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Go CLI, 75,000 mutated corpus documents at Standard with 66,363 writes at exit 0 read back, and 25,000 at Loose with 22,121. `cli-mutdiff.py`, Go against Rust, 18,000 mutated corpus documents at Standard and 6,000 each at Loose and Strict, through every command it runs, the written bytes included.
+		- Probed and found clean, the library: `go-api-fuzz` in reload mode on documents with error lines (`RELOAD_ERRORS=1`, `RELOAD_NOCOMMENTS=1`), 580,000 documents and 1,901,756 edits, at Standard, at Loose after a merge and at Strict after a merge. Its default mode on 60,000 mutated documents found no panic or hang, and `RACE=1` read 3,000 from 8 goroutines each with no race. `go vet` and staticcheck, every check but 5 style ones, pass on the library and the CLI for linux and windows.
+		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, quotes, dotted paths and selectors, 700-deep blocks and lists, 600 fences, 200,000 commas, a 600,000-character line and 30,000 keys, through `fmt`, `check`, `paths`, `tokens`, `get` and `count`, each under a second and the same as Rust. A BOM and CRs in an ops script and in `tokens` input split the same.
+		- Probed on b29w: Schema lines naming a UNC path, forward-slash UNC, `\\?\UNC`, `\\?\` and `\??\` local paths, `\\.\`, GLOBALROOT, a pipe, CON, `file:` and `https:` URLs, `..`, mixed separators, a trailing space, an 8.3 name, and a local link to a UNC path (`winbox-go-review/run-schema.ps1`, new). Go and Rust give the same answers. Both follow the link to the network, since the network check reads the line's text.
+		- Read and found clean: round A's Go changes since pass 1, `rawJoin` with `rawDir`, `mustCount` at its 4 calls, the unit checks by scale in `parseDurationText` and `parseSizeText`, `looseNumberText` and `roundDecimalText`, `unstackJoined` and `keptHeadValue`, and the raw body `settleArrayRun` writes as comments. All of `shcl_windows.go` and `main_windows.go`, now probed too. In `main.go`: `doSet`, `goneSinceRead`, `doUpgrade`, `doInit` and the `tokens` line split.
+		- Found: 2026112916483528 (Low). With SeBackupPrivilege and SeRestorePrivilege on, which an elevated session over ssh to b29w has, the Go CLI reads and replaces a file through a deny entry in its ACL where Rust refuses. No Critical or High.
+		- Not run: C and Python on that deny case, a run under a token without those privileges, the console checks, the go 1.20 floor toolchain (the hosted go-floor job), and Go on macOS and FreeBSD. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
+	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Go CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the Go save tests on b29w through `winbox-savetests/`.
+	- Progress log: 20261129: 1 Low Bug filed, no Critical or High. The Go CLI agreed with the Rust CLI on every Linux probe and on b29w's path, link, race, ACL, attribute and Schema line cases, but for the Low and for long paths where Rust fails (2026112914530435).
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261129-171207
+	- Closed reason: Done
+
+- Whole-tree review pass 2: format detection, migrate and upgrade
+	- ID: 2026112908555001
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-085550
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026112810040707, 2026112820090183
+	- Problem description: one area of the second whole-tree review 2026112509394527. Pass 1 didn't read migrate or upgrade line by line, and pass 2's Rust write half didn't probe `upgrade_file`. That code filed 5 Highs from 2026-11-20 to 11-27, more than any other.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings, and `migrate` and `upgrade` in the 4 CLIs.
+		- Build a CLI from each old tag and consumer pin in `project/design_docs/20261110-182127_format-versions.md`, with `git archive` and `cargo build --offline --release`. Compare its read of each test document with what an upgrade to 3.0 reads back.
+		- Probe the 4 steps that pick a file's format: the stamp, the mtime, the tells and the most legal reading, with stamps and mtimes on both sides of each format's date.
+		- Run upgrades on documents with error lines, raw bodies, comma lists and backtick values. At exit 0 no value changes and no line is lost.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: b2b at 31ed5e70. A release CLI from each of the 8 tags and 15 pins in the format versions doc, and the 4 current CLIs, built in one run dir by `private/claude_simple/tools/format-oracle-build.bash`. Each format is checked against the CLI of its first commit, as check-formats does.
+		- Read: in Rust, the stamp reading (`format_line_read`, `stamp_format`, `names_newer`, `named_formats`, `known_format`, `from_format`), `find_format`, `pick_format`, `most_legal`, `line_tells`, `value_told`, `quote_tells`, `TELL_RUNS`, `FORMAT_DAYS`, `FORMAT_STEPS`, `first_rewrite`, `convert`, `migrate_from`, `upgrade_dated`, `upgrade_text`, the stamp writers (`restamp_as`, `stamped_eol`), `load_file_any`'s migrate half, and the CLI's `do_upgrade` and `do_migrate`. In C, `shcl_find_format`, `named_formats`, `shcl_known_format`, `from_format` and `pick_format`. Go and Python were checked by the differential runs below, not read line by line.
+		- Probed: `upgrade` in the 4 CLIs, with and without `--from`, on about 2,700 generated documents with error lines, raw bodies, comma lists, backtick values, `*` and `-` items, odd names and stamp lines, and on the corpus inputs at dev, v1.0.0, v2.0.0, 1f880093, b10c2009, a37aa2ce, 9effd271 and v3.0.0-beta1, each dated inside each format's era: about 84,000 runs (`private/claude_simple/tools/format-upgrade-probe.py`). The 4 CLIs gave the same exit code and bytes in every run. No comment line was lost at exit 0. Where a format's own CLI loads a file clean, `find_format` never picked a format that reads it otherwise.
+		- Probed: 7,656 upgrades of a line with a fence value and an odd or refused head, followed by plain fields, in each era (`format-fence-probe.py`). That found the first High below.
+		- Probed and found clean: a 33,000-line file dated in a pin's era upgrades in 0.5 s CPU in Rust, 0.35 in C, 0.85 in Go and 12.5 in Python, and 4 times the lines took 3.2 times the CPU in Rust.
+		- Probed: `find_format` on 18 stamp spellings at both sides of each format's day, with no mtime and one before 2026-07-14, and on 34 spellings from the Tells table dated in each era against the old CLIs (`format-tells-check.py`). One miss, filed. `--from` parsing in the 4 CLIs over 15 names, for `upgrade` and `migrate`: all agree.
+		- Probed and found clean: a second upgrade of each fresh text, with and without `from` and `banner`, 4,700 cases, came back current or the same (`format-upgrade-fixpoint.py`). `upgrade --write` keeps a BOM, CRLF, the file mode and a missing last newline, in all 4.
+		- Probed: a load with `migrate` against an upgrade without `from` on 3,300 generated documents (`format-load-vs-upgrade.py`). They differ only in the raw body case filed below.
+		- Examined and left, as recorded decisions: a 1.x or 2.0 file that loads clean is left as it is by upgrade, so a comma list, a backslash in single quotes or a backtick value in it reads by these rules (spec.md's UpgradeFile bullet). A line the old format refused that reads now, such as a paren selector, a bracket value under a pin, or an apostrophe word after 3.0-9ef, changes the reading only where that line was an error (2026111908443663). A raw block that never closes stays as typed (2026112008173348). A pin stamp in the middle of a file comes out as the block's `##    Format   3.0` row, which is cosmetic.
+		- Not read line by line, and covered only by the probes above: `migrate_text`, `migrate_line`, `value_edits` and the `v2_*` helpers, `swap_banner`, and the Go and Python twins of everything read. Not probed: `upgrade_file`'s changed check and backup under a race, the Windows save path, the C++ interface, and `migrate --check` and `--write` past hand cases.
+		- Found: 2026112913584407 (High), 2026112914012958 (High), 2026112914022852 (Avg), 2026112914053184 (Low), 2026112914090753 (Avg), 2026112914105323 (Avg).
+	- Progress log: 20261129: 2 High, 3 Avg and 1 Low Bugs filed. The Highs are in upgrade's steps, not in format detection: a line the old format refused that opens a raw block now, and the fold of a 2.x value with its `*` list when the mtime found the format.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-142533
+	- Closed reason: Done
 
 - Whole-tree review pass 2: Rust parse and read half
 	- ID: 2026112820090206
