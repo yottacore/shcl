@@ -35,225 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Run the C runner's 5-kinds-of-name file case (dfzq4) in the Rust, Go and Python runners
-	- ID: 2026112921115578
-	- Type: Task
-	- Status: Queued
-	- Priority: Avg
-	- Target version: v3.0.0
-	- Opened: 20261129-211155
-	- Opened by: me, fix of 2026112914394950 and 2026112914530390
-	- Related IDs: 2026112914394950, 2026112914530390, 2026112914530435
-	- Target OS: Windows
-	- Problem description: `dfzq4` and `dfzq5` hold C and the veneer to one answer per file check on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form: the changed check, a create-only save over a file, a folder at the name, a save through a link, and upgrade by mtime. The other 3 runners have no such case, and their windows answers rest on pass 2's b29w probes.
-	- Requirements: the same rows in the Rust, Go and Python runners, run on b29w with a short-name TEMP. Rust's upgrade row past MAX_PATH waits on 2026112914530435, or is marked as that item's.
-	- Estimated effort: Avg
-
-- C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
-	- ID: 2026112914530390
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-145303
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230, 2026112811091721, 2026112914394950
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef, the mingw `-static` C builds
-	- Steps to reproduce: on b29w, in a folder 3 levels of 120 characters deep, make `t.shcl` holding `a: 1` and a symbolic link `l.shcl` to it, then `shcl set --write --set c=1 l.shcl`. `private/claude_simple/tools/winbox-c-review/run-links.ps1` runs it and its twins through both CLIs. For the checks: `run-upgrade-long.ps1` runs `shcl upgrade` on a dated 2.0 file (`k: v`, `k:`, a tab-indented `* v`, mtime 2026-09-01) at a short path, that long path and a `\\?\` path, `run-long.ps1` names a folder there, and `c-save-names.c` makes a create-only save over a file there.
-	- Incorrect behavior: the C save exits 0, says `created`, and leaves a regular file holding the edit where the link was, with `t.shcl` as it was. A relative or an absolute link target does the same, and so does `fmt --write`. The Rust CLI keeps the link and edits `t.shcl`, as the C CLI does at a short path. At the same depth, `upgrade` in the C CLI prints `k: [v]`, the undated reading, where Rust prints `k: v`, the 2.0 reading. A folder there is `Permission denied` rather than `Is a directory`. A create-only `shcl_save_file_with` over a file there returns `SHCL_SAVE_CHANGED` where a short name gives `SHCL_SAVE_EXISTS`, and writes nothing.
-	- Expected behavior: a path past MAX_PATH reads and saves as a short one does: the link is followed and kept, upgrade uses the file's mtime, a folder is `Is a directory`, and create-only says Exists.
-	- Reproduced: Yes, 20261129, on b29w, through both CLIs. Linux has no MAX_PATH, so it can't show there.
-	- Possible cause: `shcl_resolve_path` opens the name as given with `CreateFileW`, which fails past MAX_PATH without the `\\?\` form, so it takes the path for a file not there yet and returns the link's own path. `s_something_at`, `s_link_at` and `s_file_mtime` in `shcl.h`, and `is_a_directory` and `file_mtime` in `main.c`, hand the same unprefixed name to `GetFileAttributesW` or `_wstat64`.
-	- Actual cause: the wide file calls got the name as given, and windows refuses a name past MAX_PATH without the `\\?\` form. Only the names `shcl_resolve_path` built had it. So its own open failed and it took a live link there for a file not there yet, and `s_something_at`, `s_link_at`, `s_check_kept_file`, `is_a_directory` and the mtime reads answered for a missing file.
-	- Estimated effort: Avg
-	- Actual effort: Avg
-	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
-	- Decisions:
-		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
-		- me, 20261129: the long form starts where Rust's std starts it, a full path of 248 characters (`LEGACY_MAX_PATH`), so every shorter name keeps the spelling the pass 2 path cases ran with.
-		- me, 20261129: the mtime is the file's own time, as Rust, Go and Python read it. msvcrt's `_wstat64` read it through local time: on b29w in November, `_utime` to 1790121600 put 1790125200 on the file, and `_wstat64` read 1790121600 back. So a C upgrade read a summer file dated in the hour after a format's start as the older format. The C runner's and the veneer smoke's mtime pins use `SetFileTime` now, since `dfj9p`'s rows a second either side of a format's start fail with the `_utime` pin against the true read.
-	- 20261129: the C++ veneer has it too, by reading: its saves, `upgrade_file` and `write_backup` hand the path as given to the C calls, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
-	- Actual fix: `shcl_widen` gives a name its long form once its full path reaches 248 characters: the full path from `GetFullPathNameW`, behind `\\?\` or `\\?\UNC\`. A shorter name, a name already prefixed and a device name stay as given. Every wide file call in `shcl.h` and `main.c` goes through it. The mtime reads in `s_file_mtime` and the CLI's `file_mtime` go through `shcl_win_stat`, which reads `GetFileTime` on a handle and follows a link.
-	- Swept: the 14 `shcl_widen` calls in `shcl.h` and the 3 in `main.c` all get the long form from the one helper. `shcl_not_a_disk_file`'s `GetFullPathNameW` into a MAX_PATH buffer still falls through for a long name, as before. `_wstat64` was in `s_file_mtime` and `file_mtime` only. The veneer reaches all of it through the C calls (`dfzq5`). Rust's std and Go's `os` add the long form themselves, and pass 2 ran these long-path, link and upgrade cases through the Go and Python CLIs on b29w with the same answers as Rust, but for Rust's backup past MAX_PATH, 2026112914530435.
-	- Test case: `dfzq4` (C runner) and `dfzq5` (veneer smoke): on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form, the changed check, a create-only save over a file, a folder at the name, a save through a link and upgrade by mtime each give the short ASCII name's answer. A guard checks that the upgrade row turns on the mtime.
-	- Verified: 20261129, on b29w with a short-name TEMP. Built from HEAD's `shcl.h`, `dfzq4` failed at the long path (create-only and a folder Changed, the link replaced, upgrade not found) and at the short name's mtime, and `dfzq5` failed at the long path. Built from the fix, both passed, with the whole C runner (225) and the veneer smoke. Through the fixed C CLI, `run-links.ps1` kept the link and edited its target past MAX_PATH, the live and the dangling one, `c-save-names.c`'s create-only save over a long path gave Exists rather than Changed, and `run-upgrade-long.ps1` gave the short path's answer at the long and `\\?\` paths, where HEAD's printed `k: [v]` and `no such file`. On Linux: the C runner, the veneer smoke and `cicd.bash --backlog-run-quick c`.
-	- Note: the same change gives C the short path's answer for 2026112914530435's `upgrade --write` and `migrate --write` past MAX_PATH: `dfzq4`'s `shcl_upgrade_file` there writes the upgrade and its backup, and `run-long.ps1`'s `long-migrate` writes through the fixed C CLI. That item stays open for Rust's backup write.
-	- Branch: `b2fix-2026112914394950`
-	- Commit: `2552264d`
-	- Acceptance signoff: Self-closed: reproduced on b29w, `dfzq4` and `dfzq5` fail on HEAD and pass with the fix there.
-	- Closed: 20261129-212922
-	- Closed reason: Done
-
-- C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
-	- ID: 2026112914394950
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-143949
-	- Opened by: me, whole-tree review pass 2 (2026112820090230)
-	- Related IDs: 2026112820090230, 2026112914530390
-	- Target OS: Windows
-	- Version and build: b2b at 7cf0b4ef, the C CLI built with mingw `-static`
-	- Steps to reproduce: on b29w, write `a: 1` to a file whose name has U+00E9 in it, start `shcl set --write` on it with stdin held open, write `a: 1` and `z: 2` to the file from another process, then send `int\tb\t2` and close stdin. `private/claude_simple/tools/winbox-c-review/race.ps1` does it for an ASCII name, U+00E9, U+65E5, a path past 260 characters and a `\\?\` path, through the C and Rust CLIs. `run.ps1` beside it shows the `created` line on a plain `fmt --write` of an existing file.
-	- Incorrect behavior: for every name but the ASCII one, the C CLI exits 0, prints `<file>: created` for a file that was there, and writes its edit over the other program's, so `z` is gone. With the ASCII name it refuses at exit 8, as the Rust CLI does for all 5.
-	- Expected behavior: `<file>: changed since it was read; nothing written` and exit 8, with the other program's edit kept, whatever the name.
-	- Reproduced: Yes, 20261129, on b29w, through `race.ps1`: the Rust CLI kept the other edit 5 times of 5, the C CLI once.
-	- Possible cause: `gone_since_read` in `main.c` asks the narrow `stat`, which on windows reads the name in the active code page and stops at MAX_PATH. It gets ENOENT for a UTF-8 name past ASCII, a long path and a `\\?\` path, so `write_back` sets `read` to NULL. That skips `unchanged_since_read` and the nothing-to-write check, and prints `created`. Every other file check in `main.c` widens the name first.
-	- Actual cause: `gone_since_read` in `main.c` asked the narrow `stat`, which reads a UTF-8 name in the code page and has no long form. It got ENOENT for a file that was there under a non-ASCII name, past MAX_PATH or in the `\\?\` form, so the CLI wrote as if it were creating the file.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Sweep: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` that runs on windows. Checked 20261129: `gone_since_read` is the only one outside a POSIX branch. Rust, Go and Python stat through the wide API.
-	- Decisions:
-		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
-		- me, 20261129: the check follows a link, as `stat` and Rust's `metadata` do, so a link to nowhere swapped in during the wait counts as gone, as in Rust.
-	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
-	- 20261129: the C++ veneer has it too, by reading: `save_file`, `save_file_keep_lines` and `save_file_with` hand the path as given to the C saves, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
-	- Actual fix: on windows `gone_since_read` asks `shcl_win_stat` in `shcl.h`, which opens the wide name with `CreateFileW` and follows a link, and the name gets its long form from `shcl_widen` (2026112914530390). The CLI's `file_mtime` goes through it too.
-	- Swept: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` outside a POSIX branch: `gone_since_read` was the only one. The CLI's other checks, `is_a_directory`, `dir_takes_a_temp` and `file_mtime`, went through `shcl_widen` and now get the long form. The veneer's saves reach the library's changed check, which `dfzq5` runs on every kind of name. Rust's `gone_since_read` asks `std::fs::metadata`, Go's `goneSinceRead` `os.Stat` and Python's `gone_since_read` `os.stat`, each through the wide calls, and pass 2's `race.ps1` runs on b29w kept the other edit for all 5 names in each.
-	- Test case: `dfzq4` (C runner), whose windows rows ask `shcl_win_stat`, the CLI's check, on an existing and a removed file under each of the 5 kinds of name, and `dfzq5` (veneer smoke) for the library's changed check there. The CLI race itself is `winbox-c-review/race.ps1` on b29w, outside the pipeline.
-	- Verified: 20261129, on b29w with a short-name TEMP: `race.ps1` through the C CLI built from HEAD lost the other edit at exit 0 with `created` for U+00E9, U+65E5, the long path and the `\\?\` path, and through the fixed build refused at exit 8 and kept it for all 5, as the Rust CLI did. `dfzq4` failed on HEAD's code, where the CLI's narrow stat gave ENOENT for an existing file under the 4 names, and passed with the fix.
-	- Branch: `b2fix-2026112914394950`
-	- Commit: `2552264d`
-	- Acceptance signoff: Self-closed: reproduced on b29w, and the race and `dfzq4` fail on HEAD and pass with the fix there.
-	- Closed: 20261129-212922
-	- Closed reason: Done
-
-- upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
-	- ID: 2026112914012958
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-140129
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001, 2026112008173368
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: `printf 'k: v\nk:\n\t* v\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade --write f.shcl; shcl get --array f.shcl k`. The v2.0.0 CLI reads `k` as one instance, `v`, with no error.
-	- Incorrect behavior: the upgrade exits 0 and writes `k: v` above `k:` with `- v`, so the file has 2 instances of `k`, and `get --array` exits 5 for multiple instances. The same with an mtime in the 1.0 or 1.1 era, in all 4 CLIs. A load with `migrate` and no `from` reads `k` as Multiple, with a Clean status and a lost count of 0. With `--from=2.0` the upgrade writes `k: [v]`, one instance, as the 2.0 CLI read it.
-	- Expected behavior: a file found to be 1.0 to 2.0 by its mtime gets the `[x]` rewrite `--from` gives it, or the pair counts as reading 2 ways, so nothing is written at exit 0.
-	- Reproduced: Yes, 20261129, in all 4 CLIs and the Python load, against the v2.0.0 CLI. The pin eras, 3.0-1f8 to 3.0-a37, get the rewrite without `from`.
-	- Possible cause: `upgrade_dated` and `convert` pass `told` false for a format `find_format` gave, and a pin's step sets `from_v2` but a 2.x step doesn't. So the fold rewrite is skipped, while the `*` line, which these rules refuse, is rewritten to a `-` item anyway, which makes the second instance.
-	- Estimated effort: Avg
-	- Against: 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair, since `k: x` beside `- x` is 2 instances in a 3.0 file. Here the list is in `*` items, which no 3.0 file has, and the upgrade found the format.
-	- Sweep: every rewrite that `told` or `from_v2` gates in `migrate_text` and its twins, for a 2.x format found by the mtime. Checked 20261129 in a 2.0-era file: a quoted name with a backslash pair and a raw body's shared indent are rewritten as 2.0 read them, and a comma list, a backslash in single quotes and a `#` after an open quote in the name half count as reading 2 ways, exit 7. The fold is the one that differs.
-	- 20261129: C++ `upgrade_file` on the f.shcl steps writes the same 2 instances, and `count("k")` on its reload is 2 (C++ review pass 2, 2026112820090304).
-	- Actual cause: the fold that writes a scalar beside a list of it alone as `[x]` ran only where `from`, a Format line or a pin's step said the file was old. A 1.0 to 2.0 format found by the mtime or the text skipped it, while the step still wrote the `*` line as a `- ` item, which made the second instance.
-	- Actual fix: in a file found to be 1.0 to 2.0 with no `from` or Format line, `migrate_text` reads the rewritten text for the pairs the fold would write, leaves out those the input already has, and counts each scalar's line lost and notes it for `errors_left`. So `upgrade_dated` writes nothing and names that line, `upgrade_file` gives `ErrorsLeft`, `shcl upgrade` exits 7, and a load with `migrate` counts the line as lost. In all 4 (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate`), with the `errors_left` doc comments, spec.md's UpgradeFile bullet, the format versions doc and the changelog.
-	- Decisions:
-		- me, 20261129: the refusal that names the line, not the `[x]` rewrite, since it's a repeat High in the upgrade class and the plan's second fix there is a refusal. It reuses `errors_left` and its message, as 2026112913584407 does. The line named is the scalar's, since that's the line to write as `[x]`.
-		- me, 20261129: a pair the input already has, as `k: v` beside `- v`, isn't refused. 1.0 to 2.0 refused the `- ` line and read 2 instances, as these rules do, so it reads one way.
-		- me, 20261129: a clean file keeps spec.md's rule that a clean 1.x or 2.0 file is left alone. No clean file tried reaches the refusal, since a `*` line is `E013` and the steps write 2.x's `[x]` as `x`. So `k: v` beside `k: [v]`, which 2.0 read as one instance and these rules as 2, still loads clean and is left, by that recorded rule.
-		- me, 20261129: with `from`, a Format line or a pin's mtime, the fold stays as it was. 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair stays as recorded, since `migrate` passes no format, so the Against line needs no reversal.
-	- Test case: `upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it` (Rust `dfzp1`, Go `dfzp2`, Python `dfzp3`, C `dfzp4`), and cli-regress `dfzp5` (`upgrade-2x-star-fold`).
-	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and `dfzp5` on the unfixed Rust CLI, and all pass with the fix. Against the v2.0.0 and v1.1.0 CLIs: the `*` pair, a `*` list first, a pair under a parent, 2 pairs and a pair under a parent that folds now are refused at exit 7 in the 1.0, 1.1 and 2.0 eras, where those CLIs read one instance. A `*` list of another value, a 2-element list and `k: v` beside `- v` are upgraded as before, and dates in the 3.0-30d and 3.0-9ef eras give what they gave before. The 4 conformance suites, cargo test, rustfmt, the Go tests, cli-regress, crosscheck (24240), `test-ids.py check`, the markdown checks and `--backlog-run-quick rust go python c cli` passed.
-	- Swept: the fold is the only rewrite `migrate_text` gates on `from_v2` alone with nothing for a found 1.0 to 2.0 format. The raw block split counts for `from_v2` or a found 2.x step, and the comma list, single-quoted backslash, quoted name and body indent cases count as reading 2 ways or are rewritten, rechecked here in a 2.0-era file. `upgrade_dated` and `convert` in all 4 reach `migrate_text`, so the load with `migrate` (`load_file_any` and its twins) and `upgrade_file` get it. `migrate_from` without `from` passes `Either` and is unchanged. The C++ interface wraps C's `upgrade` calls.
-	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which keeps the Against line's decision as recorded.
-	- Branch: `b2fix-2026112914012958`
-	- Commit: `cedcc3b5`
-	- Closed: 20261129-203926
-	- Closed reason: Done
-
-- upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
-	- ID: 2026112913584407
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-135844
-	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001, 2026111908443663
-	- Version and build: b2b at 31ed5e70
-	- Steps to reproduce: `printf 'a b: ```\nc: 1\nd: 2\n```\ne: 3\n' > w.shcl; touch -d '2026-10-01 12:00 UTC' w.shcl; shcl upgrade --write w.shcl; shcl get w.shcl c`. With `--from`: `printf '\047C:\\\047: ```\nc: 1\nd: 2\n' > v.shcl; shcl upgrade --from=2.0 --write v.shcl; shcl get v.shcl c`. The CLIs built at b10c2009 (3.0-b10) and v2.0.0 each read `c` as `1`.
-	- Incorrect behavior: both upgrades exit 0 and say upgraded, with nothing reported lost, and `get c` then exits 3. In w.shcl the old format refused the `a b:` line and its fence, and opened no block, so `c` and `d` were fields. The current rules let a refused line take its block, so they become its body. In v.shcl 2.0 read the backslash as escaping the quote, so the line was refused. Now it reads as the name `C:\` with a block, which the canonical text closes, so the fresh file loads clean and `--from` writes it. All 4 CLIs give the same bytes. A load with `migrate` and `from` 2.0 of v.shcl is Clean, with `c` NotFound and a lost count of 0.
-	- Expected behavior: a line the old format refused stays as typed only where that keeps the lines after it as they read. Where it would open a raw block the old format didn't, the upgrade and the load refuse, or count the lines, rather than writing them into a body at exit 0.
-	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. Heads that do it: `s(p).h` from 1.0 to 3.0-f8e, `"C:\"` from 1.0 to 3.0-a37, `'C:\'` from 1.0 to 2.0, both with `--from` and without. Without `--from`, in the 3.0-1f8 to 3.0-f8e eras, also any head those formats refused, such as `a b`, `it's`, `a"b`, a name in backticks, `a,b` and `"q`. None from 3.0-9ef on. `migrate --from=2.0` refuses the same files at exit 7.
-	- Possible cause: each step keeps a refused line as typed, but nothing checks whether the current rules open a raw block on that line. Without `from` a line in error is kept and the file written. With `from` the canonical text closes the block, so the check that the fresh file loads clean passes.
-	- Estimated effort: Avg
-	- 20261129: the mirror shape is in the same class. 3.0-a37 let a refused item line, `- k:` with a fence as its value, take a block, and the current rules don't, so in a file dated in its era the upgrade leaves the text as it is and the body lines read as fields. 3.0-a37 reported that block as never closing (`E005`).
-	- Sweep: `upgrade_dated` and `convert` in all 4 bindings, the load with `migrate` (`load_file_any` and its twins), and `migrate` with and without `from`.
-	- 20261129: C++ `upgrade_file` on the w.shcl steps writes the same file, and `read_int("c")` on its reload is NotFound (C++ review pass 2, 2026112820090304).
-	- Actual cause: `migrate_text` saw where the old rules and the current ones read a raw block apart, but counted it only for a file that might be 3.0. Once the format was known, from `from`, a Format line or a dev pin's mtime, a refused line was kept as typed and nothing looked at the lines after it.
-	- Actual fix: in a file whose format is known, each line after which the 2 rule sets read a raw block apart is noted, and the lines that read otherwise count as lost. `upgrade_dated` then writes nothing and names that line in `errors_left`, clean or not, before the clean check, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A load with `migrate` counts the lines as lost. In all 4 bindings (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate_text` and `upgrade_into`), with the doc comments, spec.md's UpgradeFile bullet and the changelog.
-	- Decisions:
-		- me, 20261129: the refusal reuses `errors_left` and `ErrorsLeft`, as the upgrade already does for a hard 2.x case, rather than a new error kind, so no binding's API or the C ABI changes. Its message says the line would still have an error, which holds for a line the old format refused.
-		- me, 20261129: only the line before each run of lines that read apart is named, not the run, since that's the line to fix.
-		- me, 20261129: a clean 1.0 to 2.0 file with no `from` still returns before the rewrite, by spec.md's rule that such a file is left alone, so this fix doesn't reach it. That case is child 2026112919212852, waiting on a question.
-		- me, 20261129: the 3.0-a37 mirror needs the steps out of 3.0-f8e and 3.0-a37 told apart, so it is child 2026112919211598.
-	- 20261129: `from_v2_refuses_a_conversion_that_keeps_an_error` (Rust `de02t`, Go `de02v`, Python `de02w`, C `de02x`) and cli-regress `de02z`: its file's line 2, `'C:\': ~~~`, is a line 2.0 refused that opens a block now, so the line named went from 5 to 2, and the fixed text mends line 2 as well as line 5.
-	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, cli-regress (718 rows), crosscheck (24240), rustfmt and clippy, and `--backlog-run-quick rust go python c cli` passed. The fence probe over the old CLIs went from 632 mismatches to 32: 27 are the clean 1.0 to 2.0 case and 5 the 3.0-a37 mirror, both split off.
-	- Swept: `upgrade_dated` and `convert` in all 4 call the same `migrate_text`, and so does `migrate_from`, whose `migrate` with `from` already refused these files at 7, now with a lost count too. The load with `migrate` (`load_file_any`, `loadFileAny`, `_load_file_any`, `s_load_file_any`) goes through `convert`. `migrate` without `from` already counted the same lines as reading 2 ways. The C++ interface wraps C's `upgrade` calls, so it needed nothing.
-	- Test case: `upgrade_refuses_a_refused_line_that_opens_a_block_now` (Rust `dfzkw`, Go `dfzkx`, Python `dfzky`, C `dfzkz`), and its children's: 2026112919211598: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).; 2026112919212852: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
-	- Progress log: 20261129: the main shape is fixed. Child 2026112919211598 has the 3.0-a37 mirror, and child 2026112919212852 the clean 1.0 to 2.0 file without `from`.
-	- Branch: `b2fix-2026112913584407`
-	- Commit: `b2ee518c`
-	- Closed: 20261129-200939
-	- Acceptance signoff: Self-closed: its fix and both children's were seen to fail before and pass after.
-	- Closed reason: Done
-
-- upgrade of a 3.0-a37 file reads the body of a refused item line's block as fields
-	- ID: 2026112919211598
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-192115
-	- Opened by: me, splitting 2026112913584407
-	- Parent ID: 2026112913584407
-	- Related IDs: 2026112908555001
-	- Steps to reproduce: `printf 'x:\n\t- k: ```\n\tc: 1\n\td: 2\n' > m.shcl; touch -d '2026-10-05 12:00 UTC' m.shcl; shcl upgrade m.shcl`. The CLI built at a37aa2ce reads `x.c` as NotFound, with `E014` and `E005` on line 2.
-	- Incorrect behavior: the upgrade exits 0, and the fresh text reads `c` and `d` as fields under `x`. 3.0-a37 let the refused item line take its block, and the current rules don't, so the lines read 2 ways. The format review's fence probe still finds 5 such files in the 3.0-a37 era.
-	- Expected behavior: as for its parent, nothing is written and the line is named, and a load with `migrate` counts the lines as lost.
-	- Possible cause: the step out of 3.0-f8e and 3.0-a37 is one, `Pin::FromA37`, and `migrate_line` reads a refused line as opening no block, as 3.0-f8e did. 3.0-a37 opened one. The split check the parent added then sees no difference. A fix needs the two told apart where a refused line opens a block.
-	- Estimated effort: Avg
-	- Reproduced: Yes, 20261129, in all 4 CLIs against the CLIs built at f8e27a22 and a37aa2ce. The same in a file whose stamp names 3.0-a37. And the other way: `` a b: ``` `` in a 3.0-a37 file, which 3.0-a37 read as opening a block, as now, was refused, even with `--from=3.0-a37`.
-	- Actual cause: the steps out of 3.0-f8e and 3.0-a37 were one, so `migrate_line` read a line that doesn't tokenize as opening no block, as 3.0-f8e and the pins before it did. 3.0-a37 let it take a fence after its colon. A file found to be 3.0-a37 by its mtime alone may be an older pin's, since the mtime doesn't rule those out and no text tells them apart.
-	- Actual fix: 3.0-f8e has a step of its own (`Pin::FromF8e`). The step out of 3.0-a37 opens the block such a line opens under 3.0-a37's rules, so the parent's check sees the lines read apart. Where neither `from` nor the stamp names 3.0-a37 alone, the step is `FromF8eOrA37`, and such a line is named in `errors_left` and counts as lost, whichever way the current rules read it. In all 4 (`step_of`, Go `stepOf`, Python `_step_of`, C `s_step_of`, and `migrate_line` and `migrate_text` in each), with spec.md's UpgradeFile bullet, the format versions doc and the changelog.
-	- Decisions:
-		- me, 20261129: a file found to be 3.0-a37 by its mtime is refused on such a line even where the current rules read it as 3.0-a37 did, such as `` a b: ``` ``, since the pins before it read it otherwise, as the plan asks where the 2 can't be told apart. `--from=3.0-a37` or a stamp naming it reads it by 3.0-a37's rules.
-		- me, 20261129: `from` naming the major `3` doesn't name 3.0-a37 alone, so it is read as the mtime reads it.
-	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).
-	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix, and `dfzn1` fails on the unfixed Rust CLI. The 4 conformance suites, Go in both modules with vet, cli-regress (718 rows), crosscheck (24240), rustfmt, clippy, ruff, mypy, `test-ids.py check` and `--backlog-run-quick rust go python c cli` passed. `format-split-probe.py` over the 1.0 to 3.0-9ef CLIs, 1,344 upgrades per format, in Rust, Go and C: the 3.0-a37 mismatches went from 34 to 16, and none are left in the raw block class.
-	- Swept: every step that reads a pin's refused line, through `migrate_line` in all 4. Its `*` item branch opens no block, as 3.0-a37 didn't for a `*` item (the probe's `* k` rows). The 3 places a step is chosen, `upgrade_dated`, `convert` in the load, and `migrate_from`, go through `step_of` and its twins. Every `pin >=` comparison in all 4 (`E024` from 3.0-f8e on, the escapes from 3.0-b10 on). `RawLines` reads with the current or 2.x rules only, so it isn't a pin's reading. The C++ interface wraps C's calls.
-	- Note: examined and left: a `*` item beside fields under one parent, such as `x:` then `` * k: ``` `` and `c: 1`, upgrades to a list item and loses `x.c`, in every era to 3.0-9ef. The old formats read `c` with an `E001` on its line, so it changes only a line that was an error, by 2026111908443663's decision. The probe's other refusals are with `from` and a fresh text that keeps an error, as before.
-	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the converted reads match the 3.0-f8e and 3.0-a37 CLIs.
-	- Branch: `b2fix-2026112919211598`
-	- Commit: `6f890587`
-	- Closed: 20261129-200939
-	- Closed reason: Done
-
-- upgrade without from leaves a clean 1.0 to 2.0 file whose refused fence line opens a block now
-	- ID: 2026112919212852
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261129-192128
-	- Opened by: me, splitting 2026112913584407
-	- Parent ID: 2026112913584407
-	- Related IDs: 2026112914090753
-	- Steps to reproduce: `printf 's(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The v2.0.0 CLI reads `c` as `1`. The same for `"C:\"` and `'C:\'` as the head, in the 1.0, 1.1 and 2.0 eras.
-	- Incorrect behavior: the file loads clean under these rules, so the upgrade says nothing to upgrade, at exit 0, and `c` and `d` read as the body of `s(p).h`. 1.0 to 2.0 refused the line and opened no block. A load with `migrate` and no `from` counts it as reading 2 ways, which the load doesn't report, so it reads the body too. With `from` the parent refuses it.
-	- Expected behavior: the upgrade writes nothing and names the line, as with `from`, or the load and the upgrade say the file reads 2 ways.
-	- Estimated effort: Low
-	- Against: spec.md's UpgradeFile bullet and 2026112908555001's examined decision that a 1.x or 2.0 file that loads clean is left as it is by upgrade, which a program running it on every start relies on.
-	- Question: in questions.md, whether a clean 1.0 to 2.0 file found by its mtime should refuse here.
-	- Decisions: (b), the upgrade writes nothing and names the line at exit 7 when the 2 rule sets read a block apart, the same as with from (me, 20261130). It's the plan's refusal for a repeat High in the upgrade class, and wrong data at exit 0 is worse than a refusal a program sees until the line is fixed. The rule that a clean 1.x or 2.0 file is left alone stays for every other file.
-		- me, 20261129: a load with `migrate` and no `from` that finds the file to be from 1.0 to 2.0 by its mtime counts those lines as lost, as with `from`, so a program that loads rather than upgrades hears about it too.
-		- me, 20261129: a 2.x file in that case that loads with an error still gives the ambiguous refusal it gave before, at exit 7, rather than naming the line.
-	- Reproduced: Yes, 20261129, in all 4 CLIs against the v1.0.0, v1.1.0 and v2.0.0 CLIs, for `s(p).h`, `"C:\"` and `'C:\'` heads, at the top level and under a parent, with and without a Format line naming the format.
-	- Actual cause: `upgrade_dated` returned before the rewrite for a clean 2.x file without `from`, and `migrate_text` noted where the 2 rule sets read a block apart only for a file it was told was old.
-	- Actual fix: a clean 1.0 to 2.0 file without `from` goes through the rewrite in memory first, and where it notes such a line, nothing is written and the line is named in `errors_left`, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A 1.0 to 2.0 format found by the mtime counts as known there. In all 4 (`upgrade_dated`, Go `UpgradeDated`, Python `upgrade_dated`, C `upgrade_into`, and `migrate_text` in each), with spec.md's UpgradeFile bullet and the changelog.
-	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
-	- Verified: as on 2026112919211598, the same commit. The new rows fail on the unfixed library in all 4, and `dfzn7` on the unfixed Rust CLI. The 1.0, 1.1 and 2.0 mismatches in `format-split-probe.py` went from 52 to 16 in 2.0, and none are left in the raw block class.
-	- Swept: the clean early return in `upgrade_dated` and its 3 twins is the only place a 2.x file skips the rewrite. `convert` in the load and `migrate_from` with `from` already run it. `migrate` without `from` reads with no format found and still counts these lines as reading 2 ways.
-	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which the Against line names.
-	- Branch: `b2fix-2026112919211598`
-	- Commit: `6f890587`
-	- Closed: 20261129-200939
-	- Closed reason: Done
-
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -576,6 +357,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
 	- Estimated effort: Avg
 	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
+
+- Run the C runner's 5-kinds-of-name file case (dfzq4) in the Rust, Go and Python runners
+	- ID: 2026112921115578
+	- Type: Task
+	- Status: Queued
+	- Priority: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-211155
+	- Opened by: me, fix of 2026112914394950 and 2026112914530390
+	- Related IDs: 2026112914394950, 2026112914530390, 2026112914530435
+	- Target OS: Windows
+	- Problem description: `dfzq4` and `dfzq5` hold C and the veneer to one answer per file check on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form: the changed check, a create-only save over a file, a folder at the name, a save through a link, and upgrade by mtime. The other 3 runners have no such case, and their windows answers rest on pass 2's b29w probes.
+	- Requirements: the same rows in the Rust, Go and Python runners, run on b29w with a short-name TEMP. Rust's upgrade row past MAX_PATH waits on 2026112914530435, or is marked as that item's.
+	- Estimated effort: Avg
 
 - The default run takes over an hour
 	- ID: 2026110215285706
@@ -1439,6 +1234,211 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
+	- ID: 2026112914530390
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-145303
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230, 2026112811091721, 2026112914394950
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the mingw `-static` C builds
+	- Steps to reproduce: on b29w, in a folder 3 levels of 120 characters deep, make `t.shcl` holding `a: 1` and a symbolic link `l.shcl` to it, then `shcl set --write --set c=1 l.shcl`. `private/claude_simple/tools/winbox-c-review/run-links.ps1` runs it and its twins through both CLIs. For the checks: `run-upgrade-long.ps1` runs `shcl upgrade` on a dated 2.0 file (`k: v`, `k:`, a tab-indented `* v`, mtime 2026-09-01) at a short path, that long path and a `\\?\` path, `run-long.ps1` names a folder there, and `c-save-names.c` makes a create-only save over a file there.
+	- Incorrect behavior: the C save exits 0, says `created`, and leaves a regular file holding the edit where the link was, with `t.shcl` as it was. A relative or an absolute link target does the same, and so does `fmt --write`. The Rust CLI keeps the link and edits `t.shcl`, as the C CLI does at a short path. At the same depth, `upgrade` in the C CLI prints `k: [v]`, the undated reading, where Rust prints `k: v`, the 2.0 reading. A folder there is `Permission denied` rather than `Is a directory`. A create-only `shcl_save_file_with` over a file there returns `SHCL_SAVE_CHANGED` where a short name gives `SHCL_SAVE_EXISTS`, and writes nothing.
+	- Expected behavior: a path past MAX_PATH reads and saves as a short one does: the link is followed and kept, upgrade uses the file's mtime, a folder is `Is a directory`, and create-only says Exists.
+	- Reproduced: Yes, 20261129, on b29w, through both CLIs. Linux has no MAX_PATH, so it can't show there.
+	- Possible cause: `shcl_resolve_path` opens the name as given with `CreateFileW`, which fails past MAX_PATH without the `\\?\` form, so it takes the path for a file not there yet and returns the link's own path. `s_something_at`, `s_link_at` and `s_file_mtime` in `shcl.h`, and `is_a_directory` and `file_mtime` in `main.c`, hand the same unprefixed name to `GetFileAttributesW` or `_wstat64`.
+	- Actual cause: the wide file calls got the name as given, and windows refuses a name past MAX_PATH without the `\\?\` form. Only the names `shcl_resolve_path` built had it. So its own open failed and it took a live link there for a file not there yet, and `s_something_at`, `s_link_at`, `s_check_kept_file`, `is_a_directory` and the mtime reads answered for a missing file.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
+	- Decisions:
+		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
+		- me, 20261129: the long form starts where Rust's std starts it, a full path of 248 characters (`LEGACY_MAX_PATH`), so every shorter name keeps the spelling the pass 2 path cases ran with.
+		- me, 20261129: the mtime is the file's own time, as Rust, Go and Python read it. msvcrt's `_wstat64` read it through local time: on b29w in November, `_utime` to 1790121600 put 1790125200 on the file, and `_wstat64` read 1790121600 back. So a C upgrade read a summer file dated in the hour after a format's start as the older format. The C runner's and the veneer smoke's mtime pins use `SetFileTime` now, since `dfj9p`'s rows a second either side of a format's start fail with the `_utime` pin against the true read.
+	- 20261129: the C++ veneer has it too, by reading: its saves, `upgrade_file` and `write_backup` hand the path as given to the C calls, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
+	- Actual fix: `shcl_widen` gives a name its long form once its full path reaches 248 characters: the full path from `GetFullPathNameW`, behind `\\?\` or `\\?\UNC\`. A shorter name, a name already prefixed and a device name stay as given. Every wide file call in `shcl.h` and `main.c` goes through it. The mtime reads in `s_file_mtime` and the CLI's `file_mtime` go through `shcl_win_stat`, which reads `GetFileTime` on a handle and follows a link.
+	- Swept: the 14 `shcl_widen` calls in `shcl.h` and the 3 in `main.c` all get the long form from the one helper. `shcl_not_a_disk_file`'s `GetFullPathNameW` into a MAX_PATH buffer still falls through for a long name, as before. `_wstat64` was in `s_file_mtime` and `file_mtime` only. The veneer reaches all of it through the C calls (`dfzq5`). Rust's std and Go's `os` add the long form themselves, and pass 2 ran these long-path, link and upgrade cases through the Go and Python CLIs on b29w with the same answers as Rust, but for Rust's backup past MAX_PATH, 2026112914530435.
+	- Test case: `dfzq4` (C runner) and `dfzq5` (veneer smoke): on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form, the changed check, a create-only save over a file, a folder at the name, a save through a link and upgrade by mtime each give the short ASCII name's answer. A guard checks that the upgrade row turns on the mtime.
+	- Verified: 20261129, on b29w with a short-name TEMP. Built from HEAD's `shcl.h`, `dfzq4` failed at the long path (create-only and a folder Changed, the link replaced, upgrade not found) and at the short name's mtime, and `dfzq5` failed at the long path. Built from the fix, both passed, with the whole C runner (225) and the veneer smoke. Through the fixed C CLI, `run-links.ps1` kept the link and edited its target past MAX_PATH, the live and the dangling one, `c-save-names.c`'s create-only save over a long path gave Exists rather than Changed, and `run-upgrade-long.ps1` gave the short path's answer at the long and `\\?\` paths, where HEAD's printed `k: [v]` and `no such file`. On Linux: the C runner, the veneer smoke and `cicd.bash --backlog-run-quick c`.
+	- Note: the same change gives C the short path's answer for 2026112914530435's `upgrade --write` and `migrate --write` past MAX_PATH: `dfzq4`'s `shcl_upgrade_file` there writes the upgrade and its backup, and `run-long.ps1`'s `long-migrate` writes through the fixed C CLI. That item stays open for Rust's backup write.
+	- Branch: `b2fix-2026112914394950`
+	- Commit: `2552264d`
+	- Acceptance signoff: Self-closed: reproduced on b29w, `dfzq4` and `dfzq5` fail on HEAD and pass with the fix there.
+	- Closed: 20261129-212922
+	- Closed reason: Done
+
+- C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
+	- ID: 2026112914394950
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-143949
+	- Opened by: me, whole-tree review pass 2 (2026112820090230)
+	- Related IDs: 2026112820090230, 2026112914530390
+	- Target OS: Windows
+	- Version and build: b2b at 7cf0b4ef, the C CLI built with mingw `-static`
+	- Steps to reproduce: on b29w, write `a: 1` to a file whose name has U+00E9 in it, start `shcl set --write` on it with stdin held open, write `a: 1` and `z: 2` to the file from another process, then send `int\tb\t2` and close stdin. `private/claude_simple/tools/winbox-c-review/race.ps1` does it for an ASCII name, U+00E9, U+65E5, a path past 260 characters and a `\\?\` path, through the C and Rust CLIs. `run.ps1` beside it shows the `created` line on a plain `fmt --write` of an existing file.
+	- Incorrect behavior: for every name but the ASCII one, the C CLI exits 0, prints `<file>: created` for a file that was there, and writes its edit over the other program's, so `z` is gone. With the ASCII name it refuses at exit 8, as the Rust CLI does for all 5.
+	- Expected behavior: `<file>: changed since it was read; nothing written` and exit 8, with the other program's edit kept, whatever the name.
+	- Reproduced: Yes, 20261129, on b29w, through `race.ps1`: the Rust CLI kept the other edit 5 times of 5, the C CLI once.
+	- Possible cause: `gone_since_read` in `main.c` asks the narrow `stat`, which on windows reads the name in the active code page and stops at MAX_PATH. It gets ENOENT for a UTF-8 name past ASCII, a long path and a `\\?\` path, so `write_back` sets `read` to NULL. That skips `unchanged_since_read` and the nothing-to-write check, and prints `created`. Every other file check in `main.c` widens the name first.
+	- Actual cause: `gone_since_read` in `main.c` asked the narrow `stat`, which reads a UTF-8 name in the code page and has no long form. It got ENOENT for a file that was there under a non-ASCII name, past MAX_PATH or in the `\\?\` form, so the CLI wrote as if it were creating the file.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Sweep: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` that runs on windows. Checked 20261129: `gone_since_read` is the only one outside a POSIX branch. Rust, Go and Python stat through the wide API.
+	- Decisions:
+		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
+		- me, 20261129: the check follows a link, as `stat` and Rust's `metadata` do, so a link to nowhere swapped in during the wait counts as gone, as in Rust.
+	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
+	- 20261129: the C++ veneer has it too, by reading: `save_file`, `save_file_keep_lines` and `save_file_with` hand the path as given to the C saves, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
+	- Actual fix: on windows `gone_since_read` asks `shcl_win_stat` in `shcl.h`, which opens the wide name with `CreateFileW` and follows a link, and the name gets its long form from `shcl_widen` (2026112914530390). The CLI's `file_mtime` goes through it too.
+	- Swept: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` outside a POSIX branch: `gone_since_read` was the only one. The CLI's other checks, `is_a_directory`, `dir_takes_a_temp` and `file_mtime`, went through `shcl_widen` and now get the long form. The veneer's saves reach the library's changed check, which `dfzq5` runs on every kind of name. Rust's `gone_since_read` asks `std::fs::metadata`, Go's `goneSinceRead` `os.Stat` and Python's `gone_since_read` `os.stat`, each through the wide calls, and pass 2's `race.ps1` runs on b29w kept the other edit for all 5 names in each.
+	- Test case: `dfzq4` (C runner), whose windows rows ask `shcl_win_stat`, the CLI's check, on an existing and a removed file under each of the 5 kinds of name, and `dfzq5` (veneer smoke) for the library's changed check there. The CLI race itself is `winbox-c-review/race.ps1` on b29w, outside the pipeline.
+	- Verified: 20261129, on b29w with a short-name TEMP: `race.ps1` through the C CLI built from HEAD lost the other edit at exit 0 with `created` for U+00E9, U+65E5, the long path and the `\\?\` path, and through the fixed build refused at exit 8 and kept it for all 5, as the Rust CLI did. `dfzq4` failed on HEAD's code, where the CLI's narrow stat gave ENOENT for an existing file under the 4 names, and passed with the fix.
+	- Branch: `b2fix-2026112914394950`
+	- Commit: `2552264d`
+	- Acceptance signoff: Self-closed: reproduced on b29w, and the race and `dfzq4` fail on HEAD and pass with the fix there.
+	- Closed: 20261129-212922
+	- Closed reason: Done
+
+- upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
+	- ID: 2026112914012958
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-140129
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026112008173368
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'k: v\nk:\n\t* v\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade --write f.shcl; shcl get --array f.shcl k`. The v2.0.0 CLI reads `k` as one instance, `v`, with no error.
+	- Incorrect behavior: the upgrade exits 0 and writes `k: v` above `k:` with `- v`, so the file has 2 instances of `k`, and `get --array` exits 5 for multiple instances. The same with an mtime in the 1.0 or 1.1 era, in all 4 CLIs. A load with `migrate` and no `from` reads `k` as Multiple, with a Clean status and a lost count of 0. With `--from=2.0` the upgrade writes `k: [v]`, one instance, as the 2.0 CLI read it.
+	- Expected behavior: a file found to be 1.0 to 2.0 by its mtime gets the `[x]` rewrite `--from` gives it, or the pair counts as reading 2 ways, so nothing is written at exit 0.
+	- Reproduced: Yes, 20261129, in all 4 CLIs and the Python load, against the v2.0.0 CLI. The pin eras, 3.0-1f8 to 3.0-a37, get the rewrite without `from`.
+	- Possible cause: `upgrade_dated` and `convert` pass `told` false for a format `find_format` gave, and a pin's step sets `from_v2` but a 2.x step doesn't. So the fold rewrite is skipped, while the `*` line, which these rules refuse, is rewritten to a `-` item anyway, which makes the second instance.
+	- Estimated effort: Avg
+	- Against: 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair, since `k: x` beside `- x` is 2 instances in a 3.0 file. Here the list is in `*` items, which no 3.0 file has, and the upgrade found the format.
+	- Sweep: every rewrite that `told` or `from_v2` gates in `migrate_text` and its twins, for a 2.x format found by the mtime. Checked 20261129 in a 2.0-era file: a quoted name with a backslash pair and a raw body's shared indent are rewritten as 2.0 read them, and a comma list, a backslash in single quotes and a `#` after an open quote in the name half count as reading 2 ways, exit 7. The fold is the one that differs.
+	- 20261129: C++ `upgrade_file` on the f.shcl steps writes the same 2 instances, and `count("k")` on its reload is 2 (C++ review pass 2, 2026112820090304).
+	- Actual cause: the fold that writes a scalar beside a list of it alone as `[x]` ran only where `from`, a Format line or a pin's step said the file was old. A 1.0 to 2.0 format found by the mtime or the text skipped it, while the step still wrote the `*` line as a `- ` item, which made the second instance.
+	- Actual fix: in a file found to be 1.0 to 2.0 with no `from` or Format line, `migrate_text` reads the rewritten text for the pairs the fold would write, leaves out those the input already has, and counts each scalar's line lost and notes it for `errors_left`. So `upgrade_dated` writes nothing and names that line, `upgrade_file` gives `ErrorsLeft`, `shcl upgrade` exits 7, and a load with `migrate` counts the line as lost. In all 4 (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate`), with the `errors_left` doc comments, spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261129: the refusal that names the line, not the `[x]` rewrite, since it's a repeat High in the upgrade class and the plan's second fix there is a refusal. It reuses `errors_left` and its message, as 2026112913584407 does. The line named is the scalar's, since that's the line to write as `[x]`.
+		- me, 20261129: a pair the input already has, as `k: v` beside `- v`, isn't refused. 1.0 to 2.0 refused the `- ` line and read 2 instances, as these rules do, so it reads one way.
+		- me, 20261129: a clean file keeps spec.md's rule that a clean 1.x or 2.0 file is left alone. No clean file tried reaches the refusal, since a `*` line is `E013` and the steps write 2.x's `[x]` as `x`. So `k: v` beside `k: [v]`, which 2.0 read as one instance and these rules as 2, still loads clean and is left, by that recorded rule.
+		- me, 20261129: with `from`, a Format line or a pin's mtime, the fold stays as it was. 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair stays as recorded, since `migrate` passes no format, so the Against line needs no reversal.
+	- Test case: `upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it` (Rust `dfzp1`, Go `dfzp2`, Python `dfzp3`, C `dfzp4`), and cli-regress `dfzp5` (`upgrade-2x-star-fold`).
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and `dfzp5` on the unfixed Rust CLI, and all pass with the fix. Against the v2.0.0 and v1.1.0 CLIs: the `*` pair, a `*` list first, a pair under a parent, 2 pairs and a pair under a parent that folds now are refused at exit 7 in the 1.0, 1.1 and 2.0 eras, where those CLIs read one instance. A `*` list of another value, a 2-element list and `k: v` beside `- v` are upgraded as before, and dates in the 3.0-30d and 3.0-9ef eras give what they gave before. The 4 conformance suites, cargo test, rustfmt, the Go tests, cli-regress, crosscheck (24240), `test-ids.py check`, the markdown checks and `--backlog-run-quick rust go python c cli` passed.
+	- Swept: the fold is the only rewrite `migrate_text` gates on `from_v2` alone with nothing for a found 1.0 to 2.0 format. The raw block split counts for `from_v2` or a found 2.x step, and the comma list, single-quoted backslash, quoted name and body indent cases count as reading 2 ways or are rewritten, rechecked here in a 2.0-era file. `upgrade_dated` and `convert` in all 4 reach `migrate_text`, so the load with `migrate` (`load_file_any` and its twins) and `upgrade_file` get it. `migrate_from` without `from` passes `Either` and is unchanged. The C++ interface wraps C's `upgrade` calls.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which keeps the Against line's decision as recorded.
+	- Branch: `b2fix-2026112914012958`
+	- Commit: `cedcc3b5`
+	- Closed: 20261129-203926
+	- Closed reason: Done
+
+- upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
+	- ID: 2026112913584407
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-135844
+	- Opened by: me, in review pass 2 (2026112908555001)
+	- Related IDs: 2026112908555001, 2026111908443663
+	- Version and build: b2b at 31ed5e70
+	- Steps to reproduce: `printf 'a b: ```\nc: 1\nd: 2\n```\ne: 3\n' > w.shcl; touch -d '2026-10-01 12:00 UTC' w.shcl; shcl upgrade --write w.shcl; shcl get w.shcl c`. With `--from`: `printf '\047C:\\\047: ```\nc: 1\nd: 2\n' > v.shcl; shcl upgrade --from=2.0 --write v.shcl; shcl get v.shcl c`. The CLIs built at b10c2009 (3.0-b10) and v2.0.0 each read `c` as `1`.
+	- Incorrect behavior: both upgrades exit 0 and say upgraded, with nothing reported lost, and `get c` then exits 3. In w.shcl the old format refused the `a b:` line and its fence, and opened no block, so `c` and `d` were fields. The current rules let a refused line take its block, so they become its body. In v.shcl 2.0 read the backslash as escaping the quote, so the line was refused. Now it reads as the name `C:\` with a block, which the canonical text closes, so the fresh file loads clean and `--from` writes it. All 4 CLIs give the same bytes. A load with `migrate` and `from` 2.0 of v.shcl is Clean, with `c` NotFound and a lost count of 0.
+	- Expected behavior: a line the old format refused stays as typed only where that keeps the lines after it as they read. Where it would open a raw block the old format didn't, the upgrade and the load refuse, or count the lines, rather than writing them into a body at exit 0.
+	- Reproduced: Yes, 20261129, in all 4 CLIs, against the CLIs built at each tag and pin. Heads that do it: `s(p).h` from 1.0 to 3.0-f8e, `"C:\"` from 1.0 to 3.0-a37, `'C:\'` from 1.0 to 2.0, both with `--from` and without. Without `--from`, in the 3.0-1f8 to 3.0-f8e eras, also any head those formats refused, such as `a b`, `it's`, `a"b`, a name in backticks, `a,b` and `"q`. None from 3.0-9ef on. `migrate --from=2.0` refuses the same files at exit 7.
+	- Possible cause: each step keeps a refused line as typed, but nothing checks whether the current rules open a raw block on that line. Without `from` a line in error is kept and the file written. With `from` the canonical text closes the block, so the check that the fresh file loads clean passes.
+	- Estimated effort: Avg
+	- 20261129: the mirror shape is in the same class. 3.0-a37 let a refused item line, `- k:` with a fence as its value, take a block, and the current rules don't, so in a file dated in its era the upgrade leaves the text as it is and the body lines read as fields. 3.0-a37 reported that block as never closing (`E005`).
+	- Sweep: `upgrade_dated` and `convert` in all 4 bindings, the load with `migrate` (`load_file_any` and its twins), and `migrate` with and without `from`.
+	- 20261129: C++ `upgrade_file` on the w.shcl steps writes the same file, and `read_int("c")` on its reload is NotFound (C++ review pass 2, 2026112820090304).
+	- Actual cause: `migrate_text` saw where the old rules and the current ones read a raw block apart, but counted it only for a file that might be 3.0. Once the format was known, from `from`, a Format line or a dev pin's mtime, a refused line was kept as typed and nothing looked at the lines after it.
+	- Actual fix: in a file whose format is known, each line after which the 2 rule sets read a raw block apart is noted, and the lines that read otherwise count as lost. `upgrade_dated` then writes nothing and names that line in `errors_left`, clean or not, before the clean check, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A load with `migrate` counts the lines as lost. In all 4 bindings (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate_text` and `upgrade_into`), with the doc comments, spec.md's UpgradeFile bullet and the changelog.
+	- Decisions:
+		- me, 20261129: the refusal reuses `errors_left` and `ErrorsLeft`, as the upgrade already does for a hard 2.x case, rather than a new error kind, so no binding's API or the C ABI changes. Its message says the line would still have an error, which holds for a line the old format refused.
+		- me, 20261129: only the line before each run of lines that read apart is named, not the run, since that's the line to fix.
+		- me, 20261129: a clean 1.0 to 2.0 file with no `from` still returns before the rewrite, by spec.md's rule that such a file is left alone, so this fix doesn't reach it. That case is child 2026112919212852, waiting on a question.
+		- me, 20261129: the 3.0-a37 mirror needs the steps out of 3.0-f8e and 3.0-a37 told apart, so it is child 2026112919211598.
+	- 20261129: `from_v2_refuses_a_conversion_that_keeps_an_error` (Rust `de02t`, Go `de02v`, Python `de02w`, C `de02x`) and cli-regress `de02z`: its file's line 2, `'C:\': ~~~`, is a line 2.0 refused that opens a block now, so the line named went from 5 to 2, and the fixed text mends line 2 as well as line 5.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, cli-regress (718 rows), crosscheck (24240), rustfmt and clippy, and `--backlog-run-quick rust go python c cli` passed. The fence probe over the old CLIs went from 632 mismatches to 32: 27 are the clean 1.0 to 2.0 case and 5 the 3.0-a37 mirror, both split off.
+	- Swept: `upgrade_dated` and `convert` in all 4 call the same `migrate_text`, and so does `migrate_from`, whose `migrate` with `from` already refused these files at 7, now with a lost count too. The load with `migrate` (`load_file_any`, `loadFileAny`, `_load_file_any`, `s_load_file_any`) goes through `convert`. `migrate` without `from` already counted the same lines as reading 2 ways. The C++ interface wraps C's `upgrade` calls, so it needed nothing.
+	- Test case: `upgrade_refuses_a_refused_line_that_opens_a_block_now` (Rust `dfzkw`, Go `dfzkx`, Python `dfzky`, C `dfzkz`), and its children's: 2026112919211598: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).; 2026112919212852: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
+	- Progress log: 20261129: the main shape is fixed. Child 2026112919211598 has the 3.0-a37 mirror, and child 2026112919212852 the clean 1.0 to 2.0 file without `from`.
+	- Branch: `b2fix-2026112913584407`
+	- Commit: `b2ee518c`
+	- Closed: 20261129-200939
+	- Acceptance signoff: Self-closed: its fix and both children's were seen to fail before and pass after.
+	- Closed reason: Done
+
+- upgrade of a 3.0-a37 file reads the body of a refused item line's block as fields
+	- ID: 2026112919211598
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-192115
+	- Opened by: me, splitting 2026112913584407
+	- Parent ID: 2026112913584407
+	- Related IDs: 2026112908555001
+	- Steps to reproduce: `printf 'x:\n\t- k: ```\n\tc: 1\n\td: 2\n' > m.shcl; touch -d '2026-10-05 12:00 UTC' m.shcl; shcl upgrade m.shcl`. The CLI built at a37aa2ce reads `x.c` as NotFound, with `E014` and `E005` on line 2.
+	- Incorrect behavior: the upgrade exits 0, and the fresh text reads `c` and `d` as fields under `x`. 3.0-a37 let the refused item line take its block, and the current rules don't, so the lines read 2 ways. The format review's fence probe still finds 5 such files in the 3.0-a37 era.
+	- Expected behavior: as for its parent, nothing is written and the line is named, and a load with `migrate` counts the lines as lost.
+	- Possible cause: the step out of 3.0-f8e and 3.0-a37 is one, `Pin::FromA37`, and `migrate_line` reads a refused line as opening no block, as 3.0-f8e did. 3.0-a37 opened one. The split check the parent added then sees no difference. A fix needs the two told apart where a refused line opens a block.
+	- Estimated effort: Avg
+	- Reproduced: Yes, 20261129, in all 4 CLIs against the CLIs built at f8e27a22 and a37aa2ce. The same in a file whose stamp names 3.0-a37. And the other way: `` a b: ``` `` in a 3.0-a37 file, which 3.0-a37 read as opening a block, as now, was refused, even with `--from=3.0-a37`.
+	- Actual cause: the steps out of 3.0-f8e and 3.0-a37 were one, so `migrate_line` read a line that doesn't tokenize as opening no block, as 3.0-f8e and the pins before it did. 3.0-a37 let it take a fence after its colon. A file found to be 3.0-a37 by its mtime alone may be an older pin's, since the mtime doesn't rule those out and no text tells them apart.
+	- Actual fix: 3.0-f8e has a step of its own (`Pin::FromF8e`). The step out of 3.0-a37 opens the block such a line opens under 3.0-a37's rules, so the parent's check sees the lines read apart. Where neither `from` nor the stamp names 3.0-a37 alone, the step is `FromF8eOrA37`, and such a line is named in `errors_left` and counts as lost, whichever way the current rules read it. In all 4 (`step_of`, Go `stepOf`, Python `_step_of`, C `s_step_of`, and `migrate_line` and `migrate_text` in each), with spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261129: a file found to be 3.0-a37 by its mtime is refused on such a line even where the current rules read it as 3.0-a37 did, such as `` a b: ``` ``, since the pins before it read it otherwise, as the plan asks where the 2 can't be told apart. `--from=3.0-a37` or a stamp naming it reads it by 3.0-a37's rules.
+		- me, 20261129: `from` naming the major `3` doesn't name 3.0-a37 alone, so it is read as the mtime reads it.
+	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix, and `dfzn1` fails on the unfixed Rust CLI. The 4 conformance suites, Go in both modules with vet, cli-regress (718 rows), crosscheck (24240), rustfmt, clippy, ruff, mypy, `test-ids.py check` and `--backlog-run-quick rust go python c cli` passed. `format-split-probe.py` over the 1.0 to 3.0-9ef CLIs, 1,344 upgrades per format, in Rust, Go and C: the 3.0-a37 mismatches went from 34 to 16, and none are left in the raw block class.
+	- Swept: every step that reads a pin's refused line, through `migrate_line` in all 4. Its `*` item branch opens no block, as 3.0-a37 didn't for a `*` item (the probe's `* k` rows). The 3 places a step is chosen, `upgrade_dated`, `convert` in the load, and `migrate_from`, go through `step_of` and its twins. Every `pin >=` comparison in all 4 (`E024` from 3.0-f8e on, the escapes from 3.0-b10 on). `RawLines` reads with the current or 2.x rules only, so it isn't a pin's reading. The C++ interface wraps C's calls.
+	- Note: examined and left: a `*` item beside fields under one parent, such as `x:` then `` * k: ``` `` and `c: 1`, upgrades to a list item and loses `x.c`, in every era to 3.0-9ef. The old formats read `c` with an `E001` on its line, so it changes only a line that was an error, by 2026111908443663's decision. The probe's other refusals are with `from` and a fresh text that keeps an error, as before.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the converted reads match the 3.0-f8e and 3.0-a37 CLIs.
+	- Branch: `b2fix-2026112919211598`
+	- Commit: `6f890587`
+	- Closed: 20261129-200939
+	- Closed reason: Done
+
+- upgrade without from leaves a clean 1.0 to 2.0 file whose refused fence line opens a block now
+	- ID: 2026112919212852
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-192128
+	- Opened by: me, splitting 2026112913584407
+	- Parent ID: 2026112913584407
+	- Related IDs: 2026112914090753
+	- Steps to reproduce: `printf 's(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The v2.0.0 CLI reads `c` as `1`. The same for `"C:\"` and `'C:\'` as the head, in the 1.0, 1.1 and 2.0 eras.
+	- Incorrect behavior: the file loads clean under these rules, so the upgrade says nothing to upgrade, at exit 0, and `c` and `d` read as the body of `s(p).h`. 1.0 to 2.0 refused the line and opened no block. A load with `migrate` and no `from` counts it as reading 2 ways, which the load doesn't report, so it reads the body too. With `from` the parent refuses it.
+	- Expected behavior: the upgrade writes nothing and names the line, as with `from`, or the load and the upgrade say the file reads 2 ways.
+	- Estimated effort: Low
+	- Against: spec.md's UpgradeFile bullet and 2026112908555001's examined decision that a 1.x or 2.0 file that loads clean is left as it is by upgrade, which a program running it on every start relies on.
+	- Question: in questions.md, whether a clean 1.0 to 2.0 file found by its mtime should refuse here.
+	- Decisions: (b), the upgrade writes nothing and names the line at exit 7 when the 2 rule sets read a block apart, the same as with from (me, 20261130). It's the plan's refusal for a repeat High in the upgrade class, and wrong data at exit 0 is worse than a refusal a program sees until the line is fixed. The rule that a clean 1.x or 2.0 file is left alone stays for every other file.
+		- me, 20261129: a load with `migrate` and no `from` that finds the file to be from 1.0 to 2.0 by its mtime counts those lines as lost, as with `from`, so a program that loads rather than upgrades hears about it too.
+		- me, 20261129: a 2.x file in that case that loads with an error still gives the ambiguous refusal it gave before, at exit 7, rather than naming the line.
+	- Reproduced: Yes, 20261129, in all 4 CLIs against the v1.0.0, v1.1.0 and v2.0.0 CLIs, for `s(p).h`, `"C:\"` and `'C:\'` heads, at the top level and under a parent, with and without a Format line naming the format.
+	- Actual cause: `upgrade_dated` returned before the rewrite for a clean 2.x file without `from`, and `migrate_text` noted where the 2 rule sets read a block apart only for a file it was told was old.
+	- Actual fix: a clean 1.0 to 2.0 file without `from` goes through the rewrite in memory first, and where it notes such a line, nothing is written and the line is named in `errors_left`, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A 1.0 to 2.0 format found by the mtime counts as known there. In all 4 (`upgrade_dated`, Go `UpgradeDated`, Python `upgrade_dated`, C `upgrade_into`, and `migrate_text` in each), with spec.md's UpgradeFile bullet and the changelog.
+	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
+	- Verified: as on 2026112919211598, the same commit. The new rows fail on the unfixed library in all 4, and `dfzn7` on the unfixed Rust CLI. The 1.0, 1.1 and 2.0 mismatches in `format-split-probe.py` went from 52 to 16 in 2.0, and none are left in the raw block class.
+	- Swept: the clean early return in `upgrade_dated` and its 3 twins is the only place a 2.x file skips the rewrite. `convert` in the load and `migrate_from` with `from` already run it. `migrate` without `from` reads with no format found and still counts these lines as reading 2 ways.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which the Against line names.
+	- Branch: `b2fix-2026112919211598`
+	- Commit: `6f890587`
+	- Closed: 20261129-200939
+	- Closed reason: Done
 
 - Whole-tree review pass 2: C++ interface
 	- ID: 2026112820090304
