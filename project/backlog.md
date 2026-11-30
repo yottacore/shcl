@@ -153,20 +153,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - upgrade without from leaves a clean 1.0 to 2.0 file whose refused fence line opens a block now
 	- ID: 2026112919212852
 	- Type: Bug
-	- Status: Waiting for answers
+	- Status: Queued
 		- Waits on its question in questions.md, whether a clean 1.0 to 2.0 file should refuse here.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-192128
 	- Opened by: me, splitting 2026112913584407
 	- Parent ID: 2026112913584407
-	- Related IDs: 2026112914090753, 2026112908555001
+	- Related IDs: 2026112914090753
 	- Steps to reproduce: `printf 's(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The v2.0.0 CLI reads `c` as `1`. The same for `"C:\"` and `'C:\'` as the head, in the 1.0, 1.1 and 2.0 eras.
 	- Incorrect behavior: the file loads clean under these rules, so the upgrade says nothing to upgrade, at exit 0, and `c` and `d` read as the body of `s(p).h`. 1.0 to 2.0 refused the line and opened no block. A load with `migrate` and no `from` counts it as reading 2 ways, which the load doesn't report, so it reads the body too. With `from` the parent refuses it.
 	- Expected behavior: the upgrade writes nothing and names the line, as with `from`, or the load and the upgrade say the file reads 2 ways.
 	- Estimated effort: Low
 	- Against: spec.md's UpgradeFile bullet and 2026112908555001's examined decision that a 1.x or 2.0 file that loads clean is left as it is by upgrade, which a program running it on every start relies on.
 	- Question: in questions.md, whether a clean 1.0 to 2.0 file found by its mtime should refuse here.
+	- Decisions: (b), the upgrade writes nothing and names the line at exit 7 when the 2 rule sets read a block apart, the same as with from (me, 20261130). It's the plan's refusal for a repeat High in the upgrade class, and wrong data at exit 0 is worse than a refusal a program sees until the line is fixed. The rule that a clean 1.x or 2.0 file is left alone stays for every other file.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -431,7 +432,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Target version: v3.0.0
 	- Opened: 20261129-140907
 	- Opened by: me, in review pass 2 (2026112908555001)
-	- Related IDs: 2026112908555001, 2026112008173348
+	- Related IDs: 2026112919212852
 	- Version and build: b2b at 31ed5e70
 	- Steps to reproduce: `printf 'b: ~~~\n\t  x\n\t    y\n~~~\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl`. Then `shcl upgrade f.shcl`, and in Python `Document.load_file_opts(f, Strictness.Standard, LoadOptions(migrate=True))` and `read_raw('b')`.
 	- Incorrect behavior: upgrade says nothing to upgrade, since the file loads clean, so a plain load after it reads the body as `\t  x\n\t    y`. The load with `migrate` finds the format to be 2.0 by the mtime and reads `x\n  y`, as v2.0.0 does. So a program that runs `upgrade_file` on every start and then loads reads one value, and one that loads with `migrate` reads another, from the same file. A comma list or a backslash in single quotes in the same kind of file reads as typed both ways.
