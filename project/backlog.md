@@ -1380,6 +1380,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced on b29w, and the race and `dfzq4` fail on HEAD and pass with the fix there.
 	- Closed: 20261129-212922
 	- Closed reason: Done
+	- Follow-up: dfzq4's failure message tripped gcc's -O3 format-truncation check in check-c-compilers (dc0dd), the hosted windows job and hosted tests, all red at 6512a9a5. Each string is now capped at its 128-byte row (20261130).
 
 - upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
 	- ID: 2026112914012958
