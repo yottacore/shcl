@@ -35,6 +35,38 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Go's index rebuild timing test dc413 failed once on vmDebARM64 in the full run's box step
+	- ID: 2026113010333490
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-103334
+	- Opened by: me
+	- Related IDs: 2026113010332686
+	- Target OS: Linux arm64 under TCG
+	- Version and build: dev 2ddbec94, the full run's box step
+	- Problem description: TestIndexRebuildIgnoresRemovedNodes judges a churned index walk by its time against a fresh one. Under TCG, with the host loaded by the rest of the full run, it took 15.96 s and failed. Run again on the box, alone and in the whole suite, it passed 3 of 3 alone and 2 of 2 in the suite, at 7.6 to 8.8 s. The log cut the failure line.
+	- Expected behavior: the test passes on every box in the full run, or says it can't judge the time there.
+	- Severity reason: Avg, a timing flake in a test where the library is right. It targets beta.2 because it turned the full run's check-boxes demxk red, a required release gate (me, 20261130).
+
+- A create-only save that loses a race to make the file can report the changed check's refusal, which says force writes over it, rather than that a file is there
+	- ID: 2026113010332686
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-103326
+	- Opened by: me
+	- Target OS: all; seen on vmDebARM64 (TCG)
+	- Version and build: dev 2ddbec94, the full run's box step
+	- Problem description: 8 create-only saves race to make one file. A loser can pass the create-only check before the winner's file is there, then meet the file at the changed check and get its refusal. Nothing is written, so no file is at risk, but the message says force writes over it, which is wrong for a create-only save, and the caller gets the wrong error kind.
+	- Steps to reproduce: the Go suite on vmDebARM64 as box-suites.bash runs it; dekmf failed 2 runs of 3 in the whole suite, and passes alone.
+	- Incorrect behavior: shcl_test.go:8621, racing create: got race.shcl: refusing to save: what's there isn't what this document read or wrote; nothing written, and force writes over it, want *SaveExists.
+	- Expected behavior: every loser gets SaveExists (Exists in each binding), as spec.md's create-only rule says.
+	- Severity reason: Avg, a wrong diagnostic with nothing written. It targets beta.2 because it turns the full run's check-boxes demxk red, a required release gate (me, 20261130).
+	- Sweep: Rust dekm5, Python dekm6, Go dekmf, the C runner dekmj and the veneer smoke dekmk all have the same race rows, so the fix covers all 4 bindings and the veneer.
+
 - C: an upgrade that runs out of memory under an SHCL_OOM hook that longjmps leaks its working memory and a refusal's line list
 	- ID: 2026113009070085
 	- Type: Bug
