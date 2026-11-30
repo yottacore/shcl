@@ -8111,6 +8111,83 @@ fn upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with `from`, and a load with `migrate` counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
+	let _id = test_id("dg0p9");
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let v10 = 1784548800; // 2026-07-20 12:00
+	let v20 = 1788264000; // 2026-09-01 12:00
+	let f1f8 = 1790251200; // 2026-09-24 12:00
+	let b10 = 1790942400; // 2026-10-02 12:00
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let e9ef = 1792497600; // 2026-10-20 12:00
+	let dash = "x:\n\t- a\n\tc: 1\n\td: 2\n";
+	let star = "x:\n\t* a\n\tc: 1\n\td: 2\n";
+	// text, mtime, from, the lines named, and whether the load loses any.
+	let rows = [
+		(dash, v20, None, vec![3, 4], true),
+		(star, v20, None, vec![3, 4], true),
+		(dash, v10, None, vec![3, 4], true),
+		(star, v10, None, vec![3, 4], true),
+		(dash, f1f8, None, vec![3, 4], true),
+		(star, b10, None, vec![3, 4], true),
+		(dash, a37, None, vec![3, 4], true),
+		(star, a37, None, vec![3, 4], true),
+		(star, v20, Some("2.0"), vec![3, 4], true),
+		(
+			"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n",
+			v20,
+			None,
+			vec![6],
+			true,
+		),
+		("x:\n\tc: 1\n\td: 2\n\t* a\n", v20, None, vec![], false),
+		("x:\n\t* a\ny: 1\n", v20, None, vec![], false),
+		(dash, e9ef, None, vec![], false),
+		(star, e9ef, None, vec![3, 4], true),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-beside-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines, lost) in rows {
+		let up = upgrade_dated(text, Some(mtime), from, false);
+		assert_eq!(
+			up.errors_left, lines,
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert!(!up.current, "{text:?} at {mtime} from {from:?}");
+			assert_eq!(up.text, text);
+		}
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(
+			doc.lost_count() > 0,
+			lost,
+			"load of {text:?} at {mtime} from {from:?}"
+		);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+	// With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	assert_eq!(shcl::migrate(star, None).lost, 2);
+	assert_eq!(shcl::migrate(dash, None).lost, 0);
+	assert_eq!(shcl::migrate(star, Some("2.0")).lost, 2);
+}
+
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
 /// otherwise, with its shared indent taken off or closed on a fence run with
 /// a Unicode blank at its edge, reads two ways, since the 2.x builds after

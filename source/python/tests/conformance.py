@@ -7152,6 +7152,51 @@ def main():
 			if (sf_doc.lost_count() > 0) != sf_lost:
 				raise SystemExit(f"load of {sf_text!r} at {sf_mtime} from {sf_from}: lost {sf_doc.lost_count()}")
 
+	test_id("dg0pb", "upgrade_refuses_fields_beside_an_item_an_old_format_read")
+	# Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+	fb_v10 = 1784548800  # 2026-07-20 12:00
+	fb_v20 = 1788264000  # 2026-09-01 12:00
+	fb_1f8 = 1790251200  # 2026-09-24 12:00
+	fb_b10 = 1790942400  # 2026-10-02 12:00
+	fb_a37 = 1791201600  # 2026-10-05 12:00
+	fb_9ef = 1792497600  # 2026-10-20 12:00
+	fb_dash = "x:\n\t- a\n\tc: 1\n\td: 2\n"
+	fb_star = "x:\n\t* a\n\tc: 1\n\td: 2\n"
+	# text, mtime, from, the lines named, and whether the load loses any.
+	fb_rows = [
+		(fb_dash, fb_v20, None, [3, 4], True),
+		(fb_star, fb_v20, None, [3, 4], True),
+		(fb_dash, fb_v10, None, [3, 4], True),
+		(fb_star, fb_v10, None, [3, 4], True),
+		(fb_dash, fb_1f8, None, [3, 4], True),
+		(fb_star, fb_b10, None, [3, 4], True),
+		(fb_dash, fb_a37, None, [3, 4], True),
+		(fb_star, fb_a37, None, [3, 4], True),
+		(fb_star, fb_v20, "2.0", [3, 4], True),
+		("p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", fb_v20, None, [6], True),
+		("x:\n\tc: 1\n\td: 2\n\t* a\n", fb_v20, None, [], False),
+		("x:\n\t* a\ny: 1\n", fb_v20, None, [], False),
+		(fb_dash, fb_9ef, None, [], False),
+		(fb_star, fb_9ef, None, [3, 4], True),
+	]
+	with tempfile.TemporaryDirectory() as fb_dir:
+		fb_f = os.path.join(fb_dir, "f.shcl")
+		for fb_text, fb_mtime, fb_from, fb_lines, fb_lost in fb_rows:
+			fb_up = shcl.upgrade_dated(fb_text, fb_mtime, fb_from, False)
+			if fb_up.errors_left != fb_lines or (fb_lines and (fb_up.current or fb_up.text != fb_text)):
+				raise SystemExit(f"{fb_text!r} at {fb_mtime} from {fb_from}: errors_left {fb_up.errors_left}, want {fb_lines}, current {fb_up.current}\n{fb_up.text}")
+			with open(fb_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(fb_text)
+			os.utime(fb_f, (fb_mtime, fb_mtime))
+			fb_doc, _ = shcl.Document.load_file_opts(fb_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=fb_from))
+			if (fb_doc.lost_count() > 0) != fb_lost:
+				raise SystemExit(f"load of {fb_text!r} at {fb_mtime} from {fb_from}: lost {fb_doc.lost_count()}")
+	# With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	for fb_text, fb_from, fb_n in ((fb_star, None, 2), (fb_dash, None, 0), (fb_star, "2.0", 2)):
+		fb_m = shcl.migrate(fb_text, fb_from)
+		if fb_m.lost != fb_n:
+			raise SystemExit(f"migrate {fb_text!r} from {fb_from}: lost {fb_m.lost}, want {fb_n}")
+
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	# where now only the closing fence's comes off. 1.x blanked a line of

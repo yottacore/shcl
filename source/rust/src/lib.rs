@@ -4572,6 +4572,23 @@ fn migrate_text(
 		split_at.sort_unstable();
 		split_at.dedup();
 	}
+	// A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	let beside = fields_beside_items(&out);
+	if !beside.is_empty() {
+		let had = if st.from_v2 || st.v2 != V2Read::Either {
+			Vec::new()
+		} else {
+			fields_beside_items(body_text)
+		};
+		for l in beside.into_iter().filter(|l| !had.contains(l)) {
+			st.lost += 1;
+			if !from_v2 {
+				split_at.push(l);
+			}
+		}
+		split_at.sort_unstable();
+		split_at.dedup();
+	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
 	// value.
@@ -4632,6 +4649,46 @@ fn migrate_text(
 	}
 }
 
+/// The field lines the text's parse gives `E001` with a `- ` item at their column under the same parent, in order.
+fn fields_beside_items(text: &str) -> Vec<usize> {
+	if !text.contains("- ") && !text.contains("-\t") {
+		return Vec::new();
+	}
+	let lines: Vec<&str> = lines_of(text).collect();
+	let mut at: Vec<usize> = Document::parse(text)
+		.diagnostics()
+		.iter()
+		.filter(|d| d.code == "E001" && item_beside(&lines, d.line))
+		.map(|d| d.line)
+		.collect();
+	at.sort_unstable();
+	at.dedup();
+	at
+}
+
+/// A `- ` item at the column of the 1-based line, above it with no shallower line between.
+fn item_beside(lines: &[&str], line: usize) -> bool {
+	let Some(own) = line.checked_sub(1).and_then(|k| lines.get(k)) else {
+		return false;
+	};
+	let col = leading_ws(own).len();
+	for l in lines[..line - 1].iter().rev() {
+		let body = l.trim_end_matches('\r');
+		let lead = leading_ws(body).len();
+		let rest = &body[lead..];
+		if rest.is_empty() || rest.starts_with('#') {
+			continue;
+		}
+		if lead < col {
+			return false;
+		}
+		if lead == col && (rest == "-" || rest.starts_with("- ") || rest.starts_with("-\t")) {
+			return true;
+		}
+	}
+	false
+}
+
 /// What `upgrade` made of a document, and `upgrade_file` of a file.
 #[derive(Debug, Clone)]
 pub struct Upgrade {
@@ -4665,7 +4722,7 @@ pub struct Upgrade {
 	/// With `from`, the input's lines still in error once converted. With
 	/// `from` or without, a line the old format refused, where these rules
 	/// open or close a raw block on it and that format didn't, or the other
-	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance.
+	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,

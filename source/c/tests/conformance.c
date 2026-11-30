@@ -9678,6 +9678,67 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dg0pc", "upgrade_refuses_fields_beside_an_item_an_old_format_read");
+	{
+		/* Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner. */
+		const char *at = "fields beside an item";
+		const int64_t v10 = 1784548800; /* 2026-07-20 12:00 */
+		const int64_t v20 = 1788264000; /* 2026-09-01 12:00 */
+		const int64_t f1f8 = 1790251200; /* 2026-09-24 12:00 */
+		const int64_t b10 = 1790942400; /* 2026-10-02 12:00 */
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t e9ef = 1792497600; /* 2026-10-20 12:00 */
+		#define DASH "x:\n\t- a\n\tc: 1\n\td: 2\n"
+		#define STAR "x:\n\t* a\n\tc: 1\n\td: 2\n"
+		/* text, mtime, from, the lines named (0 for none), and whether the load loses any. */
+		const struct { const char *text; int64_t mtime; const char *from; size_t lines[2]; int lost; } rows[] = {
+			{DASH, v20, NULL, {3, 4}, 1},
+			{STAR, v20, NULL, {3, 4}, 1},
+			{DASH, v10, NULL, {3, 4}, 1},
+			{STAR, v10, NULL, {3, 4}, 1},
+			{DASH, f1f8, NULL, {3, 4}, 1},
+			{STAR, b10, NULL, {3, 4}, 1},
+			{DASH, a37, NULL, {3, 4}, 1},
+			{STAR, a37, NULL, {3, 4}, 1},
+			{STAR, v20, "2.0", {3, 4}, 1},
+			{"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", v20, NULL, {6, 0}, 1},
+			{"x:\n\tc: 1\n\td: 2\n\t* a\n", v20, NULL, {0, 0}, 0},
+			{"x:\n\t* a\ny: 1\n", v20, NULL, {0, 0}, 0},
+			{DASH, e9ef, NULL, {0, 0}, 0},
+			{STAR, e9ef, NULL, {3, 4}, 1},
+		};
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "beside");
+		snprintf(f, sizeof f, "%s/f.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &rows[i].mtime, rows[i].from, 0);
+			size_t want = rows[i].lines[1] ? 2 : rows[i].lines[0] ? 1 : 0;
+			int named = up.errors_left_n == want;
+			for (size_t k = 0; named && k < want; k++) named = up.errors_left[k] == rows[i].lines[k];
+			if (want && (up.current || !up_is(&up, text))) named = 0;
+			if (!named) fail(at, text);
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+			pin_mtime(f, rows[i].mtime);
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			opts.from = rows[i].from;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc || (shcl_lost_count(doc) > 0) != rows[i].lost) fail(at, "load lost count");
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
+		/* With no format found the file may be 3.0, so only the fields the `*` rewrite takes count. */
+		const struct { const char *text, *from; size_t lost; } mrows[] = {{STAR, NULL, 2}, {DASH, NULL, 0}, {STAR, "2.0", 2}};
+		for (size_t i = 0; i < sizeof mrows / sizeof mrows[0]; i++) {
+			shcl_migration m = shcl_migrate(mrows[i].text, strlen(mrows[i].text), mrows[i].from);
+			if (m.lost != mrows[i].lost) fail(at, "migrate lost count");
+			free(m.text);
+		}
+		#undef DASH
+		#undef STAR
+	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	   where now only the closing fence's comes off. 1.x blanked a line of

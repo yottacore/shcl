@@ -977,7 +977,7 @@ shcl_read_str shcl_read_schema_ref(const char *text, size_t len);
 // with from, the input's lines still in error once converted, malloc'd (NULL
 // when none), and with from or without, a line the old format refused, where
 // these rules open or close a raw block on it and that format didn't, or the
-// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance;
+// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`;
 // any means nothing is written and text is the input, since the
 // next run with from would take the fresh text for that format again.
 // bad_from: from names no format shcl_known_format takes, such as `1.2` or
@@ -3690,8 +3690,10 @@ typedef struct { ShclStepKind kind; ShclPin pin; ShclV2Read v2; } ShclStep;
    refused_now: these rules refuse the line about to be rewritten, so it is
    not a correct 3.0 line, whatever the file is. */
 /* either_way: under FROM_F8E_OR_A37, the line just read opens a raw block
-   under 3.0-a37's rules and not under the older pins'. */
-typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; int either_way; } ShclMigrating;
+   under 3.0-a37's rules and not under the older pins'.
+   told: the caller named the format, so its own check names the lines
+   still in error. */
+typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; int either_way; int told; } ShclMigrating;
 
 /* The character a `\u` or `\U` escape names under 3.0-b10 to 3.0-a37 in *cp,
    and how many hex digits it takes in *len: 4 after `u`, 8 after `U`. 0 for a
@@ -4479,6 +4481,46 @@ static const ShclVecDiag *migrate_load(ShclMigrateOwn *own, ShclStr text) {
 }
 static void migrate_unload(ShclMigrateOwn *own) { shcl_free(own->doc); own->doc = NULL; }
 
+/* A `- ` item at the column of the 1-based line, above it with no shallower line between. */
+static int item_beside(ShclStr text, size_t line) {
+	size_t ln = 1, own_start = 0;
+	for (size_t i = 0; i < text.n && ln < line; i++)
+		if (text.p[i] == '\n') { ln++; own_start = i + 1; }
+	if (ln != line) return 0;
+	size_t col = leading_ws(s_slice(text, own_start, text.n)).n;
+	size_t end = own_start;
+	while (end > 0) {
+		size_t e = end - 1, b = e;
+		while (b > 0 && text.p[b - 1] != '\n') b--;
+		end = b;
+		ShclStr body = s_slice(text, b, e);
+		while (body.n && body.p[body.n - 1] == '\r') body.n--;
+		size_t lead = leading_ws(body).n;
+		ShclStr rest = s_slice(body, lead, body.n);
+		if (!rest.n || rest.p[0] == '#') continue;
+		if (lead < col) return 0;
+		if (lead == col && rest.p[0] == '-' && (rest.n == 1 || rest.p[1] == ' ' || rest.p[1] == '\t')) return 1;
+	}
+	return 0;
+}
+
+/* Marks in mark the field lines the text's parse gives E001 with a `- ` item at their column under the same parent, and gives how many. */
+static size_t fields_beside_items(ShclMigrateOwn *own, ShclStr text, unsigned char *mark, size_t nlines) {
+	int dash = 0;
+	for (size_t i = 0; i + 1 < text.n && !dash; i++) dash = text.p[i] == '-' && (text.p[i + 1] == ' ' || text.p[i + 1] == '\t');
+	if (!dash) return 0;
+	const ShclVecDiag *dv = migrate_load(own, text);
+	size_t n = 0;
+	for (size_t k = 0; k < dv->len; k++) {
+		size_t line = dv->data[k].line;
+		if (strcmp(dv->data[k].code, "E001") || line < 1 || line > nlines || mark[line] || !item_beside(text, line)) continue;
+		mark[line] = 1;
+		n++;
+	}
+	migrate_unload(own);
+	return n;
+}
+
 /* The fence run of a line that closed a raw block under 1.0 to 2.0, which
    trimmed every White_Space character off its edges, where now only a space
    or a tab comes off: 1 with the run in *run when run isn't NULL, or 0. */
@@ -4837,6 +4879,19 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 				if ((now_at[k] & 2) && !(had_at[k] & 2)) { st->lost++; flags[k] |= 4; }
 		}
 	}
+	/* A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001. */
+	unsigned char *beside = (unsigned char *)arena_alloc(a, nlines + 1);
+	memset(beside, 0, nlines + 1);
+	if (fields_beside_items(own, sb_S(&out), beside, nlines)) {
+		unsigned char *had = (unsigned char *)arena_alloc(a, nlines + 1);
+		memset(had, 0, nlines + 1);
+		if (!st->from_v2 && st->v2 == SHCL_V2_EITHER) (void)fields_beside_items(own, text, had, nlines);
+		for (size_t k = 1; k <= nlines; k++)
+			if (beside[k] && !had[k]) {
+				st->lost++;
+				if (!st->told) flags[k] |= 4;
+			}
+	}
 	/* 2.x let a comma list head lines of its own, and nothing spells that
 	   now: in brackets it is E028, and as one string it reads as another
 	   value. */
@@ -4934,6 +4989,7 @@ static shcl_migration migrate_text(const char *text, size_t len, int from_v2, in
 	st.v2 = step.kind == SHCL_STEP_V2 ? step.v2 : SHCL_V2_EITHER;
 	st.from_v2 = from_v2 || pinned;
 	st.keep_whole = keep_whole;
+	st.told = from_v2;
 	shcl_migration m; memset(&m, 0, sizeof m);
 	ShclStr r = migrate(own, in, &st, &m.current, stamp, beta);
 	m.ambiguous = st.ambiguous; m.lost = st.lost; m.unfinished = st.unfinished; m.len = r.n;

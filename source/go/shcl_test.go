@@ -9204,6 +9204,72 @@ func TestUpgradeRefusesA2xScalarBesideAStarListOfIt(t *testing.T) {
 	}
 }
 
+// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with Migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
+	defer testID(t, "dg0pa")
+	v10 := int64(1784548800)  // 2026-07-20 12:00
+	v20 := int64(1788264000)  // 2026-09-01 12:00
+	f1f8 := int64(1790251200) // 2026-09-24 12:00
+	b10 := int64(1790942400)  // 2026-10-02 12:00
+	a37 := int64(1791201600)  // 2026-10-05 12:00
+	e9ef := int64(1792497600) // 2026-10-20 12:00
+	dash := "x:\n\t- a\n\tc: 1\n\td: 2\n"
+	star := "x:\n\t* a\n\tc: 1\n\td: 2\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{dash, v20, "", []int{3, 4}, true},
+		{star, v20, "", []int{3, 4}, true},
+		{dash, v10, "", []int{3, 4}, true},
+		{star, v10, "", []int{3, 4}, true},
+		{dash, f1f8, "", []int{3, 4}, true},
+		{star, b10, "", []int{3, 4}, true},
+		{dash, a37, "", []int{3, 4}, true},
+		{star, a37, "", []int{3, 4}, true},
+		{star, v20, "2.0", []int{3, 4}, true},
+		{"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", v20, "", []int{6}, true},
+		{"x:\n\tc: 1\n\td: 2\n\t* a\n", v20, "", nil, false},
+		{"x:\n\t* a\ny: 1\n", v20, "", nil, false},
+		{dash, e9ef, "", nil, false},
+		{star, e9ef, "", []int{3, 4}, true},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+	// With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	for _, c := range []struct {
+		text, from string
+		lost       int
+	}{{star, "", 2}, {dash, "", 0}, {star, "2.0", 2}} {
+		if m := Migrate(c.text, c.from); m.Lost != c.lost {
+			t.Errorf("migrate %q from %q: lost %d, want %d", c.text, c.from, m.Lost, c.lost)
+		}
+	}
+}
+
 // TestUpgradeFrom1xOr2xKeepsARawBodyAndAnOpenQuoteAsRead: 1.0 to 2.0 took
 // the indent shared by a raw body's lines off each line, where now only the
 // closing fence's comes off. 1.x blanked a line of blanks, and 2.0 took off

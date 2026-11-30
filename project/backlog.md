@@ -35,6 +35,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- migrate's lost-line message doesn't name a field beside a list item among its causes
+	- ID: 2026113013564901
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-135649
+	- Opened by: me, fixing 2026113008502166
+	- Related IDs: 2026113008502166
+	- Steps to reproduce: `printf 'x:\n\t* a\n\tc: 1\n' > f.shcl; shcl migrate f.shcl`
+	- Incorrect behavior: it exits 7 and says 1 line bound a value under 2.x that nothing binds now, then lists bracket text, a selector with a comma, a comma list with lines under it and a quoted name with a backslash escape as the causes. The line is `c: 1`, a field beside a `*` item, which the rewrite makes a `- ` item, so the list names none of what happened.
+	- Expected behavior: the message names a field beside a list item too, or stops listing causes, in all 4 CLIs.
+	- Estimated effort: Low
+
 - The installers' "to remove it again" hint can name a command that doesn't run
 	- ID: 2026113013212428
 	- Type: Bug
@@ -161,7 +175,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - upgrade without from drops the values of fields beside a `*` or `-` item under one parent, which every format to 3.0-a37 read, at exit 0
 	- ID: 2026113008502166
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-085021
@@ -179,6 +193,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal. It would name lines 3 and 4 here, the field lines the old format bound that the fresh text gives `E001`, as `--from` already names them.
 	- Sweep: `upgrade_dated` and its 3 twins, `convert` in the load with `migrate`, and `migrate` without `from`, for any line the old format bound that the fresh text refuses, beyond the mixed item and field block.
 	- 20261130: the C++ interface reaches it the same way (pass 3 C++, 2026112908555170). `upgrade_file` without `from` on the 2 files, dated 2026-08-20, returns no error and keeps a backup, and a load then reads `x.c` and `x.d` as NotFound. The `info 2026113008502166` lines of `private/claude_simple/tools/cxx-filetier-hand.cpp` show it.
+	- Actual cause: no format before 3.0-9ef read a `- ` item. They refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the step writes as a `- ` one. These rules give a field beside a `- ` item `E001`, and nothing compared the 2 readings, so without `from` the fresh file kept those lines as typed, as for any line in error, and was written. With `from` the check that the fresh text loads clean caught it.
+	- Actual fix: `migrate_text` parses its output, and each field line with `E001` that has a `- ` item at its column under the same parent counts as lost. In a file known or found to be older than 3.0-9ef, without `from`, the line is named in `errors_left`, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7, as with `from`. `migrate` with no format found counts only the lines the rewrite of a `*` item gave the `E001`, since a 3.0 file reads a `- ` item beside fields that way as typed. In all 4 (`fields_beside_items` and `item_beside`, Go `fieldsBesideItems` and `itemBeside`, Python `_fields_beside_items` and `_item_beside`, C `fields_beside_items` and `item_beside` with a `told` flag on `ShclMigrating`), with the `errors_left` doc comments, spec.md's UpgradeFile bullet, design.md's `upgrade_file` bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261130: a refusal that names each field line, by the repeat High rule (2026112509394527), reusing `errors_left` and its message as the raw block and `[x]` refusals do, so no API or C ABI changes.
+		- me, 20261130: every field line beside the item is named, not only the first, since each one binds nothing now. A field above the item keeps its value, so it isn't named.
+		- me, 20261130: with `from` the lines go to the told check's own list, which names every line still in error, so `--from` output doesn't change. A load with `migrate` counts them lost either way.
+		- me, 20261130: `migrate` without `from` counts only what its own rewrite caused. Its message's list of causes doesn't name this one, which is Low 2026113013564901.
+	- Test case: `upgrade_refuses_fields_beside_an_item_an_old_format_read` (Rust `dg0p9`, Go `dg0pa`, Python `dg0pb`, C `dg0pc`), and the C++ veneer's `upgrade_file_refuses_fields_beside_an_item` (`dg0pd`). No cli-regress row, since `cicd/` doesn't change in a fix round.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and `dg0pd` against the unfixed `shcl.h`, and all pass with the fix. The C runner and the veneer smoke pass under ASan and UBSan, and the veneer with file I/O compiled out. The 4 conformance suites, Go in both modules with vet, rustfmt, clippy, ruff, mypy, cli-regress (718 rows), crosscheck (24240) and `--backlog-run-quick rust go python c cli` passed. `format-split-probe.py` over the 1.0 to 3.0 CLIs, 1,344 upgrades per format, against the fixed Rust CLI: mismatches went from 16 per format before 3.0-9ef and 12 after to none. Its 16 new needless refusals per format are the `* k` beside fields case, which the file as typed reads as the old CLI did, refused as `--from` already refused it. `format-mutate-probe.py` with the 4 fixed CLIs, 600 documents in 3 eras at seed 7: no stderr split, no refusal that wrote, and every write matched its print.
+	- Swept: `upgrade_dated` and its 3 twins reach the check through `migrate_text`, with and without `from`, the clean early return included. `convert` in the load with `migrate` (`load_file_any` and its twins) and `migrate_from` go through it too and count the lines lost. `migrate` without `from` counts only the `*` rewrite's. The C++ interface wraps C's `upgrade` calls, so it needed nothing but the test. A field above the item keeps its value, a test row, and `E008` goes on the item after it. Other lines the old format bound and the fresh text refuses weren't looked for past the 2 probes above.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the Sweep line has its Swept answer.
+	- Branch: `p3b-2026113008502166`
+	- Commit: `417e5d25`
+	- Closed: 20261130-135711
+	- Closed reason: Done
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527

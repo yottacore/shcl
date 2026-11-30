@@ -619,6 +619,34 @@ static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
 	return test_id_end(fails);
 }
 
+// The C runner's dg0pc, through the veneer: a file dated before 3.0-9ef with fields beside a `- ` or `*` item under one parent, which that format read and these rules give E001, is refused by upgrade_file with no from, naming the field lines, with the file, its mtime and no backup left as they were (2026113008502166).
+static int upgrade_file_refuses_fields_beside_an_item() {
+	test_id("dg0pd", "upgrade_file_refuses_fields_beside_an_item");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	const std::string base = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-beside-" + std::to_string((long)getpid());
+	vn_mkdir(base);
+	const std::string f = base + "/d.shcl";
+	for (const char *text : {"x:\n\t- a\n\tc: 1\n\td: 2\n", "x:\n\t* a\n\tc: 1\n\td: 2\n"}) {
+		CHECK(shcl::write_file_atomic(f, text) == shcl::WriteStatus::Ok);
+		vn_mtime(f, 1787227200); // 2026-08-20 12:00, in 2.0's era
+		auto [up, err] = shcl::upgrade_file(f, std::nullopt, false);
+		CHECK(err && err->kind == shcl::UpgradeErrorKind::ErrorsLeft && (err->lines == std::vector<std::size_t>{3, 4}));
+		CHECK(up.backup.empty());
+		CHECK(shcl::read_file(f).first == text);
+		struct stat sb;
+		CHECK(stat(f.c_str(), &sb) == 0 && sb.st_mtime == 1787227200);
+		shcl::LoadOptions opts;
+		opts.migrate = true;
+		const auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
+		CHECK(loaded.first.lost_count() == 2);
+	}
+	vn_remove(f);
+	vn_remove(base);
+	return test_id_end(fails);
+}
+
 // A bare name is the same file as its absolute spelling, whether it was there
 // at the load or not, and a file gone since the load is written back
 // (2026110312163201, 2026110907535001). The C runner's fixture, in part,
@@ -1861,7 +1889,9 @@ int main() {
 	fails = 0;
 	const int no_banner = upgrade_can_leave_the_info_block_off();
 	fails = 0;
-	return changed | spellings | names | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	const int beside = upgrade_file_refuses_fields_beside_an_item();
+	fails = 0;
+	return beside | changed | spellings | names | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
