@@ -48,6 +48,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Problem description: the C runner's `dg0q9` and the veneer smoke's `dfzq5` hold C and C++ to a refusal of a `\\.\` name past MAX_PATH. Rust, Go and Python give such a name the `\\?\` form and read it as its plain spelling, which only `winbox-c-review/run-device.ps1` runs on b29w, outside the pipeline.
 	- Requirements: a `\\.\` spelling past MAX_PATH in the rows 2026112921115578 adds to the Rust, Go and Python runners, giving the plain spelling's answers: the changed check, a create-only save over a file, a folder at the name, a save through a link and upgrade by mtime. Run on b29w with a short-name TEMP.
 	- Estimated effort: Low
+	- Prereq IDs: 2026112921115578
+	- 20261130: waits on 2026112921115578, which adds the Windows name rows this one extends.
 
 - migrate's lost-line message doesn't name a field beside a list item among its causes
 	- ID: 2026113013564901
