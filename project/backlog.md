@@ -111,7 +111,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: Go binding and CLI
 	- ID: 2026112908555160
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -130,6 +130,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3b at 80958f84, whose source/, project/conformance/ and cicd/ match 2ddbec94, the frozen tree. Release Rust, C, Go and Python CLIs from `git archive` in one run dir, the Go and Rust CLIs cross-built for windows, and the Go test binary and CLI cross-built for FreeBSD and macOS. Methods new to this area: differential runs through all 4 CLIs, where passes 1 and 2 ran Go against Rust alone; real boxes, vmFreeBSD and vmKt6m, from pass 2's Not run line; hand cases from spec.md's File tier against the Go library; the cap property on `ParseLimited`; and a check of the stdlib names the code uses against the go 1.20 floor. The tools named below are in the private tools folder.
+		- Probed and found clean, the 4 CLIs agreeing on exit code, stdout and the written bytes: `cli-mutdiff.py` on 2,500 mutated corpus documents with error lines (seed 51100001), `cli-write-difffuzz-allops.py` on 3,000 (51500001), and `cli-unicode-difffuzz.py` on 2,000 (52300001), stderr included. Rust, Go and C: `cli-mutdiff.py` on 12,000 more (55100001 to 55400001), after a run at 51600001 was stopped at about 6,000 with none found.
+		- Probed and found clean, the reload property at new seeds: `cli-save-reload.py` on the Go CLI, 20,000 mutated documents with 17,748 writes at exit 0 read back (51200001). `go-api-fuzz` in reload mode with error lines kept, 300,000 documents and 944,682 edits, at Standard (51300001), at Loose after a merge (52400001) and at Strict after a merge (52500001). Its default mode on 40,000 (51400001) found no panic or hang, and `RACE=1` read 2,000 from 8 goroutines each with no race (52600001).
+		- Probed and found clean on vmFreeBSD (FreeBSD 15.1, as `bsdtest`) and vmKt6m (macOS 15, Darwin 24.6, as `mactest`), which pass 2 didn't run (`go-box-review/drive.bash` and `drive2.bash`, new): the Go test binary, all 420 test IDs passing, with the one skip Linux has too (`TestSaveRewritesAReadOnlyFile`). `cli-save-reload.py` on the Go CLI, 1,500 and 1,200 documents. `cli-mutdiff.py`, Go against Python, 500 and 400. The 49 spec cases below, and the console check below.
+		- Probed and found clean, a new method: `go-spec-file-cases/` (new), 49 hand cases against the Go library, one per claim in spec.md's File tier, the Go twin of `py-spec-file-cases.py`. The 4 load statuses at every level, the read cap, create and mode bits under a umask, `Mode` past 0o777 and with Go's own mode bits set, both masked to the permission bits, create against a file and a dangling link with `Force`, the order of the newer-format, lost-content, directory, create and changed checks, banner kept on a refusal, `SaveTooNew` from `ToTextKeepLines` with no path, the changed check on a parse, an unreadable load, a touch, a delete, 3 spellings of one file and an unreadable file, a FIFO and directory spellings, each write status Linux can give a user, `UpgradeFile` on a current stamp, 8 bad froms, a missing file, a folder, non-UTF-8 and unreadable files, `LoadFileOpts` with a bad from, without migrate and on a newer stamp, CRLF, ties and merged documents in a line-keeping save, the last-save check, and `WriteBackup` over a taken name. Watched to fail with a fault in the save's mode.
+		- Probed and found clean, a new method: `go-limited-fuzz/` (new), the Go twin of the Rust and Python cap probes, with `py-limited-fuzz.py`'s mutator and properties. 1.6 million mutated corpus documents with error lines at all 3 levels through `ParseLimited` with random node, element and diagnostic caps against `ParseWith` (seeds 53100001 and 54100001). Watched to fail with the diagnostics cap doubled.
+		- Probed and found clean, pass 2's console line: `set --write` with ops typed at a pty prints the notice and writes, and /dev/null, a pipe and a closed stdin print none and agree, through the 4 CLIs on Linux and the Go and Python CLIs on both boxes (`go-box-review/console-probe.py`, new).
+		- Probed and found clean on b29w: `run-widen.ps1`'s 63 cases, edges at 230 to 262 characters, plain and through a link, `..` folds, `/` separators and `\\.\` names short and long, through the Go and Rust CLIs, which pass 3's C area ran through C alone. Also hidden and system files saved at 240 to 280 characters (`winbox-go-review/run-widen-go.ps1`, new). The 2 agree in every case and keep the attributes.
+		- Read line by line and found clean: b2fix's Go changes against Rust's: `stepOf`, `pinFromF8e` and `pinFromF8eOrA37`, the split list in `migrateText` and its fold check, the refusals in `UpgradeDated`, the 3.0-a37 fence arm in `migrateLine`, `pinBadQuoted`'s floor, and `from` through `convert` and `loadFileAny`. They match. Through the Go CLI the b2fix refusal gives Rust's message at exit 7, and Go reaches open High 2026113008502166 as the other 3 do.
+		- Read and found clean: `go-floor-api-check.py` (new) finds no stdlib name newer than go 1.20 in the library or the CLI, which go vet's stdversion check skips for a module below 1.21. Neither starts a goroutine. Every index site in main.go is guarded. A zero-value `Document` through reads, setters, both saves and a merge each way gave no panic.
+		- Read: Go's runtime sets the process's long-path bit at startup, so the raw windows calls in `shcl_windows.go`, which take the name without the `\\?\` form b2fix gave C, still reach long names. b29w has LongPathsEnabled on, so a box with it off wasn't run.
+		- Not run: a token without SeBackupPrivilege on b29w (2026112916483528), the go 1.20 toolchain itself (the hosted go-floor job), and Go on arm64. Not read line by line, as in passes 1 and 2: the parser's line loop, the emitter, the setters and settle, merge, the validator and generate.
+		- Found: none. No Critical or High.
+	- Progress log: 20261130: no Bug filed, no Critical or High. The Go CLI agreed with the other 3 CLIs on every Linux probe, with Python on FreeBSD and macOS, and with Rust on b29w's long-path edges.
+	- Test case: n/a, a review. It filed no Bug.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261130-123430
+	- Closed reason: Done
 
 - Whole-tree review pass 3: C++ interface
 	- ID: 2026112908555170
