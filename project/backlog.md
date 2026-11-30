@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
+	- ID: 2026112915531499
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-155314
+	- Opened by: me, whole-tree review pass 2 (2026112820090254)
+	- Related IDs: 2026112820090254
+	- Version and build: b2b at 88ff984e, Python 3.13
+	- Steps to reproduce: `shcl.read_named_schema('##    Schema   s.shcl\na: 1\n', pathlib.Path('c.shcl'))`, and `shcl.write_backup(pathlib.Path('c.shcl'), 'a: 1\n', 2)` or `shcl.backup_file_name(pathlib.Path('c.shcl'), 2)`.
+	- Incorrect behavior: each raises `AttributeError: 'PosixPath' object has no attribute 'rfind'`. An int or None gives the same. `load_file`, `read_file`, `save_file_with`, `upgrade_file` and `write_file_atomic` take a Path, and refuse an int or None with a `TypeError`. A program that loads its config through a Path and passes the same Path on gets the crash.
+	- Expected behavior: the 3 take `str | os.PathLike[str]` as the other file calls do, and a wrong type is a `TypeError`.
+	- Reproduced: Yes, 20261129, on Linux under Python 3.13.
+	- Possible cause: the 3 are typed `file: str` and call `file.rfind` (`_file_name_start`) before any `os.fspath`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. The 3 are typed and documented as taking a str, so a Path breaks the documented call, and it fails loudly with nothing written.
+
 - upgrade --write on a file past MAX_PATH fails at exit 8 on windows, in the Rust and C CLIs
 	- ID: 2026112914530435
 	- Type: Bug
@@ -53,6 +72,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: Rust's backup write and C's `shcl_upgrade_file` read don't go through the long-path form the save uses.
 	- Estimated effort: Low
 	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
+	- 20261129: the Rust CLI also exits 8 on `set --write` through a dangling link whose target is relative, 3 folders of 120 characters deep, with `The system cannot find the path specified. (os error 3)`, and writes nothing. An absolute target there and a relative one at a short path both create the file. `private/claude_simple/tools/winbox-py-review/run-dangle.ps1` runs the 3, and `winbox-c-review/run-long.ps1` case `long-dangling-set` is the first (2026112820090254).
+	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
 
 - C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
 	- ID: 2026112914530390
@@ -330,7 +351,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: Python binding and CLI
 	- ID: 2026112820090254
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200902
@@ -348,6 +369,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: b2b at 88ff984e, the Python CLI under Python 3.13 against the release Rust CLI on Linux, a real Python 3.9 in a container, and Python 3.14 against the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Probed and found clean, Python against Rust, at seeds pass 1 didn't use: 7,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 11,500 through `set` (`cli-write-difffuzz.py`), and 11,500 through `set` with every op (`cli-write-difffuzz-allops.py`).
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Python CLI, 9,000 mutated corpus documents with 7,963 writes at exit 0 read back, and `cli-mutdiff.py`, Python against Rust, 3,000 mutated corpus documents through every command it runs, the written bytes included.
+		- Probed and found clean, a new method: `cli-unicode-difffuzz.py` (new), 4,200 documents and edits built from astral, combining, joiner and bidi characters, NEL, the line and paragraph separators, C1 controls, a BOM mid-line, fullwidth and Arabic-Indic digits, the Kelvin sign, dotless i and sharp s. It compares stderr as well as exit code and stdout, over `fmt`, `check`, `paths --json`, `tokens`, `count`, `children`, `instances`, `get` in every type, `set` by option and by ops, and `set --write`.
+		- Probed and found clean: the library's file calls on odd names and text (`py-file-calls-probe.py`, new): lone and escaped surrogates, NUL, empty, 255 and 256 bytes, a multibyte name past the cap, a newline, `.` and a trailing separator, through read, load, every save option, `upgrade_file`, `write_backup` and `read_named_schema`. Also lone surrogates, NUL, BOM, NEL, the separators and VT in `set_string` and `parse`, BOM, CRLF, CR-only, no last newline, error lines and non-UTF-8 files saved twice, a FIFO, a folder, a read-only folder, an unreadable file, and live, dangling, looping and non-UTF-8 links. No exception escaped but the documented ones, and the only wrong answer was the 256-byte name read as changed, already 2026112812455416.
+		- Probed and found clean: Python 3.9.25, the floor in pyproject.toml, runs the conformance suite (225 cases), the file-call probe and 600 documents of `py-api-exc-fuzz.py` clean, and `cli-read-difffuzz.py` against Rust found nothing in the 200 s it had.
+		- Probed and found clean on b29w, which pass 1 only read: the conformance suite under a short-name TEMP, the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Python and Rust CLIs (`winbox-py-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails, and Python keeps the other program's edit in all 5 race names. The other 6 differences are the system's error wording. The library's file calls on 6 spellings of a name, from a long-named and a short-named working folder (`py-win-api-probe.py`, new), give the same result for each.
+		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, selectors, dotted paths, quotes and fences, and 600-deep lists, through `fmt`, `check`, `paths` and `tokens`. `cli-scale-probe.py` at 2,000 and 8,000 lines, where every shape grows linearly. CRLF, CR, BOM, NEL and blank-line ops scripts agree with Rust.
+		- Read and found clean: `utf8_mode_or_reexec` and `main` in `main.py`, new since pass 1, which also ran under a Latin-1 locale with `-X utf8=0` and with `PYTHONUTF8=0` and printed the right text without looping, and `_stdin_is_terminal`. In `shcl.py`: `_create_like`, `_publish_file`, `_windows_publish_file`, `_backup_name`, `_publish_new_file`, `_check_kept_file`, `_create_backup` and `_read_capped`. Every `strip`, `split` and `re` use was checked for a str-only reading, and there are none in the parser.
+		- Found: 2026112915531499 (Low). A line on 2026112914530435: the Rust CLI fails past MAX_PATH on a dangling link with a relative target, where Python writes it.
+		- Not run: the console checks, since ssh has no console, and the windows arms of `_create_like` were run but their DACL copy wasn't inspected. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
+	- Progress log: 20261129: 1 Low Bug filed, and a line on an open Avg item. No Critical or High in this area. The Python CLI agreed with the Rust CLI on every Linux probe, stderr included in the new Unicode one.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-163440
+	- Closed reason: Done
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Python CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools.
 
 - Whole-tree review pass 2: Go binding and CLI
