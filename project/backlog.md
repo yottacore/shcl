@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.ps1 under Windows PowerShell 5.1 with pwsh 7's PSModulePath stops on a raw Get-FileHash error after the download
+	- ID: 2026112918473628
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-184736
+	- Opened by: me, whole-tree review pass 2 2026112820090327
+	- Related IDs: 2026112820090327
+	- Target OS: Windows
+	- Test environment: b29w, Windows PowerShell 5.1
+	- Version and build: b2c at 790c8643, install.ps1 1.4.2
+	- Steps to reproduce: start powershell.exe with pwsh 7's PSModulePath in its environment, without the fix-up pwsh makes for a child it starts with `&`, and run install.ps1. The tool `installer-fixture/win-run.ps1` does it in its "with this shell's PSModulePath" case, against a stand-in release.
+	- Incorrect behavior: the plan and the binary download go through, then it stops on "The term 'Get-FileHash' is not recognized" as a raw multi-line error, at exit 1. Nothing is installed. 5.1's Get-FileHash is a script function in its own Utility module, and pwsh 7's module folders come first, so it doesn't load. The version check at the top, there so a missing Get-FileHash is said plainly, doesn't see this.
+	- Expected behavior: the checksum doesn't depend on module loading. install.ps1 already checks the signature through .NET, and `[Security.Cryptography.SHA256]` does the hash the same way. Failing that, one plain line that names the cause.
+	- Reproduced: Yes, 20261129, on b29w. With pwsh 7's PSModulePath, exit 1 at Get-FileHash and the install left as it was. With PSModulePath cleared, the same run installs.
+	- Estimated effort: Low
+	- Sweep: both Get-FileHash calls in install.ps1, for the binary and the drop-ins. The stand-in replaced Invoke-WebRequest and Invoke-RestMethod, so whether those load under that module path wasn't run.
+	- Decisions:
+		- me, 20261129: Low. It fails closed with a diagnostic, and it takes a launcher that hands pwsh 7's module path to 5.1, since pwsh fixes it for a child it starts itself.
+
+- A cut-off download of install.bash runs the part that arrived, and can end at exit 0 with nothing installed
+	- ID: 2026112918471358
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-184713
+	- Opened by: me, whole-tree review pass 2 2026112820090327
+	- Related IDs: 2026112820090327
+	- Version and build: b2c at 790c8643, install.bash 1.7.0
+	- Steps to reproduce: run install.bash cut off at the line before its `fLayDown` call, as `bash <(head -n 722 install.bash) --release dev --yes`, against a stand-in release such as the tool `installer-fixture/` builds.
+	- Incorrect behavior: it prints the plan and both downloading lines, then exits 0 with no installed line, no error, and nothing in place. bash runs a script from `<(curl ...)` or a pipe as it arrives, and curl's exit 18 never reaches it. A cut inside a function or an `if` block doesn't parse, so only whole top-level statements run, and no cut was found that damages an install.
+	- Expected behavior: a cut-off script runs nothing, and the one-liner fails. The usual guard is a body in one function called on the last line, as rustup's and nvm's installers have. install.ps1 already keeps its body in one `& { }` block, so a cut copy doesn't parse.
+	- Reproduced: Yes, 20261129, on b23 against the stand-in release, at exit 0 both from a file and through `bash <(...)`.
+	- Estimated effort: Low
+	- Sweep: install.bash's top-level statements. install.ps1's one block.
+	- Decisions:
+		- me, 20261129: Low. It takes a dropped connection during a 30 KB download, it fails safe, and an install already there isn't touched. The exit 0 is what's wrong.
+
 - C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
 	- ID: 2026112918244223
 	- Type: Bug
@@ -211,7 +251,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: installers
 	- ID: 2026112820090327
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200903
@@ -230,6 +270,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run install.ps1 end to end on b29w, which pass 1 read only, and install.bash on vmFreeBSD and vmKt6m.
+	- Coverage: b2c at 790c8643, `install.bash` 1.7.0 and `install.ps1` 1.4.2 read in full. Both ran end to end against a local stand-in release signed with a throwaway key, through copies with only the key swapped, so the real signature check, checksums and lay-down ran with nothing fetched. The tool is `installer-fixture/`.
+		- Run clean on vmFreeBSD (FreeBSD 15.1, OpenSSL 3.5) as `bsdtest` in the user target and as `collierjr` through sudo in the system target. Run clean on vmKt6m (macOS 15.8) as `mactest` with the stock Bash 3.2 and LibreSSL 3.3.6 in the user target, and as `collierjr` through sudo in the system target. Each ran a new install, an update over 2.0.0, a move back to 2.0.0, a release without drop-ins, and back to beta.2. A bad binary hash, a bad drop-ins hash, a binary cut short with no error, sums changed after signing, and the binary, drop-ins and sums downloads each cut off all stopped at exit 1 on one line, with the install and TMPDIR as they were. The uninstall left a folder that had a foreign file in it, then removed the rest. The FreeBSD system install went to `/usr/local/shcl` and didn't make `/opt`.
+		- BSD `sort -V` on both boxes gave beta1, beta.2, beta.10, rc1, then the final, as GNU does. LibreSSL's `dgst -r` prints the form `fSha256` cuts. macOS 15 lists `/opt` as a firmlink, so a system install can make it on a stock Mac.
+		- Run clean on b29w: install.ps1 under pwsh 7 and Windows PowerShell 5.1, in the user and system targets, with `Invoke-WebRequest` and `Invoke-RestMethod` stubbed to serve the stand-in. The same cases as above, each failure on one plain line at exit 1, with the install and TEMP as they were. The iex form threw without closing the shell or leaking strict mode, and a short 8.3 TEMP ran clean. Both PATH values read back byte for byte after the uninstall.
+		- Read and found clean: install.ps1 keeps its body in one `& { }` block, so a cut-off copy doesn't parse. Nothing in install.bash reads stdin while bash reads the script from it, and the `curl | bash -s` form ran to an install.
+		- Not filed: install.ps1's uninstall takes its PATH entry out without the change broadcast the install sends, so a running Explorer hands the old PATH to new windows until the next broadcast or logon (read only). The folder is gone by then, so it was judged harmless.
+		- Not applicable: the requirement on documents with error lines is for the binding areas, since neither installer reads a shcl document.
+		- Found: 2026112918471358 (Low) and 2026112918473628 (Low).
+		- Not covered: the wget arm end to end, GITHUB_TOKEN through a real API call, Invoke-WebRequest's own redirect and TLS handling (stubbed here), and the Linux system target through sudo.
+	- Progress log: 20261129: 2 Low Bugs filed, no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261129-185201
+	- Closed reason: Done
 
 - Whole-tree review pass 3: Rust parse and read half
 	- ID: 2026112908555110
