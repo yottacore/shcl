@@ -975,7 +975,10 @@ shcl_read_str shcl_read_schema_ref(const char *text, size_t len);
 // backup: where shcl_upgrade_file put the original, malloc'd; NULL from
 // shcl_upgrade, and when nothing was written. errors_left, errors_left_n:
 // with from, the input's lines still in error once converted, malloc'd (NULL
-// when none); any means nothing is written and text is the input, since the
+// when none), and with from or without, a line the old format refused, where
+// these rules open or close a raw block on it and that format didn't, or the
+// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance;
+// any means nothing is written and text is the input, since the
 // next run with from would take the fresh text for that format again.
 // bad_from: from names no format shcl_known_format takes, such as `1.2` or
 // `2.0.0`, so nothing was converted and text is the input; current is 0,
@@ -1058,7 +1061,7 @@ typedef enum {
 	SHCL_UPGRADE_AMBIGUOUS,    // the file does not say which rules it was written for, and some of it reads two ways; from settles it. Or a comma sits inside a backtick, paren, bracket or brace pair, which 2.x split there, and only a look settles that
 	SHCL_UPGRADE_BACKUP_TAKEN, // something is already at the backup's name; it is never written over
 	SHCL_UPGRADE_IO,           // a read or write failed; the message names the file, and *why says why
-	SHCL_UPGRADE_ERRORS_LEFT,  // with from, the fresh text would still have an error on the lines errors_left names
+	SHCL_UPGRADE_ERRORS_LEFT,  // with from, the fresh text would still have an error on the lines errors_left names, or a line the old format refused opens or closes a raw block it didn't
 	SHCL_UPGRADE_BAD_FROM      // from names no format shcl_known_format takes (shcl_upgraded's bad_from)
 } shcl_upgrade_error;
 // Keep text, the bytes last read from file, under shcl_backup_file_name,
@@ -3639,9 +3642,15 @@ static int v2_bracket_array(ShclArena *a, ShclStr body, ShclLex rules) {
    backslash is text.
    FROM_B10: 3.0-b10: also `\u` with 4 hex digits and `\U` with 8. Any other
    pair is refused (E023).
-   FROM_A37: 3.0-f8e and 3.0-a37: also refused is a value that starts like a
-   Windows path, a drive or a share, and holds `\t` or `\n` (E024). */
-typedef enum { SHCL_PIN_FROM_30D, SHCL_PIN_FROM_B10, SHCL_PIN_FROM_A37 } ShclPin;
+   FROM_F8E: 3.0-f8e: also refused is a value that starts like a Windows
+   path, a drive or a share, and holds `\t` or `\n` (E024).
+   FROM_A37: 3.0-a37: as 3.0-f8e, and a line that doesn't tokenize opens a
+   raw block when a fence follows the first colon past where it stopped, with
+   no comment before that colon.
+   FROM_F8E_OR_A37: 3.0-a37 or an older pin, where neither from nor the stamp
+   named 3.0-a37 alone, since no text tells them apart. A line the 2 read a
+   block apart on can't be read either way (2026112919211598). */
+typedef enum { SHCL_PIN_FROM_30D, SHCL_PIN_FROM_B10, SHCL_PIN_FROM_F8E, SHCL_PIN_FROM_A37, SHCL_PIN_FROM_F8E_OR_A37 } ShclPin;
 
 /* Which of 1.0 to 2.0 a text read by the 2.x rules was written in, where they
    read a line otherwise. Their values and line syntax are the same.
@@ -3680,7 +3689,9 @@ typedef struct { ShclStepKind kind; ShclPin pin; ShclV2Read v2; } ShclStep;
    bracketed: the line just rewritten put a 2.x comma list in brackets.
    refused_now: these rules refuse the line about to be rewritten, so it is
    not a correct 3.0 line, whatever the file is. */
-typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; } ShclMigrating;
+/* either_way: under FROM_F8E_OR_A37, the line just read opens a raw block
+   under 3.0-a37's rules and not under the older pins'. */
+typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; int either_way; } ShclMigrating;
 
 /* The character a `\u` or `\U` escape names under 3.0-b10 to 3.0-a37 in *cp,
    and how many hex digits it takes in *len: 4 after `u`, 8 after `U`. 0 for a
@@ -3748,7 +3759,7 @@ static int pin_bad_quoted(ShclStr raw, int value, ShclPin pin) {
 	unsigned char c0 = raw.n ? (unsigned char)raw.p[0] : 0;
 	int drive = raw.n >= 3 && ((c0 | 0x20) >= 'a' && (c0 | 0x20) <= 'z') && raw.p[1] == ':' && raw.p[2] == '\\';
 	int share = raw.n >= 2 && raw.p[0] == '\\' && raw.p[1] == '\\';
-	return pin >= SHCL_PIN_FROM_A37 && value && tab && (drive || share);
+	return pin >= SHCL_PIN_FROM_F8E && value && tab && (drive || share);
 }
 
 /* The text the old rules read for a piece as written, quoted as quote says:
@@ -3940,6 +3951,17 @@ static ShclStr migrate_line(ShclArena *ta, ShclArena *a, ShclStr rest, ShclToken
 		if (tok->nelem == 1) value_edits(a, rest, tok, &edits, st);
 	} else {
 		lex_line(ta, rest, ':', 0, st->rules, tok);
+		/* 3.0-a37 let a line that doesn't tokenize take a fence after its
+		   colon, as the current rules do, and the older pins didn't. A `- `
+		   line was a field line then, and is an item now, which takes none
+		   (2026112919211598). */
+		if (tok->has_fault && st->rules == SHCL_LEX_PIN && st->pin >= SHCL_PIN_FROM_A37) {
+			ShclFence lf = line_fence(ta, tok, rest);
+			if (lf.ok) {
+				*fence_on = 1; *fence_ch = lf.ch; *fence_len = lf.len;
+				st->either_way = st->pin == SHCL_PIN_FROM_F8E_OR_A37;
+			}
+		}
 		if (tok->has_fault || old_refused(rest, tok, 0, st)) return rest;
 		/* A quote in the name half moved the comment for 1.0 to 2.0, and not
 		   for the 2.x builds after them, so a file that doesn't say which it
@@ -4447,7 +4469,7 @@ static const char *majority_eol(ShclStr text) {
    which lines these rules refuse. They sit off the frame so the recovery point
    in migrate_text can still reach them: a longjmping SHCL_OOM skips this frame,
    and an ordinary local is indeterminate by the time the jump arrives. */
-typedef struct { ShclArena a, sc; shcl_doc *doc; } ShclMigrateOwn;
+typedef struct { ShclArena a, sc; shcl_doc *doc; unsigned char *flags; size_t nlines; } ShclMigrateOwn;
 
 /* The diagnostics of text's load, in own->doc, which the caller frees. */
 static const ShclVecDiag *migrate_load(ShclMigrateOwn *own, ShclStr text) {
@@ -4677,12 +4699,14 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 	int64_t version = named.status == SHCL_GOOD ? named.value : -1;
 	if (st->rules != SHCL_LEX_PIN && (version > SHCL_FORMAT_MAJOR || (version == SHCL_FORMAT_MAJOR && !beta))) { *current = 1; return whole; }
 	if (version >= 0) st->from_v2 = 1;
-	/* Per line: these rules refuse it (1), or it put a 2.x comma list in
-	   brackets (2). */
+	/* Per line: these rules refuse it (1), it put a 2.x comma list in
+	   brackets (2), or the old rules and these read a raw block apart after
+	   it (4). */
 	size_t nlines = 1;
 	for (size_t i = 0; i < text.n; i++) nlines += text.p[i] == '\n';
 	unsigned char *flags = (unsigned char *)arena_alloc(a, nlines + 1);
 	memset(flags, 0, nlines + 1);
+	own->flags = flags; own->nlines = nlines;
 	int bracketed = 0;
 	/* Where a file that does not say it is 2.x might be a 3.0 one, the lines
 	   these rules already refuse are safe to rewrite. */
@@ -4748,6 +4772,7 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 			// lost counts lines, and one line can lose several values.
 			size_t lost_before = st->lost;
 			st->bracketed = 0;
+			st->either_way = 0;
 			st->refused_now = (flags[lineno] & 1) != 0;
 			ShclStr migrated = migrate_line(a, sc, rest, &tok, &fence_on, &fence_ch, &fence_len, st);
 			if (st->lost > lost_before) st->lost = lost_before + 1;
@@ -4764,7 +4789,23 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		ShclStr ignored = s_empty();
 		int differs = (!raw_lines_step(a, sc, &now, written, &ignored)) != raw_then;
 		if (differs && !split && !st->from_v2) st->ambiguous++;
+		/* Known to be old, a line the old rules refused stays as typed, and
+		   where that opens or closes a block they didn't, the lines after it
+		   read as another value (2026112913584407). A 1.0 to 2.0 file found
+		   by its mtime is known to be old here too (2026112919212852). */
+		if (differs && (st->from_v2 || st->v2 != SHCL_V2_EITHER)) {
+			st->lost++;
+			if (!split) flags[lineno - 1] |= 4;
+		}
 		split = differs;
+		/* Where the line opens a block under 3.0-a37 and not under the pins
+		   before it, and nothing said which, it reads apart under one of them
+		   whatever the current rules read. */
+		if (st->either_way) {
+			st->either_way = 0;
+			st->lost++;
+			flags[lineno] |= 4;
+		}
 		/* A body is written to read as it did only where the current rules
 		   open the same block on the same line. */
 		if (fence_on && !raw_then && now.fence_on && now.fence_ch == fence_ch && now.fence_len == fence_len) {
@@ -4778,8 +4819,7 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		}
 		start = i + 1;
 	}
-	/* A scalar written as an array to fold as it did is E028 too where it
-	   heads lines of its own. */
+	/* A scalar written as an array to fold as it did is E028 too where it heads lines of its own. */
 	ShclStr folded;
 	if (st->from_v2 && v2_fold_scalars(own, sb_S(&out), &tok, flags, nlines, &folded)) {
 		out.len = 0;
@@ -4787,6 +4827,15 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		/* It can put back what the line's own rewrite took off. */
 		changed = !s_eq(folded, whole);
 		bracketed = 1;
+	} else if (!st->from_v2 && st->v2 != SHCL_V2_EITHER) {
+		/* Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays. */
+		unsigned char *now_at = (unsigned char *)arena_alloc(a, nlines + 1), *had_at = (unsigned char *)arena_alloc(a, nlines + 1);
+		memset(now_at, 0, nlines + 1); memset(had_at, 0, nlines + 1);
+		if (v2_fold_scalars(own, sb_S(&out), &tok, now_at, nlines, &folded)) {
+			(void)v2_fold_scalars(own, text, &tok, had_at, nlines, &folded);
+			for (size_t k = 1; k <= nlines; k++)
+				if ((now_at[k] & 2) && !(had_at[k] & 2)) { st->lost++; flags[k] |= 4; }
+		}
 	}
 	/* 2.x let a comma list head lines of its own, and nothing spells that
 	   now: in brackets it is E028, and as one string it reads as another
@@ -4858,8 +4907,11 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
    this one, else to SHCL_OOM.
    step is the one the text's format starts with, and says which rules it was
    written by: a pin's, for a file found to be in one of those formats,
-   whatever its Format line says, or 2.x's. SAME doesn't come here. */
-static shcl_migration migrate_text(const char *text, size_t len, int from_v2, int stamp, int beta, ShclStep step, int keep_whole, jmp_buf *outer) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order; each caller is a named wrapper
+   whatever its Format line says, or 2.x's. SAME doesn't come here. split_at,
+   when not NULL, gets a malloc'd list the caller frees of each line after
+   which the old rules and these read a raw block apart, in a file known to be
+   old, where the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost, and split_n its length. */
+static shcl_migration migrate_text(const char *text, size_t len, int from_v2, int stamp, int beta, ShclStep step, int keep_whole, size_t **split_at, size_t *split_n, jmp_buf *outer) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order; each caller is a named wrapper
 	SHCL_VOLATILE_OWNER_BEGIN
 	ShclMigrateOwn *volatile own = (ShclMigrateOwn *)calloc(1, sizeof *own);
 	if (!own) arena_panic(outer);
@@ -4892,6 +4944,20 @@ static shcl_migration migrate_text(const char *text, size_t len, int from_v2, in
 		arena_panic(outer);
 	}
 	memcpy(m.text, r.p, r.n); m.text[r.n] = 0;
+	size_t nsplit = 0;
+	for (size_t k = 1; split_at && own->flags && k <= own->nlines; k++) nsplit += (own->flags[k] & 4) != 0;
+	if (nsplit) {
+		size_t *at = (size_t *)malloc(nsplit * sizeof *at);
+		if (!at) {
+			ShclMigrateOwn *bad = own;
+			free(m.text); arena_free(&bad->a); arena_free(&bad->sc); free(bad);
+			arena_panic(outer);
+		}
+		size_t u = 0;
+		for (size_t k = 1; k <= own->nlines; k++)
+			if (own->flags[k] & 4) at[u++] = k;
+		*split_at = at; *split_n = nsplit;
+	}
 	/* The recovery point is this frame's; the arenas go with it, so nothing is
 	   left holding a jmp_buf that has gone out of scope. */
 	ShclMigrateOwn *done = own;
@@ -4950,6 +5016,7 @@ static shcl_migration migration_as_is(const char *text, size_t len) {
 }
 
 static ShclStep s_first_rewrite(const char *format);
+static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format);
 static int from_format(const char *text, size_t len, const int64_t *mtime, const char *from, const char **format);
 
 /* shcl_migrate's reading of from, as shcl_upgrade's with no mtime, into the
@@ -4965,11 +5032,11 @@ static shcl_migration migrate_from(const char *text, size_t len, const char *fro
 	int told = from_format(text, len, NULL, from, &format);
 	ShclStep step = {SHCL_STEP_V2, SHCL_PIN_FROM_30D, SHCL_V2_EITHER};
 	if (told) {
-		step = s_first_rewrite(format);
+		step = s_step_of(text, len, from, format);
 		if (step.kind == SHCL_STEP_SAME) return migration_as_is(text, len);
 	}
 	if (step.kind == SHCL_STEP_PIN && names_this(stamp_of(text, len))) return migration_as_is(text, len);
-	return migrate_text(text, len, told, stamp, 0, step, 1, NULL);
+	return migrate_text(text, len, told, stamp, 0, step, 1, NULL, NULL, NULL);
 }
 
 shcl_migration shcl_migrate(const char *text, size_t len, const char *from) {
@@ -5060,7 +5127,7 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 	} else if (!newer) {
 		const char *format = NULL;
 		told = from_format(text, len, mtime, from, &format);
-		step = s_first_rewrite(told ? format : shcl_find_format(text, len, mtime));
+		step = s_step_of(text, len, from, told ? format : shcl_find_format(text, len, mtime));
 	}
 	if (step.kind != SHCL_STEP_SAME) {
 		int pinned = step.kind == SHCL_STEP_PIN;
@@ -5068,6 +5135,7 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 		if (!own->before) longjmp(*panic, 1);
 		int clean = shcl_error_count(own->before) == 0;
 		shcl_migration m; memset(&m, 0, sizeof m);
+		size_t nsplit = 0;
 		/* A beta of 3.0 wrote this format's line too, so only the caller can
 		   say a 2.x build wrote the file. One that loads clean is what an
 		   upgrade leaves, so a second run over its output leaves it alone. A
@@ -5076,14 +5144,21 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 		   makes it over. One stamped this format whole is what a told
 		   upgrade writes, so a second run over it with the same from leaves
 		   it alone. */
-		if (!clean || ((pinned || (told && version != SHCL_FORMAT_MAJOR)) && !(told && names_this(named)))) {
-			m = migrate_text(text, len, told, 0, 1, step, 0, panic);
+		if (clean && !pinned && !told) {
+			/* But a line 1.0 to 2.0 refused, which opens a raw block now and
+			   opened none then, still turns the lines after it into a body.
+			   The line is named, as with from (2026112919212852). */
+			m = migrate_text(text, len, 0, 0, 1, step, 0, &own->left, &nsplit, panic);
+			own->migrated = m.text;
+			if (nsplit) up->current = 0;
+		} else if (!clean || ((pinned || (told && version != SHCL_FORMAT_MAJOR)) && !(told && names_this(named)))) {
+			m = migrate_text(text, len, told, 0, 1, step, 0, &own->left, &nsplit, panic);
 			own->migrated = m.text;
 			/* A 2.x file can load clean and still read differently now, as
 			   `a,b` does. One migrate leaves as it was has nothing to do, but an
 			   older Format line, which would keep the load's H007 hint, becomes
 			   this one. One it left for a look isn't done. */
-			if (!clean || m.ambiguous || m.len != len || (len && memcmp(m.text, text, len) != 0)) {
+			if (!clean || m.ambiguous || nsplit || m.len != len || (len && memcmp(m.text, text, len) != 0)) {
 				up->current = 0;
 				up->ambiguous = m.ambiguous;
 			} else if (version >= 0) {
@@ -5099,7 +5174,14 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 				}
 			}
 		}
-		if (!up->current && !up->ambiguous && !restamped) {
+		/* A line the old rules refused, kept as typed, where these rules open
+		   or close a raw block on it and those didn't, or the other way, turns
+		   the lines after it into another value. Nothing is written, with or
+		   without from, clean or not, and the line is named, since a canonical
+		   form that closes the block can still load clean (2026112913584407). */
+		if (!up->current && !up->ambiguous && !restamped && nsplit) {
+			up->errors_left = own->left; up->errors_left_n = nsplit; own->left = NULL;
+		} else if (!up->current && !up->ambiguous && !restamped) {
 			own->fresh = shcl_parse(m.text, m.len);
 			if (!own->fresh) longjmp(*panic, 1);
 			doc_guard(own->fresh, panic);
@@ -5241,7 +5323,7 @@ static const ShclStep shcl_format_steps[sizeof shcl_format_days / sizeof shcl_fo
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_30D, SHCL_V2_EITHER},  /* 3.0-1f8, read as 3.0-30d but where a line has an error */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_30D, SHCL_V2_EITHER},  /* 3.0-30d */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_B10, SHCL_V2_EITHER},  /* 3.0-b10 */
-	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-f8e, read as 3.0-a37 but where a line has an error */
+	{SHCL_STEP_PIN, SHCL_PIN_FROM_F8E, SHCL_V2_EITHER},  /* 3.0-f8e */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_A37, SHCL_V2_EITHER},  /* 3.0-a37 */
 	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-9ef, which refused an apostrophe inside a bare word */
 	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-a65 */
@@ -5260,6 +5342,31 @@ static ShclStep s_first_rewrite(const char *format) {
 	}
 	ShclStep none = {SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER};
 	return none;
+}
+
+static uint32_t named_formats(ShclStr name);
+
+/* s_first_rewrite for the format from or the text's stamp and the mtime gave.
+   A file found to be 3.0-a37 may be from an older pin, since the mtime doesn't
+   rule those out and no text tells them apart, so its step is 3.0-a37's only
+   where from, else the stamp, names that format alone. */
+static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order, and from is a caller's name where format is the one found
+	ShclStep step = s_first_rewrite(format);
+	if (step.kind != SHCL_STEP_PIN || step.pin != SHCL_PIN_FROM_A37) return step;
+	uint32_t named = 0;
+	if (from) {
+		ShclStr f; f.p = from; f.n = strlen(from);
+		named = named_formats(f);
+	} else {
+		ShclStamp st = stamp_of(text, len);
+		if (st.status == SHCL_GOOD) named = named_formats(st.digits);
+	}
+	size_t days = sizeof shcl_format_days / sizeof shcl_format_days[0];
+	for (size_t k = 0; k < days; k++) {
+		if (strcmp(shcl_format_days[k].name, "3.0-a37") == 0 && named == (uint32_t)1 << k) return step;
+	}
+	step.pin = SHCL_PIN_FROM_F8E_OR_A37;
+	return step;
 }
 
 /* The runs of shcl_format_days the design doc's Tells table counts each tell
@@ -16293,12 +16400,37 @@ shcl_doc *shcl_load_and_validate_with(const char *text, size_t len, shcl_doc *sc
 // that round-trips through the same mistake. Convert once and use the wide
 // forms. Bad UTF-8 fails (EINVAL) rather than folding to U+FFFD, which would
 // quietly name a different file. malloc'd, and the caller frees it.
+static wchar_t *s_win_long(wchar_t *w);
 static wchar_t *shcl_widen(const char *s) {
 	int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
 	wchar_t *w = n > 0 ? (wchar_t *)malloc((size_t)n * sizeof(wchar_t)) : NULL;
 	if (w) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, n);
 	else errno = n > 0 ? ENOMEM : EINVAL;
-	return w;
+	return w ? s_win_long(w) : NULL;
+}
+
+// Rust's LEGACY_MAX_PATH. A full path this long or longer gets the long form, as Rust's std gives every file call.
+#define SHCL_WIN_LONG_AT 248
+
+// W as every wide file call can take it: past SHCL_WIN_LONG_AT its full path with the \\?\ prefix, since without the prefix a call refuses a name past MAX_PATH, and only the names a save resolved had it. So a link, a folder, an mtime or a create-only check past MAX_PATH asked about nothing there and answered for a missing file (2026112914530390). The full path first, because the prefix turns off the rewrite of `/`, `.` and `..`. Shorter, a name already prefixed, and a device name stay as given. Takes W and gives it back or frees it; NULL is ENOMEM.
+static wchar_t *s_win_long(wchar_t *w) {
+	if (w[0] == L'\\' && (w[1] == L'\\' || w[1] == L'?') && (w[2] == L'?' || w[2] == L'.') && w[3] == L'\\') return w;
+	DWORD need = GetFullPathNameW(w, 0, NULL, NULL);
+	if (need < SHCL_WIN_LONG_AT) return w;
+	wchar_t *fp = (wchar_t *)malloc((size_t)need * sizeof *fp);
+	if (!fp) { free(w); errno = ENOMEM; return NULL; }
+	DWORD got = GetFullPathNameW(w, need, fp, NULL);
+	int unc = got >= 3 && fp[0] == L'\\' && fp[1] == L'\\' && fp[2] != L'?' && fp[2] != L'.';
+	int drive = got >= 3 && fp[1] == L':' && fp[2] == L'\\';
+	if (!got || got >= need || (!unc && !drive)) { free(fp); return w; }
+	const wchar_t *head = unc ? L"\\\\?\\UNC" : L"\\\\?\\";
+	size_t hn = wcslen(head), skip = unc ? 1 : 0;
+	wchar_t *out = (wchar_t *)malloc((hn + got - skip + 1) * sizeof *out);
+	if (!out) { free(fp); free(w); errno = ENOMEM; return NULL; }
+	wmemcpy(out, head, hn);
+	wmemcpy(out + hn, fp + skip, got - skip + 1);
+	free(fp); free(w);
+	return out;
 }
 
 // For a check that asks what is at a path, after shcl_widen came back NULL: a name that isn't UTF-8 names no file, so 0, and the write that follows fails with EINVAL as every other file call does. Only ENOMEM is out of memory (2026112811091721).
@@ -16327,6 +16459,23 @@ static int shcl_errno_from_win32(DWORD e) {
 	case ERROR_CANT_RESOLVE_FILENAME: return ELOOP;
 	default: return EIO;
 	}
+}
+
+// stat through the wide calls: 0 with the mtime in Unix seconds in *MTIME, which may be NULL, or the errno. A link is followed, as stat and Rust's metadata follow it. The narrow stat read a UTF-8 name in the code page, and missed every non-ASCII name (2026112914394950). msvcrt's _wstat64 goes through local time, and in winter read a summer mtime an hour early, so a file within the hour after a format's date read as the older format; the file's own time is what Rust reads.
+static int shcl_win_stat(const char *path, int64_t *mtime) {
+	wchar_t *w = shcl_widen(path);
+	if (!w) return errno;
+	HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+	free(w);
+	if (h == INVALID_HANDLE_VALUE) return shcl_errno_from_win32(GetLastError());
+	FILETIME ft;
+	int ok = GetFileTime(h, NULL, NULL, &ft) != 0;
+	CloseHandle(h);
+	if (!ok) return EIO;
+	// 100 ns ticks from 1601, floored to seconds from 1970, as stat gives them.
+	int64_t t = (int64_t)(((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime) - INT64_C(116444736000000000);
+	if (mtime) *mtime = t / 10000000 - (t < 0 && t % 10000000 != 0);
+	return 0;
 }
 
 static int shcl_publish_new_file(const wchar_t *tmp, const wchar_t *target);
@@ -17344,11 +17493,11 @@ static int s_something_at(const char *path) {
 
 /* The text, written in format, as the current format reads it, one step per
    format in order, in memory. NULL, a newer format's, comes back as it is.
-   told says a caller named the format, so every rewrite is made. The text is
-   malloc'd, and the caller frees it. */
-static shcl_migration s_convert(const char *text, size_t len, const char *format, int told) {
-	ShclStep step = s_first_rewrite(format);
-	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL);
+   told says a caller named the format, so every rewrite is made. from is the
+   caller's, for s_step_of. The text is malloc'd, and the caller frees it. */
+static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
+	ShclStep step = s_step_of(text, len, from, format);
+	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL);
 	return migration_as_is(text, len);
 }
 
@@ -17356,18 +17505,18 @@ static shcl_migration s_convert(const char *text, size_t len, const char *format
    is before 1970, which shcl_find_format would ignore anyway. */
 static int s_file_mtime(const char *path, int64_t *out) {
 #ifdef _WIN32
-	wchar_t *w = shcl_widen(path);
-	if (!w) return s_unnamed();
-	struct _stat64 st;
-	int ok = _wstat64(w, &st) == 0;
-	free(w);
+	int64_t t = 0;
+	int e = shcl_win_stat(path, &t);
+	if (e == ENOMEM) { errno = ENOMEM; return s_unnamed(); }
+	if (e || t < 0) return 0;
+	*out = t;
+	return 1;
 #else
 	struct stat st;
-	int ok = stat(path, &st) == 0;
-#endif
-	if (!ok || st.st_mtime < 0) return 0;
+	if (stat(path, &st) != 0 || st.st_mtime < 0) return 0;
 	*out = (int64_t)st.st_mtime;
 	return 1;
+#endif
 }
 
 /* Every load that reads a file comes here, as the reference's load_file_any:
@@ -17391,7 +17540,7 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 		const char *format = NULL;
 		int told = from_format(buf, len, mt, from, &format);
 		if (!told) format = shcl_find_format(buf, len, mt);
-		shcl_migration mig = s_convert(buf, len, format, told);
+		shcl_migration mig = s_convert(buf, len, from, format, told);
 		if (!mig.text) { free(buf); return NULL; }
 		d = keep ? shcl_parse_keep_lines(mig.text, mig.len, s) : shcl_parse_with(mig.text, mig.len, s);
 		free(mig.text);

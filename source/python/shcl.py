@@ -2946,7 +2946,7 @@ class Migration:
 class _Migrating:
 	"""The counters a line rewrite reports back, and the one thing it asks."""
 
-	__slots__ = ("rules", "pin", "v2", "from_v2", "ambiguous", "lost", "bracketed", "refused_now")
+	__slots__ = ("rules", "pin", "v2", "from_v2", "ambiguous", "lost", "bracketed", "refused_now", "either_way")
 
 	def __init__(
 		self, from_v2: bool, rules: _Lex = _Lex.V2, pin: _Pin | None = None, v2: _V2Read | None = None
@@ -2967,6 +2967,9 @@ class _Migrating:
 		# These rules refuse the line about to be rewritten, so it is not a
 		# correct 3.0 line, whatever the file is.
 		self.refused_now = False
+		# Under FROM_F8E_OR_A37, the line just read opens a raw block under
+		# 3.0-a37's rules and not under the older pins'.
+		self.either_way = False
 
 
 def format_version(text: str) -> int | None:
@@ -3339,11 +3342,19 @@ class _Pin(IntEnum):
 	the order counts. FROM_30D: 3.0-1f8 and 3.0-30d: `\t`, `\n`, `\\`,
 	`\"` and `\'`. Any other backslash is text. FROM_B10: 3.0-b10: also `\u`
 	with 4 hex digits and `\U` with 8. Any other pair is refused (E023).
-	FROM_A37: 3.0-f8e and 3.0-a37: also refused is a value that starts like a
-	Windows path, a drive or a share, and holds `\t` or `\n` (E024)."""
+	FROM_F8E: 3.0-f8e: also refused is a value that starts like a Windows
+	path, a drive or a share, and holds `\t` or `\n` (E024). FROM_A37:
+	3.0-a37: as 3.0-f8e, and a line that doesn't tokenize opens a raw block
+	when a fence follows the first colon past where it stopped, with no
+	comment before that colon. FROM_F8E_OR_A37: 3.0-a37 or an older pin,
+	where neither from_ nor the stamp named 3.0-a37 alone, since no text
+	tells them apart. A line the 2 read a block apart on can't be read either
+	way (2026112919211598)."""
 	FROM_30D = 0
 	FROM_B10 = 1
-	FROM_A37 = 2
+	FROM_F8E = 2
+	FROM_A37 = 3
+	FROM_F8E_OR_A37 = 4
 
 
 class _V2Read(Enum):
@@ -3383,7 +3394,7 @@ _FORMAT_STEPS: tuple[_Step, ...] = (
 	_Step(_StepKind.PIN, _Pin.FROM_30D),  # 3.0-1f8, read as 3.0-30d but where a line has an error
 	_Step(_StepKind.PIN, _Pin.FROM_30D),  # 3.0-30d
 	_Step(_StepKind.PIN, _Pin.FROM_B10),  # 3.0-b10
-	_Step(_StepKind.SAME),  # 3.0-f8e, read as 3.0-a37 but where a line has an error
+	_Step(_StepKind.PIN, _Pin.FROM_F8E),  # 3.0-f8e
 	_Step(_StepKind.PIN, _Pin.FROM_A37),  # 3.0-a37
 	_Step(_StepKind.SAME),  # 3.0-9ef, which refused an apostrophe inside a bare word
 	_Step(_StepKind.SAME),  # 3.0-a65
@@ -3398,11 +3409,31 @@ def _first_rewrite(fmt: str | None) -> _Step | None:
 	return next((s for s in _FORMAT_STEPS[at:] if s.kind is not _StepKind.SAME), None)
 
 
-def _convert(text: str, fmt: str | None, told: bool) -> Migration:
+def _step_of(text: str, from_: str | None, fmt: str | None) -> _Step | None:
+	"""_first_rewrite for the format from_ or the text's stamp and the mtime
+	gave. A file found to be 3.0-a37 may be from an older pin, since the mtime
+	doesn't rule those out and no text tells them apart, so its step is
+	3.0-a37's only where from_, else the stamp, names that format alone."""
+	step = _first_rewrite(fmt)
+	if step is None or step.kind is not _StepKind.PIN or step.pin is not _Pin.FROM_A37:
+		return step
+	if from_ is not None:
+		named = _named_formats(from_)
+	else:
+		stamp = read_format_version(text)
+		named = _named_formats(stamp.raw or "") if stamp.status is Status.Good else 0
+	a37 = next(i for i, (f, _) in enumerate(_FORMAT_DAYS) if f == "3.0-a37")
+	if named == 1 << a37:
+		return step
+	return _Step(_StepKind.PIN, _Pin.FROM_F8E_OR_A37)
+
+
+def _convert(text: str, from_: str | None, fmt: str | None, told: bool) -> Migration:
 	"""The text, written in fmt, as the current format reads it, one step per
 	format in order, in memory. None, a newer format's, comes back as it is.
-	told says a caller named the format, so every rewrite is made."""
-	step = _first_rewrite(fmt)
+	told says a caller named the format, so every rewrite is made. from_ is
+	the caller's, for _step_of."""
+	step = _step_of(text, from_, fmt)
 	if step is not None:
 		return _migrate_text(text, told, False, False, step, False)
 	return Migration(text, True, 0, 0)
@@ -3723,12 +3754,12 @@ def _migrate_from(text: str, from_: str | None, stamp: bool) -> Migration:
 	told, fmt = _from_format(text, None, from_)
 	step: _Step | None = _Step(_StepKind.V2, v2=_V2Read.EITHER)
 	if told:
-		step = _first_rewrite(fmt)
+		step = _step_of(text, from_, fmt)
 		if step is None:
-			return _convert(text, None, True)
+			return _convert(text, None, None, True)
 	assert step is not None
 	if step.kind is _StepKind.PIN and _names_this(read_format_version(text)):
-		return _convert(text, None, True)
+		return _convert(text, None, None, True)
 	return _migrate_text(text, told, stamp, False, step, True)
 
 
@@ -3873,12 +3904,14 @@ def _v2_fold_scalars(text):
 	return ("\n".join(lines), wrote_at) if wrote_at else None
 
 
-def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
+def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 	"""beta takes a file naming this format as 2.x too, which only upgrade()
 	asks for, once the caller has said so. step is the one the text's format
 	starts with, and says which rules it was written by: a pin's, for a file
 	found to be in one of those formats, whatever its Format line says, or
-	2.x's. SAME doesn't come here."""
+	2.x's. SAME doesn't come here. split_at gets each line after which the old
+	rules and these read a raw block apart, in a file known to be old, where the
+	lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost."""
 	pin = step.pin if step.kind is _StepKind.PIN else None
 	v2 = step.v2 if step.kind is _StepKind.V2 else _V2Read.EITHER
 	whole = text
@@ -3940,6 +3973,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
 			# lost counts lines, and one line can lose several values.
 			lost_before = st.lost
 			st.bracketed = False
+			st.either_way = False
 			st.refused_now = i + 1 in refused
 			migrated, fence = _migrate_line(rest, tok, fence, st)
 			st.lost = min(st.lost, lost_before + 1)
@@ -3954,7 +3988,23 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
 		differs = (now.step(line_out) is None) != raw_then
 		if differs and not split and not st.from_v2:
 			st.ambiguous += 1
+		# Known to be old, a line the old rules refused stays as typed, and
+		# where that opens or closes a block they didn't, the lines after it
+		# read as another value (2026112913584407). A 1.0 to 2.0 file found
+		# by its mtime is known to be old here too (2026112919212852).
+		if differs and (st.from_v2 or st.v2 is not _V2Read.EITHER):
+			st.lost += 1
+			if not split and split_at is not None and split_at[-1:] != [i]:
+				split_at.append(i)
 		split = differs
+		# Where the line opens a block under 3.0-a37 and not under the pins
+		# before it, and nothing said which, it reads apart under one of them
+		# whatever the current rules read.
+		if st.either_way:
+			st.either_way = False
+			st.lost += 1
+			if split_at is not None:
+				split_at.append(i + 1)
 		# A body is written to read as it did only where the current rules
 		# open the same block on the same line.
 		if fence is not None and not raw_then and now.fence == fence:
@@ -3967,8 +4017,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
 				and _v2_reads_body_otherwise(lines[i + 1:], fence[0], fence[1])
 			):
 				st.ambiguous += 1
-	# A scalar written as an array to fold as it did is E028 too where it
-	# heads lines of its own.
+	# A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.from_v2:
 		folded = _v2_fold_scalars("".join(out))
 		if folded is not None:
@@ -3976,6 +4025,19 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
 			# It can put back what the line's own rewrite took off.
 			changed = folded[0] != whole
 			bracketed.extend(folded[1])
+	elif st.v2 is not _V2Read.EITHER:
+		# Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
+		folded = _v2_fold_scalars("".join(out))
+		if folded is not None:
+			had = _v2_fold_scalars(text)
+			had_at = set(had[1]) if had is not None else set()
+			for line in folded[1]:
+				if line not in had_at:
+					st.lost += 1
+					if split_at is not None:
+						split_at.append(line)
+			if split_at is not None:
+				split_at[:] = sorted(set(split_at))
 	# 2.x let a comma list head lines of its own, and nothing spells that
 	# now: in brackets it is E028, and as one string it reads as another
 	# value.
@@ -4034,7 +4096,9 @@ class Upgrade:
 	the upgrade unless it loaded clean and from_ said it reads otherwise;
 	empty when current. backup: where upgrade_file() put the original; empty
 	from upgrade(), and when nothing was written. errors_left: with from_, the
-	input's lines still in error once converted; nonempty means nothing is
+	input's lines still in error once converted, and with from_ or without, a
+	line the old format refused, where these rules open or close a raw block
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -4120,7 +4184,7 @@ def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: boo
 	told, fmt = _from_format(text, mtime, from_)
 	if not told:
 		fmt = find_format(text, mtime)
-	step = _first_rewrite(fmt)
+	step = _step_of(text, from_, fmt)
 	if step is None or step.kind is _StepKind.SAME:
 		return up
 	pin = step.pin if step.kind is _StepKind.PIN else None
@@ -4134,8 +4198,29 @@ def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: boo
 	# stamped this format whole is what a told upgrade writes, so a second
 	# run over it with the same from_ leaves it alone.
 	if clean and ((pin is None and (not told or version == FORMAT_MAJOR)) or (told and _names_this(named))):
+		# But a line 1.0 to 2.0 refused, which opens a raw block now and
+		# opened none then, still turns the lines after it into a body. The
+		# line is named, as with from_ (2026112919212852).
+		if pin is None and not told:
+			split_at0: list[int] = []
+			_migrate_text(text, False, False, True, step, False, split_at0)
+			if split_at0:
+				up.current = False
+				up.diagnostics = before.diagnostics()
+				up.errors_left = split_at0
 		return up
-	m = _migrate_text(text, told, False, True, step, False)
+	split_at: list[int] = []
+	m = _migrate_text(text, told, False, True, step, False, split_at)
+	# A line the old rules refused, kept as typed, where these rules open or
+	# close a raw block on it and those didn't, or the other way, turns the
+	# lines after it into another value. Nothing is written, with or without
+	# from, clean or not, and the line is named, since a canonical form that
+	# closes the block can still load clean (2026112913584407).
+	if m.ambiguous == 0 and split_at:
+		up.current = False
+		up.diagnostics = before.diagnostics()
+		up.errors_left = split_at
+		return up
 	# A 2.x file can load clean and still read differently now, as `a,b`
 	# does. One migrate leaves as it was has nothing to do, but an older
 	# Format line, which would keep the load's H007 hint, becomes this one.
@@ -4353,7 +4438,7 @@ def _pin_bad_quoted(raw, value, pin):
 		elif nxt not in ("\\", '"', "'"):
 			return True
 	drive = len(raw) >= 3 and ("a" <= raw[0] <= "z" or "A" <= raw[0] <= "Z") and raw[1] == ":" and raw[2] == "\\"
-	return pin >= _Pin.FROM_A37 and value and tab and (drive or raw.startswith("\\\\"))
+	return pin >= _Pin.FROM_F8E and value and tab and (drive or raw.startswith("\\\\"))
 
 
 def _old_refused(s, tok, item, st):
@@ -4550,6 +4635,15 @@ def _migrate_line(rest, tok, fence, st):
 			_value_edits(s, tok, edits, st)
 	else:
 		_lex_line(rest, ":", False, st.rules, tok)
+		# 3.0-a37 let a line that doesn't tokenize take a fence after its
+		# colon, as the current rules do, and the older pins didn't. A `- `
+		# line was a field line then, and is an item now, which takes none
+		# (2026112919211598).
+		if tok.fault is not None and st.rules is _Lex.Pin and st.pin >= _Pin.FROM_A37:
+			lf = _line_fence(tok)
+			if lf is not None:
+				fence = (lf[0], lf[1])
+				st.either_way = st.pin is _Pin.FROM_F8E_OR_A37
 		if tok.fault is not None or _old_refused(s, tok, False, st):
 			return rest, fence
 		# A quote in the name half moved the comment for 1.0 to 2.0, and not
@@ -8254,7 +8348,7 @@ class Document:
 			told, fmt = _from_format(text, mtime, migrate[0])
 			if not told:
 				fmt = find_format(text, mtime)
-			mig = _convert(text, fmt, told)
+			mig = _convert(text, migrate[0], fmt, told)
 			parsed = mig.text
 		doc = _Parser().parse(parsed, strictness)
 		# migrate's count, summed as a merge sums a layer's. Its lines are gone
@@ -12731,7 +12825,8 @@ class UpgradeBackupTaken(UpgradeError):
 
 class UpgradeErrorsLeft(UpgradeError):
 	"""With from_, the fresh text would still have an error on these lines
-	of the input (Upgrade.errors_left)."""
+	of the input, or a line the old format refused opens or closes a raw
+	block it didn't (Upgrade.errors_left)."""
 	path: str
 	lines: list[int]
 

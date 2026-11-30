@@ -5937,9 +5937,12 @@ def main():
 	# The next run with from_v2 would read the fresh text by 2.x rules again,
 	# and the 2.x escape on line 1 would grow each time (2026101515372401).
 	# So nothing is made, with a Format line or not.
+	# Line 2 is a name 2.0 refused, whose block it didn't open, so it is the
+	# line named first since 2026112913584407, and the fixed text mends it
+	# too.
 	up_left = "\"k\u25c9Q\u25c9\": 1\n'C:\\': ~~~\n\tx\n\t~~~\nport: 8\u3000080\n"
 	up = shcl.upgrade(up_left, "2.0", True)
-	if up.current or up.text != up_left or up.lost != 0 or up.errors_left != [5]:
+	if up.current or up.text != up_left or up.lost != 0 or up.errors_left != [2]:
 		raise SystemExit(f"left: {up.current} {up.lost} {up.errors_left} {up.text!r}")
 	if not any(d.code == "E025" and d.line == 5 for d in up.diagnostics):
 		raise SystemExit(f"left: no E025 on line 5 in {up.diagnostics}")
@@ -5952,7 +5955,7 @@ def main():
 	if not shcl.upgrade(up_stuck, None, True).current:
 		raise SystemExit("left stuck without from_v2: not current")
 	# With the line fixed it converts, and the second run leaves it alone.
-	up = shcl.upgrade(up_left.replace("8\u3000080", "\"8\u3000080\""), "2.0", True)
+	up = shcl.upgrade(up_left.replace("8\u3000080", "\"8\u3000080\"").replace("'C:\\'", "'C:\\\\'"), "2.0", True)
 	if up.current or up.errors_left or shcl.Document.parse(up.text).error_count() != 0:
 		raise SystemExit(f"left fixed: {up.current} {up.errors_left} {up.text!r}")
 	if not shcl.upgrade(up.text, "2.0", True).current:
@@ -5966,7 +5969,7 @@ def main():
 			shcl.upgrade_file(up_path, "2.0", True)
 			raise SystemExit("left: wrote")
 		except shcl.UpgradeErrorsLeft as e:
-			if e.path != up_path or e.lines != [5] or not str(e).endswith(": line(s) 5 would still have an error once converted from 2.x; nothing written"):
+			if e.path != up_path or e.lines != [2] or not str(e).endswith(": line(s) 2 would still have an error once converted from 2.x; nothing written"):
 				raise SystemExit(f"left: {e.path!r} {e.lines} {e}") from None
 		with open(up_path, "rb") as uf:
 			if uf.read() != up_left.encode("utf-8"):
@@ -7039,6 +7042,115 @@ def main():
 			up = shcl.upgrade_dated(ptext, pmtime, None, False)
 			if up.current or up.text != pwant:
 				raise SystemExit(f"upgrade at {pmtime}: {up.current} {up.text!r}, want {pwant!r}")
+
+	test_id("dfzky", "upgrade_refuses_a_refused_line_that_opens_a_block_now")
+	# A line an old format refused, kept as typed, where these rules open a
+	# raw block on it and that format didn't, turns the fields after it into a
+	# body. The upgrade writes nothing and names the line, with from and
+	# without, clean now or not, and a load with migrate counts the lines as
+	# lost (2026112913584407). A head every format read takes its block both
+	# ways. Same rows in every runner.
+	sb_b10 = 1790856000  # 2026-10-01 12:00, 3.0-b10
+	sb_body = "c: 1\nd: 2\n```\ne: 3\n"
+	# text, mtime, from, the lines named, and whether the load loses any.
+	sb_rows = [
+		("a b: ```\n" + sb_body, sb_b10, None, [1], True),
+		("'C:\\': ```\nc: 1\nd: 2\n", None, "2.0", [1], True),
+		("s(p).h: ```\n" + sb_body, sb_b10, None, [1], True),
+		("s(p).h: ```\n" + sb_body, None, "2.0", [1], True),
+		("x: 1\nit's: ~~~\nc: 1\n~~~\n", None, "3.0-b10", [2], True),
+		("a: ```\n" + sb_body, sb_b10, None, [], False),
+		("a: ```\n" + sb_body, None, "2.0", [], False),
+	]
+	with tempfile.TemporaryDirectory() as sb_dir:
+		sb_f = os.path.join(sb_dir, "f.shcl")
+		for sb_text, sb_mtime, sb_from, sb_lines, sb_lost in sb_rows:
+			sb_up = shcl.upgrade_dated(sb_text, sb_mtime, sb_from, False)
+			if sb_up.errors_left != sb_lines or (sb_lines and (sb_up.current or sb_up.text != sb_text)):
+				raise SystemExit(f"{sb_text!r} at {sb_mtime} from {sb_from}: errors_left {sb_up.errors_left}, want {sb_lines}, current {sb_up.current}\n{sb_up.text}")
+			with open(sb_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(sb_text)
+			sb_at = sb_mtime if sb_mtime is not None else 1794268800  # 2026-11-10 when none
+			os.utime(sb_f, (sb_at, sb_at))
+			sb_doc, _ = shcl.Document.load_file_opts(sb_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=sb_from))
+			if (sb_doc.lost_count() > 0) != sb_lost:
+				raise SystemExit(f"load of {sb_text!r} from {sb_from}: lost {sb_doc.lost_count()}")
+
+	test_id("dfzmz", "upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart")
+	# 3.0-a37 let a line that doesn't tokenize take a fence after its colon,
+	# and the pins before it didn't, so a file found to be 3.0-a37 by its
+	# mtime alone, which may be an older pin's, is refused where the 2 read a
+	# block apart. Named 3.0-a37 by its stamp or from, it reads by 3.0-a37's
+	# rules, where a `- ` line was a field line. A clean 1.0 to 2.0 file found
+	# by its mtime is refused too where these rules open a block 2.x didn't
+	# (2026112919211598, 2026112919212852). Same rows in every runner.
+	ab_a37 = 1791201600  # 2026-10-05 12:00
+	ab_f8e = 1790942400  # 2026-10-02 12:00, before 3.0-a37 counts
+	ab_v20 = 1788264000  # 2026-09-01 12:00
+	ab_item = "x:\n\t- k: ```\n\tc: 1\n\td: 2\n"
+	ab_field = "a b: ```\nc: 1\nd: 2\n```\ne: 3\n"
+	ab_stamp = "##    Format   3.0-a37\n"
+	# text, mtime, from, the lines named, and whether the load loses any.
+	ab_rows = [
+		(ab_item, ab_a37, None, [2], True),
+		(ab_stamp + ab_item, ab_a37, None, [3], True),
+		(ab_item, ab_a37, "3.0-a37", [2], True),
+		(ab_item, ab_f8e, None, [], False),
+		(ab_field, ab_a37, None, [1], True),
+		(ab_stamp + ab_field, ab_a37, None, [], False),
+		(ab_field, ab_a37, "3.0-a37", [1], False),
+		(ab_field, ab_a37, "3", [1], True),
+		(ab_field, ab_f8e, None, [1], True),
+		("s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", ab_v20, None, [1], True),
+		("x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n", ab_v20, None, [2], True),
+		("a: ```\nc: 1\n```\ne: 3\n", ab_v20, None, [], False),
+	]
+	with tempfile.TemporaryDirectory() as ab_dir:
+		ab_f = os.path.join(ab_dir, "f.shcl")
+		for ab_text, ab_mtime, ab_from, ab_lines, ab_lost in ab_rows:
+			ab_up = shcl.upgrade_dated(ab_text, ab_mtime, ab_from, False)
+			if ab_up.errors_left != ab_lines or (ab_lines and (ab_up.current or ab_up.text != ab_text)):
+				raise SystemExit(f"{ab_text!r} at {ab_mtime} from {ab_from}: errors_left {ab_up.errors_left}, want {ab_lines}, current {ab_up.current}\n{ab_up.text}")
+			with open(ab_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(ab_text)
+			os.utime(ab_f, (ab_mtime, ab_mtime))
+			ab_doc, _ = shcl.Document.load_file_opts(ab_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=ab_from))
+			if (ab_doc.lost_count() > 0) != ab_lost:
+				raise SystemExit(f"load of {ab_text!r} at {ab_mtime} from {ab_from}: lost {ab_doc.lost_count()}")
+
+	test_id("dfzp3", "upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it")
+	# A 1.0 to 2.0 file found by its mtime, with no from or Format line, where a scalar has a `*` list of it under the same parent, was one instance then and is 2 once the `*` line is a `- ` item. The upgrade writes nothing and names the scalar's line, and a load with migrate counts it lost. With from or a Format line the scalar is folded into `[x]` as before. A `- ` line those formats refused is no list of it (2026112914012958). Same rows in every runner.
+	sf_v10 = 1784548800  # 2026-07-20 12:00
+	sf_v11 = 1786363200  # 2026-08-10 12:00
+	sf_v20 = 1788264000  # 2026-09-01 12:00
+	sf_pair = "k: v\nk:\n\t* v\n"
+	# text, mtime, from, the lines named, whether the load loses any, and a line the upgrade's text has.
+	sf_rows = [
+		(sf_pair, sf_v20, None, [1], True, ""),
+		(sf_pair, sf_v11, None, [1], True, ""),
+		(sf_pair, sf_v10, None, [1], True, ""),
+		("k:\n\t* v\nk: v\n", sf_v20, None, [3], True, ""),
+		("p:\n\tk: v\n\tk:\n\t\t* v\n", sf_v20, None, [2], True, ""),
+		("a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", sf_v20, None, [1, 4], True, ""),
+		(sf_pair, sf_v20, "2.0", [], False, "k: [v]"),
+		("##    Format   2.0\n" + sf_pair, sf_v20, None, [], False, "k: [v]"),
+		("k: v\nk:\n\t* w\n", sf_v20, None, [], False, "\t- w"),
+		("k: v\nk:\n\t- v\n", sf_v20, None, [], False, ""),
+	]
+	with tempfile.TemporaryDirectory() as sf_dir:
+		sf_f = os.path.join(sf_dir, "f.shcl")
+		for sf_text, sf_mtime, sf_from, sf_lines, sf_lost, sf_has in sf_rows:
+			sf_up = shcl.upgrade_dated(sf_text, sf_mtime, sf_from, False)
+			if sf_up.errors_left != sf_lines or (sf_lines and (sf_up.current or sf_up.text != sf_text)):
+				raise SystemExit(f"{sf_text!r} at {sf_mtime} from {sf_from}: errors_left {sf_up.errors_left}, want {sf_lines}, current {sf_up.current}\n{sf_up.text}")
+			if sf_has and sf_has not in sf_up.text.split("\n"):
+				raise SystemExit(f"{sf_text!r} at {sf_mtime} from {sf_from}: no line {sf_has!r} in {sf_up.text!r}")
+			with open(sf_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(sf_text)
+			os.utime(sf_f, (sf_mtime, sf_mtime))
+			sf_doc, _ = shcl.Document.load_file_opts(sf_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=sf_from))
+			if (sf_doc.lost_count() > 0) != sf_lost:
+				raise SystemExit(f"load of {sf_text!r} at {sf_mtime} from {sf_from}: lost {sf_doc.lost_count()}")
 
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,

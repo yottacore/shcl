@@ -9040,6 +9040,170 @@ func TestALoadConvertsFromAPinnedDevFormat(t *testing.T) {
 	}
 }
 
+// A line an old format refused, kept as typed, where these rules open a raw
+// block on it and that format didn't, turns the fields after it into a body.
+// The upgrade writes nothing and names the line, with from and without, clean
+// now or not, and a load with Migrate counts the lines as lost
+// (2026112913584407). A head every format read takes its block both ways.
+// Same rows in every runner.
+func TestUpgradeRefusesARefusedLineThatOpensABlockNow(t *testing.T) {
+	defer testID(t, "dfzkx")
+	b10 := int64(1790856000) // 2026-10-01 12:00, 3.0-b10
+	body := "c: 1\nd: 2\n```\ne: 3\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime *int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{"a b: ```\n" + body, &b10, "", []int{1}, true},
+		{"'C:\\': ```\nc: 1\nd: 2\n", nil, "2.0", []int{1}, true},
+		{"s(p).h: ```\n" + body, &b10, "", []int{1}, true},
+		{"s(p).h: ```\n" + body, nil, "2.0", []int{1}, true},
+		{"x: 1\nit's: ~~~\nc: 1\n~~~\n", nil, "3.0-b10", []int{2}, true},
+		{"a: ```\n" + body, &b10, "", nil, false},
+		{"a: ```\n" + body, nil, "2.0", nil, false},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		up := UpgradeDated(r.text, r.mtime, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %v from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q from %q: current %v, text %q", r.text, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := int64(1794268800) // 2026-11-10 when none
+		if r.mtime != nil {
+			at = *r.mtime
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q from %q: lost %d", r.text, r.from, doc.LostCount())
+		}
+	}
+}
+
+// 3.0-a37 let a line that doesn't tokenize take a fence after its colon, and
+// the pins before it didn't, so a file found to be 3.0-a37 by its mtime
+// alone, which may be an older pin's, is refused where the 2 read a block
+// apart. Named 3.0-a37 by its stamp or from, it reads by 3.0-a37's rules,
+// where a `- ` line was a field line. A clean 1.0 to 2.0 file found by its
+// mtime is refused too where these rules open a block 2.x didn't
+// (2026112919211598, 2026112919212852). Same rows in every runner.
+func TestUpgradeRefusesABlockAnA37Or2xFileReadsApart(t *testing.T) {
+	defer testID(t, "dfzmy")
+	a37 := int64(1791201600) // 2026-10-05 12:00
+	f8e := int64(1790942400) // 2026-10-02 12:00, before 3.0-a37 counts
+	v20 := int64(1788264000) // 2026-09-01 12:00
+	item := "x:\n\t- k: ```\n\tc: 1\n\td: 2\n"
+	field := "a b: ```\nc: 1\nd: 2\n```\ne: 3\n"
+	stamp := "##    Format   3.0-a37\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{item, a37, "", []int{2}, true},
+		{stamp + item, a37, "", []int{3}, true},
+		{item, a37, "3.0-a37", []int{2}, true},
+		{item, f8e, "", nil, false},
+		{field, a37, "", []int{1}, true},
+		{stamp + field, a37, "", nil, false},
+		{field, a37, "3.0-a37", []int{1}, false},
+		{field, a37, "3", []int{1}, true},
+		{field, f8e, "", []int{1}, true},
+		{"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", v20, "", []int{1}, true},
+		{"x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n", v20, "", []int{2}, true},
+		{"a: ```\nc: 1\n```\ne: 3\n", v20, "", nil, false},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+}
+
+// A 1.0 to 2.0 file found by its mtime, with no from or Format line, where a scalar has a `*` list of it under the same parent, was one instance then and is 2 once the `*` line is a `- ` item. The upgrade writes nothing and names the scalar's line, and a load with Migrate counts it lost. With from or a Format line the scalar is folded into `[x]` as before. A `- ` line those formats refused is no list of it (2026112914012958). Same rows in every runner.
+func TestUpgradeRefusesA2xScalarBesideAStarListOfIt(t *testing.T) {
+	defer testID(t, "dfzp2")
+	v10 := int64(1784548800) // 2026-07-20 12:00
+	v11 := int64(1786363200) // 2026-08-10 12:00
+	v20 := int64(1788264000) // 2026-09-01 12:00
+	pair := "k: v\nk:\n\t* v\n"
+	// text, mtime, from, the lines named, whether the load loses any, and a line the upgrade's text has.
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+		lost  bool
+		has   string
+	}{
+		{pair, v20, "", []int{1}, true, ""},
+		{pair, v11, "", []int{1}, true, ""},
+		{pair, v10, "", []int{1}, true, ""},
+		{"k:\n\t* v\nk: v\n", v20, "", []int{3}, true, ""},
+		{"p:\n\tk: v\n\tk:\n\t\t* v\n", v20, "", []int{2}, true, ""},
+		{"a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", v20, "", []int{1, 4}, true, ""},
+		{pair, v20, "2.0", nil, false, "k: [v]"},
+		{"##    Format   2.0\n" + pair, v20, "", nil, false, "k: [v]"},
+		{"k: v\nk:\n\t* w\n", v20, "", nil, false, "\t- w"},
+		{"k: v\nk:\n\t- v\n", v20, "", nil, false, ""},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if r.has != "" && !strings.Contains("\n"+up.Text+"\n", "\n"+r.has+"\n") {
+			t.Errorf("%q at %d from %q: no line %q in %q", r.text, r.mtime, r.from, r.has, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+}
+
 // TestUpgradeFrom1xOr2xKeepsARawBodyAndAnOpenQuoteAsRead: 1.0 to 2.0 took
 // the indent shared by a raw body's lines off each line, where now only the
 // closing fence's comes off. 1.x blanked a line of blanks, and 2.0 took off

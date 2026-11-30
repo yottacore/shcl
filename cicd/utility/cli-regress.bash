@@ -2845,6 +2845,9 @@ fSaveSetup() {
 		upgrade-beta) printf 'tags: a, b\n##    Format   3\n' > f.shcl ;;
 		upgrade-beta-left) printf 'a: 1\nb 2\n##    Format   3\n' > f.shcl ;;
 		upgrade-odd-name) printf '~x: \x60\x60\x60\n\tbody\n\t\x60\x60\x60\n##    Format   3\n' > f.shcl ;;
+		upgrade-a37-item) printf 'x:\n\t- k: \x60\x60\x60\n\tc: 1\n\td: 2\n' > f.shcl; touch -d 2026-10-05T12:00:00 f.shcl; cp f.shcl ../a37item.shcl ;;
+		upgrade-2x-clean-block) printf 's(p).h: \x60\x60\x60\nc: 1\nd: 2\n\x60\x60\x60\ne: 3\n' > f.shcl; fPin2x f.shcl; cp f.shcl ../cleanblock.shcl ;;
+		upgrade-2x-star-fold) printf 'k: v\nk:\n\t* v\n' > f.shcl; fPin2x f.shcl; cp f.shcl ../starfold.shcl ;;
 		upgrade-from-2x-left) printf '"k\xe2\x97\x89Q\xe2\x97\x89": 1\n\x27C:\\\x27: ~~~\n\tx\n\t~~~\nport: 8\xe3\x80\x80080\n' > f.shcl; cp f.shcl ../left.shcl ;;
 	esac
 }
@@ -2931,7 +2934,17 @@ saveCases=(
 	## 2.x escape on line 1 grew on each run before (2026101515372401). With
 	## line 5 quoted it converts, and the next run leaves it alone.
 	'de030|upgrade-beta-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl <(printf "a: 1\nb 2\n##    Format   3\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
-	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 5 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed "s/^port: \(.*\)\$/port: \"\1\"/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
+	## 3.0-a37 let the `- k:` line, which didn't tokenize then, take its fence,
+	## and the older pins didn't. Found by its mtime alone, the file may be
+	## either, so nothing is written and the line is named (2026112919211598).
+	'dfzn1|upgrade-a37-item|upgrade --write f.shcl|7|cmp -s f.shcl ../a37item.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
+	## A clean file dated in 2.0's era whose paren selector line 2.0 refused
+	## opens a block now, which 2.0 read as fields, so nothing is written and
+	## the line is named, as with --from (2026112919212852).
+	'dfzn7|upgrade-2x-clean-block|upgrade --write f.shcl|7|cmp -s f.shcl ../cleanblock.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 1 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
+	## A scalar beside a `*` list of it was one instance in 2.0 and is 2 once the `*` line is a `- ` item, so a file dated in 2.0's era with no --from or Format line is left as it is and the scalar's line named (2026112914012958).
+	'dfzp5|upgrade-2x-star-fold|upgrade --write f.shcl|7|cmp -s f.shcl ../starfold.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 1 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
+	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed -e "s/^port: \(.*\)\$/port: \"\1\"/" -e "2s/\\\\/&&/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	## The Format line after the block of a refused line led by a tilde is
 	## found, so upgrade leaves the file alone rather than back it up again on
 	## every run (2026101514324701).
