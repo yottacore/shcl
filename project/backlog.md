@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C: an upgrade that runs out of memory under an SHCL_OOM hook that longjmps leaks its working memory and a refusal's line list
+	- ID: 2026113009070085
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-090700
+	- Opened by: me, whole-tree review pass 3 (2026112908555140)
+	- Related IDs: 2026112908555140, 2026112913584407, 2026112919212852
+	- Version and build: p3 at ed1c93a8 (source/ as dev 2ddbec94), ASan and UBSan with `SHCL_ARENA_MALLOC`
+	- Steps to reproduce: build `private/claude_simple/tools/c-oom-upgrade.c` as its header says, then `SWEEP_MAXBAD=1000000 ASAN_OPTIONS=detect_leaks=1 c-oom-upgrade FILE` on `k: v`, `k:` and a tab-indented `* v`, or on cli-regress `dfzn1`'s, `dfzn7`'s or `dfzp5`'s input. `SWEEP_TRACE=1` prints where the hook ran.
+	- Incorrect behavior: in a sweep of about 9,000 failure points over 6 inputs, about 1,950 leak once the hook longjmps out of `shcl_upgrade_dated`: its own 56-byte struct, and with it `migrate_text`'s and `stamped`'s. `most_legal`, `keep_text`, `stamp_of`, `stamped` and the arena under `kept_lines` call `SHCL_OOM` themselves, so the hook skips upgrade's cleanup. In 13 more, an upgrade that hands a refusal's line list to the result as `errors_left`, b2fix's split check included, then fails its last allocation, and the handler frees only its own copy. Nothing crashed, and with leaks off all 6 ran clean.
+	- Expected behavior: as `shcl_migrate` documents for itself, an allocation failure inside the call frees what it holds before `SHCL_OOM` runs, so a hook that longjmps out leaks nothing.
+	- Reproduced: Yes, 20261130, under ASan with LeakSanitizer in each forked child.
+	- Possible cause: the nested helpers arm recovery points of their own that end in `SHCL_OOM` rather than the caller's `panic`, and `shcl_upgrade_dated`'s handler doesn't free `up->errors_left`.
+	- Estimated effort: Avg
+	- Sweep: every `SHCL_OOM()` in `shcl.h` reached from inside a call that holds memory of its own, not only upgrade's. `c-oom-sweep.c` beside it ran with leaks off, so it saw none of these.
+
+- C on windows: a `\\.\` name past MAX_PATH skips the long form, so a save through a link there replaces the link, the changed check is skipped, and upgrade misses the mtime, at exit 0
+	- ID: 2026113009064140
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-090641
+	- Opened by: me, whole-tree review pass 3 (2026112908555140)
+	- Related IDs: 2026112908555140, 2026112914530390, 2026112914394950
+	- Target OS: Windows
+	- Version and build: p3 at ed1c93a8 (source/ as dev 2ddbec94), the C CLI built with mingw `-static`, against the x86_64-pc-windows-gnu Rust CLI
+	- Steps to reproduce: on b29w, in a folder D, make `D\M...\m....shcl` with folder and file names of 100 characters each, a full path of about 280, holding `a: 1`. Then `shcl set --write --set b=2 \\.\D\M...\m....shcl`. For the link, make `t.shcl` beside it and the long name a symbolic link to it. `private/claude_simple/tools/winbox-c-review/run-device.ps1` runs these and a folder, a race and upgrade by mtime through both CLIs, as `$env:SPELLS = "mid280,mid330"` plus the file, through `drive.bash`.
+	- Incorrect behavior: at about 280 characters the C CLI says `created` for a file that is there. Through a link it exits 0 and leaves a regular file holding the edit where the link was, with `t.shcl` as it was. Another program's edit during the wait on stdin is lost at exit 0. A folder at the name is `Permission denied` rather than `Is a directory`. `upgrade` on a file dated 2026-09-01 holding `k: v`, `k:` and a tab-indented `* v` prints the undated reading `k: [v]` at exit 0, where Rust refuses at exit 7 as 2.0. At about 330 characters every save fails at exit 8 with `can't create a temporary file`, and upgrade fails at exit 8. The Rust CLI gives the right answer for all of them at both lengths, and both CLIs agree at a short `\\.\` path and on the plain spelling past MAX_PATH.
+	- Expected behavior: a `\\.\` name past MAX_PATH reads and saves as its plain spelling does: the link is kept and the file it names edited, the changed check runs, a folder is `Is a directory`, and upgrade reads the mtime.
+	- Reproduced: Yes, 20261130, on b29w with a short-name TEMP, through `run-device.ps1` and `run-widen.ps1` beside it. The Go and Python CLIs give Rust's answers in all 8 cases at 280 and 330 characters (`run-device.ps1` with `CLIS=go,py`), so only C has it.
+	- Possible cause: `s_win_long` in `shcl.h` returns a name that starts with `\\.\` as given, as it does for `\\?\`. Windows refuses some calls on such a name past MAX_PATH, so `shcl_win_stat` and `shcl_resolve_path` answer for a missing file, as in 2026112914530390. Rust's std turns a long `\\.\` name into its `\\?\` form after `GetFullPathNameW`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: High, by the calls on 2026112914530390 and 2026112914394950. The file a link names keeps its old values at exit 0 and the link is gone, with no race needed, and in a race another program's edit is lost at exit 0. The name is one the header allows, and Rust takes it. Only the C CLI and the C++ veneer reach it, the veneer by reading, since it hands the path to the same C calls.
+	- Note: the C windows name class had 2 Highs this cycle, both fixed in `shcl_widen`'s callers. This one is the same helper missing a spelling, not a new kind of name handling. Rust's answer, the `\\?\` form for a long `\\.\` name, is the one that keeps the 2 CLIs reading alike.
+	- Sweep: every name `s_win_long` passes on as given: `\\.\`, `\\?\`, `\??\`, and a full path that is neither a drive nor a share. Every `shcl_widen` caller in `shcl.h` (14) and `main.c` (3) gets the helper's answer.
+
 - upgrade folds `k: v` into a `-` list of `v` beside it, which every format to 3.0-a37 refused and read as 2 instances
 	- ID: 2026113008510635
 	- Type: Bug
@@ -298,7 +338,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: C core and C CLI
 	- ID: 2026112908555140
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -317,6 +357,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3 at ed1c93a8, whose source/ matches dev 2ddbec94. The C CLI and the fuzz harnesses built with clang 19's MSan with origins, with ASan and UBSan, and with UBSan's implicit truncation, float-cast and pointer-overflow checks, against the release Rust CLI, and the mingw `-static` C CLI against the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Methods neither earlier pass used here: MSan, LeakSanitizer inside each child of an allocation-failure sweep, UBSan's truncation checks, a line-by-line read of b2fix's C code and of merge, and b29w cases at the edges of b2fix's long form.
+		- Read line by line, b2fix's C changes: `shcl_widen` and `s_win_long`, `shcl_win_stat`, `s_file_mtime`, the CLI's `gone_since_read` and `file_mtime`, `s_step_of`, the 3.0-a37 fence arm in `migrate_line`, the split and fold checks in `migrate`, the split list in `migrate_text`, and the refusal in `upgrade_into`. `s_win_long` passes a `\\.\` name on as given, which b29w then showed is 2026113009064140. The rest looked right: the 248 threshold counts the NUL as Rust's does, the buffers fit, a negative mtime floors, and the split list is freed on every path but the one in 2026113009070085. `shcl_resolve_path`, `s_win_final_parent` and `shcl_not_a_disk_file` were read for the same names.
+		- Read line by line, which neither pass read: merge (`merge_top`, `adopt_trivia`, `set_off_tail`, `keep_set_off`, `w_overlay_level`, `w_overlay`, `shcl_merge`), for node pointers held across a push and scratch reuse. The validator's suggestion half (`v_edit_distance`, `deletion_spellings`, `suggest_file`, `suggest_find`, `v_suggest`), `v_contexts` and the message builders (`v_cut_ends`, `v_put_shown`, `v_one_line_in`). In `main.c`: `do_get`, `split_set`, `set_apply`, `apply_op`, `op_field`, `do_set` and `stdin_is_terminal`. The parser's line loop, `parse_body` and `do_parse`, which neither pass read, with the name index (`index_reserve`, `index_append`, `index_unlink`, `name_index`, `children_named`), `resolve_slots` and `resolve_from`. Nothing looked wrong.
+		- On b29w, new: `winbox-c-review/run-widen.ps1`, 63 cases through both CLIs: a target whose full path is 230 to 262 characters, plain and through a link, by `set --write`, `fmt --write` and `upgrade --write` (which left each 2.0-dated file alone in both), a relative name of 60 `x\..\` parts past MAX_PATH that folds to a short path, `/` separators and a trailing dot past MAX_PATH, and `\\.\` names. `run-device.ps1`: the race, a link, a folder and upgrade by mtime on `\\.\` names at about 280, 330 and 440 characters and short. All agree with Rust but the `\\.\` names past MAX_PATH, 2026113009064140 (High).
+		- Allocation failure: `c-oom-upgrade.c` (new) runs `shcl_upgrade_dated` and `shcl_migrate` with 3 mtimes and 4 froms under a failing allocator, on b2fix's 3 cli-regress inputs, the open High 2026113008502166's input, and 2 more with a BOM, CRLF, comma lists, a raw block and a 2.x escape. 27,244 failure points with leaks off: none crashed. With LeakSanitizer in each child it found 2026113009070085 (Low).
+		- gcc-14 -O3 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 builds the CLI clean. UBSan's truncation, float-cast and pointer-overflow checks gave no report on the 225 corpus inputs through `fmt`, `paths`, `paths --json`, `tokens`, `count`, `check` and `init` with their schemas, and `upgrade`.
+		- Fuzzed under MSan, from the 225 corpus inputs with 3 workers each: `c-api-fuzz.c` about 221,000 inputs in 20 minutes at seed 31300001, with `SHCL_ARENA_MALLOC`, and `c-fixpoint-fuzz.c` about 414,000 at seed 31300002. No MSan report. Each fixpoint worker stopped at a comment line written a level off on a second fmt, the class of open Lows 2026112820225101 and 2026112811200997, not cut down.
+		- Probed and found clean, the MSan C CLI against the release Rust CLI at seeds neither pass used: `cli-read-difffuzz.py` 9,000 documents, `cli-write-difffuzz.py` 3,000, `cli-write-difffuzz-allops.py` 6,000, `cli-unicode-difffuzz.py` 4,000 with stderr, `cli-enum-difffuzz.py` 2,000, `cli-schema-difffuzz.py` 2,000 and `cli-mutdiff.py` 5,000, with no disagreement and no MSan report. `cli-save-reload.py` on the MSan C CLI: 5,000 mutated corpus documents, 4,437 writes at exit 0 read back.
+		- Fuzzed with ASan and UBSan's implicit truncation, float-cast and pointer-overflow checks, recovery off: `c-api-fuzz.c` about 177,000 inputs in 20 minutes at seed 31400001, from the MSan run's corpus. No report. `cli-file-cases.bash`'s 46 file cases through the ASan C CLI and the Rust CLI agree.
+		- On b29w the Go and Python CLIs ran `run-device.ps1`'s `\\.\` cases at 280 and 330 characters too, and gave Rust's answers.
+		- Found: 2026113009064140 (High, C on windows only) and 2026113009070085 (Low, C only).
+		- Not read line by line, and covered only by the probes above: the emitter, the setters and settle, the parser's helpers (`attach_trivia`, `consume_raw`, `bind_block`, `attach_path`, the folds), the validator's `v_node` and type checks, generate, and migrate's line rewrites past b2fix's lines. Not run: an MSVC build, and the C windows build on vm925w.
+	- Progress log: 20261130: 1 High and 1 Low Bug filed. The High is C on windows only: b2fix's long form passes a `\\.\` name on as given, which boundary cases on b29w found, and the Rust, Go and Python CLIs handle. MSan, the truncation checks and the differential runs found nothing.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261130-093934
+	- Closed reason: Done
 	- 20261129: the 2 C Windows Highs from pass 2 added as prereqs, since this area's review starts after their fixes merge.
 
 - Whole-tree review pass 3: Python binding and CLI
