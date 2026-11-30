@@ -532,6 +532,17 @@ The formatter is a structure-only canonicalizer. It writes block form, tabs, ins
 
 - **The mode is applied to the temp file again after its data is written.** The kernel clears setuid and setgid on a write by a process without the right capability, so giving the temp file the target's mode before filling it silently dropped those bits. The copied mode has to be set last, after write and fsync, before the publish.
 
+- **A long name on Windows gets the `\\?\` form in the C binding, or a refusal.** Windows refuses a name past MAX_PATH without that form, so each C file check answered for a missing file there, and a save replaced a link and skipped the changed check at exit 0. The form came in for plain names (2026112914530390), and then a `\\.\` name turned out to miss it (2026113009064140). That's 2 Highs in one helper, so a name that can't take the form is refused rather than given another special case. Rust's standard library gives the form itself, and Go and Python take these names as Rust does. The table is the rule for the C binding and the C++ interface, and each later item in the class names its row. The length is the full path's, counted as Rust's `LEGACY_MAX_PATH` counts it, with the NUL.
+
+| The name as given                                     | Its full path            | The C file calls
+| :---                                                  | :---                     | :---
+| Relative, or absolute on a drive or a share           | Under 248 characters     | Take it as given.
+| Relative, or absolute on a drive or a share           | 248 characters or more   | Take its full path behind `\\?\`, or `\\?\UNC\` for a share.
+| `\\?\` or `\??\`                                      | Any length               | Take it as given.
+| `\\.\`                                                | Under 248 characters     | Take it as given.
+| `\\.\`, or any other whose full path is neither a drive nor a share | 248 characters or more | Refuse it, `ENAMETOOLONG`: the load is `Unreadable`, a save fails with `Other`, and nothing is written.
+| Not UTF-8                                             | Any length               | Refuse it, `EINVAL` (2026112811091721).
+
 - **The write target is resolved on Windows too.** Rust and Go get it from their standard libraries. The C binding used the path as given, so a save through a linked-in config replaced the link with a regular file, which is the one thing resolving the target exists to prevent. It now asks Windows for the final path, which follows a symlink or junction and comes back with the long-path prefix. The prefix stays only when the name plus the temp file's suffix would otherwise be too long, so an ordinary save writes the plain name it always did, and a path past the old limit works at all.
 
 - **A symlink cycle at the write target is an error.** Resolving the target is what makes a linked-in config written through rather than replaced, and a cycle used to come out of the resolver as "no target", which quietly replaced the link with a regular file. A loop is reported as too many levels of symbolic links, and nothing is written.

@@ -16468,9 +16468,10 @@ static wchar_t *shcl_widen(const char *s) {
 // Rust's LEGACY_MAX_PATH. A full path this long or longer gets the long form, as Rust's std gives every file call.
 #define SHCL_WIN_LONG_AT 248
 
-// W as every wide file call can take it: past SHCL_WIN_LONG_AT its full path with the \\?\ prefix, since without the prefix a call refuses a name past MAX_PATH, and only the names a save resolved had it. So a link, a folder, an mtime or a create-only check past MAX_PATH asked about nothing there and answered for a missing file (2026112914530390). The full path first, because the prefix turns off the rewrite of `/`, `.` and `..`. Shorter, a name already prefixed, and a device name stay as given. Takes W and gives it back or frees it; NULL is ENOMEM.
+// W as every wide file call can take it: past SHCL_WIN_LONG_AT its full path with the \\?\ prefix, since without the prefix a call refuses a name past MAX_PATH, and only the names a save resolved had it. So a link, a folder, an mtime or a create-only check past MAX_PATH asked about nothing there and answered for a missing file (2026112914530390). The full path first, because the prefix turns off the rewrite of `/`, `.` and `..`. Shorter, and a name already in the \\?\ or \??\ form, stay as given. Takes W and gives it back or frees it; NULL is ENOMEM, or ENAMETOOLONG below.
+// A long name that can't take the form is refused, ENAMETOOLONG, rather than passed on: a \\.\ name, or a full path that is neither a drive nor a share. Windows refuses some calls on such a name past MAX_PATH and not others, so each check answered for a missing file, and a save replaced a link and skipped the changed check at exit 0 (2026113009064140). A refusal, since this helper has been fixed twice for names it missed; design.md's table under the long name bullet is the rule.
 static wchar_t *s_win_long(wchar_t *w) {
-	if (w[0] == L'\\' && (w[1] == L'\\' || w[1] == L'?') && (w[2] == L'?' || w[2] == L'.') && w[3] == L'\\') return w;
+	if (w[0] == L'\\' && (w[1] == L'\\' || w[1] == L'?') && w[2] == L'?' && w[3] == L'\\') return w;
 	DWORD need = GetFullPathNameW(w, 0, NULL, NULL);
 	if (need < SHCL_WIN_LONG_AT) return w;
 	wchar_t *fp = (wchar_t *)malloc((size_t)need * sizeof *fp);
@@ -16478,7 +16479,8 @@ static wchar_t *s_win_long(wchar_t *w) {
 	DWORD got = GetFullPathNameW(w, need, fp, NULL);
 	int unc = got >= 3 && fp[0] == L'\\' && fp[1] == L'\\' && fp[2] != L'?' && fp[2] != L'.';
 	int drive = got >= 3 && fp[1] == L':' && fp[2] == L'\\';
-	if (!got || got >= need || (!unc && !drive)) { free(fp); return w; }
+	if (got && got < need && !unc && !drive) { free(fp); free(w); errno = ENAMETOOLONG; return NULL; }
+	if (!got || got >= need) { free(fp); return w; }
 	const wchar_t *head = unc ? L"\\\\?\\UNC" : L"\\\\?\\";
 	size_t hn = wcslen(head), skip = unc ? 1 : 0;
 	wchar_t *out = (wchar_t *)malloc((hn + got - skip + 1) * sizeof *out);
@@ -17712,8 +17714,9 @@ static int s_file_holds(const shcl_doc *d, const char *path) {
 	if (st == SHCL_FILE_NOT_FOUND || err == ENOTDIR || err == ELOOP) return 1;
 	if (err == ENOMEM) { SHCL_OOM(); abort(); }
 #ifdef _WIN32
-	// A name that isn't UTF-8 names no file there, so the write gives its EINVAL rather than this a Changed.
+	// A name that isn't UTF-8 names no file there, so the write gives its EINVAL rather than this a Changed. A long name shcl_widen refuses gets the write's ENAMETOOLONG the same way.
 	if (err == EINVAL && !shcl_utf8_valid(path, strlen(path))) return 1;
+	if (err == ENAMETOOLONG) return 1;
 #endif
 	return 0;
 }

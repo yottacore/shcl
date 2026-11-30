@@ -8879,6 +8879,110 @@ int main(int argc, char **argv) {
 		nk_remove(base);
 #undef NK_DATED
 	}
+	test_id("dg0q9", "a_long_device_name_is_refused_on_windows");
+	{
+		/* A \\.\ name past MAX_PATH can't take the long form, and windows refused some calls on it and not others, so a save replaced a link, skipped the changed check and missed the mtime at exit 0 (2026113009064140). Every file call refuses it now with ENAMETOOLONG and leaves the file alone, while the plain, \\?\ and \??\ spellings of the same file and a short \\.\ name still read. Elsewhere there's no such name. */
+#ifdef _WIN32
+		const char *at = "device_long";
+		char ndir[1024];
+		size_t bn = (size_t)snprintf(ndir, sizeof ndir, "%s/shcl-dev-%ld", tmp_root(), (long)getpid()), dn = bn;
+		nk_mkdir(ndir);
+		for (int i = 0; i < 3; i++) { dn += (size_t)snprintf(ndir + dn, sizeof ndir - dn, "/%0100d", i); nk_mkdir(ndir); }
+		char f[1100], l[1100], fd[1100], dev[1100], devl[1100], devfd[1100], vb[1100], nt[1100], sf[400], sdev[400];
+		snprintf(f, sizeof f, "%s/t.shcl", ndir);
+		snprintf(l, sizeof l, "%s/l.shcl", ndir);
+		snprintf(fd, sizeof fd, "%s/ndir.shcl", ndir);
+		char *spell[] = {dev, devl, devfd, vb, nt};
+		const char *pre[] = {"\\\\.\\", "\\\\.\\", "\\\\.\\", "\\\\?\\", "\\??\\"};
+		const char *src[] = {f, l, fd, f, f};
+		for (int i = 0; i < 5; i++) {
+			int n = snprintf(spell[i], 1100, "%s%s", pre[i], src[i]);
+			for (int j = 4; j < n; j++) if (spell[i][j] == '/') spell[i][j] = '\\';
+		}
+		nk_put(f, "a: 1\n");
+		const int have_link = nk_link(l, "t.shcl");
+		nk_mkdir(fd);
+
+		shcl_file_status st = SHCL_FILE_CLEAN;
+		errno = 0;
+		shcl_doc *ld = shcl_load_file(dev, &st);
+		if (st != SHCL_FILE_UNREADABLE) { char m[64]; snprintf(m, sizeof m, "load: status %d", (int)st); fail(at, m); }
+		shcl_free(ld);
+		size_t rn = 0;
+		errno = 0;
+		char *rt = shcl_read_file(dev, 0, &rn, NULL);
+		if (rt || errno != ENAMETOOLONG) fail(at, "read_file");
+		free(rt);
+		if (shcl_win_stat(dev, NULL) != ENAMETOOLONG) fail(at, "the CLI's stat");
+
+		shcl_doc *p = shcl_parse("a: 2\n", 5);
+		shcl_save_options how[4];
+		memset(how, 0, sizeof how);
+		how[1].force = 1;
+		how[2].create = 1;
+		how[3].create = how[3].force = 1;
+		const char *target[] = {dev, devl, devfd};
+		for (int t = 0; t < 3; t++) {
+			if (t == 1 && !have_link) continue;
+			for (int i = 0; i < 4; i++) {
+				shcl_write_status why = SHCL_WRITE_OK;
+				errno = 0;
+				shcl_save_result r = shcl_save_file_with(p, target[t], how[i], NULL, &why);
+				int e = errno;
+				if (r != SHCL_SAVE_FAILED || why != SHCL_WRITE_OTHER || e != ENAMETOOLONG) { char m[96]; snprintf(m, sizeof m, "save %d.%d: result %d why %s errno %d", t, i, (int)r, shcl_write_status_name(why), e); fail(at, m); }
+			}
+		}
+		errno = 0;
+		if (shcl_write_file_atomic(dev, "a: 3\n", 5, NULL) || errno != ENAMETOOLONG) fail(at, "write_file_atomic");
+		if (!file_is(vb, "a: 1\n")) fail(at, "the file changed");
+		if (have_link && !nk_is_link(l)) fail(at, "the link is gone");
+
+		shcl_upgraded up; char *uwhy = NULL;
+		shcl_upgrade_error ue = shcl_upgrade_file(dev, NULL, 0, &up, &uwhy, NULL);
+		if (ue != SHCL_UPGRADE_IO || !uwhy || strncmp(uwhy, dev, strlen(dev)) != 0 || !strstr(uwhy, strerror(ENAMETOOLONG))) fail(at, uwhy ? uwhy : "upgrade_file");
+		if (up.backup) nk_remove(up.backup);
+		shcl_upgraded_free(&up);
+		free(uwhy);
+		char *bk = NULL, *bwhy = NULL;
+		ue = shcl_write_backup(dev, "a: 1\n", 5, 0, &bk, &bwhy, NULL);
+		if (ue == SHCL_UPGRADE_OK) fail(at, "write_backup");
+		if (bk) nk_remove(bk);
+		free(bk); free(bwhy);
+
+		/* The other spellings of the same file still read and save. */
+		for (int i = 3; i < 5; i++) {
+			shcl_doc *v = shcl_load_file(spell[i], &st);
+			if (!v || st != SHCL_FILE_CLEAN) { char m[64]; snprintf(m, sizeof m, "%s spelling: load %d", i == 3 ? "\\\\?\\" : "\\??\\", (int)st); fail(at, m); }
+			shcl_free(v);
+		}
+		shcl_doc *v = shcl_load_file(f, &st);
+		if (!v || st != SHCL_FILE_CLEAN || shcl_save_file(v, f, NULL) != SHCL_SAVE_OK) fail(at, "plain spelling");
+		shcl_free(v);
+		/* A short \\.\ name is as given, under the long form's threshold. */
+		snprintf(sf, sizeof sf, "%.*s/s.shcl", (int)bn, ndir);
+		int sn = snprintf(sdev, sizeof sdev, "\\\\.\\%s", sf);
+		for (int j = 4; j < sn; j++) if (sdev[j] == '/') sdev[j] = '\\';
+		if (sn < 240) {
+			nk_put(sf, "a: 1\n");
+			v = shcl_load_file(sdev, &st);
+			if (v) shcl_set_int(v, "a", 1, 2);
+			if (!v || st != SHCL_FILE_CLEAN || shcl_save_file(v, sdev, NULL) != SHCL_SAVE_OK || !file_is(sf, "a: 2\n" SHCL_STAMP_LINE "\n")) fail(at, "a short device name");
+			shcl_free(v);
+			nk_remove(sf);
+		}
+		shcl_free(p);
+
+		nk_remove(l);
+		nk_remove(f);
+		nk_remove(fd);
+		for (;;) {
+			nk_remove(ndir);
+			char *cut = strrchr(ndir, '/');
+			if (!cut || (size_t)(cut - ndir) < bn) break;
+			*cut = '\0';
+		}
+#endif
+	}
 	test_id("dffw1", "a_newer_format_document_gives_no_text");
 	{
 		/* The line-keeping text call refuses a document from a newer format,

@@ -35,6 +35,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
+	- ID: 2026113014094511
+	- Type: Task
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261130-140945
+	- Opened by: me, fix of 2026113009064140
+	- Related IDs: 2026113009064140, 2026112921115578
+	- Target OS: Windows
+	- Problem description: the C runner's `dg0q9` and the veneer smoke's `dfzq5` hold C and C++ to a refusal of a `\\.\` name past MAX_PATH. Rust, Go and Python give such a name the `\\?\` form and read it as its plain spelling, which only `winbox-c-review/run-device.ps1` runs on b29w, outside the pipeline.
+	- Requirements: a `\\.\` spelling past MAX_PATH in the rows 2026112921115578 adds to the Rust, Go and Python runners, giving the plain spelling's answers: the changed check, a create-only save over a file, a folder at the name, a save through a link and upgrade by mtime. Run on b29w with a short-name TEMP.
+	- Estimated effort: Low
+
 - migrate's lost-line message doesn't name a field beside a list item among its causes
 	- ID: 2026113013564901
 	- Type: Bug
@@ -152,7 +166,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C on windows: a `\\.\` name past MAX_PATH skips the long form, so a save through a link there replaces the link, the changed check is skipped, and upgrade misses the mtime, at exit 0
 	- ID: 2026113009064140
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-090641
@@ -166,11 +180,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261130, on b29w with a short-name TEMP, through `run-device.ps1` and `run-widen.ps1` beside it. The Go and Python CLIs give Rust's answers in all 8 cases at 280 and 330 characters (`run-device.ps1` with `CLIS=go,py`), so only C has it.
 	- Possible cause: `s_win_long` in `shcl.h` returns a name that starts with `\\.\` as given, as it does for `\\?\`. Windows refuses some calls on such a name past MAX_PATH, so `shcl_win_stat` and `shcl_resolve_path` answer for a missing file, as in 2026112914530390. Rust's std turns a long `\\.\` name into its `\\?\` form after `GetFullPathNameW`.
 	- Estimated effort: Low
+	- Actual effort: Low
 	- Decisions:
 		- me, 20261130: High, by the calls on 2026112914530390 and 2026112914394950. The file a link names keeps its old values at exit 0 and the link is gone, with no race needed, and in a race another program's edit is lost at exit 0. The name is one the header allows, and Rust takes it. Only the C CLI and the C++ veneer reach it, the veneer by reading, since it hands the path to the same C calls.
+		- me, 20261130: a refusal rather than the `\\?\` form Rust gives, per the plan's repeat-High rule, since this helper missed a spelling for the second time. So the result departs from the Expected row: the C library, the C++ interface and the C CLI refuse such a name with `ENAMETOOLONG`, and Rust, Go and Python read it. design.md's long-name table is the rule, and spec.md's File tier says so.
+		- me, 20261130: the refusal starts at the long form's own threshold, a full path of 248 characters, so a `\\.\` name from 248 to 259 characters is refused too, where some calls took it. One threshold for the whole class.
+		- me, 20261130: a long name whose full path is neither a drive nor a share is refused too, the other name the helper passed on as given. That includes a relative name under a working folder in the `\\?\` form, which wasn't run.
+		- me, 20261130: the changed check passes `ENAMETOOLONG` on to the write, as it does `EINVAL` for a name that isn't UTF-8, so a save gives Failed with `Other` rather than Changed, and a create-only one Failed rather than Exists.
 	- Note: the C windows name class had 2 Highs this cycle, both fixed in `shcl_widen`'s callers. This one is the same helper missing a spelling, not a new kind of name handling. Rust's answer, the `\\?\` form for a long `\\.\` name, is the one that keeps the 2 CLIs reading alike.
 	- Sweep: every name `s_win_long` passes on as given: `\\.\`, `\\?\`, `\??\`, and a full path that is neither a drive nor a share. Every `shcl_widen` caller in `shcl.h` (14) and `main.c` (3) gets the helper's answer.
 	- 20261130: the C++ interface reaches it on b29w, built with mingw g++ 16 `-static` (pass 3 C++, 2026112908555170). At about 274 characters a `\\.\` name loads, saves and refuses another program's edit, but a create-only save over the file gives Changed rather than Exists, a save to a folder there gives Changed, a save through a link replaces the link with a regular file and leaves its target as it was, and `upgrade_file` and `write_backup` give NotFound for a file that is there. At about 325 and 437 characters the load gives NotFound and every call fails with NotFound. The plain and `\\?\` spellings at 437 characters give the short name's answers. `private/claude_simple/tools/winbox-cxx-review/cxx-win-device.cpp` runs these. The veneer smoke's `dfzq5` has no `\\.\` spelling, so its test of the fix belongs there too.
+	- Actual cause: `s_win_long` passed a `\\.\` name on as given at any length. Windows refuses some calls on such a name past MAX_PATH and not others, so `shcl_win_stat`, `shcl_resolve_path` and the attribute checks answered for a missing file while the read and the write went through.
+	- Actual fix: `s_win_long` refuses a name whose full path reaches 248 characters and can't take the `\\?\` form, a `\\.\` name or a full path that is neither a drive nor a share, and `shcl_widen` gives NULL with `ENAMETOOLONG`. Every file call then fails naming the path: a load is `Unreadable`, a save fails with `Other`, `upgrade_file` fails with `Io`, and the CLI exits 8 with `<file>: Filename too long`, with the file and a link there left alone.
+	- Swept: `s_win_long`'s 4 kinds of name: `\\.\` and a full path neither a drive nor a share are refused past 248, and `\\?\` and `\??\` stay as given, which `dg0q9` loads on b29w past MAX_PATH. The 14 `shcl_widen` calls in `shcl.h` and the 2 in `main.c` and `shcl_win_stat` each handle NULL: the checks answer nothing there or fail, and the read, the write, `shcl_create_like` and the upgrade's read fail with the errno. `s_file_holds` gave Changed for any other read failure, so it passes `ENAMETOOLONG` to the write. The veneer hands every path to these calls (`dfzq5`). Rust, Go and Python read such a name as Rust does (`run-device.ps1`, 20261130); their runners' rows are 2026113014094511.
+	- Test case: `dg0q9` (C runner): a `\\.\` name past MAX_PATH is refused by the load, `read_file`, the CLI's stat, every save option to a file, a link and a folder, `write_file_atomic`, `upgrade_file` and `write_backup`, with the file and the link left alone, while its `\\?\`, `\??\` and plain spellings and a short `\\.\` name read. `dfzq5` (veneer smoke) runs the same refusals through the C++ interface. The CLI's is `winbox-c-review/run-2026113009064140.ps1` on b29w, outside the pipeline.
+	- Verified: 20261130, on b29w with a short-name TEMP: `dg0q9` failed 17 times on the old `shcl.h` and passed with the fix, beside 225 corpus cases and `dfzq4`. `dfzq5` failed on the old `shcl.h` and passed with the fix, built there with mingw g++ `-static`. Through `run-device.ps1` at `short`, `mid280` and `mid330`, the old C CLI said `created` and lost the other edit, replaced the link and printed the undated upgrade at exit 0, and the fixed one exited 8 with `Filename too long` in all 8 long cases, the other edit and the link kept. Its short answers match Rust's. The quick run's `c` area passed.
+	- Branch: `p3b-2026113009064140`
+	- Commit: `7839daaa`
+	- Acceptance signoff: Self-closed: reproduced on b29w, and `dg0q9` and `dfzq5` fail on the old code and pass with the fix there. The refusal is the plan's call for a repeat High.
+	- Closed: 20261130-141241
+	- Closed reason: Done
 
 - upgrade without from drops the values of fields beside a `*` or `-` item under one parent, which every format to 3.0-a37 read, at exit 0
 	- ID: 2026113008502166

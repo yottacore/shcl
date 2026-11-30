@@ -615,6 +615,40 @@ static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
 		vn_remove(u);
 		for (auto d = dirs.rbegin(); d != dirs.rend(); ++d) vn_remove(*d);
 	}
+#ifdef _WIN32
+	// A \\.\ name past MAX_PATH can't take the long form, so every call refuses it and leaves the file and the link alone, where a save replaced the link and skipped the changed check at exit 0 (the C runner's dg0q9, 2026113009064140).
+	{
+		std::vector<std::string> dirs{base + "/dev"};
+		for (int i = 0; i < 3; i++) dirs.push_back(dirs.back() + "/" + std::string(100, static_cast<char>('a' + i)));
+		for (const auto &d : dirs) vn_mkdir(d);
+		const std::string f = dirs.back() + "/t.shcl", l = dirs.back() + "/l.shcl";
+		auto dev = [](std::string p) {
+			for (char &c : p) if (c == '/') c = '\\';
+			return "\\\\.\\" + p;
+		};
+		CHECK(shcl::write_file_atomic(f, "a: 1\n") == shcl::WriteStatus::Ok);
+		const bool linked = vn_link(l, "t.shcl");
+		CHECK(shcl::Document::load_file(dev(f)).second == shcl::FileStatus::Unreadable);
+		auto doc = shcl::Document::parse("a: 2\n");
+		shcl::SaveOptions how[4];
+		how[1].force = true;
+		how[2].create = true;
+		how[3].create = how[3].force = true;
+		for (const auto &o : how) {
+			shcl::WriteStatus why = shcl::WriteStatus::Ok;
+			CHECK(doc.save_file_with(dev(f), o, &why).first == R::Failed && why == shcl::WriteStatus::Other);
+			if (linked) CHECK(doc.save_file_with(dev(l), o).first == R::Failed);
+		}
+		CHECK(shcl::read_file(f).first == "a: 1\n");
+		CHECK(!linked || vn_is_link(l));
+		auto up = shcl::upgrade_file(dev(f), std::nullopt, false);
+		CHECK(up.second && up.second->kind == shcl::UpgradeErrorKind::Io && up.second->message.find(dev(f)) == 0);
+		CHECK(shcl::write_backup(dev(f), "a: 1\n", 0).second.has_value());
+		vn_remove(l);
+		vn_remove(f);
+		for (auto d = dirs.rbegin(); d != dirs.rend(); ++d) vn_remove(*d);
+	}
+#endif
 	vn_remove(base);
 	return test_id_end(fails);
 }
