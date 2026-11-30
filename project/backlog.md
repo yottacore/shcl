@@ -407,7 +407,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A create-only save that loses a race to make the file can report the changed check's refusal, which says force writes over it, rather than that a file is there
 	- ID: 2026113010332686
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: the box step's Go suite on vmDebARM64 (check-boxes `demxk`, with `dekmf` and `dg0qs`), and `dg0qr`, `dg0qs`, `dg0qt`, `dg0qv` and `dg0qw` on b29w with a short-name TEMP (`winbox-savetests`, which needs the Rust lib's unit test binary for `dg0qr`).
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-103326
@@ -420,6 +421,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: every loser gets SaveExists (Exists in each binding), as spec.md's create-only rule says.
 	- Severity reason: Avg, a wrong diagnostic with nothing written. It targets beta.2 because it turns the full run's check-boxes demxk red, a required release gate (me, 20261130).
 	- Sweep: Rust dekm5, Python dekm6, Go dekmf, the C runner dekmj and the veneer smoke dekmk all have the same race rows, so the fix covers all 4 bindings and the veneer.
+	- Reproduced: Yes, 20261130, in all 4 bindings and the veneer, with the other save's file made right after the create check: Go gave the exact message in Incorrect behavior, and Rust, Python, C and the veneer gave Changed.
+	- Actual cause: the create check and the changed check each look at the path once. A file another save makes between them passes the first and fails the second, so the loser got the changed check's refusal.
+	- Actual fix: when the changed check refuses a create-only save, the save looks at the path again, and gives Exists when anything is there. Same change in Rust, Go, Python and `shcl.h`, which the C++ interface wraps.
+	- Decisions:
+		- me, 20261130: look again on the changed check's refusal, rather than skip the changed check under create or turn every Changed into Exists. That keeps the order spec.md gives, and a path the check can't read with nothing found there is still Changed.
+		- me, 20261130: the race is pinned through a test seam right after the create check, rather than by load. Rust has a `#[cfg(test)]` hook, Go a package variable, Python a module function, and C the `SHCL_AFTER_CREATE_CHECK(path)` macro, which the C runner and the veneer smoke define before the implementation. The macro is empty by default, so other builds don't change.
+	- Swept: one save entry per binding, `save_file_with` (Rust, Python), `SaveFileWith` (Go) and `shcl_save_file_with` (C), and the veneer's `save_file_with` maps the C result. No CLI uses create. After the changed check, the write's own create check and the publish already gave Exists, and the forced and seen rows run the first. The publish's refusal is still pinned only by the 8-thread race rows. design.md's Save outcomes row and the changelog say so.
+	- Test case: `dg0qr` (Rust lib unit test), `dg0qs` (Go), `dg0qt` (Python), `dg0qv` (C runner) and `dg0qw` (veneer smoke), a_create_only_save_that_loses_the_race_is_told_the_file_is_there. Another save's file appears right after the create check, for a plain, a forced and a keep-lines create, a create over bytes the document loaded from a file removed since, and a link to nowhere (not on Windows). Each is Exists with that file left as it was, and a control row with nothing made writes. Each fails on the plain and keep-lines rows without the fix and passes with it.
+	- Verified: 20261130, `cicd.bash --backlog-run-quick rust go python c` passes all 5 steps, and lint-report reads it clean. The veneer smoke also builds and passes with `SHCL_NO_FILE_IO`, and Go's create tests pass under `-race`. codeql-scan passes at `396934cd`, after 6b74e4d6 fixed the new C rows' 2 findings and 396934cd one in `dfzq5`'s veneer fixture from 36200d3d.
+	- Actual effort: Low
+	- Branch: `p3b-2026113010332686`
+	- Commit: `09fad4a2`, `6b74e4d6`
 
 - upgrade folds `k: v` into a `-` list of `v` beside it, which every format to 3.0-a37 refused and read as 2 instances
 	- ID: 2026113008510635

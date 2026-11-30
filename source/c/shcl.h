@@ -17721,6 +17721,11 @@ static int s_file_holds(const shcl_doc *d, const char *path) {
 	return 0;
 }
 
+// Runs when a create-only save's check finds nothing at the path. The test runners define it before the implementation to make the file there, as a racing save would.
+#ifndef SHCL_AFTER_CREATE_CHECK
+	#define SHCL_AFTER_CREATE_CHECK(path) ((void)0)
+#endif
+
 shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_options opts, int *kept, shcl_write_status *why) {
 	if (kept) *kept = 0;
 	if (why) *why = SHCL_WRITE_OK;
@@ -17744,11 +17749,18 @@ shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_op
 	}
 	// Before the changed check, so a create that loses to another program is
 	// told the file is there.
-	if (opts.create && s_something_at(path)) return SHCL_SAVE_EXISTS;
+	if (opts.create) {
+		if (s_something_at(path)) return SHCL_SAVE_EXISTS;
+		SHCL_AFTER_CREATE_CHECK(path);
+	}
 	// The bytes at the path have to be ones this document has seen there,
 	// whatever file the path names now. That's a check and not a lock: an edit
 	// between it and the rename is still lost.
-	if (!opts.force && !s_file_holds(d, path)) return SHCL_SAVE_CHANGED;
+	if (!opts.force && !s_file_holds(d, path)) {
+		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+		if (opts.create && s_something_at(path)) return SHCL_SAVE_EXISTS;
+		return SHCL_SAVE_CHANGED;
+	}
 	// Taken before the write, so running out after it cannot leave the record
 	// naming text the file no longer holds.
 	char *wrote = (char *)malloc(t.n + 1);

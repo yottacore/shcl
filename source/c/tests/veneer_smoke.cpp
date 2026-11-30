@@ -5,6 +5,12 @@
 // core's conformance runner; this just proves the typed surface builds and
 // delegates correctly, so the header can't silently rot. Exit nonzero on a miss.
 
+#ifndef SHCL_NO_FILE_IO
+// The create race rows make a file right after a create-only save's check finds nothing (2026113010332686).
+static void after_create_check(const char *path);
+#define SHCL_AFTER_CREATE_CHECK(path) after_create_check(path)
+#endif
+
 #define SHCL_IMPLEMENTATION
 #include "shcl.hpp"
 
@@ -566,6 +572,7 @@ static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
 	using R = shcl::SaveResult;
 	const std::string dated = "b: \"x\\ty\"\n";
 	std::string want;
+	// Kind 0 is the short ASCII name, and its answers are the ones every other kind has to give.
 	for (int k = 0; k < kinds; k++) {
 		std::vector<std::string> dirs{base + "/k" + std::to_string(k)};
 		if (k >= 3)
@@ -578,6 +585,7 @@ static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
 			for (char &c : p) if (c == '/') c = '\\';
 			return "\\\\?\\" + p;
 		};
+		// One line of answers per kind: the changed check, a create-only save over the file, a save through a link, and upgrade by mtime.
 		std::string got;
 		CHECK(shcl::write_file_atomic(name(f), "a: 1\n") == shcl::WriteStatus::Ok);
 		auto doc = shcl::Document::load_file(name(f)).first;
@@ -790,6 +798,84 @@ static int a_create_only_save_refuses_a_file_already_there() {
 #endif
 	std::remove(f.c_str());
 	std::remove(m.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
+// What after_create_check makes at the path: this text, or with plant_link a link to it. Null makes nothing.
+static const char *plant_text, *plant_link;
+static void after_create_check(const char *path) {
+	if (plant_text) {
+		// codeql[cpp/world-writable-file-creation] a test's scratch file, made the way fopen makes any file
+		std::FILE *f = std::fopen(path, "wb");
+		CHECK(f != nullptr);
+		if (f) {
+			std::fputs(plant_text, f);
+			std::fclose(f);
+		}
+	}
+#ifndef _WIN32
+	if (plant_link) CHECK(symlink(plant_link, path) == 0);
+#endif
+}
+
+// The C runner's create race rows, through the veneer: another save makes the file right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686).
+static int a_create_only_save_that_loses_the_race_is_told_the_file_is_there() {
+	test_id("dg0qw", "a_create_only_save_that_loses_the_race_is_told_the_file_is_there");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-create-race-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	using R = shcl::SaveResult;
+	auto has = [](const std::string &p, const std::string &t) { return shcl::read_file(p) == std::make_pair(t, shcl::FileStatus::Clean); };
+	shcl::SaveOptions create;
+	create.create = true;
+	shcl::SaveOptions forced = create;
+	forced.force = true;
+	shcl::SaveOptions kept = create;
+	kept.keep_lines = kept.lossy = true;
+	std::vector<std::string> made;
+	// Bytes this document never saw: the changed check is where it meets them.
+	for (const auto &row : {std::make_pair("plain", create), std::make_pair("forced", forced), std::make_pair("kept", kept)}) {
+		const std::string p = dir + "/" + row.first + ".shcl";
+		auto doc = shcl::Document::parse_keep_lines("a: 1\n", shcl::Strictness::Standard);
+		plant_text = "b: 2\n";
+		CHECK(doc.save_file_with(p, row.second).first == R::Exists);
+		CHECK(has(p, "b: 2\n"));
+		made.push_back(p);
+	}
+	// The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+	const std::string seen = dir + "/seen.shcl";
+	plant_text = nullptr;
+	CHECK(shcl::write_file_atomic(seen, "a: 1\n") == shcl::WriteStatus::Ok);
+	auto loaded = shcl::Document::load_file(seen).first;
+	CHECK(std::remove(seen.c_str()) == 0);
+	plant_text = "a: 1\n";
+	CHECK(loaded.save_file_with(seen, create).first == R::Exists);
+	CHECK(has(seen, "a: 1\n"));
+	made.push_back(seen);
+	plant_text = nullptr;
+	auto doc = shcl::Document::parse("a: 1\n");
+#ifndef _WIN32
+	// A link to nowhere is something at the path too.
+	const std::string dangling = dir + "/dangling.shcl", nowhere = dir + "/nowhere.shcl";
+	struct stat ns;
+	plant_link = nowhere.c_str();
+	CHECK(doc.save_file_with(dangling, create).first == R::Exists);
+	CHECK(lstat(nowhere.c_str(), &ns) != 0);
+	plant_link = nullptr;
+	made.push_back(dangling);
+#endif
+	// The control: with nothing made, the same save writes.
+	const std::string alone = dir + "/alone.shcl";
+	CHECK(doc.save_file_with(alone, create).first == R::Ok);
+	made.push_back(alone);
+	for (const auto &p : made) std::remove(p.c_str());
 	rmdir(dir.c_str());
 	return test_id_end(fails);
 }
@@ -1915,6 +2001,8 @@ int main() {
 	fails = 0;
 	const int created = a_create_only_save_refuses_a_file_already_there();
 	fails = 0;
+	const int raced = a_create_only_save_that_loses_the_race_is_told_the_file_is_there();
+	fails = 0;
 	const int newer = a_newer_format_document_saves_nowhere();
 	fails = 0;
 	const int migrating = a_load_that_migrates_saves_through_the_guards();
@@ -1925,7 +2013,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

@@ -8938,17 +8938,27 @@ impl Document {
 		if names_a_directory(path) {
 			return Err(SaveError::Io(is_a_directory(path)));
 		}
+		let something_at = || link_at(path) || std::fs::symlink_metadata(path).is_ok();
+		let exists = || SaveError::Exists {
+			path: path.to_string(),
+		};
 		// Before the changed check, so a create that loses to another program
 		// is told the file is there.
-		if opts.create && (link_at(path) || std::fs::symlink_metadata(path).is_ok()) {
-			return Err(SaveError::Exists {
-				path: path.to_string(),
-			});
+		if opts.create {
+			if something_at() {
+				return Err(exists());
+			}
+			#[cfg(test)]
+			create_race::after_create_check(path);
 		}
 		// The bytes at the path have to be ones this document has seen there,
 		// whatever file the path names now. That's a check and not a lock: an
 		// edit between it and the rename is still lost.
 		if !opts.force && !self.seen.holds(path) {
+			// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+			if opts.create && something_at() {
+				return Err(exists());
+			}
 			return Err(SaveError::Changed {
 				path: path.to_string(),
 			});
@@ -20785,5 +20795,135 @@ mod split_lines {
 			let got: Vec<&str> = lines_of(t).collect();
 			assert_eq!(got, want, "{t:?}");
 		}
+	}
+}
+
+// A create-only save that loses the race to make its file, at each place the loser can meet the winner's file. Here rather than under tests/, since the seam is private. Same rows in every runner.
+#[cfg(test)]
+mod create_race {
+	use super::*;
+	use std::cell::RefCell;
+
+	type Hook = Option<Box<dyn Fn(&str)>>;
+
+	thread_local! {
+		static HOOK: RefCell<Hook> = const { RefCell::new(None) };
+	}
+
+	// Runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would.
+	pub(super) fn after_create_check(path: &str) {
+		HOOK.with(|h| {
+			if let Some(f) = h.borrow().as_ref() {
+				f(path);
+			}
+		});
+	}
+
+	// The status line tests/common prints, since that module is out of reach.
+	struct TestId(&'static str);
+
+	fn test_id(id: &'static str) -> TestId {
+		crate::pin_test_clock();
+		TestId(id)
+	}
+
+	impl Drop for TestId {
+		fn drop(&mut self) {
+			use std::io::Write;
+			HOOK.with(|h| *h.borrow_mut() = None);
+			let status = if std::thread::panicking() {
+				"FAIL"
+			} else {
+				"PASS"
+			};
+			let thread = std::thread::current();
+			let name = thread.name().unwrap_or("?");
+			let _ = writeln!(
+				std::io::stderr().lock(),
+				"{:<4} {} rust {}",
+				status,
+				self.0,
+				name
+			);
+		}
+	}
+
+	// Another save makes the file right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686).
+	#[test]
+	fn a_create_only_save_that_loses_the_race_is_told_the_file_is_there() {
+		let _id = test_id("dg0qr");
+		let dir = std::env::temp_dir().join(format!("shcl-create-race-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir_all(&dir).unwrap();
+		let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
+		let read = |p: &str| std::fs::read_to_string(p).unwrap();
+		let create = SaveOptions {
+			create: true,
+			..SaveOptions::default()
+		};
+		let forced = SaveOptions {
+			force: true,
+			..create
+		};
+		let kept = SaveOptions {
+			keep_lines: true,
+			lossy: true,
+			..create
+		};
+		let plant = |text: &'static str| {
+			HOOK.with(|h| {
+				*h.borrow_mut() = Some(Box::new(move |p: &str| std::fs::write(p, text).unwrap()));
+			});
+		};
+		let exists = |p: &str| {
+			Err(SaveError::Exists {
+				path: p.to_string(),
+			})
+		};
+
+		// Bytes this document never saw: the changed check is where it meets them.
+		for (name, opts) in [
+			("plain.shcl", create),
+			("forced.shcl", forced),
+			("kept.shcl", kept),
+		] {
+			let p = at(name);
+			let mut doc = Document::parse_keep_lines("a: 1\n", Strictness::Standard).unwrap();
+			plant("b: 2\n");
+			assert_eq!(doc.save_file_with(&p, &opts), exists(&p), "{name}");
+			assert_eq!(read(&p), "b: 2\n", "{name}");
+		}
+
+		// The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+		let p = at("seen.shcl");
+		std::fs::write(&p, "a: 1\n").unwrap();
+		let (mut doc, _) = Document::load_file(&p);
+		std::fs::remove_file(&p).unwrap();
+		plant("a: 1\n");
+		assert_eq!(doc.save_file_with(&p, &create), exists(&p));
+		assert_eq!(read(&p), "a: 1\n");
+
+		// A link to nowhere is something at the path too.
+		#[cfg(unix)]
+		{
+			let p = at("dangling.shcl");
+			let nowhere = at("nowhere.shcl");
+			let to = nowhere.clone();
+			HOOK.with(|h| {
+				*h.borrow_mut() = Some(Box::new(move |p: &str| {
+					std::os::unix::fs::symlink(&to, p).unwrap()
+				}));
+			});
+			let mut doc = Document::parse("a: 1\n");
+			assert_eq!(doc.save_file_with(&p, &create), exists(&p));
+			assert!(std::fs::symlink_metadata(&nowhere).is_err());
+		}
+
+		// The control: with nothing made, the same save writes.
+		HOOK.with(|h| *h.borrow_mut() = None);
+		let p = at("alone.shcl");
+		let mut doc = Document::parse("a: 1\n");
+		assert_eq!(doc.save_file_with(&p, &create), Ok(false));
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

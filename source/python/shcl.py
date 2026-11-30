@@ -8453,12 +8453,17 @@ class Document:
 			raise SaveFailed(f"{os.fspath(path)}: is a directory", WriteStatus.IsDirectory)
 		# Before the changed check, so a create that loses to another program
 		# is told the file is there.
-		if opts.create and _something_at(path):
-			raise SaveExists(path)
+		if opts.create:
+			if _something_at(path):
+				raise SaveExists(path)
+			_after_create_check(path)
 		# The bytes at the path have to be ones this document has seen there,
 		# whatever file the path names now. That's a check and not a lock: an
 		# edit between it and the rename is still lost.
 		if not opts.force and not self._file.holds(path):
+			# A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+			if opts.create and _something_at(path):
+				raise SaveExists(path)
 			raise SaveChanged(path)
 		_save_text(path, text, opts.create, opts.mode)
 		self._file.saved = text
@@ -12153,6 +12158,10 @@ def _link_at(path) -> bool:
 	resolve follows a link to nowhere and finds nothing where it points
 	(2026110312163207, and on Windows 2026110408432594)."""
 	return os.path.islink(path)
+
+
+def _after_create_check(path) -> None:
+	"""Runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would."""
 
 
 def _something_at(path) -> bool:

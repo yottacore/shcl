@@ -8663,6 +8663,91 @@ func TestACreateOnlySaveRefusesAFileAlreadyThere(t *testing.T) {
 	}
 }
 
+// A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner.
+func TestACreateOnlySaveThatLosesTheRaceIsToldTheFileIsThere(t *testing.T) {
+	defer testID(t, "dg0qs")
+	defer func() { afterCreateCheck = func(string) {} }()
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	has := func(what, p, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(p); err != nil || string(got) != want {
+			t.Errorf("%s: %s holds %q (%v), want %q", what, p, got, err, want)
+		}
+	}
+	exists := func(what string, err error, p string) {
+		t.Helper()
+		var e *SaveExists
+		if !errors.As(err, &e) || e.Path != p {
+			t.Errorf("%s: got %v, want *SaveExists for %s", what, err, p)
+		}
+	}
+	plant := func(text string) {
+		afterCreateCheck = func(p string) {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	create := SaveOptions{Create: true}
+
+	// Bytes this document never saw: the changed check is where it meets them.
+	for _, row := range []struct {
+		name string
+		opts SaveOptions
+	}{
+		{"plain.shcl", create},
+		{"forced.shcl", SaveOptions{Create: true, Force: true}},
+		{"kept.shcl", SaveOptions{Create: true, KeepLines: true, Lossy: true}},
+	} {
+		p := at(row.name)
+		doc, err := ParseKeepLines("a: 1\n", Standard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plant("b: 2\n")
+		_, err = doc.SaveFileWith(p, row.opts)
+		exists(row.name, err, p)
+		has(row.name, p, "b: 2\n")
+	}
+
+	// The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+	p := at("seen.shcl")
+	if err := os.WriteFile(p, []byte("a: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := LoadFile(p)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	plant("a: 1\n")
+	_, err := doc.SaveFileWith(p, create)
+	exists("seen", err, p)
+	has("seen", p, "a: 1\n")
+
+	// A link to nowhere is something at the path too.
+	if runtime.GOOS != "windows" {
+		p := at("dangling.shcl")
+		nowhere := at("nowhere.shcl")
+		afterCreateCheck = func(p string) {
+			if err := os.Symlink(nowhere, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := Parse("a: 1\n").SaveFileWith(p, create)
+		exists("link to nowhere", err, p)
+		if _, err := os.Lstat(nowhere); err == nil {
+			t.Errorf("a refused create made the file a link to nowhere names")
+		}
+	}
+
+	// The control: with nothing made, the same save writes.
+	afterCreateCheck = func(string) {}
+	if _, err := Parse("a: 1\n").SaveFileWith(at("alone.shcl"), create); err != nil {
+		t.Errorf("alone: %v", err)
+	}
+}
+
 // TestASaveCanAddTheInfoBlock: a save adds the info block only when its options
 // ask, and the document keeps it, so the next save writes it too. Without, the
 // file gets only the stamp. The block's Format line is the stamp, so none goes

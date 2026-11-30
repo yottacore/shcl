@@ -13,6 +13,10 @@
 // remains (the public shcl_* surface is separate and unchanged).
 typedef int Arena, Node, Value, Element, Str, Parser, Diag, Segment, Selector, Slot;
 
+// The create race rows make a file right after a create-only save's check finds nothing (2026113010332686).
+static void after_create_check(const char *path);
+#define SHCL_AFTER_CREATE_CHECK(path) after_create_check(path)
+
 #define SHCL_IMPLEMENTATION
 #include "shcl.h"
 
@@ -1779,6 +1783,17 @@ static void up_dir(char *dir, size_t cap, const char *tag) {
 	if (_mkdir(dir) != 0) fail(tag, "mkdir failed");
 #else
 	if (mkdir(dir, 0700) != 0) fail(tag, "mkdir failed");
+#endif
+}
+
+/* What after_create_check makes at the path: this text, or with plant_link a link to it. NULL makes nothing. */
+static const char *plant_text, *plant_link;
+static void after_create_check(const char *path) {
+	if (plant_text) put_file(path, plant_text);
+#ifndef _WIN32
+	if (plant_link && symlink(plant_link, path) != 0) fail("after_create_check", "symlink failed");
+#else
+	(void)plant_link;
 #endif
 }
 
@@ -8699,6 +8714,56 @@ int main(int argc, char **argv) {
 #endif
 		shcl_free(doc);
 		dir_clear(xdir);
+	}
+	test_id("dg0qv", "a_create_only_save_that_loses_the_race_is_told_the_file_is_there");
+	{
+		/* A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner. */
+		const char *at = "create_race";
+		char rdir[256], p[320];
+		up_dir(rdir, sizeof rdir, "createrace");
+		shcl_save_options rows[3];
+		memset(rows, 0, sizeof rows);
+		rows[0].create = rows[1].create = rows[2].create = 1;
+		rows[1].force = 1;
+		rows[2].keep_lines = rows[2].lossy = 1;
+		static const char *const rnames[3] = { "plain", "forced", "kept" };
+		/* Bytes this document never saw: the changed check is where it meets them. */
+		for (int i = 0; i < 3; i++) {
+			snprintf(p, sizeof p, "%s/%s.shcl", rdir, rnames[i]);
+			shcl_doc *doc = shcl_parse_keep_lines("a: 1\n", 5, SHCL_STANDARD);
+			plant_text = "b: 2\n";
+			if (shcl_save_file_with(doc, p, rows[i], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, rnames[i]);
+			if (!file_is(p, "b: 2\n")) fail(at, "a create that lost the race wrote");
+			shcl_free(doc);
+		}
+		/* The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them. */
+		snprintf(p, sizeof p, "%s/seen.shcl", rdir);
+		plant_text = NULL;
+		put_file(p, "a: 1\n");
+		shcl_doc *seen = shcl_load_file(p, NULL);
+		if (remove(p) != 0) fail(at, "remove failed");
+		plant_text = "a: 1\n";
+		if (shcl_save_file_with(seen, p, rows[0], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, "seen");
+		if (!file_is(p, "a: 1\n")) fail(at, "a create that lost the race wrote over the bytes it saw");
+		shcl_free(seen);
+		plant_text = NULL;
+		shcl_doc *doc = shcl_parse("a: 1\n", 5);
+#ifndef _WIN32
+		/* A link to nowhere is something at the path too. Static, since after_create_check reads it through a global. */
+		static char nowhere[320];
+		struct stat ns;
+		snprintf(p, sizeof p, "%s/dangling.shcl", rdir);
+		snprintf(nowhere, sizeof nowhere, "%s/nowhere.shcl", rdir);
+		plant_link = nowhere;
+		if (shcl_save_file_with(doc, p, rows[0], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, "link to nowhere");
+		if (lstat(nowhere, &ns) == 0) fail(at, "a refused create made the file a link to nowhere names");
+		plant_link = NULL;
+#endif
+		/* The control: with nothing made, the same save writes. */
+		snprintf(p, sizeof p, "%s/alone.shcl", rdir);
+		if (shcl_save_file_with(doc, p, rows[0], NULL, NULL) != SHCL_SAVE_OK) fail(at, "alone");
+		shcl_free(doc);
+		dir_clear(rdir);
 	}
 	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
 	{

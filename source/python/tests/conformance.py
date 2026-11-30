@@ -6695,6 +6695,73 @@ def main():
 			xdoc.save_file_with(mp, shcl.SaveOptions(mode=0o600))
 			xsame("kept mode", oct(xmode(mp)), oct(0o644))
 
+	test_id("dg0qt", "a_create_only_save_that_loses_the_race_is_told_the_file_is_there")
+	# A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner.
+	with tempfile.TemporaryDirectory() as rd:
+		def rread(p):
+			with open(p, encoding="utf-8", newline="") as fh:
+				return fh.read()
+
+		def rsame(what, got, want):
+			if got != want:
+				raise SystemExit(f"{what}: {got!r}, want {want!r}")
+
+		def rrefused(what, call, p):
+			try:
+				call()
+			except shcl.SaveExists as e:
+				if e.path != p:
+					raise SystemExit(f"{what}: path {e.path!r}") from None
+				return
+			except shcl.SaveError as e:
+				raise SystemExit(f"{what}: {e}, want SaveExists") from None
+			raise SystemExit(f"{what}: saved")
+
+		def rplant(text):
+			def write(p):
+				with open(p, "w", encoding="utf-8", newline="") as fh:
+					fh.write(text)
+			shcl._after_create_check = write
+
+		rhook = shcl._after_create_check
+		rcreate = shcl.SaveOptions(create=True)
+		try:
+			# Bytes this document never saw: the changed check is where it meets them.
+			for name, opts in (
+				("plain.shcl", rcreate),
+				("forced.shcl", shcl.SaveOptions(create=True, force=True)),
+				("kept.shcl", shcl.SaveOptions(create=True, keep_lines=True, lossy=True)),
+			):
+				rp = os.path.join(rd, name)
+				rdoc = shcl.Document.parse_keep_lines("a: 1\n", shcl.Strictness.Standard)
+				rplant("b: 2\n")
+				rrefused(name, lambda d=rdoc, p=rp, o=opts: d.save_file_with(p, o), rp)
+				rsame(name + " left", rread(rp), "b: 2\n")
+
+			# The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+			rp = os.path.join(rd, "seen.shcl")
+			with open(rp, "w", encoding="utf-8", newline="") as fh:
+				fh.write("a: 1\n")
+			rseen, _ = shcl.Document.load_file(rp)
+			os.remove(rp)
+			rplant("a: 1\n")
+			rrefused("seen", lambda: rseen.save_file_with(rp, rcreate), rp)
+			rsame("seen left", rread(rp), "a: 1\n")
+
+			# A link to nowhere is something at the path too.
+			if os.name != "nt":
+				rdangling = os.path.join(rd, "dangling.shcl")
+				rnowhere = os.path.join(rd, "nowhere.shcl")
+				shcl._after_create_check = lambda p: os.symlink(rnowhere, p)
+				rrefused("link to nowhere", lambda: shcl.Document.parse("a: 1\n").save_file_with(rdangling, rcreate), rdangling)
+				rsame("link to nowhere made", os.path.lexists(rnowhere), False)
+
+			# The control: with nothing made, the same save writes.
+			shcl._after_create_check = rhook
+			rsame("alone", shcl.Document.parse("a: 1\n").save_file_with(os.path.join(rd, "alone.shcl"), rcreate), False)
+		finally:
+			shcl._after_create_check = rhook
+
 	test_id("dekvv", "a_newer_format_document_saves_nowhere")
 	# A document from a newer format reads and edits as usual, and every save
 	# of it is refused with nothing written, whatever the options, before any

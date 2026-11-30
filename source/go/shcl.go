@@ -12759,6 +12759,9 @@ func (d *Document) SaveFileLossy(path string) error {
 	return err
 }
 
+// afterCreateCheck runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would.
+var afterCreateCheck = func(string) {}
+
 // SaveFileWith is the save the options describe: true when it kept the lines,
 // as SaveFileKeepLines says. All the save calls come here.
 func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
@@ -12789,12 +12792,17 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	if namesADirectory(path) {
 		return false, &WriteError{Status: WriteIsDirectory, Err: fmt.Errorf("%s: is a directory", path)}
 	}
+	somethingAt := func() bool {
+		_, err := os.Lstat(path)
+		return err == nil || linkAt(path)
+	}
 	// Before the changed check, so a create that loses to another program is
 	// told the file is there.
 	if opts.Create {
-		if _, err := os.Lstat(path); err == nil || linkAt(path) {
+		if somethingAt() {
 			return false, &SaveExists{Path: path}
 		}
+		afterCreateCheck(path)
 	}
 	if d.file == nil {
 		d.file = &seenBytes{}
@@ -12803,6 +12811,10 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	// whatever file the path names now. That's a check and not a lock: an
 	// edit between it and the rename is still lost.
 	if !opts.Force && !d.file.holds(path) {
+		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+		if opts.Create && somethingAt() {
+			return false, &SaveExists{Path: path}
+		}
 		return false, &SaveChanged{Path: path}
 	}
 	if err := writeFileHow(path, text, opts.Create, opts.Mode); err != nil {
