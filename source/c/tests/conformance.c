@@ -8857,7 +8857,7 @@ int main(int argc, char **argv) {
 				shcl_upgraded_free(&u0);
 			} else {
 				for (int j = 0; j < NK_ASKS; j++)
-					if (strcmp(got[j], want[j]) != 0) { char m[400]; snprintf(m, sizeof m, "%s: got \"%s\", the short name gives \"%s\"", kname[k], got[j], want[j]); fail(at, m); }
+					if (strcmp(got[j], want[j]) != 0) { char m[400]; snprintf(m, sizeof m, "%s: got \"%.127s\", the short name gives \"%.127s\"", kname[k], got[j], want[j]); fail(at, m); }
 			}
 
 			nk_remove(l);
