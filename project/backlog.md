@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
+	- ID: 2026112918244223
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-182442
+	- Opened by: me, whole-tree review pass 2 2026112820090304
+	- Related IDs: 2026112820090304, 2026112810040844
+	- Version and build: b2c at db3a619d
+	- Steps to reproduce: build `private/claude_simple/tools/cxx-veneer-probe2.cpp` with g++ and `-fsanitize=address,undefined`, and run `probe2 throwinj DIR`. It replaces operator new with one that throws `std::bad_alloc` at the Nth allocation, for each N in turn, on 18 calls, and compares the schema's diagnostics after each throw.
+	- Incorrect behavior: a throw while `read_named_schema` copies the text, path or message into its `NamedSchema` skips `shcl_named_schema_free`, and LeakSanitizer reports the 64 KB file buffer and 2 `s_join_n` paths. A throw while `generate` copies the faults leaves the schema's diagnostics list half compacted, so `diagnostics()` and `error_count()` on the schema then include the call's `V099` fault, until the next `generate` on it drops it.
+	- Expected behavior: a call that throws leaves no C memory behind and the schema as it was, as the other 16 calls in the probe do.
+	- Reproduced: Yes, 20261129, g++ 14 with ASan and UBSan. Both sites, at the first allocation of the copy.
+	- Possible cause: `read_named_schema` frees the C answer after building `NamedSchema` from it, with nothing owning it while the strings are made. `generate` pushes each fault into a vector while it moves the kept diagnostics down, and sets `d->diags.len` only after the loop.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. It takes a C++ allocation failing just after the C call has made its answer, and a caller that catches `std::bad_alloc` and goes on. Pass 1 (2026112810040844) read both sites and left them, since `SHCL_OOM` ends the process, but a throw from operator new never reaches `SHCL_OOM`.
+	- Sweep: every C answer in `shcl.hpp` that a std copy follows. The rest are owned first (`unique_ptr`, `UpgradedOwn`, `Scratch`) or live in an arena the next read releases. The probe found these 2 and no others among its 18 calls.
+
 - C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
 	- ID: 2026112914530390
 	- Type: Bug
@@ -55,6 +75,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
 	- Decisions:
 		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
+	- 20261129: the C++ veneer has it too, by reading: its saves, `upgrade_file` and `write_backup` hand the path as given to the C calls, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
 
 - C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
 	- ID: 2026112914394950
@@ -77,6 +98,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
 	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
+	- 20261129: the C++ veneer has it too, by reading: `save_file`, `save_file_keep_lines` and `save_file_with` hand the path as given to the C saves, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
 
 - upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
 	- ID: 2026112914012958
@@ -96,6 +118,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Against: 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair, since `k: x` beside `- x` is 2 instances in a 3.0 file. Here the list is in `*` items, which no 3.0 file has, and the upgrade found the format.
 	- Sweep: every rewrite that `told` or `from_v2` gates in `migrate_text` and its twins, for a 2.x format found by the mtime. Checked 20261129 in a 2.0-era file: a quoted name with a backslash pair and a raw body's shared indent are rewritten as 2.0 read them, and a comma list, a backslash in single quotes and a `#` after an open quote in the name half count as reading 2 ways, exit 7. The fold is the one that differs.
+	- 20261129: C++ `upgrade_file` on the f.shcl steps writes the same 2 instances, and `count("k")` on its reload is 2 (C++ review pass 2, 2026112820090304).
 
 - upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
 	- ID: 2026112913584407
@@ -115,6 +138,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- 20261129: the mirror shape is in the same class. 3.0-a37 let a refused item line, `- k:` with a fence as its value, take a block, and the current rules don't, so in a file dated in its era the upgrade leaves the text as it is and the body lines read as fields. 3.0-a37 reported that block as never closing (`E005`).
 	- Sweep: `upgrade_dated` and `convert` in all 4 bindings, the load with `migrate` (`load_file_any` and its twins), and `migrate` with and without `from`.
+	- 20261129: C++ `upgrade_file` on the w.shcl steps writes the same file, and `read_int("c")` on its reload is NotFound (C++ review pass 2, 2026112820090304).
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -149,7 +173,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: C++ interface
 	- ID: 2026112820090304
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200903
@@ -167,7 +191,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: nov29 at db3a619d (b2c), g++ 14.2. Pass 1's probe cases rerun on round A's C fixes: the 22 single-thread cases under ASan, UBSan and -D_GLIBCXX_ASSERTIONS gave no report, nulltext included, which reported at picks_single before; the 3 thread cases under TSan gave none; gengrow on a faulty schema stayed at about 270 KB over 200,000 calls in a plain -O2 build, where it grew 6.4 MB before.
+		- Probed and found clean, edits and reloads on documents with error lines: `private/claude_simple/tools/cxx-errdoc-edit.cpp` makes 7 edits (set_string, set_int, remove, set_comment, clear_comments, set_empty, set_int_array) at every instance path of each corpus input, 8,871 edits over 224 inputs, 2,797 of them over the 80 with an Error line. Each is saved through `save_file_with` with keep_lines and force, read back and reloaded. 260 were refused by the lost-content gate. Every other save reloads with the same instance paths, values, kinds, counts and raw bodies as the edited document held, reads the edited value, keeps every Error line the unedited save keeps, as written or as a comment, and saves again to the same bytes. The 80 with an Error line gave no report under ASan and UBSan, built with g++ and with clang. The only differences are by design: a kept line the settle writes as a comment adds a comment on reload (corpus 128, 199), and a save restamps an old Format line in a banner (161, 180, 190, 218).
+		- Probed and found clean, compact and merge on the same 224 inputs: an edit then `compact()` gives the same canonical text, keep-lines text, lost count, diagnostics and paths as without it. A merge keeps every value; its changes are the documented ones: every list in brackets, a kept line written as a comment, and an element comment moved above its list.
+		- Probed and found clean, the file calls pass 1 only read (`private/claude_simple/tools/cxx-veneer-probe2.cpp`, cases nulpaths, upgerr, wbkerr, saveopts): a path with a NUL to each of the 4 loads, read_file, write_file_atomic, the 4 saves, write_backup and upgrade_file is refused, and the file without the NUL is left as it was. A NUL in `from` names no format (BadFrom, and E030 on a load). `read_named_schema` with a NUL before a separator is Unreadable and after the last one reads the schema. Every `UpgradeError` kind upgrade_file and write_backup give (NotFound, Io for a folder and a FIFO, BadFrom, ErrorsLeft with its lines, BackupTaken with the file untouched) and a 2.0 upgrade with its backup. `SaveOptions` mode, create over a file and a dangling link, force, banner with keep_lines, and the Changed refusal.
+		- Probed, exceptions: `throwinj` in the same file makes operator new throw at every allocation of 18 calls in turn. 16 leave no leak and the documents as they were. `read_named_schema` leaks and `generate` leaves its fault on the schema: 2026112918244223, Low.
+		- Probed and found clean, threads: 4 threads reading one const document with kept error lines (corpus 001, 013, 128, 199, 221) through to_text_keep_lines, comments, raw, fields, diagnostics and validate, under TSan, every answer the same as one thread's. 4 threads each on documents of their own, through every free function and parse, edit, save, load, compact, merge, generate and validate. TSan's only report there is glibc's `tzset` inside `backup_file_name`, which glibc locks itself, so it was suppressed for the run.
+		- Probed and found clean, a clang build: `veneer_smoke.cpp` with clang++ 19 against libstdc++ 14, with the pipeline's warning flags, at C++17 and C++20, with `SHCL_NO_FILE_IO`, and under ASan, UBSan and TSan, builds with no warning and passes. Pass 1's probe cases under clang's ASan and UBSan gave no report.
+		- Read and left alone: the `SHCL_NO_FILE_IO` clock uses `gmtime` and `localtime`, which share one buffer, so 2 threads naming a backup at once in such a build could get the other's time in the stamp. Only the name's stamp is at stake, and such a build writes no backup.
+		- The 4 open pass 2 Highs: C++ reaches both format ones, run through `upgrade_file`, and both C ones on windows by reading, since the veneer hands the path to the same C calls. Each has a line saying so.
+		- Not covered: an MSVC build, libc++, and the mingw build on b29w.
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also rerun the sanitizer cases in `cxx-veneer-probe.cpp` on the fixed C core.
+	- Progress log: 20261129: 1 Low Bug filed (2026112918244223), none Critical or High. Lines added on the 4 open pass 2 Highs.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261129-182700
+	- Closed reason: Done
 
 - Whole-tree review pass 2: installers
 	- ID: 2026112820090327
