@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Go on windows: with the backup and restore privileges on, as in an elevated session, reads and saves go through a deny entry in a file's ACL that the Rust CLI refuses at
+	- ID: 2026112916483528
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261129-164835
+	- Opened by: me, whole-tree review pass 2 (2026112820090279)
+	- Related IDs: 2026112820090279
+	- Target OS: Windows
+	- Version and build: b2b at c633ad43, the Go CLI cross-built with go 1.26
+	- Steps to reproduce: on b29w over ssh, where `whoami /priv` shows SeBackupPrivilege and SeRestorePrivilege enabled, write `a: 1` to a.shcl, run `icacls a.shcl /deny *S-1-1-0:(RD)`, then `shcl get a.shcl a` and `shcl set --write --set c=2 a.shcl`. For the save, `icacls a.shcl /deny *S-1-1-0:(D)` instead. `private/claude_simple/tools/winbox-go-review/run-acl.ps1` has the read case beside the other ACL cases.
+	- Incorrect behavior: the Go CLI prints 1, and the set writes its edit at exit 0, under a deny of read or of delete to Everyone. `upgrade --write` reads and upgrades the file too. The Rust CLI, and PowerShell's own `[IO.File]::ReadAllText`, stop at `Access is denied` with exit 8 and nothing written. Without the deny the 2 agree. By reading, the Go library's ReadFile, LoadFile and UpgradeFile go through the same opens.
+	- Expected behavior: the Go CLI and library honor the ACL as the Rust CLI does, or the spec says a privileged caller may read and replace past a deny entry.
+	- Reproduced: Yes, 20261129, on b29w, for (RD), (R) and (GR) on get, check, fmt, set and a line-keeping set, and for (D) on set and upgrade. The Rust CLI built from the same tree is the control. The C and Python CLIs weren't run on it.
+	- Possible cause: by reading, Go's `syscall.Open` adds FILE_FLAG_BACKUP_SEMANTICS to a read-only open, so that it can open a folder, and with SeBackupPrivilege enabled that skips the DACL check. Which call in `windowsPublishFile` gets past the delete deny wasn't traced: the ReplaceFile call, or the `os.Rename` it falls back to.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261129: Low. Only a caller already holding a privilege that can read and replace any file gets past the entry, so nothing is exposed that it couldn't reach, and the file holds what the user asked for. It's a difference from Rust, not a hole.
+
 - Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
 	- ID: 2026112915531499
 	- Type: Bug
@@ -390,7 +410,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 2: Go binding and CLI
 	- ID: 2026112820090279
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261128-200902
@@ -408,7 +428,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: b2b at c633ad43, the Go CLI built from the tree against the release Rust CLI on Linux, and both cross-built for windows on b29w.
+		- Probed and found clean on b29w, which pass 1 only read: the C review's 50 path cases, 7 link cases, 12 long-path cases, the upgrade past MAX_PATH and the changed-check race, through the Go and Rust CLIs (`winbox-go-review/mkdir.bash`, new). They agree on exit codes and the files left, but for 2 cases past MAX_PATH where Rust fails and Go writes, already 2026112914530435, and Go keeps the other program's edit in all 5 race names. The other 6 differences are Rust's `(os error N)` suffix.
+		- Probed and found clean on b29w: the Go test binary, with the fs property tests, under a short-name TEMP. What a save keeps of an owner-only, an inherited and a widened DACL, hidden, system, read-only, not-indexed, temporary and compressed files, a hard link, a folder without write, and a file without WRITE_DAC, through both CLIs (`winbox-go-review/run-acl.ps1` and `run-attrs.ps1`, new): the DACL and the attributes are kept as Rust keeps them. Drive-relative saves on a subst drive whose current folder isn't its root put the file and its temp in that folder, through `set`, `fmt` and `upgrade`.
+		- Probed and found clean on b29w: the library's file calls on 6 spellings of a name, at a short path and past MAX_PATH (`go-win-api-probe/`, new): load, save, a create-only save over a file and a new one, a parse saved over a file, the changed check, a file deleted since the load, a line-keeping save, `UpgradeFile` by mtime, `WriteBackup` over a taken name, `ReadFile` and `ReadNamedSchema`. Every spelling gave the same answer.
+		- Probed and found clean on Linux: the changed-check race in `set --write` against an edit, a delete, a folder, a FIFO and a link swapped in, and `--write` to a file under a folder it can't search, under a file, through a link loop and with a 300-byte name, in `set`, `fmt`, `upgrade` and `migrate`. Go and Rust agree but for the system's wording.
+		- Probed and found clean on Linux, Go against Rust, at seeds pass 1 didn't use: 48,000 random documents through `fmt`, `paths`, `check` and `get` (`cli-read-difffuzz.py`), 38,000 through `set` (`cli-write-difffuzz.py`), 31,000 with every op (`cli-write-difffuzz-allops.py`), 7,500 through `cli-unicode-difffuzz.py`, stderr included, 8,000 through the listing commands (`cli-enum-difffuzz.py`) and 10,000 schema, `init`, layer, tokens, migrate and upgrade cases (`cli-schema-difffuzz.py`).
+		- Probed and found clean, a new method: `cli-number-difffuzz.py` (new), 20,300 documents of decimal, exponent, thousands, currency, percent, duration and size texts at the int64 and double edges, bare and quoted, through `get` as int, float, duration and size at all 3 levels, stderr included. It covers round A's Loose int read from the digits (`roundDecimalText`) and the unit fix 2026112818310409.
+		- Probed and found clean, on documents with error lines: `cli-save-reload.py` on the Go CLI, 75,000 mutated corpus documents at Standard with 66,363 writes at exit 0 read back, and 25,000 at Loose with 22,121. `cli-mutdiff.py`, Go against Rust, 18,000 mutated corpus documents at Standard and 6,000 each at Loose and Strict, through every command it runs, the written bytes included.
+		- Probed and found clean, the library: `go-api-fuzz` in reload mode on documents with error lines (`RELOAD_ERRORS=1`, `RELOAD_NOCOMMENTS=1`), 580,000 documents and 1,901,756 edits, at Standard, at Loose after a merge and at Strict after a merge. Its default mode on 60,000 mutated documents found no panic or hang, and `RACE=1` read 3,000 from 8 goroutines each with no race. `go vet` and staticcheck, every check but 5 style ones, pass on the library and the CLI for linux and windows.
+		- Probed and found clean: nesting 5,000 deep in brackets, parens, braces, quotes, dotted paths and selectors, 700-deep blocks and lists, 600 fences, 200,000 commas, a 600,000-character line and 30,000 keys, through `fmt`, `check`, `paths`, `tokens`, `get` and `count`, each under a second and the same as Rust. A BOM and CRs in an ops script and in `tokens` input split the same.
+		- Probed on b29w: Schema lines naming a UNC path, forward-slash UNC, `\\?\UNC`, `\\?\` and `\??\` local paths, `\\.\`, GLOBALROOT, a pipe, CON, `file:` and `https:` URLs, `..`, mixed separators, a trailing space, an 8.3 name, and a local link to a UNC path (`winbox-go-review/run-schema.ps1`, new). Go and Rust give the same answers. Both follow the link to the network, since the network check reads the line's text.
+		- Read and found clean: round A's Go changes since pass 1, `rawJoin` with `rawDir`, `mustCount` at its 4 calls, the unit checks by scale in `parseDurationText` and `parseSizeText`, `looseNumberText` and `roundDecimalText`, `unstackJoined` and `keptHeadValue`, and the raw body `settleArrayRun` writes as comments. All of `shcl_windows.go` and `main_windows.go`, now probed too. In `main.go`: `doSet`, `goneSinceRead`, `doUpgrade`, `doInit` and the `tokens` line split.
+		- Found: 2026112916483528 (Low). With SeBackupPrivilege and SeRestorePrivilege on, which an elevated session over ssh to b29w has, the Go CLI reads and replaces a file through a deny entry in its ACL where Rust refuses. No Critical or High.
+		- Not run: C and Python on that deny case, a run under a token without those privileges, the console checks, the go 1.20 floor toolchain (the hosted go-floor job), and Go on macOS and FreeBSD. Not read line by line, as in pass 1: the parser's line loop, the emitter, the setters and settle, merge, the validator, generate, and migrate and upgrade's rewrites.
 	- 20261129: Starts after its Prereq IDs merge, so it reads the fixed code. Also run the Go CLI against the Rust CLI on documents with error lines, with `cli-write-difffuzz.py`, `cli-read-difffuzz.py` and `cli-save-reload.py`, the private difffuzz tools, and the Go save tests on b29w through `winbox-savetests/`.
+	- Progress log: 20261129: 1 Low Bug filed, no Critical or High. The Go CLI agreed with the Rust CLI on every Linux probe and on b29w's path, link, race, ACL, attribute and Schema line cases, but for the Low and for long paths where Rust fails (2026112914530435).
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261129-171207
+	- Closed reason: Done
 
 - Whole-tree review pass 2: C++ interface
 	- ID: 2026112820090304
