@@ -35,6 +35,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Two more timing tests judge a ratio with a fixed 1000 ms term, so they can flake under TCG on a loaded host
+	- ID: 2026113015191538
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-151915
+	- Opened by: me
+	- Related IDs: 2026113010333490
+	- Target OS: Linux arm64 under TCG, and any slow or loaded runner
+	- Problem description: merge_settles_only_what_it_touched (Go dd29n) and a_far_kept_line_costs_an_edit_nothing (Go dd2tg), in all 4 runners, time 2 cases one after the other and allow 25 times the small side plus 1000 ms. The fixed term is a machine constant, the same shape that turned dc413 red on vmDebARM64. Neither has failed yet.
+	- Expected behavior: each compares 2 cases that do the same work but for the defect, timed in turns, as 2026113010333490 does for the index fixture, so the bound is a plain ratio.
+	- Severity reason: Low, a test that hasn't failed yet, with the library right. It would rise to Avg if it reds a required gate (me, 20261130).
+
 - The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
 	- ID: 2026113014094511
 	- Type: Task
@@ -392,7 +406,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Go's index rebuild timing test dc413 failed once on vmDebARM64 in the full run's box step
 	- ID: 2026113010333490
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-103334
@@ -403,6 +417,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Problem description: TestIndexRebuildIgnoresRemovedNodes judges a churned index walk by its time against a fresh one. Under TCG, with the host loaded by the rest of the full run, it took 15.96 s and failed. Run again on the box, alone and in the whole suite, it passed 3 of 3 alone and 2 of 2 in the suite, at 7.6 to 8.8 s. The log cut the failure line.
 	- Expected behavior: the test passes on every box in the full run, or says it can't judge the time there.
 	- Severity reason: Avg, a timing flake in a test where the library is right. It targets beta.2 because it turned the full run's check-boxes demxk red, a required release gate (me, 20261130).
+	- Decisions:
+		- me, 20261130: an equal-arena control timed in turns, rather than a count of walked nodes, which needs a test-only hook in every binding (declined in 20260909 item 7), or a read of Go's index from inside the package, which Rust's test can't do. All 4 runners changed, since they share the fixture and its fixed term.
+	- Reproduced: Yes, 20261130. The old fixture failed 1 of 2 on vmDebARM64 with b23's cores loaded by niced spinners, at a host load of about 55.
+	- Actual cause: the bound was 25 times the fresh side plus a fixed 1000 ms. The fresh side is a few milliseconds, so the fixed term set the bound, and a slow enough machine passes it on a sound build. The 2 sides also did different work, since only the churned one fills a chain array sized by its 100k-node arena.
+	- Actual fix: the control is a second document with the same arena, churned by leaves, which a sound rebuild costs the same as the one churned by subtrees. The 2 sides take turns over 20 rounds, and the bound is a plain 3x ratio. Each dead subtree has 3 children, so the old walk costs 6x or more even in Python. Same change in all 4 runners. No library code changed.
+	- Swept: the index fixture in all 4 runners. The merge-settles and far-kept-line fixtures have the same fixed term and haven't failed, and are filed as 2026113015191538.
+	- Test case: `dc413` (Go), `dc412` (Rust), `dc414` (Python), and the index rebuild in `mem_bounds.c`. Each was watched to fail with the old arena walk put back: Go 17x, Rust 13x, C 13x, Python 6x against the 3x bound. Sound runs read 0.8 to 1.2.
+	- Verified: 20261130, Go's fixture passed 3 of 3 on vmDebARM64 through the VM wrap with b23 loaded, at ratios 0.95 to 0.97, and 5 of 5 on b23 with every core loaded, at 0.81 to 1.00. `cicd.bash --backlog-run-quick rust go python c` passes all 5 steps, and lint-report reads it clean.
+	- Verified: 20261130, codeql-scan passes at `5c2e2718`.
+	- Acceptance signoff: Self-closed: the old fixture failed on the box under load, the new one passes there, and each runner's fixture fails with the defect put back.
+	- Actual effort: Low
+	- Branch: `p3b-2026113010333490`
+	- Closed: 20261130-152320
+	- Closed reason: Done
+	- Commit: `5c2e2718`
 
 - A create-only save that loses a race to make the file can report the changed check's refusal, which says force writes over it, rather than that a file is there
 	- ID: 2026113010332686

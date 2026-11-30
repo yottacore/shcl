@@ -3154,63 +3154,56 @@ func TestWrittenSpellingMatchesItsReload(t *testing.T) {
 	}
 }
 
-// The name index used to be rebuilt by walking the arena, which still holds
-// every node a set-and-remove cycle ever made - so the first read after a merge
-// grew with the number of edits, not with the document. Timed against the same
-// document with no dead nodes; the ratio is what matters, since an absolute
-// figure would be a machine constant. Same fixture in every runner.
+// The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+// Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain array sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+// The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
 func TestIndexRebuildIgnoresRemovedNodes(t *testing.T) {
 	defer testID(t, "dc413")
-	var ms [2]float64
-	for churned := 0; churned < 2; churned++ {
-		d := Parse("g:\n\tk: 1\n")
-		if churned == 1 {
-			// A subtree per cycle, not a leaf. A removed leaf leaves its
-			// parent's list, so the old walk only stepped over it and cost
-			// three times a sound build. A removed subtree keeps its own list,
-			// and the old walk indexed every dead child.
-			for i := 0; i < 50000; i++ {
-				if d.SetInt("g.tmp.x", int64(i)) != SetOk || d.Remove("g.tmp") != 1 {
-					t.Fatalf("churn cycle %d: set or remove refused", i)
-				}
-			}
-		}
-		other := Parse("g:\n\tk: 1\n")
-		t0 := time.Now()
-		for i := 0; i < 2000; i++ {
-			d.Merge(other)
-			if got := d.GetIntOr("g.k", -1); got != 1 {
-				t.Fatalf("index walk: got %d", got)
-			}
-		}
-		ms[churned] = float64(time.Since(t0).Microseconds()) / 1000.0
-	}
-	// A generous ratio on purpose: the chain slice is still sized by the arena,
-	// which is a fill the walk cannot avoid. What the bound catches is the walk
-	// itself going over every dead node.
-	// A shared runner is where a tight bound flakes: the churned side is real
-	// work and gets descheduled, the fresh side is under a millisecond and does
-	// not. The factor is what catches the defect - the rebuild used to grow
-	// with the number of edits, which is orders rather than a fraction - so the
-	// constant can absorb a slow machine. Two thousand merges put the defect
-	// at seconds to tens of seconds, well past that constant; at two hundred
-	// it could hide under it.
-	// A clock too coarse to see the fresh side leaves the ratio with no
-	// denominator. That used to skip the judgment, and it skipped it silently -
-	// through t.Logf, which the gate does not pass -v to - on the one platform
-	// where it fires, this hosted windows job. The constant term alone is an
-	// absolute figure on whatever machine is running, so it gets room: the
-	// healthy churned side has measured half a second there, and the defect is
-	// tens of seconds.
 	if raceOn {
 		t.Skip("not timed under -race")
 	}
-	bound := ms[0]*25 + 1000
-	if ms[0] <= 0 {
-		bound = 3000
+	var docs [2]*Document
+	for subtree := 0; subtree < 2; subtree++ {
+		d := Parse("g:\n\tk: 1\n")
+		// Four nodes a cycle either way, so both arenas end the same size.
+		for i := 0; i < 25000; i++ {
+			ok := true
+			if subtree == 1 {
+				ok = d.SetInt("g.tmp.a", int64(i)) == SetOk && d.SetInt("g.tmp.b", int64(i)) == SetOk && d.SetInt("g.tmp.c", int64(i)) == SetOk && d.Remove("g.tmp") == 1
+			} else {
+				for j := 0; j < 4 && ok; j++ {
+					ok = d.SetInt("g.tmp", int64(i)) == SetOk && d.Remove("g.tmp") == 1
+				}
+			}
+			if !ok {
+				t.Fatalf("churn cycle %d: set or remove refused", i)
+			}
+		}
+		docs[subtree] = d
 	}
-	if ms[1] > bound {
-		t.Errorf("index rebuild after churn %.1f ms against %.1f ms fresh (bound %.1f ms) - it walks nodes the document no longer holds", ms[1], ms[0], bound)
+	if len(docs[0].arena) != len(docs[1].arena) {
+		t.Fatalf("arenas differ: %d leaf-churned, %d subtree-churned", len(docs[0].arena), len(docs[1].arena))
+	}
+	other := Parse("g:\n\tk: 1\n")
+	var ms [2]float64
+	for round := 0; round < 20; round++ {
+		for turn := 0; turn < 2; turn++ {
+			side := (round + turn) % 2
+			t0 := time.Now()
+			for i := 0; i < 100; i++ {
+				docs[side].Merge(other)
+				if got := docs[side].GetIntOr("g.k", -1); got != 1 {
+					t.Fatalf("index walk: got %d", got)
+				}
+			}
+			ms[side] += float64(time.Since(t0).Microseconds()) / 1000.0
+		}
+	}
+	if ms[0] <= 0 {
+		t.Fatalf("the clock saw no time for 2000 rebuilds over a %d-node arena", len(docs[0].arena))
+	}
+	if ms[1] > ms[0]*3 {
+		t.Errorf("index rebuild after subtree churn %.1f ms against %.1f ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds", ms[1], ms[0])
 	}
 }
 

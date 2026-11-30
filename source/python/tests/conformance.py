@@ -2748,42 +2748,36 @@ def main():
 	if wdoc.get_string_or("k", "") != "q\"q'":
 		raise SystemExit("written value did not read back")
 	test_id("dc414", "index_rebuild_ignores_removed_nodes")
-	# The name index used to be rebuilt by walking the arena, which still holds
-	# every node a set-and-remove cycle ever made - so the first read after a
-	# merge grew with the number of edits, not with the document. Timed against
-	# the same document with no dead nodes; the ratio is what matters, since an
-	# absolute figure would be a machine constant. Same fixture in every runner.
-	ms = []
-	for churned in (False, True):
+	# The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+	# Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain list sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+	# The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
+	idocs = []
+	for subtree in (False, True):
 		idoc = shcl.Document.parse("g:\n\tk: 1\n")
-		if churned:
-			# A subtree per cycle, not a leaf. A removed leaf leaves its
-			# parent's list, so the old walk only stepped over it and cost
-			# three times a sound build. A removed subtree keeps its own list,
-			# and the old walk indexed every dead child.
-			for i in range(50000):
-				if not idoc.set_int("g.tmp.x", i) or idoc.remove("g.tmp") != 1:
-					raise SystemExit(f"churn cycle {i}: set or remove refused")
-		iother = shcl.Document.parse("g:\n\tk: 1\n")
-		t0 = time.perf_counter()
-		for _ in range(2000):
-			idoc.merge(iother)
-			if idoc.get_int_or("g.k", -1) != 1:
-				raise SystemExit("index walk: wrong result")
-		ms.append((time.perf_counter() - t0) * 1000.0)
-	# A generous ratio on purpose: the chain list is still sized by the arena,
-	# which is a fill the walk cannot avoid. What the bound catches is the walk
-	# itself going over every dead node. Two thousand merges put that cost well
-	# past the constant term a shared runner needs; the smaller fixture this
-	# used to run could not fail on any machine.
-	# A clock too coarse to see the fresh side leaves the ratio with no
-	# denominator. That used to skip the judgment, and skip it silently. The
-	# constant term alone is an absolute figure on whatever machine is running,
-	# so it gets room: the healthy churned side has measured half a second on
-	# the hosted windows runner, and the defect is tens of seconds.
-	bound = 3000.0 if ms[0] <= 0 else ms[0] * 25 + 1000
-	if ms[1] > bound:
-		raise SystemExit(f"index rebuild after churn {ms[1]:.1f} ms against {ms[0]:.1f} ms fresh (bound {bound:.1f} ms)")
+		# Four nodes a cycle either way, so both arenas end the same size.
+		for i in range(25000):
+			if subtree:
+				ok = idoc.set_int("g.tmp.a", i) and idoc.set_int("g.tmp.b", i) and idoc.set_int("g.tmp.c", i) and idoc.remove("g.tmp") == 1
+			else:
+				ok = all(idoc.set_int("g.tmp", i) and idoc.remove("g.tmp") == 1 for _ in range(4))
+			if not ok:
+				raise SystemExit(f"churn cycle {i}: set or remove refused")
+		idocs.append(idoc)
+	iother = shcl.Document.parse("g:\n\tk: 1\n")
+	ms = [0.0, 0.0]
+	for rnd in range(20):
+		for turn in range(2):
+			side = (rnd + turn) % 2
+			t0 = time.perf_counter()
+			for _ in range(100):
+				idocs[side].merge(iother)
+				if idocs[side].get_int_or("g.k", -1) != 1:
+					raise SystemExit("index walk: wrong result")
+			ms[side] += (time.perf_counter() - t0) * 1000.0
+	if ms[0] <= 0:
+		raise SystemExit("the clock saw no time for 2000 rebuilds over the churned arena")
+	if ms[1] > ms[0] * 3:
+		raise SystemExit(f"index rebuild after subtree churn {ms[1]:.1f} ms against {ms[0]:.1f} ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds")
 	test_id("dd29p", "merge_settles_only_what_it_touched")
 	# A merge settles the comments of the blocks it visited, not of the whole
 	# tree: a whole-tree pass made each small merge cost the document, and a

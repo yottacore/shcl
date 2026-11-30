@@ -3309,11 +3309,9 @@ fn written_spelling_matches_its_reload() {
 	assert_eq!(d.get_string_or("k", String::new()), "q\"q'");
 }
 
-/// The name index used to be rebuilt by walking the arena, which still holds
-/// every node a set-and-remove cycle ever made - so the first read after a
-/// merge grew with the number of edits, not with the document. Timed against
-/// the same document with no dead nodes; the ratio is what matters, since an
-/// absolute figure would be a machine constant. Same fixture in every runner.
+/// The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+/// Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain array sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+/// The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
 #[cfg_attr(
 	miri,
 	ignore = "times a ratio, which means nothing under Miri, and never finishes there (2026102106592600)"
@@ -3325,49 +3323,47 @@ fn written_spelling_matches_its_reload() {
 #[test]
 fn index_rebuild_ignores_removed_nodes() {
 	let _id = test_id("dc412");
-	let mut ms = [0.0f64; 2];
-	for (churned, slot) in ms.iter_mut().enumerate() {
+	let mut docs: Vec<Document> = Vec::new();
+	for subtree in [false, true] {
 		let mut d = Document::parse("g:\n\tk: 1\n");
-		if churned == 1 {
-			// A subtree per cycle, not a leaf. A removed leaf leaves its
-			// parent's list, so the old walk only stepped over it and cost
-			// three times a sound build. A removed subtree keeps its own list,
-			// and the old walk indexed every dead child.
-			for i in 0..50_000 {
-				assert_eq!(d.set_int("g.tmp.x", i), shcl::SetStatus::Ok);
+		// Four nodes a cycle either way, so both arenas end the same size.
+		for i in 0..25_000 {
+			if subtree {
+				for p in ["g.tmp.a", "g.tmp.b", "g.tmp.c"] {
+					assert_eq!(d.set_int(p, i), shcl::SetStatus::Ok);
+				}
 				assert_eq!(d.remove("g.tmp"), 1);
+			} else {
+				for _ in 0..4 {
+					assert_eq!(d.set_int("g.tmp", i), shcl::SetStatus::Ok);
+					assert_eq!(d.remove("g.tmp"), 1);
+				}
 			}
 		}
-		let other = Document::parse("g:\n\tk: 1\n");
-		let t0 = std::time::Instant::now();
-		for _ in 0..2000 {
-			d.merge(&other);
-			assert_eq!(d.get_int_or("g.k", -1), 1);
-		}
-		*slot = t0.elapsed().as_secs_f64() * 1000.0;
+		docs.push(d);
 	}
-	// A generous ratio on purpose: the chain array is still sized by the arena,
-	// which is a memset the walk cannot avoid. What the bound catches is the
-	// walk itself going over every dead node, which is orders larger. Two
-	// thousand merges put that cost well past the constant term a shared
-	// runner needs; at two hundred the constant could absorb the defect.
-	// A clock too coarse to see the fresh side leaves the ratio with no
-	// denominator. That used to skip the judgment, and it skipped it silently
-	// on the one platform where it fires - the hosted windows job. The constant
-	// term alone is an absolute figure on whatever machine is running, so it
-	// gets room: the healthy churned side has measured half a second there, and
-	// the defect is tens of seconds.
-	let bound = if ms[0] <= 0.0 {
-		3000.0
-	} else {
-		ms[0] * 25.0 + 1000.0
-	};
+	let other = Document::parse("g:\n\tk: 1\n");
+	let mut ms = [0.0f64; 2];
+	for round in 0..20 {
+		for turn in 0..2 {
+			let side = (round + turn) % 2;
+			let t0 = std::time::Instant::now();
+			for _ in 0..100 {
+				docs[side].merge(&other);
+				assert_eq!(docs[side].get_int_or("g.k", -1), 1);
+			}
+			ms[side] += t0.elapsed().as_secs_f64() * 1000.0;
+		}
+	}
 	assert!(
-		ms[1] <= bound,
-		"index rebuild after churn {:.1} ms against {:.1} ms fresh (bound {:.1} ms) - it walks nodes the document no longer holds",
+		ms[0] > 0.0,
+		"the clock saw no time for 2000 rebuilds over the churned arena"
+	);
+	assert!(
+		ms[1] <= ms[0] * 3.0,
+		"index rebuild after subtree churn {:.1} ms against {:.1} ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds",
 		ms[1],
-		ms[0],
-		bound
+		ms[0]
 	);
 }
 
