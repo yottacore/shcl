@@ -490,6 +490,135 @@ static int a_save_over_a_file_changed_since_the_load_is_refused() {
 #endif
 
 #ifndef SHCL_NO_FILE_IO
+// Setup for the names case, through the OS rather than the library, so it also runs on the code before the fix. On windows P goes in the \\?\ form, which every call takes past MAX_PATH.
+#ifdef _WIN32
+static std::wstring vn_wide(const std::string &p) {
+	std::string v = p.rfind("\\\\?\\", 0) == 0 ? p : "\\\\?\\" + p;
+	for (char &c : v) if (c == '/') c = '\\';
+	int n = MultiByteToWideChar(CP_UTF8, 0, v.c_str(), -1, nullptr, 0);
+	std::wstring w(static_cast<std::size_t>(n > 0 ? n : 1), L'\0');
+	if (n > 0) MultiByteToWideChar(CP_UTF8, 0, v.c_str(), -1, &w[0], n);
+	w.resize(w.size() - 1);
+	return w;
+}
+#endif
+static void vn_mkdir(const std::string &p) {
+#ifdef _WIN32
+	CreateDirectoryW(vn_wide(p).c_str(), nullptr);
+#else
+	mkdir(p.c_str(), 0700);
+#endif
+}
+static void vn_remove(const std::string &p) {
+#ifdef _WIN32
+	const std::wstring w = vn_wide(p);
+	if (!DeleteFileW(w.c_str())) RemoveDirectoryW(w.c_str());
+#else
+	if (std::remove(p.c_str()) != 0) rmdir(p.c_str());
+#endif
+}
+static bool vn_link(const std::string &p, const std::string &to) {
+#ifdef _WIN32
+	std::wstring wt(to.size() + 1, L'\0');
+	int n = MultiByteToWideChar(CP_UTF8, 0, to.c_str(), -1, &wt[0], static_cast<int>(wt.size()));
+	return n > 0 && CreateSymbolicLinkW(vn_wide(p).c_str(), wt.c_str(), 0x2 /* ALLOW_UNPRIVILEGED_CREATE */);
+#else
+	return symlink(to.c_str(), p.c_str()) == 0;
+#endif
+}
+static bool vn_is_link(const std::string &p) {
+#ifdef _WIN32
+	DWORD a = GetFileAttributesW(vn_wide(p).c_str());
+	return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+	struct stat st;
+	return lstat(p.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
+// SetFileTime on windows, since msvcrt's _utime goes through local time, and in winter set a summer date an hour late.
+static void vn_mtime(const std::string &p, std::int64_t secs) {
+#ifdef _WIN32
+	HANDLE h = CreateFileW(vn_wide(p).c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	const std::uint64_t t = static_cast<std::uint64_t>(secs * 10000000 + INT64_C(116444736000000000));
+	FILETIME ft = {static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)};
+	CHECK(h != INVALID_HANDLE_VALUE && SetFileTime(h, nullptr, nullptr, &ft));
+	if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+#else
+	struct utimbuf times = {static_cast<time_t>(secs), static_cast<time_t>(secs)};
+	CHECK(utime(p.c_str(), &times) == 0);
+#endif
+}
+
+// The C runner's dfzq4, through the veneer, whose saves and upgrade_file hand the path to the C calls as given: every kind of name gives the short ASCII name's answer to the changed check, a create-only save over a file, a save through a link and upgrade by mtime (2026112914394950, 2026112914530390).
+static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
+	test_id("dfzq5", "a_long_or_non_ascii_name_reads_and_saves_as_a_short_one");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	const std::string base = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-names-" + std::to_string((long)getpid());
+	vn_mkdir(base);
+	const char *const tails[] = {"", "\xc3\xa9", "\xe6\x97\xa5", "", ""};
+#ifdef _WIN32
+	const int kinds = 5;
+#else
+	const int kinds = 4;
+#endif
+	using R = shcl::SaveResult;
+	const std::string dated = "b: \"x\\ty\"\n";
+	std::string want;
+	for (int k = 0; k < kinds; k++) {
+		std::vector<std::string> dirs{base + "/k" + std::to_string(k)};
+		if (k >= 3)
+			for (int i = 0; i < 3; i++) dirs.push_back(dirs.back() + "/" + std::string(120, static_cast<char>('a' + i)));
+		for (const auto &d : dirs) vn_mkdir(d);
+		const std::string dir = dirs.back(), tail = tails[k];
+		const std::string f = dir + "/t" + tail + ".shcl", l = dir + "/l" + tail + ".shcl", u = dir + "/u" + tail + ".shcl";
+		auto name = [k](std::string p) {
+			if (k != 4) return p;
+			for (char &c : p) if (c == '/') c = '\\';
+			return "\\\\?\\" + p;
+		};
+		std::string got;
+		CHECK(shcl::write_file_atomic(name(f), "a: 1\n") == shcl::WriteStatus::Ok);
+		auto doc = shcl::Document::load_file(name(f)).first;
+		CHECK(doc.set_int("a", 2) == shcl::SetStatus::Ok);
+		CHECK(shcl::write_file_atomic(name(f), "a: 1\nz: 2\n") == shcl::WriteStatus::Ok);
+		got += "changed " + std::to_string(static_cast<int>(doc.save_file(name(f))));
+		shcl::SaveOptions create;
+		create.create = true;
+		got += " create-only " + std::to_string(static_cast<int>(doc.save_file_with(name(f), create).first));
+		got += shcl::read_file(name(f)).first == "a: 1\nz: 2\n" ? " kept" : " lost";
+		CHECK(shcl::write_file_atomic(name(f), "a: 1\n") == shcl::WriteStatus::Ok);
+		if (vn_link(l, "t" + tail + ".shcl")) {
+			auto ln = shcl::Document::load_file(name(l)).first;
+			CHECK(ln.set_int("c", 1) == shcl::SetStatus::Ok);
+			got += " link " + std::to_string(static_cast<int>(ln.save_file(name(l)))) + (vn_is_link(l) ? " still a link" : " now a file");
+			got += shcl::read_file(name(f)).first.find("c: 1") != std::string::npos ? " edit there" : " edit not there";
+		}
+		CHECK(shcl::write_file_atomic(name(u), dated) == shcl::WriteStatus::Ok);
+		vn_mtime(u, 1790121600); // from 3.0-1f8 on, so the escape is a pin's
+		auto up = shcl::upgrade_file(name(u), std::nullopt, false);
+		got += up.second ? " upgrade refused" : " upgrade " + up.first.text.substr(0, 30);
+		if (!up.first.backup.empty()) vn_remove(up.first.backup);
+		if (k == 0) {
+			want = got;
+			CHECK(want.find("changed " + std::to_string(static_cast<int>(R::Changed)) + " create-only " + std::to_string(static_cast<int>(R::Exists)) + " kept") == 0);
+			CHECK(want.find(" link") == std::string::npos || want.find(" link " + std::to_string(static_cast<int>(R::Ok)) + " still a link edit there") != std::string::npos);
+			CHECK(want.find("TAB") != std::string::npos);
+			CHECK(shcl::upgrade_dated(dated, std::nullopt, std::nullopt, false).current);
+		} else if (got != want) {
+			std::fprintf(stderr, "veneer FAIL: name kind %d gives \"%s\", the short name \"%s\"\n", k, got.c_str(), want.c_str());
+			fails++;
+		}
+		vn_remove(l);
+		vn_remove(f);
+		vn_remove(u);
+		for (auto d = dirs.rbegin(); d != dirs.rend(); ++d) vn_remove(*d);
+	}
+	vn_remove(base);
+	return test_id_end(fails);
+}
+
 // A bare name is the same file as its absolute spelling, whether it was there
 // at the load or not, and a file gone since the load is written back
 // (2026110312163201, 2026110907535001). The C runner's fixture, in part,
@@ -1613,13 +1742,7 @@ int main() {
 		CHECK(rmdir(swapDir.c_str()) == 0);
 		CHECK(shcl::upgrade_file(dir + "/none.shcl", std::nullopt, true).second->kind == shcl::UpgradeErrorKind::NotFound);
 		CHECK(shcl::write_file_atomic(f, "a: x,y\nb: \"q\n") == shcl::WriteStatus::Ok);
-#ifdef _WIN32
-		struct _utimbuf sep1 = {1788220800, 1788220800};
-		CHECK(_utime(f.c_str(), &sep1) == 0);
-#else
-		struct utimbuf sep1 = {1788220800, 1788220800};
-		CHECK(utime(f.c_str(), &sep1) == 0);
-#endif
+		vn_mtime(f, 1788220800);
 		auto [amb2, amb2Err] = shcl::upgrade_file(f, std::nullopt, true);
 		CHECK(amb2Err && amb2Err->kind == shcl::UpgradeErrorKind::Ambiguous && amb2Err->count == 1 && amb2.text.empty());
 		CHECK(shcl::write_file_atomic(f, "a: 1\nb 2\n##    Format   3\n") == shcl::WriteStatus::Ok);
@@ -1726,6 +1849,8 @@ int main() {
 	fails = 0;
 	const int spellings = a_changed_check_knows_its_file_by_any_spelling();
 	fails = 0;
+	const int names = a_long_or_non_ascii_name_reads_and_saves_as_a_short_one();
+	fails = 0;
 	const int created = a_create_only_save_refuses_a_file_already_there();
 	fails = 0;
 	const int newer = a_newer_format_document_saves_nowhere();
@@ -1736,7 +1861,7 @@ int main() {
 	fails = 0;
 	const int no_banner = upgrade_can_leave_the_info_block_off();
 	fails = 0;
-	return changed | spellings | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return changed | spellings | names | created | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

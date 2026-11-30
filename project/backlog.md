@@ -35,10 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Run the C runner's 5-kinds-of-name file case (dfzq4) in the Rust, Go and Python runners
+	- ID: 2026112921115578
+	- Type: Task
+	- Status: Queued
+	- Priority: Avg
+	- Target version: v3.0.0
+	- Opened: 20261129-211155
+	- Opened by: me, fix of 2026112914394950 and 2026112914530390
+	- Related IDs: 2026112914394950, 2026112914530390, 2026112914530435
+	- Target OS: Windows
+	- Problem description: `dfzq4` and `dfzq5` hold C and the veneer to one answer per file check on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form: the changed check, a create-only save over a file, a folder at the name, a save through a link, and upgrade by mtime. The other 3 runners have no such case, and their windows answers rest on pass 2's b29w probes.
+	- Requirements: the same rows in the Rust, Go and Python runners, run on b29w with a short-name TEMP. Rust's upgrade row past MAX_PATH waits on 2026112914530435, or is marked as that item's.
+	- Estimated effort: Avg
+
 - C on windows: a save through a symbolic link past MAX_PATH replaces the link with a regular file, and the file checks there miss what's at the path
 	- ID: 2026112914530390
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-145303
@@ -51,16 +65,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: a path past MAX_PATH reads and saves as a short one does: the link is followed and kept, upgrade uses the file's mtime, a folder is `Is a directory`, and create-only says Exists.
 	- Reproduced: Yes, 20261129, on b29w, through both CLIs. Linux has no MAX_PATH, so it can't show there.
 	- Possible cause: `shcl_resolve_path` opens the name as given with `CreateFileW`, which fails past MAX_PATH without the `\\?\` form, so it takes the path for a file not there yet and returns the link's own path. `s_something_at`, `s_link_at` and `s_file_mtime` in `shcl.h`, and `is_a_directory` and `file_mtime` in `main.c`, hand the same unprefixed name to `GetFileAttributesW` or `_wstat64`.
+	- Actual cause: the wide file calls got the name as given, and windows refuses a name past MAX_PATH without the `\\?\` form. Only the names `shcl_resolve_path` built had it. So its own open failed and it took a live link there for a file not there yet, and `s_something_at`, `s_link_at`, `s_check_kept_file`, `is_a_directory` and the mtime reads answered for a missing file.
 	- Estimated effort: Avg
+	- Actual effort: Avg
 	- Sweep: every `shcl_widen` call in `shcl.h` and `main.c` whose wide name reaches a windows call without the long form. Checked 20261129: past MAX_PATH, a plain save, a read, `--layer`, a Schema line, `--schema` and `init` all work in C. A dangling link there is replaced by a regular file in C, and Rust fails at exit 8.
 	- Decisions:
 		- me, 20261129: High, for the link. The file the link names keeps its old values at exit 0, and the link is gone, which breaks the save rule that keeps a linked target a link. The other symptoms alone were Avg, since `upgrade --write` there fails at exit 8 (2026112914530435) and the create-only save writes nothing. They share the cause, so they stay on this item.
+		- me, 20261129: the long form starts where Rust's std starts it, a full path of 248 characters (`LEGACY_MAX_PATH`), so every shorter name keeps the spelling the pass 2 path cases ran with.
+		- me, 20261129: the mtime is the file's own time, as Rust, Go and Python read it. msvcrt's `_wstat64` read it through local time: on b29w in November, `_utime` to 1790121600 put 1790125200 on the file, and `_wstat64` read 1790121600 back. So a C upgrade read a summer file dated in the hour after a format's start as the older format. The C runner's and the veneer smoke's mtime pins use `SetFileTime` now, since `dfj9p`'s rows a second either side of a format's start fail with the `_utime` pin against the true read.
 	- 20261129: the C++ veneer has it too, by reading: its saves, `upgrade_file` and `write_backup` hand the path as given to the C calls, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
+	- Actual fix: `shcl_widen` gives a name its long form once its full path reaches 248 characters: the full path from `GetFullPathNameW`, behind `\\?\` or `\\?\UNC\`. A shorter name, a name already prefixed and a device name stay as given. Every wide file call in `shcl.h` and `main.c` goes through it. The mtime reads in `s_file_mtime` and the CLI's `file_mtime` go through `shcl_win_stat`, which reads `GetFileTime` on a handle and follows a link.
+	- Swept: the 14 `shcl_widen` calls in `shcl.h` and the 3 in `main.c` all get the long form from the one helper. `shcl_not_a_disk_file`'s `GetFullPathNameW` into a MAX_PATH buffer still falls through for a long name, as before. `_wstat64` was in `s_file_mtime` and `file_mtime` only. The veneer reaches all of it through the C calls (`dfzq5`). Rust's std and Go's `os` add the long form themselves, and pass 2 ran these long-path, link and upgrade cases through the Go and Python CLIs on b29w with the same answers as Rust, but for Rust's backup past MAX_PATH, 2026112914530435.
+	- Test case: `dfzq4` (C runner) and `dfzq5` (veneer smoke): on an ASCII name, U+00E9, U+65E5, a path past MAX_PATH and its `\\?\` form, the changed check, a create-only save over a file, a folder at the name, a save through a link and upgrade by mtime each give the short ASCII name's answer. A guard checks that the upgrade row turns on the mtime.
+	- Verified: 20261129, on b29w with a short-name TEMP. Built from HEAD's `shcl.h`, `dfzq4` failed at the long path (create-only and a folder Changed, the link replaced, upgrade not found) and at the short name's mtime, and `dfzq5` failed at the long path. Built from the fix, both passed, with the whole C runner (225) and the veneer smoke. Through the fixed C CLI, `run-links.ps1` kept the link and edited its target past MAX_PATH, the live and the dangling one, `c-save-names.c`'s create-only save over a long path gave Exists rather than Changed, and `run-upgrade-long.ps1` gave the short path's answer at the long and `\\?\` paths, where HEAD's printed `k: [v]` and `no such file`. On Linux: the C runner, the veneer smoke and `cicd.bash --backlog-run-quick c`.
+	- Note: the same change gives C the short path's answer for 2026112914530435's `upgrade --write` and `migrate --write` past MAX_PATH: `dfzq4`'s `shcl_upgrade_file` there writes the upgrade and its backup, and `run-long.ps1`'s `long-migrate` writes through the fixed C CLI. That item stays open for Rust's backup write.
+	- Branch: `b2fix-2026112914394950`
+	- Commit: `2552264d`
+	- Acceptance signoff: Self-closed: reproduced on b29w, `dfzq4` and `dfzq5` fail on HEAD and pass with the fix there.
+	- Closed: 20261129-212922
+	- Closed reason: Done
 
 - C CLI on windows: set --write and fmt --write skip the changed check for a non-ASCII name or a long path, and revert another program's edit at exit 0
 	- ID: 2026112914394950
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-143949
@@ -73,12 +101,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: `<file>: changed since it was read; nothing written` and exit 8, with the other program's edit kept, whatever the name.
 	- Reproduced: Yes, 20261129, on b29w, through `race.ps1`: the Rust CLI kept the other edit 5 times of 5, the C CLI once.
 	- Possible cause: `gone_since_read` in `main.c` asks the narrow `stat`, which on windows reads the name in the active code page and stops at MAX_PATH. It gets ENOENT for a UTF-8 name past ASCII, a long path and a `\\?\` path, so `write_back` sets `read` to NULL. That skips `unchanged_since_read` and the nothing-to-write check, and prints `created`. Every other file check in `main.c` widens the name first.
+	- Actual cause: `gone_since_read` in `main.c` asked the narrow `stat`, which reads a UTF-8 name in the code page and has no long form. It got ENOENT for a file that was there under a non-ASCII name, past MAX_PATH or in the `\\?\` form, so the CLI wrote as if it were creating the file.
 	- Estimated effort: Low
+	- Actual effort: Low
 	- Sweep: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` that runs on windows. Checked 20261129: `gone_since_read` is the only one outside a POSIX branch. Rust, Go and Python stat through the wide API.
 	- Decisions:
 		- me, 20261129: High. It reverts an edit at exit 0, the case the changed check exists for, on names the header allows. Only the C CLI does it, and that CLI isn't released, but the severity rule counts every CLI.
+		- me, 20261129: the check follows a link, as `stat` and Rust's `metadata` do, so a link to nowhere swapped in during the wait counts as gone, as in Rust.
 	- Note: control, 20261129: the same race on Linux through the C CLI with ASan and the Rust CLI kept the other edit at exit 8 for an ASCII name, U+00E9 and a 200-character name.
 	- 20261129: the C++ veneer has it too, by reading: `save_file`, `save_file_keep_lines` and `save_file_with` hand the path as given to the C saves, with no check of their own. Not run on b29w (C++ review pass 2, 2026112820090304).
+	- Actual fix: on windows `gone_since_read` asks `shcl_win_stat` in `shcl.h`, which opens the wide name with `CreateFileW` and follows a link, and the name gets its long form from `shcl_widen` (2026112914530390). The CLI's `file_mtime` goes through it too.
+	- Swept: every narrow `stat`, `fopen`, `remove` and `rename` in `main.c` and `shcl.h` outside a POSIX branch: `gone_since_read` was the only one. The CLI's other checks, `is_a_directory`, `dir_takes_a_temp` and `file_mtime`, went through `shcl_widen` and now get the long form. The veneer's saves reach the library's changed check, which `dfzq5` runs on every kind of name. Rust's `gone_since_read` asks `std::fs::metadata`, Go's `goneSinceRead` `os.Stat` and Python's `gone_since_read` `os.stat`, each through the wide calls, and pass 2's `race.ps1` runs on b29w kept the other edit for all 5 names in each.
+	- Test case: `dfzq4` (C runner), whose windows rows ask `shcl_win_stat`, the CLI's check, on an existing and a removed file under each of the 5 kinds of name, and `dfzq5` (veneer smoke) for the library's changed check there. The CLI race itself is `winbox-c-review/race.ps1` on b29w, outside the pipeline.
+	- Verified: 20261129, on b29w with a short-name TEMP: `race.ps1` through the C CLI built from HEAD lost the other edit at exit 0 with `created` for U+00E9, U+65E5, the long path and the `\\?\` path, and through the fixed build refused at exit 8 and kept it for all 5, as the Rust CLI did. `dfzq4` failed on HEAD's code, where the CLI's narrow stat gave ENOENT for an existing file under the 4 names, and passed with the fix.
+	- Branch: `b2fix-2026112914394950`
+	- Commit: `2552264d`
+	- Acceptance signoff: Self-closed: reproduced on b29w, and the race and `dfzq4` fail on HEAD and pass with the fix there.
+	- Closed: 20261129-212922
+	- Closed reason: Done
 
 - upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
 	- ID: 2026112914012958

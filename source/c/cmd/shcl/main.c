@@ -1449,8 +1449,12 @@ static int unchanged_since_read(const char *file, const char *before, size_t n) 
 
 // Nothing is at FILE now, so the save writes it as a new file.
 static int gone_since_read(const char *file) {
+#ifdef _WIN32
+	return shcl_win_stat(file, NULL) == ENOENT;
+#else
 	struct stat st;
 	return stat(file, &st) != 0 && errno == ENOENT;
+#endif
 }
 
 // read is the bytes FILE held when the command read it, and NULL when this
@@ -1750,18 +1754,16 @@ static int do_migrate(const Opts *o) {
 static int file_mtime(const char *file, int64_t *out) {
 	if (strcmp(file, "-") == 0) return 0;
 #ifdef _WIN32
-	wchar_t *w = shcl_widen(file);
-	if (!w) return 0;
-	struct _stat64 st;
-	int ok = _wstat64(w, &st) == 0;
-	free(w);
+	int64_t t = 0;
+	if (shcl_win_stat(file, &t) || t < 0) return 0;
+	*out = t;
+	return 1;
 #else
 	struct stat st;
-	int ok = stat(file, &st) == 0;
-#endif
-	if (!ok || st.st_mtime < 0) return 0;
+	if (stat(file, &st) != 0 || st.st_mtime < 0) return 0;
 	*out = (int64_t)st.st_mtime;
 	return 1;
+#endif
 }
 
 // The cut pairs among an upgrade's ambiguous count.

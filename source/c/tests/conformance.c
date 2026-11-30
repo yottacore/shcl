@@ -67,6 +67,67 @@ static void rmdir_long(const char *p) {
 }
 #endif
 
+/* The names fixture's own setup, which can't lean on the library's long form: it has to work on the code before that fix too. P is absolute, or already \\?\. */
+static void fail(const char *at, const char *msg);
+static void pin_mtime(const char *path, int64_t secs);
+static void put_file(const char *path, const char *text);
+static void nk_mkdir(const char *p) {
+#ifdef _WIN32
+	mkdir_long(p);
+#else
+	mkdir(p, 0700);
+#endif
+}
+static void nk_remove(const char *p) {
+#ifdef _WIN32
+	if (!strncmp(p, "\\\\?\\", 4)) { wchar_t *w = shcl_widen(p); if (w) { DeleteFileW(w); RemoveDirectoryW(w); free(w); } return; }
+	remove_long(p);
+	rmdir_long(p);
+#else
+	if (remove(p) != 0) rmdir(p);
+#endif
+}
+static int nk_is_link(const char *p) {
+#ifdef _WIN32
+	wchar_t *w = long_wide(p);
+	DWORD a = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+	free(w);
+	return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+	struct stat st;
+	return lstat(p, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
+/* A link at P to the bare name TO beside it; 0 where links can't be made. */
+static int nk_link(const char *p, const char *to) {
+#ifdef _WIN32
+	wchar_t *w = long_wide(p), wt[128];
+	int ok = w && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, to, -1, wt, 128) > 0 && CreateSymbolicLinkW(w, wt, 0x2 /* ALLOW_UNPRIVILEGED_CREATE */);
+	free(w);
+	return ok;
+#else
+	return symlink(to, p) == 0;
+#endif
+}
+static void nk_put(const char *p, const char *text) {
+#ifdef _WIN32
+	wchar_t *w = long_wide(p);
+	FILE *f = w ? _wfopen(w, L"wb") : NULL;
+	free(w);
+	if (!f) { fail("nk_put", p); return; }
+	fwrite(text, 1, strlen(text), f);
+	fclose(f);
+#else
+	put_file(p, text);
+#endif
+}
+/* P as the library is handed it: with the \\?\ prefix and backslashes for the verbatim kind, else as is. */
+static void nk_name(char *out, size_t cap, const char *p, int verbatim) {
+	if (!verbatim) { snprintf(out, cap, "%s", p); return; }
+	int n = snprintf(out, cap, "\\\\?\\%s", p);
+	for (int i = 4; i < n && (size_t)i < cap; i++) if (out[i] == '/') out[i] = '\\';
+}
+
 // Every test runs on this clock, set once before the first. A setter's note
 // and a backup's name read it, and two of them made a second apart differ. A
 // test that needs the real clock calls local_clock.
@@ -1636,8 +1697,14 @@ static void put_file(const char *path, const char *text) {
 }
 static void pin_mtime(const char *path, int64_t secs) {
 #ifdef _WIN32
-	struct _utimbuf times = {(time_t)secs, (time_t)secs};
-	if (_utime(path, &times) != 0) fail("pin_mtime", path);
+	/* SetFileTime, since msvcrt's _utime goes through local time, and in winter set a summer date an hour late, where the library and Rust read the file's own time (2026112914530390). PATH is absolute. */
+	wchar_t *w = long_wide(path);
+	HANDLE h = w ? CreateFileW(w, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL) : INVALID_HANDLE_VALUE;
+	free(w);
+	uint64_t t = (uint64_t)(secs * 10000000 + INT64_C(116444736000000000));
+	FILETIME ft = {(DWORD)t, (DWORD)(t >> 32)};
+	if (h == INVALID_HANDLE_VALUE || !SetFileTime(h, NULL, NULL, &ft)) fail("pin_mtime", path);
+	if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
 #else
 	struct utimbuf times = {(time_t)secs, (time_t)secs};
 	if (utime(path, &times) != 0) fail("pin_mtime", path);
@@ -8665,6 +8732,153 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(xdir);
 	}
+	test_id("dfzq4", "a_long_or_non_ascii_name_reads_and_saves_as_a_short_one");
+	{
+		/* Each file check on every kind of name gives the short ASCII name's answer: the changed check, create-only over a file, a folder at the name, a save through a link, upgrade by mtime, and on windows the stat the CLI asks. There the checks handed windows a name past MAX_PATH without the long form, and the CLI asked the narrow stat, which misses a non-ASCII name, so each answered for a file not there (2026112914394950, 2026112914530390). Wine shows neither. */
+		const char *at = "names";
+#define NK_DATED "b: \"x\\ty\"\n"
+		const int64_t nk_1f8 = 1790121600;
+		char base[256];
+		size_t bn = (size_t)snprintf(base, sizeof base, "%s/shcl-names-%ld", tmp_root(), (long)getpid());
+		nk_mkdir(base);
+		static const char *const kname[] = {"ascii", "e-acute", "cjk", "long", "verbatim"};
+		static const char *const tail[] = {"", "\xc3\xa9", "\xe6\x97\xa5", "", ""};
+#ifdef _WIN32
+		const int kinds = 5;
+#else
+		const int kinds = 4;
+#endif
+		enum { NK_ASKS = 8 };
+		char want[NK_ASKS][128];
+		int links = 1;
+		for (int k = 0; k < kinds; k++) {
+			char ndir[1024], got[NK_ASKS][128];
+			memset(got, 0, sizeof got);
+			size_t dn = (size_t)snprintf(ndir, sizeof ndir, "%s/k%d", base, k);
+			nk_mkdir(ndir);
+			if (k >= 3)
+				for (int i = 0; i < 3 && dn + 122 < sizeof ndir; i++) {
+					int w = snprintf(ndir + dn, sizeof ndir - dn, "/%0120d", i);
+					if (w < 0 || (size_t)w >= sizeof ndir - dn) break;
+					dn += (size_t)w;
+					nk_mkdir(ndir);
+				}
+			if (k >= 3 && dn < 300) fail(at, "the long kind is not past MAX_PATH");
+			char f[1100], l[1100], u[1100], fd[1100], nf[1100], nl[1100], nu[1100], nfd[1100], lto[32];
+			snprintf(f, sizeof f, "%s/t%s.shcl", ndir, tail[k]);
+			snprintf(l, sizeof l, "%s/l%s.shcl", ndir, tail[k]);
+			snprintf(u, sizeof u, "%s/u%s.shcl", ndir, tail[k]);
+			snprintf(fd, sizeof fd, "%s/ndir%s.shcl", ndir, tail[k]);
+			snprintf(lto, sizeof lto, "t%s.shcl", tail[k]);
+			nk_name(nf, sizeof nf, f, k == 4);
+			nk_name(nl, sizeof nl, l, k == 4);
+			nk_name(nu, sizeof nu, u, k == 4);
+			nk_name(nfd, sizeof nfd, fd, k == 4);
+
+			/* Another program's edit between the load and the save. */
+			nk_put(f, "a: 1\n");
+			shcl_file_status st = SHCL_FILE_CLEAN;
+			shcl_doc *d = shcl_load_file(nf, &st);
+			nk_put(f, "a: 1\nz: 2\n");
+			if (d) shcl_set_int(d, "a", 1, 2);
+			shcl_save_options o = {0};
+			shcl_save_result r = d ? shcl_save_file_with(d, nf, o, NULL, NULL) : SHCL_SAVE_FAILED;
+			snprintf(got[0], sizeof got[0], "changed: load %d save %d kept %d", (int)st, (int)r, file_is(nf, "a: 1\nz: 2\n"));
+			o.create = 1;
+			r = d ? shcl_save_file_with(d, nf, o, NULL, NULL) : SHCL_SAVE_FAILED;
+			snprintf(got[1], sizeof got[1], "create-only: %d kept %d", (int)r, file_is(nf, "a: 1\nz: 2\n"));
+			shcl_free(d);
+
+			/* A folder at the name. */
+			nk_mkdir(fd);
+			shcl_write_status why = SHCL_WRITE_OK;
+			shcl_doc *p = shcl_parse("a: 1\n", 5);
+			o.create = 0; o.force = 1;
+			r = shcl_save_file_with(p, nfd, o, NULL, &why);
+			shcl_doc *ld = shcl_load_file(nfd, &st);
+			snprintf(got[2], sizeof got[2], "folder: save %d %s load %d", (int)r, shcl_write_status_name(why), (int)st);
+			shcl_free(ld);
+			o.create = 1; o.force = 0;
+			r = shcl_save_file_with(p, nfd, o, NULL, &why);
+			snprintf(got[3], sizeof got[3], "folder create-only: %d", (int)r);
+			shcl_free(p);
+
+			/* A save through a link keeps the link and edits what it names. */
+			nk_put(f, "a: 1\n");
+			if (links && nk_link(l, lto)) {
+				shcl_doc *ln = shcl_load_file(nl, &st);
+				if (ln) shcl_set_int(ln, "c", 1, 1);
+				o.create = 0; o.force = 0;
+				r = ln ? shcl_save_file_with(ln, nl, o, NULL, NULL) : SHCL_SAVE_FAILED;
+				size_t tn = 0;
+				char *t = shcl_read_file(nf, 0, &tn, NULL);
+				snprintf(got[4], sizeof got[4], "link: %d still a link %d edit there %d", (int)r, nk_is_link(l), t && contains(t, tn, "c: 1"));
+				free(t);
+				shcl_free(ln);
+				o.create = 1;
+				r = shcl_save_file_with(ln = shcl_parse("a: 1\n", 5), nl, o, NULL, NULL);
+				snprintf(got[5], sizeof got[5], "link create-only: %d", (int)r);
+				shcl_free(ln);
+			} else if (k == 0) {
+				links = 0;
+				printf("conformance: dfzq4 link rows skipped (no symlink)\n");
+			}
+
+			/* A file whose escape reads by its mtime: from 3.0-1f8 on, a pin's, which the upgrade rewrites, and undated, the current format's. */
+			nk_put(u, NK_DATED);
+			pin_mtime(u, nk_1f8);
+#ifdef _WIN32
+			int64_t mt = 0;
+			int se = shcl_win_stat(nu, &mt);
+			snprintf(got[7], sizeof got[7], "stat: %d mtime %d", se, se == 0 && mt == nk_1f8);
+#endif
+			shcl_upgraded up; char *uwhy = NULL;
+			shcl_upgrade_error ue = shcl_upgrade_file(nu, NULL, 0, &up, &uwhy, NULL);
+			snprintf(got[6], sizeof got[6], "upgrade: %d %.*s", (int)ue, ue == SHCL_UPGRADE_OK && up.text ? (int)(up.len < 60 ? up.len : 60) : 0, ue == SHCL_UPGRADE_OK && up.text ? up.text : "");
+			if (up.backup) nk_remove(up.backup);
+			shcl_upgraded_free(&up);
+			free(uwhy);
+
+			if (k == 0) {
+				memcpy(want, got, sizeof want);
+				char w[128];
+				snprintf(w, sizeof w, "changed: load %d save %d kept 1", (int)SHCL_FILE_CLEAN, (int)SHCL_SAVE_CHANGED);
+				if (strcmp(want[0], w) != 0) fail(at, want[0]);
+				snprintf(w, sizeof w, "create-only: %d kept 1", (int)SHCL_SAVE_EXISTS);
+				if (strcmp(want[1], w) != 0) fail(at, want[1]);
+				snprintf(w, sizeof w, "link: %d still a link 1 edit there 1", (int)SHCL_SAVE_OK);
+				if (links && strcmp(want[4], w) != 0) fail(at, want[4]);
+				snprintf(w, sizeof w, "link create-only: %d", (int)SHCL_SAVE_EXISTS);
+				if (links && strcmp(want[5], w) != 0) fail(at, want[5]);
+				if (!strstr(want[6], "upgrade: 0 b: ") || !strstr(want[6], "TAB")) fail(at, want[6]);
+				/* Undated it reads the other way, so the row above turns on the mtime. */
+				shcl_upgraded u0 = shcl_upgrade_dated(NK_DATED, strlen(NK_DATED), NULL, NULL, 0);
+				if (u0.text && contains(u0.text, u0.len, "TAB")) fail(at, "the upgrade does not turn on the mtime");
+				shcl_upgraded_free(&u0);
+			} else {
+				for (int j = 0; j < NK_ASKS; j++)
+					if (strcmp(got[j], want[j]) != 0) { char m[400]; snprintf(m, sizeof m, "%s: got \"%s\", the short name gives \"%s\"", kname[k], got[j], want[j]); fail(at, m); }
+			}
+
+			nk_remove(l);
+			nk_remove(f);
+			nk_remove(u);
+			nk_remove(fd);
+#ifdef _WIN32
+			/* The CLI's own check that the file is gone since its read. */
+			if (shcl_win_stat(nf, NULL) != ENOENT) { char m[160]; snprintf(m, sizeof m, "%s: a removed file does not stat as gone", kname[k]); fail(at, m); }
+#endif
+			/* Up the tree it made and no further. */
+			for (;;) {
+				nk_remove(ndir);
+				char *cut = strrchr(ndir, '/');
+				if (!cut || (size_t)(cut - ndir) <= bn) break;
+				*cut = '\0';
+			}
+		}
+		nk_remove(base);
+#undef NK_DATED
+	}
 	test_id("dffw1", "a_newer_format_document_gives_no_text");
 	{
 		/* The line-keeping text call refuses a document from a newer format,
@@ -9162,13 +9376,7 @@ int main(int argc, char **argv) {
 		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
 			const char *text = cases[i].text;
 			put_file(f, text);
-#ifdef _WIN32
-			struct _utimbuf times = {(time_t)cases[i].mtime, (time_t)cases[i].mtime};
-			if (_utime(f, &times) != 0) fail(at, "utime");
-#else
-			struct utimbuf times = {(time_t)cases[i].mtime, (time_t)cases[i].mtime};
-			if (utime(f, &times) != 0) fail(at, "utime");
-#endif
+			pin_mtime(f, cases[i].mtime);
 			shcl_load_options opts = {0};
 			opts.keep_lines = opts.migrate = 1;
 			opts.from = v2_from(cases[i].from_v2);
@@ -9358,13 +9566,7 @@ int main(int argc, char **argv) {
 			shcl_upgraded_free(&up);
 			put_file(f, text);
 			int64_t when = rows[i].mtime ? rows[i].mtime : 1794268800; /* 2026-11-10 when none */
-#ifdef _WIN32
-			struct _utimbuf times = {(time_t)when, (time_t)when};
-			if (_utime(f, &times) != 0) fail(at, "utime");
-#else
-			struct utimbuf times = {(time_t)when, (time_t)when};
-			if (utime(f, &times) != 0) fail(at, "utime");
-#endif
+			pin_mtime(f, when);
 			shcl_load_options opts = {0};
 			opts.migrate = 1;
 			opts.from = rows[i].from;
@@ -9420,13 +9622,7 @@ int main(int argc, char **argv) {
 			if (!named) fail(at, text);
 			shcl_upgraded_free(&up);
 			put_file(f, text);
-#ifdef _WIN32
-			struct _utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
-			if (_utime(f, &times) != 0) fail(at, "utime");
-#else
-			struct utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
-			if (utime(f, &times) != 0) fail(at, "utime");
-#endif
+			pin_mtime(f, rows[i].mtime);
 			shcl_load_options opts = {0};
 			opts.migrate = 1;
 			opts.from = rows[i].from;
@@ -9472,13 +9668,7 @@ int main(int argc, char **argv) {
 			if (!named) fail(at, text);
 			shcl_upgraded_free(&up);
 			put_file(f, text);
-#ifdef _WIN32
-			struct _utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
-			if (_utime(f, &times) != 0) fail(at, "utime");
-#else
-			struct utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
-			if (utime(f, &times) != 0) fail(at, "utime");
-#endif
+			pin_mtime(f, rows[i].mtime);
 			shcl_load_options opts = {0};
 			opts.migrate = 1;
 			opts.from = rows[i].from;

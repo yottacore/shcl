@@ -16400,12 +16400,37 @@ shcl_doc *shcl_load_and_validate_with(const char *text, size_t len, shcl_doc *sc
 // that round-trips through the same mistake. Convert once and use the wide
 // forms. Bad UTF-8 fails (EINVAL) rather than folding to U+FFFD, which would
 // quietly name a different file. malloc'd, and the caller frees it.
+static wchar_t *s_win_long(wchar_t *w);
 static wchar_t *shcl_widen(const char *s) {
 	int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
 	wchar_t *w = n > 0 ? (wchar_t *)malloc((size_t)n * sizeof(wchar_t)) : NULL;
 	if (w) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, n);
 	else errno = n > 0 ? ENOMEM : EINVAL;
-	return w;
+	return w ? s_win_long(w) : NULL;
+}
+
+// Rust's LEGACY_MAX_PATH. A full path this long or longer gets the long form, as Rust's std gives every file call.
+#define SHCL_WIN_LONG_AT 248
+
+// W as every wide file call can take it: past SHCL_WIN_LONG_AT its full path with the \\?\ prefix, since without the prefix a call refuses a name past MAX_PATH, and only the names a save resolved had it. So a link, a folder, an mtime or a create-only check past MAX_PATH asked about nothing there and answered for a missing file (2026112914530390). The full path first, because the prefix turns off the rewrite of `/`, `.` and `..`. Shorter, a name already prefixed, and a device name stay as given. Takes W and gives it back or frees it; NULL is ENOMEM.
+static wchar_t *s_win_long(wchar_t *w) {
+	if (w[0] == L'\\' && (w[1] == L'\\' || w[1] == L'?') && (w[2] == L'?' || w[2] == L'.') && w[3] == L'\\') return w;
+	DWORD need = GetFullPathNameW(w, 0, NULL, NULL);
+	if (need < SHCL_WIN_LONG_AT) return w;
+	wchar_t *fp = (wchar_t *)malloc((size_t)need * sizeof *fp);
+	if (!fp) { free(w); errno = ENOMEM; return NULL; }
+	DWORD got = GetFullPathNameW(w, need, fp, NULL);
+	int unc = got >= 3 && fp[0] == L'\\' && fp[1] == L'\\' && fp[2] != L'?' && fp[2] != L'.';
+	int drive = got >= 3 && fp[1] == L':' && fp[2] == L'\\';
+	if (!got || got >= need || (!unc && !drive)) { free(fp); return w; }
+	const wchar_t *head = unc ? L"\\\\?\\UNC" : L"\\\\?\\";
+	size_t hn = wcslen(head), skip = unc ? 1 : 0;
+	wchar_t *out = (wchar_t *)malloc((hn + got - skip + 1) * sizeof *out);
+	if (!out) { free(fp); free(w); errno = ENOMEM; return NULL; }
+	wmemcpy(out, head, hn);
+	wmemcpy(out + hn, fp + skip, got - skip + 1);
+	free(fp); free(w);
+	return out;
 }
 
 // For a check that asks what is at a path, after shcl_widen came back NULL: a name that isn't UTF-8 names no file, so 0, and the write that follows fails with EINVAL as every other file call does. Only ENOMEM is out of memory (2026112811091721).
@@ -16434,6 +16459,23 @@ static int shcl_errno_from_win32(DWORD e) {
 	case ERROR_CANT_RESOLVE_FILENAME: return ELOOP;
 	default: return EIO;
 	}
+}
+
+// stat through the wide calls: 0 with the mtime in Unix seconds in *MTIME, which may be NULL, or the errno. A link is followed, as stat and Rust's metadata follow it. The narrow stat read a UTF-8 name in the code page, and missed every non-ASCII name (2026112914394950). msvcrt's _wstat64 goes through local time, and in winter read a summer mtime an hour early, so a file within the hour after a format's date read as the older format; the file's own time is what Rust reads.
+static int shcl_win_stat(const char *path, int64_t *mtime) {
+	wchar_t *w = shcl_widen(path);
+	if (!w) return errno;
+	HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+	free(w);
+	if (h == INVALID_HANDLE_VALUE) return shcl_errno_from_win32(GetLastError());
+	FILETIME ft;
+	int ok = GetFileTime(h, NULL, NULL, &ft) != 0;
+	CloseHandle(h);
+	if (!ok) return EIO;
+	// 100 ns ticks from 1601, floored to seconds from 1970, as stat gives them.
+	int64_t t = (int64_t)(((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime) - INT64_C(116444736000000000);
+	if (mtime) *mtime = t / 10000000 - (t < 0 && t % 10000000 != 0);
+	return 0;
 }
 
 static int shcl_publish_new_file(const wchar_t *tmp, const wchar_t *target);
@@ -17463,18 +17505,18 @@ static shcl_migration s_convert(const char *text, size_t len, const char *from, 
    is before 1970, which shcl_find_format would ignore anyway. */
 static int s_file_mtime(const char *path, int64_t *out) {
 #ifdef _WIN32
-	wchar_t *w = shcl_widen(path);
-	if (!w) return s_unnamed();
-	struct _stat64 st;
-	int ok = _wstat64(w, &st) == 0;
-	free(w);
+	int64_t t = 0;
+	int e = shcl_win_stat(path, &t);
+	if (e == ENOMEM) { errno = ENOMEM; return s_unnamed(); }
+	if (e || t < 0) return 0;
+	*out = t;
+	return 1;
 #else
 	struct stat st;
-	int ok = stat(path, &st) == 0;
-#endif
-	if (!ok || st.st_mtime < 0) return 0;
+	if (stat(path, &st) != 0 || st.st_mtime < 0) return 0;
 	*out = (int64_t)st.st_mtime;
 	return 1;
+#endif
 }
 
 /* Every load that reads a file comes here, as the reference's load_file_any:
