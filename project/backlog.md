@@ -147,7 +147,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: Rust write half and CLI
 	- ID: 2026112908555120
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -166,6 +166,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3 at 6512a9a5, the frozen tree. Release builds of the 4 CLIs and of `rust-reload-fuzz` from that tree, in one run dir.
+		- Methods new to this area: differential runs of `set`, `fmt` and `--write` through all 4 CLIs on mutated documents with error lines, where passes 1 and 2 here ran 3 CLIs or Rust alone. The reload property at seeds no earlier pass used, and on corpus subsets. Hand cases from design.md's Save outcomes, Write outcomes, Default forms and Kept lines tables, through the 4 CLIs.
+		- Probed and found clean, the Rust, C, Go and Python CLIs agreeing on exit code, stdout and the written bytes: `cli-mutdiff.py` on 2,600 mutated corpus documents (seeds 95100001, 95200001, 98900001), `cli-write-difffuzz-allops.py` on 5,500 documents (95300001, 97100001), `cli-write-difffuzz.py` on 4,000 (97200001), and `cli-unicode-difffuzz.py` on 1,200 (95400001), stderr included.
+		- Probed and found clean: `cli-save-reload.py` on the Rust CLI, 38,000 mutated documents with 33,734 writes at exit 0 read back (97300001, 99000001).
+		- Probed with `rust-reload-fuzz` at seeds 95500000 to 99900000: about 1.28 million documents and 5.2 million edits at all 3 levels, after a merge at each level, with 40 edits in a run, with 8 mutations, and on the corpus files holding a fence, a dash item or `[`. Also 260,000 random-string readbacks at the 3 levels, 160,000 merge override checks and 160,000 loss checks. Every reload read as the edited document. The only finds: 6 fixpoint misses after a deeper comment set off by a blank, the class of 2026112820225101 (a line there, since a merge alone reaches it too), the known BOM misread in `LOSSCHECK`, and 8 `KEPTLINE` finds that count a same-named kept line the setter writes as a comment, as design.md's Kept lines table says it does.
+		- Probed and found clean: 87 hand cases through the 4 CLIs (`private/claude_simple/tools/cli-write-hand-cases.py`, new): newer-format refusals in `set`, `fmt`, `fmt --check`, `upgrade` and `migrate`, CRLF, BOM and no last newline on an added field, the default forms on empty values and raw blocks, `--set-literal` refusals, `=` inside a selector, creates with and without the block, stdin, ops scripts that fail part way, `--lossy` and the gate, `--layer` with `--write`, each path refusal, a link, a dangling link, read-only, setgid and 0640 files, Strict loads with errors, kept error lines, banner ops, upgrade and migrate with `--write`, newlines in a value and a path, folders, trailing separators, non-UTF-8, NUL, a CRLF raw body, and star and dash item lists. The CLIs agree but for the system's error wording, and each answer matches the tables. Also 12 stamp spellings through `set --write`, links whose text ends in a separator, `.` or `..`, a link cycle, `lnk/../t` through a deeper link, and `fmt`, `set` and `get` with a newer layer.
+		- Read: `set_value_as`, `same_instance`, `comment_out_kept`, `kept_named`, `new_child`, `new_child_under`, `set_child`, `refile_noted`, `place`, `probe_write`, `write_target`, `collapse_dup`, `settle_fence_name`, `settle_block`, `settle_tail`, `settle_head`, `set_off`, `settle_inside`, `settle_pairs`, `refile_pair`, `resettle_kept`, `settle_kept`, `settle_arrays`, the head of `keep_lines_as`, `write_file_how` through the publish, `upgrade_dated` with b2fix's refusals, `upgrade_file`, `write_backup`, `check_kept_file`, `create_backup`, `backup_file_name`, the unsafe block in `local_clock`, and the CLI's `parse_opts`, `split_set`, `op_text`, `apply_op`, `do_set`, `do_fmt`, `write_back` and `do_upgrade`. Nothing looked wrong.
+		- Timed: a run of edits on a file with any kept line takes time quadratic in the edits, about 1.8 s for 16,000 edits with one kept line. A line on 2026110114020101, Low.
+		- Pass 2's 2 line-keeping shapes it didn't cut down (seeds 32045434 and 33015635) don't come back at 6512a9a5 in any mode of the tool.
+		- Miri not run: the full run's `sanitize-rust.bash --miri` runs every test but the slow ones with isolation off, `upgrade.rs`'s file tests included. On Linux the save path's only unsafe code is the fcntl in `open_no_wait`, which a Miri build leaves out, and the libc calls in `local_clock`, both read line by line.
+		- Not covered: the windows save code (read in pass 1, run on b29w by pass 2's Go and Python areas), `keep_lines_as` past its first 200 lines, which its reload check guards, `merge`, read in pass 2, and `generate`.
+	- Progress log: 20261130: no new Bug. 2 lines on open Low items, 2026110114020101 and 2026112820225101. No Critical or High in this area.
+	- Test case: n/a, a review with no new finding.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261130-081535
+	- Closed reason: Done
 
 - Whole-tree review pass 3: format detection, migrate and upgrade
 	- ID: 2026112908555130
@@ -802,6 +818,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261128: Low. Only a comment's indent changes, after an edit that adds a sibling under a leaf with a deeper comment set off by a blank. No value or line is lost.
 	- Test case: none yet. A corpus write case with this input and op would pin it in all 4, since the runners check that a case's canonical output formats to itself.
 	- 20261130, review 2026112908555110: found again with a kept error line in the run. `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1 MUTS=8` at seed 92125542 (the init corpus input, mutated): `host`'s trailing lines are `## int, required`, a blank, then `## string, required` and `zone: ]` (`E025`) 2 tabs deep. A `set_raw` adds `z` after `host`. The canonical text moves `zone: ]` up right under `host`, away from the comment above it, and leaves `## string, required` 2 tabs deep above `z`, and fmt then writes that comment at 1 tab. Every value and line stays, so it stays Low.
+	- 20261130, review 2026112908555120: reached through a merge too, at 6512a9a5. `rust-reload-fuzz` with `MERGE=1 FIXPOINT=1 NOCOMMENTS=1` at seed 98265049 fails with no edit: the merged canonical text holds a stamp line 2 tabs deep under a comment set off by a blank under `g`, and fmt writes it at 1 tab. Seeds 98214435 and 98224843 do the same after a setter. No value or line is lost, so it stays Low.
 
 - A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
 	- ID: 2026112818362981
@@ -951,6 +968,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: Confirmed. `90870748`, 2026-10-29, round r1029b. No earlier round saw it.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
+	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
 - Rust's file calls can't save to a path that isn't UTF-8
 	- ID: 2026111217560157
