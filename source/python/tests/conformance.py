@@ -7076,6 +7076,48 @@ def main():
 			if (sb_doc.lost_count() > 0) != sb_lost:
 				raise SystemExit(f"load of {sb_text!r} from {sb_from}: lost {sb_doc.lost_count()}")
 
+	test_id("dfzmz", "upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart")
+	# 3.0-a37 let a line that doesn't tokenize take a fence after its colon,
+	# and the pins before it didn't, so a file found to be 3.0-a37 by its
+	# mtime alone, which may be an older pin's, is refused where the 2 read a
+	# block apart. Named 3.0-a37 by its stamp or from, it reads by 3.0-a37's
+	# rules, where a `- ` line was a field line. A clean 1.0 to 2.0 file found
+	# by its mtime is refused too where these rules open a block 2.x didn't
+	# (2026112919211598, 2026112919212852). Same rows in every runner.
+	ab_a37 = 1791201600  # 2026-10-05 12:00
+	ab_f8e = 1790942400  # 2026-10-02 12:00, before 3.0-a37 counts
+	ab_v20 = 1788264000  # 2026-09-01 12:00
+	ab_item = "x:\n\t- k: ```\n\tc: 1\n\td: 2\n"
+	ab_field = "a b: ```\nc: 1\nd: 2\n```\ne: 3\n"
+	ab_stamp = "##    Format   3.0-a37\n"
+	# text, mtime, from, the lines named, and whether the load loses any.
+	ab_rows = [
+		(ab_item, ab_a37, None, [2], True),
+		(ab_stamp + ab_item, ab_a37, None, [3], True),
+		(ab_item, ab_a37, "3.0-a37", [2], True),
+		(ab_item, ab_f8e, None, [], False),
+		(ab_field, ab_a37, None, [1], True),
+		(ab_stamp + ab_field, ab_a37, None, [], False),
+		(ab_field, ab_a37, "3.0-a37", [1], False),
+		(ab_field, ab_a37, "3", [1], True),
+		(ab_field, ab_f8e, None, [1], True),
+		("s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", ab_v20, None, [1], True),
+		("x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n", ab_v20, None, [2], True),
+		("a: ```\nc: 1\n```\ne: 3\n", ab_v20, None, [], False),
+	]
+	with tempfile.TemporaryDirectory() as ab_dir:
+		ab_f = os.path.join(ab_dir, "f.shcl")
+		for ab_text, ab_mtime, ab_from, ab_lines, ab_lost in ab_rows:
+			ab_up = shcl.upgrade_dated(ab_text, ab_mtime, ab_from, False)
+			if ab_up.errors_left != ab_lines or (ab_lines and (ab_up.current or ab_up.text != ab_text)):
+				raise SystemExit(f"{ab_text!r} at {ab_mtime} from {ab_from}: errors_left {ab_up.errors_left}, want {ab_lines}, current {ab_up.current}\n{ab_up.text}")
+			with open(ab_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(ab_text)
+			os.utime(ab_f, (ab_mtime, ab_mtime))
+			ab_doc, _ = shcl.Document.load_file_opts(ab_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=ab_from))
+			if (ab_doc.lost_count() > 0) != ab_lost:
+				raise SystemExit(f"load of {ab_text!r} at {ab_mtime} from {ab_from}: lost {ab_doc.lost_count()}")
+
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	# where now only the closing fence's comes off. 1.x blanked a line of

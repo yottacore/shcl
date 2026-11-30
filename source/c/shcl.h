@@ -3641,9 +3641,15 @@ static int v2_bracket_array(ShclArena *a, ShclStr body, ShclLex rules) {
    backslash is text.
    FROM_B10: 3.0-b10: also `\u` with 4 hex digits and `\U` with 8. Any other
    pair is refused (E023).
-   FROM_A37: 3.0-f8e and 3.0-a37: also refused is a value that starts like a
-   Windows path, a drive or a share, and holds `\t` or `\n` (E024). */
-typedef enum { SHCL_PIN_FROM_30D, SHCL_PIN_FROM_B10, SHCL_PIN_FROM_A37 } ShclPin;
+   FROM_F8E: 3.0-f8e: also refused is a value that starts like a Windows
+   path, a drive or a share, and holds `\t` or `\n` (E024).
+   FROM_A37: 3.0-a37: as 3.0-f8e, and a line that doesn't tokenize opens a
+   raw block when a fence follows the first colon past where it stopped, with
+   no comment before that colon.
+   FROM_F8E_OR_A37: 3.0-a37 or an older pin, where neither from nor the stamp
+   named 3.0-a37 alone, since no text tells them apart. A line the 2 read a
+   block apart on can't be read either way (2026112919211598). */
+typedef enum { SHCL_PIN_FROM_30D, SHCL_PIN_FROM_B10, SHCL_PIN_FROM_F8E, SHCL_PIN_FROM_A37, SHCL_PIN_FROM_F8E_OR_A37 } ShclPin;
 
 /* Which of 1.0 to 2.0 a text read by the 2.x rules was written in, where they
    read a line otherwise. Their values and line syntax are the same.
@@ -3682,7 +3688,9 @@ typedef struct { ShclStepKind kind; ShclPin pin; ShclV2Read v2; } ShclStep;
    bracketed: the line just rewritten put a 2.x comma list in brackets.
    refused_now: these rules refuse the line about to be rewritten, so it is
    not a correct 3.0 line, whatever the file is. */
-typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; } ShclMigrating;
+/* either_way: under FROM_F8E_OR_A37, the line just read opens a raw block
+   under 3.0-a37's rules and not under the older pins'. */
+typedef struct { ShclLex rules; ShclPin pin; ShclV2Read v2; int from_v2; size_t ambiguous; size_t lost; int bracketed; int refused_now; int unfinished; int keep_whole; int either_way; } ShclMigrating;
 
 /* The character a `\u` or `\U` escape names under 3.0-b10 to 3.0-a37 in *cp,
    and how many hex digits it takes in *len: 4 after `u`, 8 after `U`. 0 for a
@@ -3750,7 +3758,7 @@ static int pin_bad_quoted(ShclStr raw, int value, ShclPin pin) {
 	unsigned char c0 = raw.n ? (unsigned char)raw.p[0] : 0;
 	int drive = raw.n >= 3 && ((c0 | 0x20) >= 'a' && (c0 | 0x20) <= 'z') && raw.p[1] == ':' && raw.p[2] == '\\';
 	int share = raw.n >= 2 && raw.p[0] == '\\' && raw.p[1] == '\\';
-	return pin >= SHCL_PIN_FROM_A37 && value && tab && (drive || share);
+	return pin >= SHCL_PIN_FROM_F8E && value && tab && (drive || share);
 }
 
 /* The text the old rules read for a piece as written, quoted as quote says:
@@ -3942,6 +3950,17 @@ static ShclStr migrate_line(ShclArena *ta, ShclArena *a, ShclStr rest, ShclToken
 		if (tok->nelem == 1) value_edits(a, rest, tok, &edits, st);
 	} else {
 		lex_line(ta, rest, ':', 0, st->rules, tok);
+		/* 3.0-a37 let a line that doesn't tokenize take a fence after its
+		   colon, as the current rules do, and the older pins didn't. A `- `
+		   line was a field line then, and is an item now, which takes none
+		   (2026112919211598). */
+		if (tok->has_fault && st->rules == SHCL_LEX_PIN && st->pin >= SHCL_PIN_FROM_A37) {
+			ShclFence lf = line_fence(ta, tok, rest);
+			if (lf.ok) {
+				*fence_on = 1; *fence_ch = lf.ch; *fence_len = lf.len;
+				st->either_way = st->pin == SHCL_PIN_FROM_F8E_OR_A37;
+			}
+		}
 		if (tok->has_fault || old_refused(rest, tok, 0, st)) return rest;
 		/* A quote in the name half moved the comment for 1.0 to 2.0, and not
 		   for the 2.x builds after them, so a file that doesn't say which it
@@ -4752,6 +4771,7 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 			// lost counts lines, and one line can lose several values.
 			size_t lost_before = st->lost;
 			st->bracketed = 0;
+			st->either_way = 0;
 			st->refused_now = (flags[lineno] & 1) != 0;
 			ShclStr migrated = migrate_line(a, sc, rest, &tok, &fence_on, &fence_ch, &fence_len, st);
 			if (st->lost > lost_before) st->lost = lost_before + 1;
@@ -4770,12 +4790,21 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		if (differs && !split && !st->from_v2) st->ambiguous++;
 		/* Known to be old, a line the old rules refused stays as typed, and
 		   where that opens or closes a block they didn't, the lines after it
-		   read as another value (2026112913584407). */
-		if (differs && st->from_v2) {
+		   read as another value (2026112913584407). A 1.0 to 2.0 file found
+		   by its mtime is known to be old here too (2026112919212852). */
+		if (differs && (st->from_v2 || st->v2 != SHCL_V2_EITHER)) {
 			st->lost++;
 			if (!split) flags[lineno - 1] |= 4;
 		}
 		split = differs;
+		/* Where the line opens a block under 3.0-a37 and not under the pins
+		   before it, and nothing said which, it reads apart under one of them
+		   whatever the current rules read. */
+		if (st->either_way) {
+			st->either_way = 0;
+			st->lost++;
+			flags[lineno] |= 4;
+		}
 		/* A body is written to read as it did only where the current rules
 		   open the same block on the same line. */
 		if (fence_on && !raw_then && now.fence_on && now.fence_ch == fence_ch && now.fence_len == fence_len) {
@@ -4978,6 +5007,7 @@ static shcl_migration migration_as_is(const char *text, size_t len) {
 }
 
 static ShclStep s_first_rewrite(const char *format);
+static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format);
 static int from_format(const char *text, size_t len, const int64_t *mtime, const char *from, const char **format);
 
 /* shcl_migrate's reading of from, as shcl_upgrade's with no mtime, into the
@@ -4993,7 +5023,7 @@ static shcl_migration migrate_from(const char *text, size_t len, const char *fro
 	int told = from_format(text, len, NULL, from, &format);
 	ShclStep step = {SHCL_STEP_V2, SHCL_PIN_FROM_30D, SHCL_V2_EITHER};
 	if (told) {
-		step = s_first_rewrite(format);
+		step = s_step_of(text, len, from, format);
 		if (step.kind == SHCL_STEP_SAME) return migration_as_is(text, len);
 	}
 	if (step.kind == SHCL_STEP_PIN && names_this(stamp_of(text, len))) return migration_as_is(text, len);
@@ -5088,7 +5118,7 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 	} else if (!newer) {
 		const char *format = NULL;
 		told = from_format(text, len, mtime, from, &format);
-		step = s_first_rewrite(told ? format : shcl_find_format(text, len, mtime));
+		step = s_step_of(text, len, from, told ? format : shcl_find_format(text, len, mtime));
 	}
 	if (step.kind != SHCL_STEP_SAME) {
 		int pinned = step.kind == SHCL_STEP_PIN;
@@ -5105,7 +5135,14 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 		   makes it over. One stamped this format whole is what a told
 		   upgrade writes, so a second run over it with the same from leaves
 		   it alone. */
-		if (!clean || ((pinned || (told && version != SHCL_FORMAT_MAJOR)) && !(told && names_this(named)))) {
+		if (clean && !pinned && !told) {
+			/* But a line 1.0 to 2.0 refused, which opens a raw block now and
+			   opened none then, still turns the lines after it into a body.
+			   The line is named, as with from (2026112919212852). */
+			m = migrate_text(text, len, 0, 0, 1, step, 0, &own->left, &nsplit, panic);
+			own->migrated = m.text;
+			if (nsplit) up->current = 0;
+		} else if (!clean || ((pinned || (told && version != SHCL_FORMAT_MAJOR)) && !(told && names_this(named)))) {
 			m = migrate_text(text, len, told, 0, 1, step, 0, &own->left, &nsplit, panic);
 			own->migrated = m.text;
 			/* A 2.x file can load clean and still read differently now, as
@@ -5277,7 +5314,7 @@ static const ShclStep shcl_format_steps[sizeof shcl_format_days / sizeof shcl_fo
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_30D, SHCL_V2_EITHER},  /* 3.0-1f8, read as 3.0-30d but where a line has an error */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_30D, SHCL_V2_EITHER},  /* 3.0-30d */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_B10, SHCL_V2_EITHER},  /* 3.0-b10 */
-	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-f8e, read as 3.0-a37 but where a line has an error */
+	{SHCL_STEP_PIN, SHCL_PIN_FROM_F8E, SHCL_V2_EITHER},  /* 3.0-f8e */
 	{SHCL_STEP_PIN, SHCL_PIN_FROM_A37, SHCL_V2_EITHER},  /* 3.0-a37 */
 	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-9ef, which refused an apostrophe inside a bare word */
 	{SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER}, /* 3.0-a65 */
@@ -5296,6 +5333,31 @@ static ShclStep s_first_rewrite(const char *format) {
 	}
 	ShclStep none = {SHCL_STEP_SAME, SHCL_PIN_FROM_30D, SHCL_V2_EITHER};
 	return none;
+}
+
+static uint32_t named_formats(ShclStr name);
+
+/* s_first_rewrite for the format from or the text's stamp and the mtime gave.
+   A file found to be 3.0-a37 may be from an older pin, since the mtime doesn't
+   rule those out and no text tells them apart, so its step is 3.0-a37's only
+   where from, else the stamp, names that format alone. */
+static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format) {
+	ShclStep step = s_first_rewrite(format);
+	if (step.kind != SHCL_STEP_PIN || step.pin != SHCL_PIN_FROM_A37) return step;
+	uint32_t named = 0;
+	if (from) {
+		ShclStr f; f.p = from; f.n = strlen(from);
+		named = named_formats(f);
+	} else {
+		ShclStamp st = stamp_of(text, len);
+		if (st.status == SHCL_GOOD) named = named_formats(st.digits);
+	}
+	size_t days = sizeof shcl_format_days / sizeof shcl_format_days[0];
+	for (size_t k = 0; k < days; k++) {
+		if (strcmp(shcl_format_days[k].name, "3.0-a37") == 0 && named == (uint32_t)1 << k) return step;
+	}
+	step.pin = SHCL_PIN_FROM_F8E_OR_A37;
+	return step;
 }
 
 /* The runs of shcl_format_days the design doc's Tells table counts each tell
@@ -17380,10 +17442,10 @@ static int s_something_at(const char *path) {
 
 /* The text, written in format, as the current format reads it, one step per
    format in order, in memory. NULL, a newer format's, comes back as it is.
-   told says a caller named the format, so every rewrite is made. The text is
-   malloc'd, and the caller frees it. */
-static shcl_migration s_convert(const char *text, size_t len, const char *format, int told) {
-	ShclStep step = s_first_rewrite(format);
+   told says a caller named the format, so every rewrite is made. from is the
+   caller's, for s_step_of. The text is malloc'd, and the caller frees it. */
+static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
+	ShclStep step = s_step_of(text, len, from, format);
 	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL);
 	return migration_as_is(text, len);
 }
@@ -17427,7 +17489,7 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 		const char *format = NULL;
 		int told = from_format(buf, len, mt, from, &format);
 		if (!told) format = shcl_find_format(buf, len, mt);
-		shcl_migration mig = s_convert(buf, len, format, told);
+		shcl_migration mig = s_convert(buf, len, from, format, told);
 		if (!mig.text) { free(buf); return NULL; }
 		d = keep ? shcl_parse_keep_lines(mig.text, mig.len, s) : shcl_parse_with(mig.text, mig.len, s);
 		free(mig.text);

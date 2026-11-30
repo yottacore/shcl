@@ -9374,6 +9374,68 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(sdir);
 	}
+	test_id("dfzn0", "upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart");
+	{
+		/* 3.0-a37 let a line that doesn't tokenize take a fence after its
+		   colon, and the pins before it didn't, so a file found to be 3.0-a37
+		   by its mtime alone, which may be an older pin's, is refused where
+		   the 2 read a block apart. Named 3.0-a37 by its stamp or from, it
+		   reads by 3.0-a37's rules, where a `- ` line was a field line. A
+		   clean 1.0 to 2.0 file found by its mtime is refused too where these
+		   rules open a block 2.x didn't (2026112919211598, 2026112919212852).
+		   Same rows in every runner. */
+		const char *at = "a37 block";
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t f8e = 1790942400; /* 2026-10-02 12:00, before 3.0-a37 counts */
+		const int64_t v20 = 1788264000; /* 2026-09-01 12:00 */
+		#define ITEM "x:\n\t- k: ```\n\tc: 1\n\td: 2\n"
+		#define FIELD "a b: ```\nc: 1\nd: 2\n```\ne: 3\n"
+		#define STAMP "##    Format   3.0-a37\n"
+		/* text, mtime, from, the line named (0 for none), and whether the
+		   load loses any. */
+		const struct { const char *text; int64_t mtime; const char *from; size_t line; int lost; } rows[] = {
+			{ITEM, a37, NULL, 2, 1},
+			{STAMP ITEM, a37, NULL, 3, 1},
+			{ITEM, a37, "3.0-a37", 2, 1},
+			{ITEM, f8e, NULL, 0, 0},
+			{FIELD, a37, NULL, 1, 1},
+			{STAMP FIELD, a37, NULL, 0, 0},
+			{FIELD, a37, "3.0-a37", 1, 0},
+			{FIELD, a37, "3", 1, 1},
+			{FIELD, f8e, NULL, 1, 1},
+			{"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", v20, NULL, 1, 1},
+			{"x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n", v20, NULL, 2, 1},
+			{"a: ```\nc: 1\n```\ne: 3\n", v20, NULL, 0, 0},
+		};
+		#undef ITEM
+		#undef FIELD
+		#undef STAMP
+		char adir[256], f[320];
+		up_dir(adir, sizeof adir, "a37block");
+		snprintf(f, sizeof f, "%s/f.shcl", adir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &rows[i].mtime, rows[i].from, 0);
+			int named = rows[i].line ? up.errors_left_n == 1 && up.errors_left[0] == rows[i].line && !up.current && up_is(&up, text) : up.errors_left_n == 0;
+			if (!named) fail(at, text);
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+#ifdef _WIN32
+			struct _utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
+			if (_utime(f, &times) != 0) fail(at, "utime");
+#else
+			struct utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
+			if (utime(f, &times) != 0) fail(at, "utime");
+#endif
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			opts.from = rows[i].from;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc || (shcl_lost_count(doc) > 0) != rows[i].lost) fail(at, "load lost count");
+			shcl_free(doc);
+		}
+		dir_clear(adir);
+	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	   where now only the closing fence's comes off. 1.x blanked a line of

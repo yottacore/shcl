@@ -9092,6 +9092,65 @@ func TestUpgradeRefusesARefusedLineThatOpensABlockNow(t *testing.T) {
 	}
 }
 
+// 3.0-a37 let a line that doesn't tokenize take a fence after its colon, and
+// the pins before it didn't, so a file found to be 3.0-a37 by its mtime
+// alone, which may be an older pin's, is refused where the 2 read a block
+// apart. Named 3.0-a37 by its stamp or from, it reads by 3.0-a37's rules,
+// where a `- ` line was a field line. A clean 1.0 to 2.0 file found by its
+// mtime is refused too where these rules open a block 2.x didn't
+// (2026112919211598, 2026112919212852). Same rows in every runner.
+func TestUpgradeRefusesABlockAnA37Or2xFileReadsApart(t *testing.T) {
+	defer testID(t, "dfzmy")
+	a37 := int64(1791201600) // 2026-10-05 12:00
+	f8e := int64(1790942400) // 2026-10-02 12:00, before 3.0-a37 counts
+	v20 := int64(1788264000) // 2026-09-01 12:00
+	item := "x:\n\t- k: ```\n\tc: 1\n\td: 2\n"
+	field := "a b: ```\nc: 1\nd: 2\n```\ne: 3\n"
+	stamp := "##    Format   3.0-a37\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{item, a37, "", []int{2}, true},
+		{stamp + item, a37, "", []int{3}, true},
+		{item, a37, "3.0-a37", []int{2}, true},
+		{item, f8e, "", nil, false},
+		{field, a37, "", []int{1}, true},
+		{stamp + field, a37, "", nil, false},
+		{field, a37, "3.0-a37", []int{1}, false},
+		{field, a37, "3", []int{1}, true},
+		{field, f8e, "", []int{1}, true},
+		{"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", v20, "", []int{1}, true},
+		{"x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n", v20, "", []int{2}, true},
+		{"a: ```\nc: 1\n```\ne: 3\n", v20, "", nil, false},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+}
+
 // TestUpgradeFrom1xOr2xKeepsARawBodyAndAnOpenQuoteAsRead: 1.0 to 2.0 took
 // the indent shared by a raw body's lines off each line, where now only the
 // closing fence's comes off. 1.x blanked a line of blanks, and 2.0 took off

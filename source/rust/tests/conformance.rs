@@ -7918,6 +7918,93 @@ fn upgrade_refuses_a_refused_line_that_opens_a_block_now() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 3.0-a37 let a line that doesn't tokenize take a fence after its colon,
+/// and the pins before it didn't, so a file found to be 3.0-a37 by its mtime
+/// alone, which may be an older pin's, is refused where the 2 read a block
+/// apart. Named 3.0-a37 by its stamp or `from`, it reads by 3.0-a37's rules,
+/// where a `- ` line was a field line. A clean 1.0 to 2.0 file found by its
+/// mtime is refused too where these rules open a block 2.x didn't
+/// (2026112919211598, 2026112919212852). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart() {
+	let _id = test_id("dfzmx");
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let f8e = 1790942400; // 2026-10-02 12:00, before 3.0-a37 counts
+	let v20 = 1788264000; // 2026-09-01 12:00
+	let item = "x:\n\t- k: ```\n\tc: 1\n\td: 2\n";
+	let field = "a b: ```\nc: 1\nd: 2\n```\ne: 3\n";
+	let stamp = "##    Format   3.0-a37\n";
+	// text, mtime, from, the lines named, and whether the load loses any.
+	let rows = [
+		(item.to_string(), a37, None, vec![2], true),
+		(format!("{stamp}{item}"), a37, None, vec![3], true),
+		(item.to_string(), a37, Some("3.0-a37"), vec![2], true),
+		(item.to_string(), f8e, None, vec![], false),
+		(field.to_string(), a37, None, vec![1], true),
+		(format!("{stamp}{field}"), a37, None, vec![], false),
+		(field.to_string(), a37, Some("3.0-a37"), vec![1], false),
+		(field.to_string(), a37, Some("3"), vec![1], true),
+		(field.to_string(), f8e, None, vec![1], true),
+		(
+			"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n".to_string(),
+			v20,
+			None,
+			vec![1],
+			true,
+		),
+		(
+			"x: 1\n\"C:\\\": ~~~\nc: 1\n~~~\n".to_string(),
+			v20,
+			None,
+			vec![2],
+			true,
+		),
+		(
+			"a: ```\nc: 1\n```\ne: 3\n".to_string(),
+			v20,
+			None,
+			vec![],
+			false,
+		),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-a37block-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines, lost) in rows {
+		let up = upgrade_dated(&text, Some(mtime), from, false);
+		assert_eq!(
+			up.errors_left, lines,
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert!(!up.current, "{text:?} at {mtime} from {from:?}");
+			assert_eq!(up.text, text);
+		}
+		std::fs::write(&f, &text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(
+			doc.lost_count() > 0,
+			lost,
+			"load of {text:?} at {mtime} from {from:?}"
+		);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
 /// otherwise, with its shared indent taken off or closed on a fence run with
 /// a Unicode blank at its edge, reads two ways, since the 2.x builds after

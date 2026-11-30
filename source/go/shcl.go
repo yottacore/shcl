@@ -3456,6 +3456,9 @@ type migrating struct {
 	// These rules refuse the line about to be rewritten, so it is not a
 	// correct 3.0 line, whatever the file is.
 	refusedNow bool
+	// Under pinFromF8eOrA37, the line just read opens a raw block under
+	// 3.0-a37's rules and not under the older pins'.
+	eitherWay bool
 }
 
 // FormatVersion is the format major a document's `##    Format   N` line
@@ -4075,9 +4078,17 @@ const (
 	// pinFromB10: 3.0-b10: also `\u` with 4 hex digits and `\U` with 8. Any
 	// other pair is refused (E023).
 	pinFromB10
-	// pinFromA37: 3.0-f8e and 3.0-a37: also refused is a value that starts
-	// like a Windows path, a drive or a share, and holds `\t` or `\n` (E024).
+	// pinFromF8e: 3.0-f8e: also refused is a value that starts like a
+	// Windows path, a drive or a share, and holds `\t` or `\n` (E024).
+	pinFromF8e
+	// pinFromA37: 3.0-a37: as 3.0-f8e, and a line that doesn't tokenize
+	// opens a raw block when a fence follows the first colon past where it
+	// stopped, with no comment before that colon.
 	pinFromA37
+	// pinFromF8eOrA37: 3.0-a37 or an older pin, where neither from nor the
+	// stamp named 3.0-a37 alone, since no text tells them apart. A line the 2
+	// read a block apart on can't be read either way (2026112919211598).
+	pinFromF8eOrA37
 )
 
 // v2Read is which of 1.0 to 2.0 a text read by the 2.x rules was written
@@ -4110,7 +4121,7 @@ var formatSteps = [len(formatDays) - 1]step{
 	{kind: stepPin, pin: pinFrom30d}, // 3.0-1f8, read as 3.0-30d but where a line has an error
 	{kind: stepPin, pin: pinFrom30d}, // 3.0-30d
 	{kind: stepPin, pin: pinFromB10}, // 3.0-b10
-	{kind: stepSame},                 // 3.0-f8e, read as 3.0-a37 but where a line has an error
+	{kind: stepPin, pin: pinFromF8e}, // 3.0-f8e
 	{kind: stepPin, pin: pinFromA37}, // 3.0-a37
 	{kind: stepSame},                 // 3.0-9ef, which refused an apostrophe inside a bare word
 	{kind: stepSame},                 // 3.0-a65
@@ -4135,11 +4146,35 @@ func firstRewrite(format string, ok bool) (step, bool) {
 	return step{kind: stepSame}, false
 }
 
+// stepOf is firstRewrite for the format from or the text's stamp and the
+// mtime gave. A file found to be 3.0-a37 may be from an older pin, since the
+// mtime doesn't rule those out and no text tells them apart, so its step is
+// 3.0-a37's only where from, else the stamp, names that format alone.
+func stepOf(text, from, format string, ok bool) (step, bool) {
+	s, found := firstRewrite(format, ok)
+	if !found || s.kind != stepPin || s.pin != pinFromA37 {
+		return s, found
+	}
+	var named uint32
+	if from != "" {
+		named = namedFormats(from)
+	} else if stamp := ReadFormatVersion(text); stamp.Status == Good && stamp.Raw != nil {
+		named = namedFormats(*stamp.Raw)
+	}
+	for i, row := range formatDays {
+		if row.name == "3.0-a37" && named == 1<<i {
+			return s, true
+		}
+	}
+	return step{kind: stepPin, pin: pinFromF8eOrA37}, true
+}
+
 // convert is the text, written in format, as the current format reads it, one
 // step per format in order, in memory. ok false, a newer format's, comes back
 // as it is. told says a caller named the format, so every rewrite is made.
-func convert(text, format string, ok, told bool) Migration {
-	if s, found := firstRewrite(format, ok); found {
+// from is the caller's, for stepOf.
+func convert(text, from, format string, ok, told bool) Migration {
+	if s, found := stepOf(text, from, format, ok); found {
 		return migrateText(text, told, false, false, s, false, new([]int))
 	}
 	return Migration{Text: text, Current: true}
@@ -4440,12 +4475,12 @@ func migrateFrom(text, from string, stamp bool) Migration {
 	s := step{kind: stepV2}
 	if told {
 		var found bool
-		if s, found = firstRewrite(format, ok); !found {
-			return convert(text, "", false, true)
+		if s, found = stepOf(text, from, format, ok); !found {
+			return convert(text, "", "", false, true)
 		}
 	}
 	if s.kind == stepPin && namesThis(ReadFormatVersion(text)) {
-		return convert(text, "", false, true)
+		return convert(text, "", "", false, true)
 	}
 	return migrateText(text, told, stamp, false, s, true, new([]int))
 }
@@ -4756,6 +4791,7 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			// lost counts lines, and one line can lose several values.
 			lostBefore := st.lost
 			st.bracketed = false
+			st.eitherWay = false
 			st.refusedNow = sortedHas(refused, i+1)
 			migrated := migrateLine(rest, &tok, &fence, &st)
 			if st.lost > lostBefore {
@@ -4781,14 +4817,23 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 		}
 		// Known to be old, a line the old rules refused stays as typed, and
 		// where that opens or closes a block they didn't, the lines after it
-		// read as another value (2026112913584407).
-		if differs && st.fromV2 {
+		// read as another value (2026112913584407). A 1.0 to 2.0 file found
+		// by its mtime is known to be old here too (2026112919212852).
+		if differs && (st.fromV2 || st.v2 != v2Either) {
 			st.lost++
-			if !split {
+			if n := len(*splitAt); !split && (n == 0 || (*splitAt)[n-1] != i) {
 				*splitAt = append(*splitAt, i)
 			}
 		}
 		split = differs
+		// Where the line opens a block under 3.0-a37 and not under the pins
+		// before it, and nothing said which, it reads apart under one of them
+		// whatever the current rules read.
+		if st.eitherWay {
+			st.eitherWay = false
+			st.lost++
+			*splitAt = append(*splitAt, i+1)
+		}
 		// A body is written to read as it did only where the current rules
 		// open the same block on the same line.
 		if fence.open && !rawThen && now.fence == fence {
@@ -4975,7 +5020,7 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 	if !told {
 		format, ok = FindFormat(text, mtime)
 	}
-	s, found := firstRewrite(format, ok)
+	s, found := stepOf(text, from, format, ok)
 	if !found {
 		return up
 	}
@@ -4990,6 +5035,18 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 	// stamped this format whole is what a told upgrade writes, so a second
 	// run over it with the same from leaves it alone.
 	if clean && ((!pin && (!told || (hasVersion && version == FormatMajor))) || (told && namesThis(named))) {
+		// But a line 1.0 to 2.0 refused, which opens a raw block now and
+		// opened none then, still turns the lines after it into a body. The
+		// line is named, as with from (2026112919212852).
+		if !pin && !told {
+			var splitAt []int
+			migrateText(text, false, false, true, s, false, &splitAt)
+			if len(splitAt) != 0 {
+				up.Current = false
+				up.Diagnostics = before.diags
+				up.ErrorsLeft = splitAt
+			}
+		}
 		return up
 	}
 	var splitAt []int
@@ -5299,7 +5356,7 @@ func pinBadQuoted(raw string, value bool, pin pinRules) bool {
 		}
 	}
 	drive := len(raw) >= 3 && isASCIIAlpha(raw[0]) && raw[1] == ':' && raw[2] == '\\'
-	return pin >= pinFromA37 && value && tab && (drive || strings.HasPrefix(raw, `\\`))
+	return pin >= pinFromF8e && value && tab && (drive || strings.HasPrefix(raw, `\\`))
 }
 
 // oldRefused is true when the old rules refused a line, as tokenized by them,
@@ -5570,6 +5627,16 @@ func migrateLine(rest string, tok *Tokens, fence *openFence, st *migrating) stri
 		}
 	} else {
 		lexLine(rest, ':', false, st.rules, tok)
+		// 3.0-a37 let a line that doesn't tokenize take a fence after its
+		// colon, as the current rules do, and the older pins didn't. A `- `
+		// line was a field line then, and is an item now, which takes none
+		// (2026112919211598).
+		if tok.Fault >= 0 && st.rules == lexPin && st.pin >= pinFromA37 {
+			if ch, length, _, ok := lineFence(tok, rest); ok {
+				*fence = openFence{ch: ch, length: length, open: true}
+				st.eitherWay = st.pin == pinFromF8eOrA37
+			}
+		}
 		if tok.Fault >= 0 || oldRefused(rest, tok, false, st) {
 			return rest
 		}
@@ -12421,7 +12488,7 @@ func loadFileAny(path string, level Strictness, keep, migrate bool, from string)
 		if !told {
 			format, ok = FindFormat(text, mtime)
 		}
-		mig = convert(text, format, ok, told)
+		mig = convert(text, from, format, ok, told)
 		parsed = mig.Text
 	}
 	doc := newParser().parse(parsed, level)

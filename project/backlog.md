@@ -103,7 +103,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
 	- ID: 2026112913584407
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-135844
@@ -129,15 +129,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261129: `from_v2_refuses_a_conversion_that_keeps_an_error` (Rust `de02t`, Go `de02v`, Python `de02w`, C `de02x`) and cli-regress `de02z`: its file's line 2, `'C:\': ~~~`, is a line 2.0 refused that opens a block now, so the line named went from 5 to 2, and the fixed text mends line 2 as well as line 5.
 	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, cli-regress (718 rows), crosscheck (24240), rustfmt and clippy, and `--backlog-run-quick rust go python c cli` passed. The fence probe over the old CLIs went from 632 mismatches to 32: 27 are the clean 1.0 to 2.0 case and 5 the 3.0-a37 mirror, both split off.
 	- Swept: `upgrade_dated` and `convert` in all 4 call the same `migrate_text`, and so does `migrate_from`, whose `migrate` with `from` already refused these files at 7, now with a lost count too. The load with `migrate` (`load_file_any`, `loadFileAny`, `_load_file_any`, `s_load_file_any`) goes through `convert`. `migrate` without `from` already counted the same lines as reading 2 ways. The C++ interface wraps C's `upgrade` calls, so it needed nothing.
-	- Test case: `upgrade_refuses_a_refused_line_that_opens_a_block_now` (Rust `dfzkw`, Go `dfzkx`, Python `dfzky`, C `dfzkz`).
+	- Test case: `upgrade_refuses_a_refused_line_that_opens_a_block_now` (Rust `dfzkw`, Go `dfzkx`, Python `dfzky`, C `dfzkz`), and its children's: 2026112919211598: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).; 2026112919212852: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
 	- Progress log: 20261129: the main shape is fixed. Child 2026112919211598 has the 3.0-a37 mirror, and child 2026112919212852 the clean 1.0 to 2.0 file without `from`.
 	- Branch: `b2fix-2026112913584407`
 	- Commit: `b2ee518c`
+	- Closed: 20261129-200939
+	- Acceptance signoff: Self-closed: its fix and both children's were seen to fail before and pass after.
+	- Closed reason: Done
 
 - upgrade of a 3.0-a37 file reads the body of a refused item line's block as fields
 	- ID: 2026112919211598
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-192115
@@ -149,12 +152,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: as for its parent, nothing is written and the line is named, and a load with `migrate` counts the lines as lost.
 	- Possible cause: the step out of 3.0-f8e and 3.0-a37 is one, `Pin::FromA37`, and `migrate_line` reads a refused line as opening no block, as 3.0-f8e did. 3.0-a37 opened one. The split check the parent added then sees no difference. A fix needs the two told apart where a refused line opens a block.
 	- Estimated effort: Avg
+	- Reproduced: Yes, 20261129, in all 4 CLIs against the CLIs built at f8e27a22 and a37aa2ce. The same in a file whose stamp names 3.0-a37. And the other way: `` a b: ``` `` in a 3.0-a37 file, which 3.0-a37 read as opening a block, as now, was refused, even with `--from=3.0-a37`.
+	- Actual cause: the steps out of 3.0-f8e and 3.0-a37 were one, so `migrate_line` read a line that doesn't tokenize as opening no block, as 3.0-f8e and the pins before it did. 3.0-a37 let it take a fence after its colon. A file found to be 3.0-a37 by its mtime alone may be an older pin's, since the mtime doesn't rule those out and no text tells them apart.
+	- Actual fix: 3.0-f8e has a step of its own (`Pin::FromF8e`). The step out of 3.0-a37 opens the block such a line opens under 3.0-a37's rules, so the parent's check sees the lines read apart. Where neither `from` nor the stamp names 3.0-a37 alone, the step is `FromF8eOrA37`, and such a line is named in `errors_left` and counts as lost, whichever way the current rules read it. In all 4 (`step_of`, Go `stepOf`, Python `_step_of`, C `s_step_of`, and `migrate_line` and `migrate_text` in each), with spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261129: a file found to be 3.0-a37 by its mtime is refused on such a line even where the current rules read it as 3.0-a37 did, such as `` a b: ``` ``, since the pins before it read it otherwise, as the plan asks where the 2 can't be told apart. `--from=3.0-a37` or a stamp naming it reads it by 3.0-a37's rules.
+		- me, 20261129: `from` naming the major `3` doesn't name 3.0-a37 alone, so it is read as the mtime reads it.
+	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn1` (`save-upgrade-a37-item`).
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix, and `dfzn1` fails on the unfixed Rust CLI. The 4 conformance suites, Go in both modules with vet, cli-regress (718 rows), crosscheck (24240), rustfmt, clippy, ruff, mypy, `test-ids.py check` and `--backlog-run-quick rust go python c cli` passed. `format-split-probe.py` over the 1.0 to 3.0-9ef CLIs, 1,344 upgrades per format, in Rust, Go and C: the 3.0-a37 mismatches went from 34 to 16, and none are left in the raw block class.
+	- Swept: every step that reads a pin's refused line, through `migrate_line` in all 4. Its `*` item branch opens no block, as 3.0-a37 didn't for a `*` item (the probe's `* k` rows). The 3 places a step is chosen, `upgrade_dated`, `convert` in the load, and `migrate_from`, go through `step_of` and its twins. Every `pin >=` comparison in all 4 (`E024` from 3.0-f8e on, the escapes from 3.0-b10 on). `RawLines` reads with the current or 2.x rules only, so it isn't a pin's reading. The C++ interface wraps C's calls.
+	- Note: examined and left: a `*` item beside fields under one parent, such as `x:` then `` * k: ``` `` and `c: 1`, upgrades to a list item and loses `x.c`, in every era to 3.0-9ef. The old formats read `c` with an `E001` on its line, so it changes only a line that was an error, by 2026111908443663's decision. The probe's other refusals are with `from` and a fresh text that keeps an error, as before.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the converted reads match the 3.0-f8e and 3.0-a37 CLIs.
+	- Branch: `b2fix-2026112919211598`
+	- Commit: `6f890587`
+	- Closed: 20261129-200939
+	- Closed reason: Done
 
 - upgrade without from leaves a clean 1.0 to 2.0 file whose refused fence line opens a block now
 	- ID: 2026112919212852
 	- Type: Bug
-	- Status: Queued
-		- Waits on its question in questions.md, whether a clean 1.0 to 2.0 file should refuse here.
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-192128
@@ -168,6 +185,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: spec.md's UpgradeFile bullet and 2026112908555001's examined decision that a 1.x or 2.0 file that loads clean is left as it is by upgrade, which a program running it on every start relies on.
 	- Question: in questions.md, whether a clean 1.0 to 2.0 file found by its mtime should refuse here.
 	- Decisions: (b), the upgrade writes nothing and names the line at exit 7 when the 2 rule sets read a block apart, the same as with from (me, 20261130). It's the plan's refusal for a repeat High in the upgrade class, and wrong data at exit 0 is worse than a refusal a program sees until the line is fixed. The rule that a clean 1.x or 2.0 file is left alone stays for every other file.
+		- me, 20261129: a load with `migrate` and no `from` that finds the file to be from 1.0 to 2.0 by its mtime counts those lines as lost, as with `from`, so a program that loads rather than upgrades hears about it too.
+		- me, 20261129: a 2.x file in that case that loads with an error still gives the ambiguous refusal it gave before, at exit 7, rather than naming the line.
+	- Reproduced: Yes, 20261129, in all 4 CLIs against the v1.0.0, v1.1.0 and v2.0.0 CLIs, for `s(p).h`, `"C:\"` and `'C:\'` heads, at the top level and under a parent, with and without a Format line naming the format.
+	- Actual cause: `upgrade_dated` returned before the rewrite for a clean 2.x file without `from`, and `migrate_text` noted where the 2 rule sets read a block apart only for a file it was told was old.
+	- Actual fix: a clean 1.0 to 2.0 file without `from` goes through the rewrite in memory first, and where it notes such a line, nothing is written and the line is named in `errors_left`, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A 1.0 to 2.0 format found by the mtime counts as known there. In all 4 (`upgrade_dated`, Go `UpgradeDated`, Python `upgrade_dated`, C `upgrade_into`, and `migrate_text` in each), with spec.md's UpgradeFile bullet and the changelog.
+	- Test case: `upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart` (Rust `dfzmx`, Go `dfzmy`, Python `dfzmz`, C `dfzn0`), and cli-regress `dfzn7` (`save-upgrade-2x-clean-block`).
+	- Verified: as on 2026112919211598, the same commit. The new rows fail on the unfixed library in all 4, and `dfzn7` on the unfixed Rust CLI. The 1.0, 1.1 and 2.0 mismatches in `format-split-probe.py` went from 52 to 16 in 2.0, and none are left in the raw block class.
+	- Swept: the clean early return in `upgrade_dated` and its 3 twins is the only place a 2.x file skips the rewrite. `convert` in the load and `migrate_from` with `from` already run it. `migrate` without `from` reads with no format found and still counts these lines as reading 2 ways.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which the Against line names.
+	- Branch: `b2fix-2026112919211598`
+	- Commit: `6f890587`
+	- Closed: 20261129-200939
+	- Closed reason: Done
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527

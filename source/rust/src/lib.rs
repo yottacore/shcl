@@ -3208,6 +3208,9 @@ struct Migrating {
 	// These rules refuse the line about to be rewritten, so it is not a
 	// correct 3.0 line, whatever the file is.
 	refused_now: bool,
+	// Under `FromF8eOrA37`, the line just read opens a raw block under
+	// 3.0-a37's rules and not under the older pins'.
+	either_way: bool,
 }
 
 /// The format major a document's `##    Format   N` line names, read the way
@@ -3630,9 +3633,17 @@ enum Pin {
 	/// 3.0-b10: also `\u` with 4 hex digits and `\U` with 8. Any other pair is
 	/// refused (`E023`).
 	FromB10,
-	/// 3.0-f8e and 3.0-a37: also refused is a value that starts like a
-	/// Windows path, a drive or a share, and holds `\t` or `\n` (`E024`).
+	/// 3.0-f8e: also refused is a value that starts like a Windows path, a
+	/// drive or a share, and holds `\t` or `\n` (`E024`).
+	FromF8e,
+	/// 3.0-a37: as 3.0-f8e, and a line that doesn't tokenize opens a raw
+	/// block when a fence follows the first colon past where it stopped,
+	/// with no comment before that colon.
 	FromA37,
+	/// 3.0-a37 or an older pin, where neither `from` nor the stamp named
+	/// 3.0-a37 alone, since no text tells them apart. A line the 2 read a
+	/// block apart on can't be read either way (2026112919211598).
+	FromF8eOrA37,
 }
 
 /// Which of 1.0 to 2.0 a text read by the 2.x rules was written in, where
@@ -3663,7 +3674,7 @@ const FORMAT_STEPS: [Step; FORMAT_DAYS.len() - 1] = [
 	Step::Pin(Pin::From30d),  // 3.0-1f8, read as 3.0-30d but where a line has an error
 	Step::Pin(Pin::From30d),  // 3.0-30d
 	Step::Pin(Pin::FromB10),  // 3.0-b10
-	Step::Same,               // 3.0-f8e, read as 3.0-a37 but where a line has an error
+	Step::Pin(Pin::FromF8e),  // 3.0-f8e
 	Step::Pin(Pin::FromA37),  // 3.0-a37
 	Step::Same,               // 3.0-9ef, which refused an apostrophe inside a bare word
 	Step::Same,               // 3.0-a65
@@ -3682,11 +3693,40 @@ fn first_rewrite(format: Option<&str>) -> Option<Step> {
 		.find(|s| *s != Step::Same)
 }
 
+/// `first_rewrite` for the format `from` or the text's stamp and `mtime`
+/// gave. A file found to be 3.0-a37 may be from an older pin, since the mtime
+/// doesn't rule those out and no text tells them apart, so its step is
+/// 3.0-a37's only where `from`, else the stamp, names that format alone.
+fn step_of(text: &str, from: Option<&str>, format: Option<&str>) -> Option<Step> {
+	let step = first_rewrite(format);
+	if step != Some(Step::Pin(Pin::FromA37)) {
+		return step;
+	}
+	let named = match from {
+		Some(f) => named_formats(f),
+		None => {
+			let stamp = read_format_version(text);
+			if stamp.status == Status::Good {
+				named_formats(stamp.raw.as_deref().unwrap_or_default())
+			} else {
+				0
+			}
+		}
+	};
+	let a37 = FORMAT_DAYS.iter().position(|(f, _)| *f == "3.0-a37");
+	if a37.is_some_and(|at| named == 1 << at) {
+		step
+	} else {
+		Some(Step::Pin(Pin::FromF8eOrA37))
+	}
+}
+
 /// The text, written in `format`, as the current format reads it, one step
 /// per format in order, in memory. None, a newer format's, comes back as it
 /// is. `told` says a caller named the format, so every rewrite is made.
-fn convert(text: &str, format: Option<&str>, told: bool) -> Migration {
-	match first_rewrite(format) {
+/// `from` is the caller's, for `step_of`.
+fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> Migration {
+	match step_of(text, from, format) {
 		Some(step @ (Step::V2(_) | Step::Pin(_))) => {
 			migrate_text(text, told, false, false, step, false, &mut Vec::new())
 		}
@@ -4006,6 +4046,7 @@ impl RawLines {
 				lost: 0,
 				bracketed: false,
 				refused_now: false,
+				either_way: false,
 			},
 		}
 	}
@@ -4128,13 +4169,13 @@ fn migrate_from(text: &str, from: Option<&str>, stamp: bool) -> Migration {
 		};
 	}
 	let told = from_format(text, None, from);
-	let step = match told.map(first_rewrite) {
+	let step = match told.map(|f| step_of(text, from, f)) {
 		None => Step::V2(V2Read::Either),
 		Some(Some(s @ (Step::V2(_) | Step::Pin(_)))) => s,
-		Some(Some(Step::Same) | None) => return convert(text, None, true),
+		Some(Some(Step::Same) | None) => return convert(text, None, None, true),
 	};
 	if matches!(step, Step::Pin(_)) && names_this(&read_format_version(text)) {
-		return convert(text, None, true);
+		return convert(text, None, None, true);
 	}
 	migrate_text(
 		text,
@@ -4385,6 +4426,7 @@ fn migrate_text(
 		lost: 0,
 		bracketed: false,
 		refused_now: false,
+		either_way: false,
 	};
 	let mut bracketed: Vec<usize> = Vec::new();
 	// Where a file that does not say it is 2.x might be a 3.0 one, the lines
@@ -4450,6 +4492,7 @@ fn migrate_text(
 			// `lost` counts lines, and one line can lose several values.
 			let lost_before = st.lost;
 			st.bracketed = false;
+			st.either_way = false;
 			st.refused_now = refused.binary_search(&(i + 1)).is_ok();
 			let migrated = migrate_line(rest, &mut tok, &mut fence, &mut st);
 			st.lost = lost_before + usize::from(st.lost > lost_before);
@@ -4470,14 +4513,23 @@ fn migrate_text(
 		}
 		// Known to be old, a line the old rules refused stays as typed, and
 		// where that opens or closes a block they didn't, the lines after it
-		// read as another value (2026112913584407).
-		if differs && st.from_v2 {
+		// read as another value (2026112913584407). A 1.0 to 2.0 file found
+		// by its mtime is known to be old here too (2026112919212852).
+		if differs && (st.from_v2 || st.v2 != V2Read::Either) {
 			st.lost += 1;
-			if !split {
+			if !split && split_at.last() != Some(&i) {
 				split_at.push(i);
 			}
 		}
 		split = differs;
+		// Where the line opens a block under 3.0-a37 and not under the pins
+		// before it, and nothing said which, it reads apart under one of them
+		// whatever the current rules read.
+		if st.either_way {
+			st.either_way = false;
+			st.lost += 1;
+			split_at.push(i + 1);
+		}
 		// A body is written to read as it did only where the current rules
 		// open the same block on the same line.
 		if let Some((ch, len)) = fence
@@ -4687,7 +4739,7 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 	let told = from_format(text, mtime, from);
 	let format = told.unwrap_or_else(|| find_format(text, mtime));
 	let told = told.is_some();
-	let step = match first_rewrite(format) {
+	let step = match step_of(text, from, format) {
 		Some(Step::Same) | None => return up,
 		Some(s) => s,
 	};
@@ -4708,6 +4760,18 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 		&& ((pin.is_none() && (!told || version == Some(FORMAT_MAJOR)))
 			|| (told && names_this(&named)))
 	{
+		// But a line 1.0 to 2.0 refused, which opens a raw block now and
+		// opened none then, still turns the lines after it into a body. The
+		// line is named, as with `from` (2026112919212852).
+		if pin.is_none() && !told {
+			let mut split_at = Vec::new();
+			migrate_text(text, false, false, true, step, false, &mut split_at);
+			if !split_at.is_empty() {
+				up.current = false;
+				up.diagnostics = before.diags;
+				up.errors_left = split_at;
+			}
+		}
 		return up;
 	}
 	let mut split_at = Vec::new();
@@ -4962,7 +5026,7 @@ fn pin_bad_quoted(raw: &str, value: bool, pin: Pin) -> bool {
 	}
 	let b = raw.as_bytes();
 	let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
-	pin >= Pin::FromA37 && value && tab && (drive || raw.starts_with("\\\\"))
+	pin >= Pin::FromF8e && value && tab && (drive || raw.starts_with("\\\\"))
 }
 
 /// True when the old rules refused a line, as tokenized by them, so it has no
@@ -5200,6 +5264,18 @@ fn migrate_line(
 		}
 	} else {
 		lex_line(rest, b':', false, st.rules, tok);
+		// 3.0-a37 let a line that doesn't tokenize take a fence after its
+		// colon, as the current rules do, and the older pins didn't. A `- `
+		// line was a field line then, and is an item now, which takes none
+		// (2026112919211598).
+		if tok.fault.is_some()
+			&& st.rules == Lex::Pin
+			&& st.pin >= Pin::FromA37
+			&& let Some((ch, len, _)) = line_fence(tok, rest)
+		{
+			*fence = Some((ch, len));
+			st.either_way = st.pin == Pin::FromF8eOrA37;
+		}
 		if tok.fault.is_some() || old_refused(rest, tok, false, st) {
 			return rest.to_string();
 		}
@@ -8694,7 +8770,7 @@ impl Document {
 			let mtime = file_mtime(path);
 			let told = from_format(&text, mtime, from);
 			let format = told.unwrap_or_else(|| find_format(&text, mtime));
-			convert(&text, format, told.is_some())
+			convert(&text, from, format, told.is_some())
 		});
 		let parsed = mig.as_ref().map_or(text.as_str(), |mig| mig.text.as_str());
 		let mut doc = Parser::new().parse(parsed, level);
