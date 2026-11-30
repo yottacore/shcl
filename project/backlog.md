@@ -35,6 +35,48 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A schema's repeat reads a leading-zero count as decimal and refuses a hex one, where min and max read numbers at Standard
+	- ID: 2026113007315950
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-073159
+	- Opened by: me
+	- Related IDs: 2026112908555110
+	- Steps to reproduce:
+		- A schema `field: x` with `type: int` and `repeat: 010` under it, and a document `x: 5`.
+		- `shcl check --schema=SCHEMA DOC` reports `V007 instance count out of bounds at 'x': 1 not in 10..10`.
+		- With `repeat: 0x2` it reports `V092 bad schema constraint 'repeat'`. With `min: 010` it reports `V092`, and with `min: 0x10` it reads 16 and reports `V005`.
+	- Incorrect behavior: `repeat` takes `010` as 10, `[01, 3]` as 1 to 3 and `+1` as 1, and refuses `0x2`, `0o1` and `0b11`. In all 4 CLIs.
+	- Expected behavior: spec.md's Schema validation section says a schema's numbers are read at Standard, as `min` and `max` are. So `repeat: 010` is `V092`, as an int read of `010` is `BadType`, and `repeat: 0x2` reads as 2.
+	- Reproduced: 20261130, release builds of the 4 CLIs at 6512a9a5. Found by `rust-read-probe` in `schema` mode at seed 91900000, where `repeat: 0644` read as 644.
+	- Possible cause: `parse_field` reads each `repeat` element with the language's own decimal parse (`str::parse::<u64>` in Rust), not the int reader `min` and `max` use.
+	- Sweep: the `repeat` arm of `parse_field` in Rust, `parseField` in Go, `_parse_field` in Python and `v_parse_field` in C, and any other schema key read with a plain decimal parse.
+	- Note: only a schema spelled against the int rule reaches it, and the bound it gets is the decimal reading, so Low.
+	- Estimated effort: Low
+
+- A --set or --remove path whose bare number picks an instance by position edits it with no H010, where get warns
+	- ID: 2026113007280730
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261130-072807
+	- Opened by: me
+	- Related IDs: 2026110217340701, 2026112908555110
+	- Steps to reproduce:
+		- A file of `node: 1`, then `node: 2` with `ip: b` under it, then `node: 3` with `ip: c` under it. No line has a selector.
+		- `shcl get FILE 'node(1).ip'` prints `b`, with `H010 index 1 picks a 'node' by position` on stderr.
+		- `shcl set --set='node(1).ip=z' FILE`, the same with `--remove='node(1).ip'`, and the ops line `string<TAB>node(1).ip<TAB>z` on stdin each edit `node: 2` at exit 0 with nothing on stderr. So does `get --set='node(1).ip=z'`.
+	- Incorrect behavior: the edit goes to the instance at index 1 with no word, where the same path given to `get`, `count`, `instances` or `children` gets `H010`. In all 4 CLIs.
+	- Expected behavior: a `--set`, `--set-literal`, `--set-default` or `--remove` path, and an ops script path, gets the same `H010` line on stderr as a read path, with the exit status unchanged.
+	- Reproduced: 20261130, release builds of the 4 CLIs at 6512a9a5.
+	- Possible cause: the CLIs run the `H010` lookup check only on the PATH of the 4 read commands. 2026110217340701 left the edit paths out, since the load already hinted on the file. The load hints only on a file line with a bare number, so a file with no selector line, the usual case, gets no hint before the edit.
+	- Against: me, 20261125, on 2026110217340701: "A `--set` or `--remove` path isn't checked, since it edits the file the load already hinted on." That reason doesn't hold for a file with no selector line.
+	- Note: the behavior itself is documented, since a bare number is an index (spec.md's selector bullet), so this is a missing word on stderr and Low. A lookup past the last instance, such as `node(3)` beside a `node: 3`, is `NotFound` with no hint either, as spec.md's `H010` row says for a file line.
+	- Estimated effort: Low
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -68,7 +110,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: Rust parse and read half
 	- ID: 2026112908555110
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -87,6 +129,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3 at 6512a9a5, the frozen tree. Release builds of the 4 CLIs and of `rust-read-probe` and `rust-reload-fuzz`, in one run dir.
+		- New method, hand cases from spec.md: 599 cases, one per row or checkable claim of the Encoding, Comments, Whitespace and quoting, Escapes (the alias table included), Structure, Selectors, Merging, Strings, Integers, Floats, Booleans, Dates and times, Durations and sizes, Arrays (the read table row by row), Coercion, Raw blocks, Strictness (the table row by row, each Loose currency symbol) and lookup path sections, each with the answer the spec gives, through all 4 CLIs (`private/claude_simple/tools/spec-hand-cases.py`, new). The 4 agree in every case, stderr included, and each answer matches the spec. The same cases at the other 2 levels, 1,122 runs, compared across the CLIs: no disagreement. The tool was watched to report a CLI that reads at Loose.
+		- New method, Miri: `sanitize-rust.bash --miri --only=` over the 41 upgrade, stamp, format line, backup, comma and banner tests, which open and write files with isolation off, `upgrade_file` and `write_backup` after b2fix included. 38 ran and Miri reported nothing. 3 are ignored there by design (2 slow, 1 under isolation).
+		- Reload property at new seeds, on mutated corpus documents with error lines: `rust-reload-fuzz` with `NOCOMMENTS=1` at Loose (seed 91300000, 400,000 documents, 1.6 million edits) and at Strict after a merge (91400000, 400,000 and 1.38 million), with `LOSSCHECK=1` (92000000, 400,000) and with `FIXPOINT=1 MUTS=8` (92100000). Nothing new. The loss check's 3 finds are a leading BOM, which goes by design. The fixpoint find is 2026112820225101's shape, with a line added there.
+		- `rust-read-probe` at new seeds: `api` at Loose (4 million) and at Strict with 8 mutations (8 million), `validate` at Strict (4 million), `caps` (4 million) and `schema` (4 million). Clean, apart from one `schema` find: `init` writes one line for a field with `repeat` of 2 or more, which spec.md's generation section records as the one exception. That schema spelled the count `0644`, which led to 2026113007315950. `diags` at seed 92200000 (300,000) found only the known kept-line classes (2026112911231065, 2026112911231088, 2026112911231110) and the documented repairs.
+		- Read line by line, the helpers pass 2 left to its probes: `attach_trivia`, `hang_deeper_pending`, `give_pending`, `give_set_off`, `fold_late_dups`, `fold_dups_from`, `hint_fold`, `emit_repeated_leaf_hints`, `consume_raw`, `bind_block`, `add_star_element`, `keep_among`, `skip_field_line`, `PathTrie`, `v_suggest` and `SuggestNames`, `expand_mounts`, `gen_path_text`, `gen_selector_text` and `selector_reads_back`. Nothing looked wrong. Parse and fmt stayed under 0.15 s CPU on 40,000 re-opened blocks, 40,000 late folds of filled fences and of closed stacked lists, and 160,000 comment lines at 50 depths.
+		- Found: 2026113007280730 (Low, an edit path with a bare-number index gets no `H010`), 2026113007315950 (Low, a schema's `repeat` reads its number apart from `min` and `max`). Both in all 4 CLIs. No Critical or High.
+		- Looked at and left alone, since the spec allows them or doesn't say: a duration with a bare leading or trailing dot (`.5s`, `5.s`) is `BadType`; a size with 19 zeros after the point reads; `-$12` is `BadType` at Loose while `$-12` reads -12; `"0,123"` reads 123 at Loose; a refused `*` item in the middle of a stacked list keeps the items after it.
+		- Not covered: the format, migrate and upgrade steps, which are 2026112908555001's area, and Windows, since this area has no path code.
+	- Progress log: 20261130: 2 Low Bugs filed and a line added on 2026112820225101. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261130-074733
+	- Closed reason: Done
 
 - Whole-tree review pass 3: Rust write half and CLI
 	- ID: 2026112908555120
@@ -745,6 +801,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Only a comment's indent changes, after an edit that adds a sibling under a leaf with a deeper comment set off by a blank. No value or line is lost.
 	- Test case: none yet. A corpus write case with this input and op would pin it in all 4, since the runners check that a case's canonical output formats to itself.
+	- 20261130, review 2026112908555110: found again with a kept error line in the run. `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1 MUTS=8` at seed 92125542 (the init corpus input, mutated): `host`'s trailing lines are `## int, required`, a blank, then `## string, required` and `zone: ]` (`E025`) 2 tabs deep. A `set_raw` adds `z` after `host`. The canonical text moves `zone: ]` up right under `host`, away from the comment above it, and leaves `## string, required` 2 tabs deep above `z`, and fmt then writes that comment at 1 tab. Every value and line stays, so it stays Low.
 
 - A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
 	- ID: 2026112818362981
