@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
+	- ID: 2026113012554159
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261130-125541
+	- Opened by: me, whole-tree review pass 3 (2026112908555170)
+	- Related IDs: 2026112908555170
+	- Target OS: Windows, with MSVC
+	- Version and build: p3b at ae14c4b5 (source/ as dev 80958f84), MSVC 14.44 from Build Tools 2022 on b29w
+	- Steps to reproduce: on b29w, build a .cpp holding `#define SHCL_IMPLEMENTATION`, `#include "shcl.hpp"` and a parse with `cl /std:c++17 /EHsc` from a vcvars64 shell, and again with `/std:c++20` and `/std:c++latest`. `private/claude_simple/tools/winbox-cxx-review/run-msvc.ps1` builds `cxx-win-device.cpp` beside it this way through `winbox-c-review/drive.bash`. The veneer smoke stops earlier there, at its own `unistd.h`.
+	- Incorrect behavior: the build stops at 10 lines of shcl.h, each an `adopt(d, (ShclHeir){.kind = ..., .node = ...}, ...)` call (lines 9913, 9920, 10457, 10460, 10477, 10478, 10551, 10561, 10854 and 13323). MSVC gives C4576, a parenthesized type followed by an initializer list, at every standard, and C7555, designated initializers, below C++20. The same .cpp against v3.0.0-beta1's shcl.h and shcl.hpp builds at C++17 and C++20 and runs. A C program built with `cl /std:c11` or `/std:c17` against today's shcl.h builds and runs.
+	- Expected behavior: the C++ interface builds with MSVC, as it did in beta1, or the docs say which compilers it needs.
+	- Reproduced: Yes, 20261130, on b29w.
+	- Possible cause: compound literals and designated initializers are C. g++ and clang take them in C++ as an extension, and MSVC doesn't.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Avg. The build stops with the compiler's error, so nothing runs wrong, and no doc names MSVC: install.md says a C compiler, and the windows CI job builds with gcc. It is a regression from the released beta1 for a C++ program built with the default windows compiler, which could be read as a broken install, so questions.md has a `Check:` line on it.
+	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
+	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
+
 - C on windows: a `\\.\` name past MAX_PATH skips the long form, so a save through a link there replaces the link, the changed check is skipped, and upgrade misses the mtime, at exit 0
 	- ID: 2026113009064140
 	- Type: Bug
@@ -56,6 +78,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261130: High, by the calls on 2026112914530390 and 2026112914394950. The file a link names keeps its old values at exit 0 and the link is gone, with no race needed, and in a race another program's edit is lost at exit 0. The name is one the header allows, and Rust takes it. Only the C CLI and the C++ veneer reach it, the veneer by reading, since it hands the path to the same C calls.
 	- Note: the C windows name class had 2 Highs this cycle, both fixed in `shcl_widen`'s callers. This one is the same helper missing a spelling, not a new kind of name handling. Rust's answer, the `\\?\` form for a long `\\.\` name, is the one that keeps the 2 CLIs reading alike.
 	- Sweep: every name `s_win_long` passes on as given: `\\.\`, `\\?\`, `\??\`, and a full path that is neither a drive nor a share. Every `shcl_widen` caller in `shcl.h` (14) and `main.c` (3) gets the helper's answer.
+	- 20261130: the C++ interface reaches it on b29w, built with mingw g++ 16 `-static` (pass 3 C++, 2026112908555170). At about 274 characters a `\\.\` name loads, saves and refuses another program's edit, but a create-only save over the file gives Changed rather than Exists, a save to a folder there gives Changed, a save through a link replaces the link with a regular file and leaves its target as it was, and `upgrade_file` and `write_backup` give NotFound for a file that is there. At about 325 and 437 characters the load gives NotFound and every call fails with NotFound. The plain and `\\?\` spellings at 437 characters give the short name's answers. `private/claude_simple/tools/winbox-cxx-review/cxx-win-device.cpp` runs these. The veneer smoke's `dfzq5` has no `\\.\` spelling, so its test of the fix belongs there too.
 
 - upgrade without from drops the values of fields beside a `*` or `-` item under one parent, which every format to 3.0-a37 read, at exit 0
 	- ID: 2026113008502166
@@ -77,6 +100,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: 2026112919211598's examined note, that the `* k` beside fields case changes only a line that was an error, by 2026111908443663. That holds for the first field of the `*` case only.
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal. It would name lines 3 and 4 here, the field lines the old format bound that the fresh text gives `E001`, as `--from` already names them.
 	- Sweep: `upgrade_dated` and its 3 twins, `convert` in the load with `migrate`, and `migrate` without `from`, for any line the old format bound that the fresh text refuses, beyond the mixed item and field block.
+	- 20261130: the C++ interface reaches it the same way (pass 3 C++, 2026112908555170). `upgrade_file` without `from` on the 2 files, dated 2026-08-20, returns no error and keeps a backup, and a load then reads `x.c` and `x.d` as NotFound. The `info 2026113008502166` lines of `private/claude_simple/tools/cxx-filetier-hand.cpp` show it.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -152,7 +176,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 3: C++ interface
 	- ID: 2026112908555170
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-085551
@@ -171,6 +195,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p3b at ae14c4b5, whose `source/` matches dev 80958f84. `shcl.hpp` is unchanged since pass 2 (db3a619d), and `shcl.h` changed for b2fix's upgrade refusals and windows long paths. g++ 14.2 under ASan and UBSan unless named. Methods new to this area: hand cases from spec.md's tables and its File tier, a differential run against the Rust CLI on mutated documents with error lines, and real builds from the earlier passes' Not covered line: MSVC and mingw on b29w, and libc++. The tools named below are in the private tools folder.
+		- Probed and found clean, spec.md's hand cases: `cxx-cli-shim.cpp` (new) is a cut-down CLI over `shcl.hpp` (get in every type, check, count, paths and fmt). Through `spec-hand-cases.py` beside the release Rust CLI, 599 cases at their own level and 1,192 at the other 2 gave the spec's answer and the Rust CLI's exit code and stdout in every case the shim takes. The only differences are the shim's own: no load gate at Strict, and hints on stdout.
+		- Probed and found clean, differential: `cxx-read-diff.py` (new) runs fmt, paths, check's Error codes, and get as string and as int and count on every path the CLI lists plus 3 random names, through the shim and the Rust CLI, on documents from `cli-read-difffuzz.py`'s generator and on mutated corpus inputs. 15,000 documents from seeds 31800000 to 32300000, 11,619 of them with an Error line, about 324,000 calls, and 250 more through an ASan and UBSan build of the shim (5,547 calls). The only differences are check's exit 8 for a Schema line naming a missing file, which the CLI gives by design and the shim doesn't model.
+		- Probed and found clean, spec.md's File tier: `cxx-filetier-hand.cpp` (new), 67 cases, one per claim. The 4 load statuses and Strict, read_file's cap, keep-lines line endings (CRLF kept, a tie to LF, canonical after a merge), the mode option under a umask, create-only between the lost-content gate and the changed check and with force, the banner kept on a refusal and not applied behind TooNew, the newer-format refusal before the lost-content gate and in to_text_keep_lines, the lost-content gate before any I/O, and the changed check through a touch, `..`, a link, a hard link, another program's edit, a removed file, an unread file and an unreadable one. The write statuses of a FIFO, a folder, a trailing separator, a file in the path, a missing folder, a link loop and a read-only folder. write_backup's refusals, upgrade_file's current, BadFrom, 2.x comma list and second-run cases, load_file_opts' `E030`, and a save after a load with migrate.
+		- Probed and found clean: the veneer smoke under ASan and UBSan, `dfzq5` included, and `cxx-upgrade-refusals.cpp` on b2fix's 6 refusal shapes, each ErrorsLeft naming the line with the file and its mtime as they were. `cxx-upgrade-threads.cpp` (new) under TSan: 4 threads by 25 rounds of upgrade_file, write_backup and a load with migrate, on the refusal shapes, a 2.x file that converts and a current one, with no report and every answer the same as one thread's. `cxx-create-race.cpp` (new): 2,000 rounds of 8 threads making one file create-only gave one Ok and 7 Exists each round, so 2026113010332686's race didn't show here.
+		- On b29w: the veneer smoke built with mingw g++ 16.1 `-static` passes under a short-name TEMP, `dfzq5`, `dekmk`, `dfz1k` and `devwa` included. `winbox-cxx-review/cxx-win-device.cpp` (new) ran the file calls on 7 spellings, from a long-named and from a short-named folder. The plain and `\\?\` spellings past MAX_PATH give the short name's answers, and the `\\.\` ones past MAX_PATH go wrong as 2026113009064140 says for C, so a line went there.
+		- libc++: clang 19 with libc++ 19, in a Debian trixie container, builds the veneer smoke at C++17 under ASan and UBSan and at C++20 with -O2, with no warning from `-Wall -Wextra`. Both pass, and so do the 67 File tier cases.
+		- MSVC 14.44 on b29w: `shcl.h` builds and runs as C11 and C17, but the C++ interface's implementation file doesn't build at any standard, where beta1's does: 2026113012554159.
+		- Lines added: 2026113008502166 (`upgrade_file` through C++ reaches it) and 2026113009064140 (C++ reaches it on b29w).
+		- Found: 2026113012554159 (Avg). No Critical or High of the C++ interface's own.
+		- Not covered: `shcl.hpp` wasn't read line by line again, since it hasn't changed since pass 2 and pass 1 read it whole. MSVC past its build failure. The shim leaves out `--slots`, `--default`, `--layer`, children and instances.
+	- Progress log: 20261130: 1 Avg Bug filed (2026113012554159), and lines on 2 open Highs, which the C++ interface reaches through the C calls. No Critical or High of its own.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261130-130415
+	- Closed reason: Done
 
 - Whole-tree review pass 3: installers
 	- ID: 2026112908555180
