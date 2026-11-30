@@ -7118,6 +7118,40 @@ def main():
 			if (ab_doc.lost_count() > 0) != ab_lost:
 				raise SystemExit(f"load of {ab_text!r} at {ab_mtime} from {ab_from}: lost {ab_doc.lost_count()}")
 
+	test_id("dfzp3", "upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it")
+	# A 1.0 to 2.0 file found by its mtime, with no from or Format line, where a scalar has a `*` list of it under the same parent, was one instance then and is 2 once the `*` line is a `- ` item. The upgrade writes nothing and names the scalar's line, and a load with migrate counts it lost. With from or a Format line the scalar is folded into `[x]` as before. A `- ` line those formats refused is no list of it (2026112914012958). Same rows in every runner.
+	sf_v10 = 1784548800  # 2026-07-20 12:00
+	sf_v11 = 1786363200  # 2026-08-10 12:00
+	sf_v20 = 1788264000  # 2026-09-01 12:00
+	sf_pair = "k: v\nk:\n\t* v\n"
+	# text, mtime, from, the lines named, whether the load loses any, and a line the upgrade's text has.
+	sf_rows = [
+		(sf_pair, sf_v20, None, [1], True, ""),
+		(sf_pair, sf_v11, None, [1], True, ""),
+		(sf_pair, sf_v10, None, [1], True, ""),
+		("k:\n\t* v\nk: v\n", sf_v20, None, [3], True, ""),
+		("p:\n\tk: v\n\tk:\n\t\t* v\n", sf_v20, None, [2], True, ""),
+		("a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", sf_v20, None, [1, 4], True, ""),
+		(sf_pair, sf_v20, "2.0", [], False, "k: [v]"),
+		("##    Format   2.0\n" + sf_pair, sf_v20, None, [], False, "k: [v]"),
+		("k: v\nk:\n\t* w\n", sf_v20, None, [], False, "\t- w"),
+		("k: v\nk:\n\t- v\n", sf_v20, None, [], False, ""),
+	]
+	with tempfile.TemporaryDirectory() as sf_dir:
+		sf_f = os.path.join(sf_dir, "f.shcl")
+		for sf_text, sf_mtime, sf_from, sf_lines, sf_lost, sf_has in sf_rows:
+			sf_up = shcl.upgrade_dated(sf_text, sf_mtime, sf_from, False)
+			if sf_up.errors_left != sf_lines or (sf_lines and (sf_up.current or sf_up.text != sf_text)):
+				raise SystemExit(f"{sf_text!r} at {sf_mtime} from {sf_from}: errors_left {sf_up.errors_left}, want {sf_lines}, current {sf_up.current}\n{sf_up.text}")
+			if sf_has and sf_has not in sf_up.text.split("\n"):
+				raise SystemExit(f"{sf_text!r} at {sf_mtime} from {sf_from}: no line {sf_has!r} in {sf_up.text!r}")
+			with open(sf_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(sf_text)
+			os.utime(sf_f, (sf_mtime, sf_mtime))
+			sf_doc, _ = shcl.Document.load_file_opts(sf_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=sf_from))
+			if (sf_doc.lost_count() > 0) != sf_lost:
+				raise SystemExit(f"load of {sf_text!r} at {sf_mtime} from {sf_from}: lost {sf_doc.lost_count()}")
+
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	# where now only the closing fence's comes off. 1.x blanked a line of

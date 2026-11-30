@@ -8005,6 +8005,112 @@ fn upgrade_refuses_a_block_an_a37_or_2x_file_reads_apart() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A 1.0 to 2.0 file found by its mtime, with no `from` or Format line, where a scalar has a `*` list of it under the same parent, was one instance then and is 2 once the `*` line is a `- ` item. The upgrade writes nothing and names the scalar's line, and a load with `migrate` counts it lost. With `from` or a Format line the scalar is folded into `[x]` as before. A `- ` line those formats refused is no list of it (2026112914012958). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it() {
+	let _id = test_id("dfzp1");
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let v10 = 1784548800; // 2026-07-20 12:00
+	let v11 = 1786363200; // 2026-08-10 12:00
+	let v20 = 1788264000; // 2026-09-01 12:00
+	let pair = "k: v\nk:\n\t* v\n";
+	// text, mtime, from, the lines named, whether the load loses any, and a line the upgrade's text has.
+	let rows = [
+		(pair.to_string(), v20, None, vec![1], true, ""),
+		(pair.to_string(), v11, None, vec![1], true, ""),
+		(pair.to_string(), v10, None, vec![1], true, ""),
+		(
+			"k:\n\t* v\nk: v\n".to_string(),
+			v20,
+			None,
+			vec![3],
+			true,
+			"",
+		),
+		(
+			"p:\n\tk: v\n\tk:\n\t\t* v\n".to_string(),
+			v20,
+			None,
+			vec![2],
+			true,
+			"",
+		),
+		(
+			"a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n".to_string(),
+			v20,
+			None,
+			vec![1, 4],
+			true,
+			"",
+		),
+		(pair.to_string(), v20, Some("2.0"), vec![], false, "k: [v]"),
+		(
+			format!("##    Format   2.0\n{pair}"),
+			v20,
+			None,
+			vec![],
+			false,
+			"k: [v]",
+		),
+		(
+			"k: v\nk:\n\t* w\n".to_string(),
+			v20,
+			None,
+			vec![],
+			false,
+			"\t- w",
+		),
+		(
+			"k: v\nk:\n\t- v\n".to_string(),
+			v20,
+			None,
+			vec![],
+			false,
+			"",
+		),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-2xfold-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines, lost, has) in rows {
+		let up = upgrade_dated(&text, Some(mtime), from, false);
+		assert_eq!(
+			up.errors_left, lines,
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert!(!up.current, "{text:?} at {mtime} from {from:?}");
+			assert_eq!(up.text, text);
+		}
+		assert!(
+			up.text.lines().any(|l| has.is_empty() || l == has),
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		std::fs::write(&f, &text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(
+			doc.lost_count() > 0,
+			lost,
+			"load of {text:?} at {mtime} from {from:?}"
+		);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
 /// otherwise, with its shared indent taken off or closed on a fence run with
 /// a Unicode blank at its edge, reads two ways, since the 2.x builds after

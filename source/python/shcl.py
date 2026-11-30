@@ -3911,7 +3911,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 	found to be in one of those formats, whatever its Format line says, or
 	2.x's. SAME doesn't come here. split_at gets each line after which the old
 	rules and these read a raw block apart, in a file known to be old, where the
-	lines that follow count as lost."""
+	lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost."""
 	pin = step.pin if step.kind is _StepKind.PIN else None
 	v2 = step.v2 if step.kind is _StepKind.V2 else _V2Read.EITHER
 	whole = text
@@ -4017,8 +4017,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 				and _v2_reads_body_otherwise(lines[i + 1:], fence[0], fence[1])
 			):
 				st.ambiguous += 1
-	# A scalar written as an array to fold as it did is E028 too where it
-	# heads lines of its own.
+	# A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.from_v2:
 		folded = _v2_fold_scalars("".join(out))
 		if folded is not None:
@@ -4026,6 +4025,19 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 			# It can put back what the line's own rewrite took off.
 			changed = folded[0] != whole
 			bracketed.extend(folded[1])
+	elif st.v2 is not _V2Read.EITHER:
+		# Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
+		folded = _v2_fold_scalars("".join(out))
+		if folded is not None:
+			had = _v2_fold_scalars(text)
+			had_at = set(had[1]) if had is not None else set()
+			for line in folded[1]:
+				if line not in had_at:
+					st.lost += 1
+					if split_at is not None:
+						split_at.append(line)
+			if split_at is not None:
+				split_at[:] = sorted(set(split_at))
 	# 2.x let a comma list head lines of its own, and nothing spells that
 	# now: in brackets it is E028, and as one string it reads as another
 	# value.
@@ -4086,7 +4098,7 @@ class Upgrade:
 	from upgrade(), and when nothing was written. errors_left: with from_, the
 	input's lines still in error once converted, and with from_ or without, a
 	line the old format refused, where these rules open or close a raw block
-	on it and that format didn't, or the other way, alone; nonempty means nothing is
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted

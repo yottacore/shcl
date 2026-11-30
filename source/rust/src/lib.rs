@@ -4386,7 +4386,7 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
 /// when a comma inside a pair is left for a look in a file known to be old,
 /// for `migrate`, whose text a caller writes. `split` gets each line after
 /// which the old rules and these read a raw block apart, in a file known to be
-/// old, where the lines that follow count as lost.
+/// old, where the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost.
 fn migrate_text(
 	text: &str,
 	from_v2: bool,
@@ -4547,8 +4547,7 @@ fn migrate_text(
 			}
 		}
 	}
-	// A scalar written as an array to fold as it did is E028 too where it
-	// heads lines of its own.
+	// A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.from_v2
 		&& let Some((t, at)) = v2_fold_scalars(&out)
 	{
@@ -4558,6 +4557,20 @@ fn migrate_text(
 		bracketed.extend(at);
 		bracketed.sort_unstable();
 		bracketed.dedup();
+	} else if !st.from_v2
+		&& st.v2 != V2Read::Either
+		&& let Some((_, at)) = v2_fold_scalars(&out)
+	{
+		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
+		let had = v2_fold_scalars(body_text)
+			.map(|(_, a)| a)
+			.unwrap_or_default();
+		for l in at.into_iter().filter(|l| !had.contains(l)) {
+			st.lost += 1;
+			split_at.push(l);
+		}
+		split_at.sort_unstable();
+		split_at.dedup();
 	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
@@ -4652,7 +4665,7 @@ pub struct Upgrade {
 	/// With `from`, the input's lines still in error once converted. With
 	/// `from` or without, a line the old format refused, where these rules
 	/// open or close a raw block on it and that format didn't, or the other
-	/// way, alone.
+	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,

@@ -83,7 +83,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - upgrade without from splits a 1.x or 2.0 file's value and a later `*` list of it into 2 instances
 	- ID: 2026112914012958
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261129-140129
@@ -99,6 +99,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair, since `k: x` beside `- x` is 2 instances in a 3.0 file. Here the list is in `*` items, which no 3.0 file has, and the upgrade found the format.
 	- Sweep: every rewrite that `told` or `from_v2` gates in `migrate_text` and its twins, for a 2.x format found by the mtime. Checked 20261129 in a 2.0-era file: a quoted name with a backslash pair and a raw body's shared indent are rewritten as 2.0 read them, and a comma list, a backslash in single quotes and a `#` after an open quote in the name half count as reading 2 ways, exit 7. The fold is the one that differs.
 	- 20261129: C++ `upgrade_file` on the f.shcl steps writes the same 2 instances, and `count("k")` on its reload is 2 (C++ review pass 2, 2026112820090304).
+	- Actual cause: the fold that writes a scalar beside a list of it alone as `[x]` ran only where `from`, a Format line or a pin's step said the file was old. A 1.0 to 2.0 format found by the mtime or the text skipped it, while the step still wrote the `*` line as a `- ` item, which made the second instance.
+	- Actual fix: in a file found to be 1.0 to 2.0 with no `from` or Format line, `migrate_text` reads the rewritten text for the pairs the fold would write, leaves out those the input already has, and counts each scalar's line lost and notes it for `errors_left`. So `upgrade_dated` writes nothing and names that line, `upgrade_file` gives `ErrorsLeft`, `shcl upgrade` exits 7, and a load with `migrate` counts the line as lost. In all 4 (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate`), with the `errors_left` doc comments, spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261129: the refusal that names the line, not the `[x]` rewrite, since it's a repeat High in the upgrade class and the plan's second fix there is a refusal. It reuses `errors_left` and its message, as 2026112913584407 does. The line named is the scalar's, since that's the line to write as `[x]`.
+		- me, 20261129: a pair the input already has, as `k: v` beside `- v`, isn't refused. 1.0 to 2.0 refused the `- ` line and read 2 instances, as these rules do, so it reads one way.
+		- me, 20261129: a clean file keeps spec.md's rule that a clean 1.x or 2.0 file is left alone. No clean file tried reaches the refusal, since a `*` line is `E013` and the steps write 2.x's `[x]` as `x`. So `k: v` beside `k: [v]`, which 2.0 read as one instance and these rules as 2, still loads clean and is left, by that recorded rule.
+		- me, 20261129: with `from`, a Format line or a pin's mtime, the fold stays as it was. 2026112008173368's decision that `migrate` without `from` or a Format line leaves the pair stays as recorded, since `migrate` passes no format, so the Against line needs no reversal.
+	- Test case: `upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it` (Rust `dfzp1`, Go `dfzp2`, Python `dfzp3`, C `dfzp4`), and cli-regress `dfzp5` (`upgrade-2x-star-fold`).
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and `dfzp5` on the unfixed Rust CLI, and all pass with the fix. Against the v2.0.0 and v1.1.0 CLIs: the `*` pair, a `*` list first, a pair under a parent, 2 pairs and a pair under a parent that folds now are refused at exit 7 in the 1.0, 1.1 and 2.0 eras, where those CLIs read one instance. A `*` list of another value, a 2-element list and `k: v` beside `- v` are upgraded as before, and dates in the 3.0-30d and 3.0-9ef eras give what they gave before. The 4 conformance suites, cargo test, rustfmt, the Go tests, cli-regress, crosscheck (24240), `test-ids.py check`, the markdown checks and `--backlog-run-quick rust go python c cli` passed.
+	- Swept: the fold is the only rewrite `migrate_text` gates on `from_v2` alone with nothing for a found 1.0 to 2.0 format. The raw block split counts for `from_v2` or a found 2.x step, and the comma list, single-quoted backslash, quoted name and body indent cases count as reading 2 ways or are rewritten, rechecked here in a 2.0-era file. `upgrade_dated` and `convert` in all 4 reach `migrate_text`, so the load with `migrate` (`load_file_any` and its twins) and `upgrade_file` get it. `migrate_from` without `from` passes `Either` and is unchanged. The C++ interface wraps C's `upgrade` calls.
+	- Acceptance signoff: Self-closed: reproduced, the tests failed before and pass after, and the call is the Decisions row's, which keeps the Against line's decision as recorded.
+	- Branch: `b2fix-2026112914012958`
+	- Commit: `cedcc3b5`
+	- Closed: 20261129-203926
+	- Closed reason: Done
 
 - upgrade turns the fields after an old format's refused fence line into a raw body, at exit 0
 	- ID: 2026112913584407

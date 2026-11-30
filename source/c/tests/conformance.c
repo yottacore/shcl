@@ -9436,6 +9436,58 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(adir);
 	}
+	test_id("dfzp4", "upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it");
+	{
+		/* A 1.0 to 2.0 file found by its mtime, with no from or Format line, where a scalar has a `*` list of it under the same parent, was one instance then and is 2 once the `*` line is a `- ` item. The upgrade writes nothing and names the scalar's line, and a load with migrate counts it lost. With from or a Format line the scalar is folded into `[x]` as before. A `- ` line those formats refused is no list of it (2026112914012958). Same rows in every runner. */
+		const char *at = "2x fold";
+		const int64_t v10 = 1784548800; /* 2026-07-20 12:00 */
+		const int64_t v11 = 1786363200; /* 2026-08-10 12:00 */
+		const int64_t v20 = 1788264000; /* 2026-09-01 12:00 */
+		#define PAIR "k: v\nk:\n\t* v\n"
+		/* text, mtime, from, the lines named (0 for none), whether the load loses any, and a line the upgrade's text has. */
+		const struct { const char *text; int64_t mtime; const char *from; size_t lines[2]; int lost; const char *has; } rows[] = {
+			{PAIR, v20, NULL, {1, 0}, 1, NULL},
+			{PAIR, v11, NULL, {1, 0}, 1, NULL},
+			{PAIR, v10, NULL, {1, 0}, 1, NULL},
+			{"k:\n\t* v\nk: v\n", v20, NULL, {3, 0}, 1, NULL},
+			{"p:\n\tk: v\n\tk:\n\t\t* v\n", v20, NULL, {2, 0}, 1, NULL},
+			{"a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", v20, NULL, {1, 4}, 1, NULL},
+			{PAIR, v20, "2.0", {0, 0}, 0, "k: [v]\n"},
+			{"##    Format   2.0\n" PAIR, v20, NULL, {0, 0}, 0, "\nk: [v]\n"},
+			{"k: v\nk:\n\t* w\n", v20, NULL, {0, 0}, 0, "\n\t- w\n"},
+			{"k: v\nk:\n\t- v\n", v20, NULL, {0, 0}, 0, NULL},
+		};
+		#undef PAIR
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "2xfold");
+		snprintf(f, sizeof f, "%s/f.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &rows[i].mtime, rows[i].from, 0);
+			size_t want = rows[i].lines[1] ? 2 : rows[i].lines[0] ? 1 : 0;
+			int named = up.errors_left_n == want;
+			for (size_t k = 0; named && k < want; k++) named = up.errors_left[k] == rows[i].lines[k];
+			if (want && (up.current || !up_is(&up, text))) named = 0;
+			if (rows[i].has && !(up.text && strstr(up.text, rows[i].has))) named = 0;
+			if (!named) fail(at, text);
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+#ifdef _WIN32
+			struct _utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
+			if (_utime(f, &times) != 0) fail(at, "utime");
+#else
+			struct utimbuf times = {(time_t)rows[i].mtime, (time_t)rows[i].mtime};
+			if (utime(f, &times) != 0) fail(at, "utime");
+#endif
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			opts.from = rows[i].from;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc || (shcl_lost_count(doc) > 0) != rows[i].lost) fail(at, "load lost count");
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
+	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	   where now only the closing fence's comes off. 1.x blanked a line of

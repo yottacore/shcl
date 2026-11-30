@@ -977,7 +977,8 @@ shcl_read_str shcl_read_schema_ref(const char *text, size_t len);
 // with from, the input's lines still in error once converted, malloc'd (NULL
 // when none), and with from or without, a line the old format refused, where
 // these rules open or close a raw block on it and that format didn't, or the
-// other way, alone; any means nothing is written and text is the input, since the
+// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance;
+// any means nothing is written and text is the input, since the
 // next run with from would take the fresh text for that format again.
 // bad_from: from names no format shcl_known_format takes, such as `1.2` or
 // `2.0.0`, so nothing was converted and text is the input; current is 0,
@@ -4818,8 +4819,7 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		}
 		start = i + 1;
 	}
-	/* A scalar written as an array to fold as it did is E028 too where it
-	   heads lines of its own. */
+	/* A scalar written as an array to fold as it did is E028 too where it heads lines of its own. */
 	ShclStr folded;
 	if (st->from_v2 && v2_fold_scalars(own, sb_S(&out), &tok, flags, nlines, &folded)) {
 		out.len = 0;
@@ -4827,6 +4827,15 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		/* It can put back what the line's own rewrite took off. */
 		changed = !s_eq(folded, whole);
 		bracketed = 1;
+	} else if (!st->from_v2 && st->v2 != SHCL_V2_EITHER) {
+		/* Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays. */
+		unsigned char *now_at = (unsigned char *)arena_alloc(a, nlines + 1), *had_at = (unsigned char *)arena_alloc(a, nlines + 1);
+		memset(now_at, 0, nlines + 1); memset(had_at, 0, nlines + 1);
+		if (v2_fold_scalars(own, sb_S(&out), &tok, now_at, nlines, &folded)) {
+			(void)v2_fold_scalars(own, text, &tok, had_at, nlines, &folded);
+			for (size_t k = 1; k <= nlines; k++)
+				if ((now_at[k] & 2) && !(had_at[k] & 2)) { st->lost++; flags[k] |= 4; }
+		}
 	}
 	/* 2.x let a comma list head lines of its own, and nothing spells that
 	   now: in brackets it is E028, and as one string it reads as another
@@ -4901,7 +4910,7 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
    whatever its Format line says, or 2.x's. SAME doesn't come here. split_at,
    when not NULL, gets a malloc'd list the caller frees of each line after
    which the old rules and these read a raw block apart, in a file known to be
-   old, where the lines that follow count as lost, and split_n its length. */
+   old, where the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost, and split_n its length. */
 static shcl_migration migrate_text(const char *text, size_t len, int from_v2, int stamp, int beta, ShclStep step, int keep_whole, size_t **split_at, size_t *split_n, jmp_buf *outer) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order; each caller is a named wrapper
 	SHCL_VOLATILE_OWNER_BEGIN
 	ShclMigrateOwn *volatile own = (ShclMigrateOwn *)calloc(1, sizeof *own);
@@ -5341,7 +5350,7 @@ static uint32_t named_formats(ShclStr name);
    A file found to be 3.0-a37 may be from an older pin, since the mtime doesn't
    rule those out and no text tells them apart, so its step is 3.0-a37's only
    where from, else the stamp, names that format alone. */
-static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format) {
+static ShclStep s_step_of(const char *text, size_t len, const char *from, const char *format) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order, and from is a caller's name where format is the one found
 	ShclStep step = s_first_rewrite(format);
 	if (step.kind != SHCL_STEP_PIN || step.pin != SHCL_PIN_FROM_A37) return step;
 	uint32_t named = 0;

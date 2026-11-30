@@ -82,6 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `upgrade()` and `upgrade_file()` without `from` split a file dated in the 1.0 to 2.0 eras, with no Format line, where a scalar has a `*` list of it alone, as `k: v` beside `k:` with `* v`. Those formats read one instance, and the upgrade wrote 2 at exit 0. They now write nothing and name the scalar's line in `errors_left`, and `shcl upgrade` exits 7. A load with `migrate` counts the line as lost. With `from` the scalar is still written `[v]`.
+
 - `upgrade()` and `upgrade_file()` left a clean file dated in the 1.0 to 2.0 eras as it was where a line those formats refused, such as `` s(p).h: ``` ``, opens a raw block now, so the fields after it read as the block's body. In a file dated in 3.0-a37's era, a line that didn't tokenize then, such as `` - k: ``` ``, was read as opening no block, as the pins before 3.0-a37 read it. They now write nothing and name the line in `errors_left`, and `shcl upgrade` exits 7. A file whose `from` or stamp names 3.0-a37 is read by 3.0-a37's rules. A load with `migrate` counts those lines as lost.
 
 - `upgrade()` and `upgrade_file()` wrote a file with a line an old format refused, such as `` a b: ``` `` in a 3.0-b10 file or `` 'C:\': ``` `` with `from` 2.0, where these rules open a raw block on that line and that format didn't, so the fields after it became the block's body at exit 0. They now write nothing and name the line in `errors_left`, with `from` or without, and `shcl upgrade` exits 7. A load with `migrate` that knows the format counts those lines as lost.

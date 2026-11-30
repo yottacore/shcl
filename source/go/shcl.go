@@ -4703,7 +4703,7 @@ func v2FoldScalars(text string) (string, []int, bool) {
 // file found to be in one of those formats, whatever its Format line says, or
 // 2.x's. stepSame doesn't come here. splitAt gets each line after which the
 // old rules and these read a raw block apart, in a file known to be old, where
-// the lines that follow count as lost.
+// the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost.
 func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, splitAt *[]int) Migration {
 	pin := s.kind == stepPin
 	whole := text
@@ -4845,8 +4845,7 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			}
 		}
 	}
-	// A scalar written as an array to fold as it did is E028 too where it
-	// heads lines of its own.
+	// A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.fromV2 {
 		if t, at, ok := v2FoldScalars(out.String()); ok {
 			out.Reset()
@@ -4856,6 +4855,26 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			// sortedHas only asks, so a line twice does no harm.
 			bracketed = append(bracketed, at...)
 			sort.Ints(bracketed)
+		}
+	} else if st.v2 != v2Either {
+		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
+		if _, at, ok := v2FoldScalars(out.String()); ok {
+			_, had, _ := v2FoldScalars(text)
+			sort.Ints(had)
+			for _, l := range at {
+				if !sortedHas(had, l) {
+					st.lost++
+					*splitAt = append(*splitAt, l)
+				}
+			}
+			sort.Ints(*splitAt)
+			u := (*splitAt)[:0]
+			for k, l := range *splitAt {
+				if k == 0 || l != u[len(u)-1] {
+					u = append(u, l)
+				}
+			}
+			*splitAt = u
 		}
 	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
@@ -4940,7 +4959,8 @@ type Upgraded struct {
 	// ErrorsLeft is, with from, the input's lines still in error once
 	// converted. With from or without, a line the old format refused, where
 	// these rules open or close a raw block on it and that format didn't, or
-	// the other way, alone. Nonempty means nothing is written and Text is the input,
+	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance.
+	// Nonempty means nothing is written and Text is the input,
 	// since the next run with from would take the fresh text for that format
 	// again.
 	ErrorsLeft []int
