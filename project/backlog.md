@@ -271,7 +271,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261129-085551
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327
+	- Prereq IDs: 2026112820090183, 2026112820090206, 2026112908555001, 2026112820090230, 2026112820090254, 2026112820090279, 2026112820090304, 2026112820090327, 2026112914394950, 2026112914530390
 	- Related IDs: 2026112810040804, 2026112820090230
 	- Problem description: one area of the third whole-tree review 2026112509394527. If pass 2 files no Critical or High, this is the second clean pass in a row that beta.2 needs.
 	- Requirements:
@@ -284,6 +284,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261129: the 2 C Windows Highs from pass 2 added as prereqs, since this area's review starts after their fixes merge.
 
 - Whole-tree review pass 3: Python binding and CLI
 	- ID: 2026112908555150
