@@ -103,9 +103,12 @@ func TestFromV2RefusesAConversionThatKeepsAnError(t *testing.T) {
 	// The next run with fromV2 would read the fresh text by 2.x rules again,
 	// and the 2.x escape on line 1 would grow each time (2026101515372401).
 	// So nothing is made, with a Format line or not.
+	// Line 2 is a name 2.0 refused, whose block it didn't open, so it is the
+	// line named first since 2026112913584407, and the fixed text mends it
+	// too.
 	v2 := "\"k\u25c9Q\u25c9\": 1\n'C:\\': ~~~\n\tx\n\t~~~\nport: 8\u3000080\n"
 	up := Upgrade(v2, "2.0", true)
-	if up.Current || up.Text != v2 || up.Lost != 0 || len(up.ErrorsLeft) != 1 || up.ErrorsLeft[0] != 5 {
+	if up.Current || up.Text != v2 || up.Lost != 0 || len(up.ErrorsLeft) != 1 || up.ErrorsLeft[0] != 2 {
 		t.Fatalf("2.x file: %+v", up)
 	}
 	e025 := false
@@ -125,7 +128,7 @@ func TestFromV2RefusesAConversionThatKeepsAnError(t *testing.T) {
 		t.Fatal("stuck without fromV2 is not current")
 	}
 	// With the line fixed it converts, and the second run leaves it alone.
-	fixed := strings.Replace(v2, "8\u3000080", "\"8\u3000080\"", 1)
+	fixed := strings.Replace(strings.Replace(v2, "8\u3000080", "\"8\u3000080\"", 1), "'C:\\'", "'C:\\\\'", 1)
 	up = Upgrade(fixed, "2.0", true)
 	if up.Current || len(up.ErrorsLeft) != 0 || Parse(up.Text).ErrorCount() != 0 {
 		t.Fatalf("fixed: %+v", up)
@@ -141,10 +144,10 @@ func TestFromV2RefusesAConversionThatKeepsAnError(t *testing.T) {
 	}
 	_, err := UpgradeFile(path, "2.0", true)
 	var ue *UpgradeError
-	if !errors.As(err, &ue) || ue.Kind != UpgradeErrorsLeft || ue.Path != path || len(ue.Lines) != 1 || ue.Lines[0] != 5 {
+	if !errors.As(err, &ue) || ue.Kind != UpgradeErrorsLeft || ue.Path != path || len(ue.Lines) != 1 || ue.Lines[0] != 2 {
 		t.Fatalf("UpgradeFile: %v", err)
 	}
-	if want := ": line(s) 5 would still have an error once converted from 2.x; nothing written"; !strings.HasSuffix(err.Error(), want) {
+	if want := ": line(s) 2 would still have an error once converted from 2.x; nothing written"; !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("message: %q", err.Error())
 	}
 	if b, _ := os.ReadFile(path); string(b) != v2 {

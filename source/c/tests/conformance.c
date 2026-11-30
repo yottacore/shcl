@@ -7287,10 +7287,13 @@ int main(int argc, char **argv) {
 	{
 		/* The next run with from_v2 would read the fresh text by 2.x rules
 		   again, and the 2.x escape on line 1 would grow each time
-		   (2026101515372401). So nothing is made, with a Format line or not. */
+		   (2026101515372401). So nothing is made, with a Format line or not.
+		   Line 2 is a name 2.0 refused, whose block it didn't open, so it is
+		   the line named first since 2026112913584407, and the fixed text
+		   mends it too. */
 		const char *v2 = "\"k\xe2\x97\x89Q\xe2\x97\x89\": 1\n'C:\\': ~~~\n\tx\n\t~~~\nport: 8\xe3\x80\x80" "080\n";
 		shcl_upgraded up = shcl_upgrade(v2, strlen(v2), "2.0", 1);
-		if (up.current || !up_is(&up, v2) || up.lost != 0 || up.errors_left_n != 1 || up.errors_left[0] != 5) fail("upgrade_left", "2.x file");
+		if (up.current || !up_is(&up, v2) || up.lost != 0 || up.errors_left_n != 1 || up.errors_left[0] != 2) fail("upgrade_left", "2.x file");
 		int e025 = 0;
 		for (size_t i = 0; up.diagnostics && i < shcl_diag_count(up.diagnostics); i++)
 			e025 |= !strcmp(shcl_diag_code(up.diagnostics, i), "E025") && shcl_diag_line(up.diagnostics, i) == 5;
@@ -7306,7 +7309,7 @@ int main(int argc, char **argv) {
 		if (!up.current || up.errors_left) fail("upgrade_left", "stuck without from_v2");
 		shcl_upgraded_free(&up);
 		/* With the line fixed it converts, and the second run leaves it alone. */
-		const char *fixed = "\"k\xe2\x97\x89Q\xe2\x97\x89\": 1\n'C:\\': ~~~\n\tx\n\t~~~\nport: \"8\xe3\x80\x80" "080\"\n";
+		const char *fixed = "\"k\xe2\x97\x89Q\xe2\x97\x89\": 1\n'C:\\\\': ~~~\n\tx\n\t~~~\nport: \"8\xe3\x80\x80" "080\"\n";
 		up = shcl_upgrade(fixed, strlen(fixed), "2.0", 1);
 		shcl_doc *fresh = shcl_parse(up.text, up.len);
 		if (up.current || up.errors_left || !fresh || shcl_error_count(fresh) != 0) fail("upgrade_left", "fixed");
@@ -7321,8 +7324,8 @@ int main(int argc, char **argv) {
 		snprintf(file, sizeof file, "%s/f.shcl", udir);
 		put_file(file, v2);
 		char *why = NULL;
-		const char *want = ": line(s) 5 would still have an error once converted from 2.x; nothing written";
-		if (shcl_upgrade_file(file, "2.0", 1, &up, &why, NULL) != SHCL_UPGRADE_ERRORS_LEFT || up.errors_left_n != 1 || up.errors_left[0] != 5
+		const char *want = ": line(s) 2 would still have an error once converted from 2.x; nothing written";
+		if (shcl_upgrade_file(file, "2.0", 1, &up, &why, NULL) != SHCL_UPGRADE_ERRORS_LEFT || up.errors_left_n != 1 || up.errors_left[0] != 2
 			|| !why || strlen(why) < strlen(want) || strcmp(why + strlen(why) - strlen(want), want) != 0 || strncmp(why, file, strlen(file)) != 0)
 			fail("upgrade_left", why ? why : "not refused");
 		free(why);
@@ -9322,6 +9325,54 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(vdir);
 		#undef MK
+	}
+	test_id("dfzkz", "upgrade_refuses_a_refused_line_that_opens_a_block_now");
+	{
+		/* A line an old format refused, kept as typed, where these rules open
+		   a raw block on it and that format didn't, turns the fields after it
+		   into a body. The upgrade writes nothing and names the line, with
+		   from and without, clean now or not, and a load with migrate counts
+		   the lines as lost (2026112913584407). A head every format read
+		   takes its block both ways. Same rows in every runner. */
+		const char *at = "split block";
+		const int64_t b10 = 1790856000; /* 2026-10-01 12:00, 3.0-b10 */
+		/* text, mtime (0 for none), from, the line named (0 for none), and
+		   whether the load loses any. */
+		const struct { const char *text; int64_t mtime; const char *from; size_t line; int lost; } rows[] = {
+			{"a b: ```\nc: 1\nd: 2\n```\ne: 3\n", b10, NULL, 1, 1},
+			{"'C:\\': ```\nc: 1\nd: 2\n", 0, "2.0", 1, 1},
+			{"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", b10, NULL, 1, 1},
+			{"s(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n", 0, "2.0", 1, 1},
+			{"x: 1\nit's: ~~~\nc: 1\n~~~\n", 0, "3.0-b10", 2, 1},
+			{"a: ```\nc: 1\nd: 2\n```\ne: 3\n", b10, NULL, 0, 0},
+			{"a: ```\nc: 1\nd: 2\n```\ne: 3\n", 0, "2.0", 0, 0},
+		};
+		char sdir[256], f[320];
+		up_dir(sdir, sizeof sdir, "splitblock");
+		snprintf(f, sizeof f, "%s/f.shcl", sdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), rows[i].mtime ? &rows[i].mtime : NULL, rows[i].from, 0);
+			int named = rows[i].line ? up.errors_left_n == 1 && up.errors_left[0] == rows[i].line && !up.current && up_is(&up, text) : up.errors_left_n == 0;
+			if (!named) fail(at, text);
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+			int64_t when = rows[i].mtime ? rows[i].mtime : 1794268800; /* 2026-11-10 when none */
+#ifdef _WIN32
+			struct _utimbuf times = {(time_t)when, (time_t)when};
+			if (_utime(f, &times) != 0) fail(at, "utime");
+#else
+			struct utimbuf times = {(time_t)when, (time_t)when};
+			if (utime(f, &times) != 0) fail(at, "utime");
+#endif
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			opts.from = rows[i].from;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc || (shcl_lost_count(doc) > 0) != rows[i].lost) fail(at, "load lost count");
+			shcl_free(doc);
+		}
+		dir_clear(sdir);
 	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,

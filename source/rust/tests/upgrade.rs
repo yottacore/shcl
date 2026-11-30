@@ -102,10 +102,13 @@ fn from_v2_refuses_a_conversion_that_keeps_an_error() {
 	// The next run with from_v2 would read the fresh text by 2.x rules again,
 	// and the 2.x escape on line 1 would grow each time (2026101515372401).
 	// So nothing is made, with a Format line or not.
+	// Line 2 is a name 2.0 refused, whose block it didn't open, so it is the
+	// line named first since 2026112913584407, and the fixed text mends it
+	// too.
 	let v2 = "\"k\u{25c9}Q\u{25c9}\": 1\n'C:\\': ~~~\n\tx\n\t~~~\nport: 8\u{3000}080\n";
 	let up = upgrade(v2, Some("2.0"), true);
 	assert!(!up.current && up.text == v2 && up.lost == 0);
-	assert_eq!(up.errors_left, vec![5]);
+	assert_eq!(up.errors_left, vec![2]);
 	assert!(
 		up.diagnostics
 			.iter()
@@ -119,7 +122,9 @@ fn from_v2_refuses_a_conversion_that_keeps_an_error() {
 	// fresh text as 2.x again.
 	assert!(upgrade(stuck, None, true).current);
 	// With the line fixed it converts, and the second run leaves it alone.
-	let fixed = v2.replace("8\u{3000}080", "\"8\u{3000}080\"");
+	let fixed = v2
+		.replace("8\u{3000}080", "\"8\u{3000}080\"")
+		.replace("'C:\\'", "'C:\\\\'");
 	let up = upgrade(&fixed, Some("2.0"), true);
 	assert!(!up.current && up.errors_left.is_empty());
 	assert_eq!(Document::parse(&up.text).error_count(), 0);
@@ -134,11 +139,11 @@ fn from_v2_refuses_a_conversion_that_keeps_an_error() {
 		got,
 		UpgradeError::ErrorsLeft {
 			path: path.to_string(),
-			lines: vec![5]
+			lines: vec![2]
 		}
 	);
 	assert!(got.to_string().ends_with(
-		": line(s) 5 would still have an error once converted from 2.x; nothing written"
+		": line(s) 2 would still have an error once converted from 2.x; nothing written"
 	));
 	assert_eq!(std::fs::read_to_string(&file).unwrap(), v2);
 	assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

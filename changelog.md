@@ -82,6 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `upgrade()` and `upgrade_file()` wrote a file with a line an old format refused, such as `` a b: ``` `` in a 3.0-b10 file or `` 'C:\': ``` `` with `from` 2.0, where these rules open a raw block on that line and that format didn't, so the fields after it became the block's body at exit 0. They now write nothing and name the line in `errors_left`, with `from` or without, and `shcl upgrade` exits 7. A load with `migrate` that knows the format counts those lines as lost.
+
 - A Loose int read of a decimal or `%` value past 2^53 rounded through a double, so it could give a different integer than the text, such as `9007199254740993.0` as 9007199254740992 and `4503599627370496.5` as 4503599627370496. It now rounds from the text's digits, half away from zero, so `9223372036854775807.0` reads as an int too.
 
 - A save wrote a stacked list right before a field's kept `E028` array line of the same value, such as `a:` and `- 1` before `a: [1]` with `b: 0` under it. A reload joined the line to the list, so `b` landed among the items and stopped loading, at exit 0. It happened after a list folded onto an earlier empty `a:`, and after a setter left the list stacked. The list is written in brackets there now, as it is after an empty instance of its name.

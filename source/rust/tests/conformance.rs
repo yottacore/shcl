@@ -7838,6 +7838,86 @@ fn upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read() {
 	);
 }
 
+/// A line an old format refused, kept as typed, where these rules open a raw
+/// block on it and that format didn't, turns the fields after it into a body.
+/// The upgrade writes nothing and names the line, with `from` and without,
+/// clean now or not, and a load with `migrate` counts the lines as lost
+/// (2026112913584407). A head every format read takes its block both ways.
+/// Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_a_refused_line_that_opens_a_block_now() {
+	let _id = test_id("dfzkw");
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let b10 = 1790856000; // 2026-10-01 12:00, 3.0-b10
+	let body = "c: 1\nd: 2\n```\ne: 3\n";
+	// text, mtime, from, the lines named, and whether the load loses any.
+	let rows = [
+		(format!("a b: ```\n{body}"), Some(b10), None, vec![1], true),
+		(
+			"'C:\\': ```\nc: 1\nd: 2\n".to_string(),
+			None,
+			Some("2.0"),
+			vec![1],
+			true,
+		),
+		(
+			format!("s(p).h: ```\n{body}"),
+			Some(b10),
+			None,
+			vec![1],
+			true,
+		),
+		(
+			format!("s(p).h: ```\n{body}"),
+			None,
+			Some("2.0"),
+			vec![1],
+			true,
+		),
+		(
+			"x: 1\nit's: ~~~\nc: 1\n~~~\n".to_string(),
+			None,
+			Some("3.0-b10"),
+			vec![2],
+			true,
+		),
+		(format!("a: ```\n{body}"), Some(b10), None, vec![], false),
+		(format!("a: ```\n{body}"), None, Some("2.0"), vec![], false),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-splitblock-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines, lost) in rows {
+		let up = upgrade_dated(&text, mtime, from, false);
+		assert_eq!(
+			(up.errors_left.clone(), up.current && !lines.is_empty()),
+			(lines.clone(), false),
+			"{text:?} at {mtime:?} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert_eq!(up.text, text);
+		}
+		std::fs::write(&f, &text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		let at = mtime.unwrap_or(1794268800); // 2026-11-10 when none
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(at as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(doc.lost_count() > 0, lost, "load of {text:?} from {from:?}");
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
 /// otherwise, with its shared indent taken off or closed on a fence run with
 /// a Unicode blank at its edge, reads two ways, since the 2.x builds after

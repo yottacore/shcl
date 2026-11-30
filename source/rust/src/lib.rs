@@ -3688,7 +3688,7 @@ fn first_rewrite(format: Option<&str>) -> Option<Step> {
 fn convert(text: &str, format: Option<&str>, told: bool) -> Migration {
 	match first_rewrite(format) {
 		Some(step @ (Step::V2(_) | Step::Pin(_))) => {
-			migrate_text(text, told, false, false, step, false)
+			migrate_text(text, told, false, false, step, false, &mut Vec::new())
 		}
 		Some(Step::Same) | None => Migration {
 			text: text.to_string(),
@@ -4136,7 +4136,15 @@ fn migrate_from(text: &str, from: Option<&str>, stamp: bool) -> Migration {
 	if matches!(step, Step::Pin(_)) && names_this(&read_format_version(text)) {
 		return convert(text, None, true);
 	}
-	migrate_text(text, told.is_some(), stamp, false, step, true)
+	migrate_text(
+		text,
+		told.is_some(),
+		stamp,
+		false,
+		step,
+		true,
+		&mut Vec::new(),
+	)
 }
 
 /// The line ending most of the text's lines end with. A tie goes to LF.
@@ -4335,7 +4343,9 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
 /// found to be in one of those formats, whatever its Format line says, or
 /// 2.x's. `Same` doesn't come here. `keep_whole` hands back the input untouched
 /// when a comma inside a pair is left for a look in a file known to be old,
-/// for `migrate`, whose text a caller writes.
+/// for `migrate`, whose text a caller writes. `split` gets each line after
+/// which the old rules and these read a raw block apart, in a file known to be
+/// old, where the lines that follow count as lost.
 fn migrate_text(
 	text: &str,
 	from_v2: bool,
@@ -4343,6 +4353,7 @@ fn migrate_text(
 	beta: bool,
 	step: Step,
 	keep_whole: bool,
+	split_at: &mut Vec<usize>,
 ) -> Migration {
 	let (pin, v2) = match step {
 		Step::Pin(p) => (Some(p), V2Read::Either),
@@ -4456,6 +4467,15 @@ fn migrate_text(
 		let differs = now.step(&out[start..]).is_none() != raw_then;
 		if differs && !split && !st.from_v2 {
 			st.ambiguous += 1;
+		}
+		// Known to be old, a line the old rules refused stays as typed, and
+		// where that opens or closes a block they didn't, the lines after it
+		// read as another value (2026112913584407).
+		if differs && st.from_v2 {
+			st.lost += 1;
+			if !split {
+				split_at.push(i);
+			}
 		}
 		split = differs;
 		// A body is written to read as it did only where the current rules
@@ -4577,7 +4597,10 @@ pub struct Upgrade {
 	/// Where `upgrade_file` put the original. Empty from `upgrade`, and when
 	/// nothing was written.
 	pub backup: String,
-	/// With `from`, the input's lines still in error once converted.
+	/// With `from`, the input's lines still in error once converted. With
+	/// `from` or without, a line the old format refused, where these rules
+	/// open or close a raw block on it and that format didn't, or the other
+	/// way, alone.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,
@@ -4687,7 +4710,19 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 	{
 		return up;
 	}
-	let m = migrate_text(text, told, false, true, step, false);
+	let mut split_at = Vec::new();
+	let m = migrate_text(text, told, false, true, step, false, &mut split_at);
+	// A line the old rules refused, kept as typed, where these rules open or
+	// close a raw block on it and those didn't, or the other way, turns the
+	// lines after it into another value. Nothing is written, with or without
+	// `from`, clean or not, and the line is named, since a canonical form that
+	// closes the block can still load clean (2026112913584407).
+	if m.ambiguous == 0 && !split_at.is_empty() {
+		up.current = false;
+		up.diagnostics = before.diags;
+		up.errors_left = split_at;
+		return up;
+	}
 	// A 2.x file can load clean and still read differently now, as `a,b`
 	// does. One migrate leaves as it was has nothing to do, but an older
 	// Format line, which would keep the load's H007 hint, becomes this one.
@@ -11824,7 +11859,8 @@ pub enum UpgradeError {
 	/// A read or write failed: why, and the message.
 	Io(WriteError),
 	/// With `from`, the fresh text would still have an error on these
-	/// lines of the input (`Upgrade::errors_left`).
+	/// lines of the input, or a line the old format refused opens or closes
+	/// a raw block it didn't (`Upgrade::errors_left`).
 	ErrorsLeft { path: String, lines: Vec<usize> },
 	/// `from` names no format `known_format` takes (`Upgrade::bad_from`).
 	BadFrom { path: String, from: String },

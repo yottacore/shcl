@@ -9040,6 +9040,58 @@ func TestALoadConvertsFromAPinnedDevFormat(t *testing.T) {
 	}
 }
 
+// A line an old format refused, kept as typed, where these rules open a raw
+// block on it and that format didn't, turns the fields after it into a body.
+// The upgrade writes nothing and names the line, with from and without, clean
+// now or not, and a load with Migrate counts the lines as lost
+// (2026112913584407). A head every format read takes its block both ways.
+// Same rows in every runner.
+func TestUpgradeRefusesARefusedLineThatOpensABlockNow(t *testing.T) {
+	defer testID(t, "dfzkx")
+	b10 := int64(1790856000) // 2026-10-01 12:00, 3.0-b10
+	body := "c: 1\nd: 2\n```\ne: 3\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime *int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{"a b: ```\n" + body, &b10, "", []int{1}, true},
+		{"'C:\\': ```\nc: 1\nd: 2\n", nil, "2.0", []int{1}, true},
+		{"s(p).h: ```\n" + body, &b10, "", []int{1}, true},
+		{"s(p).h: ```\n" + body, nil, "2.0", []int{1}, true},
+		{"x: 1\nit's: ~~~\nc: 1\n~~~\n", nil, "3.0-b10", []int{2}, true},
+		{"a: ```\n" + body, &b10, "", nil, false},
+		{"a: ```\n" + body, nil, "2.0", nil, false},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		up := UpgradeDated(r.text, r.mtime, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %v from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q from %q: current %v, text %q", r.text, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := int64(1794268800) // 2026-11-10 when none
+		if r.mtime != nil {
+			at = *r.mtime
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q from %q: lost %d", r.text, r.from, doc.LostCount())
+		}
+	}
+}
+
 // TestUpgradeFrom1xOr2xKeepsARawBodyAndAnOpenQuoteAsRead: 1.0 to 2.0 took
 // the indent shared by a raw body's lines off each line, where now only the
 // closing fence's comes off. 1.x blanked a line of blanks, and 2.0 took off

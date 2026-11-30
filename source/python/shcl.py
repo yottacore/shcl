@@ -3873,12 +3873,14 @@ def _v2_fold_scalars(text):
 	return ("\n".join(lines), wrote_at) if wrote_at else None
 
 
-def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
+def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 	"""beta takes a file naming this format as 2.x too, which only upgrade()
 	asks for, once the caller has said so. step is the one the text's format
 	starts with, and says which rules it was written by: a pin's, for a file
 	found to be in one of those formats, whatever its Format line says, or
-	2.x's. SAME doesn't come here."""
+	2.x's. SAME doesn't come here. split_at gets each line after which the old
+	rules and these read a raw block apart, in a file known to be old, where the
+	lines that follow count as lost."""
 	pin = step.pin if step.kind is _StepKind.PIN else None
 	v2 = step.v2 if step.kind is _StepKind.V2 else _V2Read.EITHER
 	whole = text
@@ -3954,6 +3956,13 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole):
 		differs = (now.step(line_out) is None) != raw_then
 		if differs and not split and not st.from_v2:
 			st.ambiguous += 1
+		# Known to be old, a line the old rules refused stays as typed, and
+		# where that opens or closes a block they didn't, the lines after it
+		# read as another value (2026112913584407).
+		if differs and st.from_v2:
+			st.lost += 1
+			if not split and split_at is not None:
+				split_at.append(i)
 		split = differs
 		# A body is written to read as it did only where the current rules
 		# open the same block on the same line.
@@ -4034,7 +4043,9 @@ class Upgrade:
 	the upgrade unless it loaded clean and from_ said it reads otherwise;
 	empty when current. backup: where upgrade_file() put the original; empty
 	from upgrade(), and when nothing was written. errors_left: with from_, the
-	input's lines still in error once converted; nonempty means nothing is
+	input's lines still in error once converted, and with from_ or without, a
+	line the old format refused, where these rules open or close a raw block
+	on it and that format didn't, or the other way, alone; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -4135,7 +4146,18 @@ def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: boo
 	# run over it with the same from_ leaves it alone.
 	if clean and ((pin is None and (not told or version == FORMAT_MAJOR)) or (told and _names_this(named))):
 		return up
-	m = _migrate_text(text, told, False, True, step, False)
+	split_at: list[int] = []
+	m = _migrate_text(text, told, False, True, step, False, split_at)
+	# A line the old rules refused, kept as typed, where these rules open or
+	# close a raw block on it and those didn't, or the other way, turns the
+	# lines after it into another value. Nothing is written, with or without
+	# from, clean or not, and the line is named, since a canonical form that
+	# closes the block can still load clean (2026112913584407).
+	if m.ambiguous == 0 and split_at:
+		up.current = False
+		up.diagnostics = before.diagnostics()
+		up.errors_left = split_at
+		return up
 	# A 2.x file can load clean and still read differently now, as `a,b`
 	# does. One migrate leaves as it was has nothing to do, but an older
 	# Format line, which would keep the load's H007 hint, becomes this one.
@@ -12731,7 +12753,8 @@ class UpgradeBackupTaken(UpgradeError):
 
 class UpgradeErrorsLeft(UpgradeError):
 	"""With from_, the fresh text would still have an error on these lines
-	of the input (Upgrade.errors_left)."""
+	of the input, or a line the old format refused opens or closes a raw
+	block it didn't (Upgrade.errors_left)."""
 	path: str
 	lines: list[int]
 

@@ -119,6 +119,54 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261129: the mirror shape is in the same class. 3.0-a37 let a refused item line, `- k:` with a fence as its value, take a block, and the current rules don't, so in a file dated in its era the upgrade leaves the text as it is and the body lines read as fields. 3.0-a37 reported that block as never closing (`E005`).
 	- Sweep: `upgrade_dated` and `convert` in all 4 bindings, the load with `migrate` (`load_file_any` and its twins), and `migrate` with and without `from`.
 	- 20261129: C++ `upgrade_file` on the w.shcl steps writes the same file, and `read_int("c")` on its reload is NotFound (C++ review pass 2, 2026112820090304).
+	- Actual cause: `migrate_text` saw where the old rules and the current ones read a raw block apart, but counted it only for a file that might be 3.0. Once the format was known, from `from`, a Format line or a dev pin's mtime, a refused line was kept as typed and nothing looked at the lines after it.
+	- Actual fix: in a file whose format is known, each line after which the 2 rule sets read a raw block apart is noted, and the lines that read otherwise count as lost. `upgrade_dated` then writes nothing and names that line in `errors_left`, clean or not, before the clean check, so `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A load with `migrate` counts the lines as lost. In all 4 bindings (`migrate_text`, Go `migrateText`, Python `_migrate_text`, C `migrate_text` and `upgrade_into`), with the doc comments, spec.md's UpgradeFile bullet and the changelog.
+	- Decisions:
+		- me, 20261129: the refusal reuses `errors_left` and `ErrorsLeft`, as the upgrade already does for a hard 2.x case, rather than a new error kind, so no binding's API or the C ABI changes. Its message says the line would still have an error, which holds for a line the old format refused.
+		- me, 20261129: only the line before each run of lines that read apart is named, not the run, since that's the line to fix.
+		- me, 20261129: a clean 1.0 to 2.0 file with no `from` still returns before the rewrite, by spec.md's rule that such a file is left alone, so this fix doesn't reach it. That case is child 2026112919212852, waiting on a question.
+		- me, 20261129: the 3.0-a37 mirror needs the steps out of 3.0-f8e and 3.0-a37 told apart, so it is child 2026112919211598.
+	- 20261129: `from_v2_refuses_a_conversion_that_keeps_an_error` (Rust `de02t`, Go `de02v`, Python `de02w`, C `de02x`) and cli-regress `de02z`: its file's line 2, `'C:\': ~~~`, is a line 2.0 refused that opens a block now, so the line named went from 5 to 2, and the fixed text mends line 2 as well as line 5.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, cli-regress (718 rows), crosscheck (24240), rustfmt and clippy, and `--backlog-run-quick rust go python c cli` passed. The fence probe over the old CLIs went from 632 mismatches to 32: 27 are the clean 1.0 to 2.0 case and 5 the 3.0-a37 mirror, both split off.
+	- Swept: `upgrade_dated` and `convert` in all 4 call the same `migrate_text`, and so does `migrate_from`, whose `migrate` with `from` already refused these files at 7, now with a lost count too. The load with `migrate` (`load_file_any`, `loadFileAny`, `_load_file_any`, `s_load_file_any`) goes through `convert`. `migrate` without `from` already counted the same lines as reading 2 ways. The C++ interface wraps C's `upgrade` calls, so it needed nothing.
+	- Test case: `upgrade_refuses_a_refused_line_that_opens_a_block_now` (Rust `dfzkw`, Go `dfzkx`, Python `dfzky`, C `dfzkz`).
+	- Progress log: 20261129: the main shape is fixed. Child 2026112919211598 has the 3.0-a37 mirror, and child 2026112919212852 the clean 1.0 to 2.0 file without `from`.
+	- Branch: `b2fix-2026112913584407`
+	- Commit: `b2ee518c`
+
+- upgrade of a 3.0-a37 file reads the body of a refused item line's block as fields
+	- ID: 2026112919211598
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-192115
+	- Opened by: me, splitting 2026112913584407
+	- Parent ID: 2026112913584407
+	- Related IDs: 2026112908555001
+	- Steps to reproduce: `printf 'x:\n\t- k: ```\n\tc: 1\n\td: 2\n' > m.shcl; touch -d '2026-10-05 12:00 UTC' m.shcl; shcl upgrade m.shcl`. The CLI built at a37aa2ce reads `x.c` as NotFound, with `E014` and `E005` on line 2.
+	- Incorrect behavior: the upgrade exits 0, and the fresh text reads `c` and `d` as fields under `x`. 3.0-a37 let the refused item line take its block, and the current rules don't, so the lines read 2 ways. The format review's fence probe still finds 5 such files in the 3.0-a37 era.
+	- Expected behavior: as for its parent, nothing is written and the line is named, and a load with `migrate` counts the lines as lost.
+	- Possible cause: the step out of 3.0-f8e and 3.0-a37 is one, `Pin::FromA37`, and `migrate_line` reads a refused line as opening no block, as 3.0-f8e did. 3.0-a37 opened one. The split check the parent added then sees no difference. A fix needs the two told apart where a refused line opens a block.
+	- Estimated effort: Avg
+
+- upgrade without from leaves a clean 1.0 to 2.0 file whose refused fence line opens a block now
+	- ID: 2026112919212852
+	- Type: Bug
+	- Status: Waiting for answers
+		- Waits on its question in questions.md, whether a clean 1.0 to 2.0 file should refuse here.
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261129-192128
+	- Opened by: me, splitting 2026112913584407
+	- Parent ID: 2026112913584407
+	- Related IDs: 2026112914090753, 2026112908555001
+	- Steps to reproduce: `printf 's(p).h: ```\nc: 1\nd: 2\n```\ne: 3\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; shcl upgrade f.shcl`. The v2.0.0 CLI reads `c` as `1`. The same for `"C:\"` and `'C:\'` as the head, in the 1.0, 1.1 and 2.0 eras.
+	- Incorrect behavior: the file loads clean under these rules, so the upgrade says nothing to upgrade, at exit 0, and `c` and `d` read as the body of `s(p).h`. 1.0 to 2.0 refused the line and opened no block. A load with `migrate` and no `from` counts it as reading 2 ways, which the load doesn't report, so it reads the body too. With `from` the parent refuses it.
+	- Expected behavior: the upgrade writes nothing and names the line, as with `from`, or the load and the upgrade say the file reads 2 ways.
+	- Estimated effort: Low
+	- Against: spec.md's UpgradeFile bullet and 2026112908555001's examined decision that a 1.x or 2.0 file that loads clean is left as it is by upgrade, which a program running it on every start relies on.
+	- Question: in questions.md, whether a clean 1.0 to 2.0 file found by its mtime should refuse here.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527

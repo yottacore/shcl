@@ -4140,7 +4140,7 @@ func firstRewrite(format string, ok bool) (step, bool) {
 // as it is. told says a caller named the format, so every rewrite is made.
 func convert(text, format string, ok, told bool) Migration {
 	if s, found := firstRewrite(format, ok); found {
-		return migrateText(text, told, false, false, s, false)
+		return migrateText(text, told, false, false, s, false, new([]int))
 	}
 	return Migration{Text: text, Current: true}
 }
@@ -4447,7 +4447,7 @@ func migrateFrom(text, from string, stamp bool) Migration {
 	if s.kind == stepPin && namesThis(ReadFormatVersion(text)) {
 		return convert(text, "", false, true)
 	}
-	return migrateText(text, told, stamp, false, s, true)
+	return migrateText(text, told, stamp, false, s, true, new([]int))
 }
 
 // majorityEol is the line ending most of the text's lines end with. A tie
@@ -4666,8 +4666,10 @@ func v2FoldScalars(text string) (string, []int, bool) {
 // Upgrade asks for, once the caller has said so. s is the step the text's
 // format starts with, and says which rules it was written by: a pin's, for a
 // file found to be in one of those formats, whatever its Format line says, or
-// 2.x's. stepSame doesn't come here.
-func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool) Migration {
+// 2.x's. stepSame doesn't come here. splitAt gets each line after which the
+// old rules and these read a raw block apart, in a file known to be old, where
+// the lines that follow count as lost.
+func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, splitAt *[]int) Migration {
 	pin := s.kind == stepPin
 	whole := text
 	bom := ""
@@ -4777,6 +4779,15 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool) 
 		if differs && !split && !st.fromV2 {
 			st.ambiguous++
 		}
+		// Known to be old, a line the old rules refused stays as typed, and
+		// where that opens or closes a block they didn't, the lines after it
+		// read as another value (2026112913584407).
+		if differs && st.fromV2 {
+			st.lost++
+			if !split {
+				*splitAt = append(*splitAt, i)
+			}
+		}
 		split = differs
 		// A body is written to read as it did only where the current rules
 		// open the same block on the same line.
@@ -4882,7 +4893,9 @@ type Upgraded struct {
 	// when nothing was written.
 	Backup string
 	// ErrorsLeft is, with from, the input's lines still in error once
-	// converted. Nonempty means nothing is written and Text is the input,
+	// converted. With from or without, a line the old format refused, where
+	// these rules open or close a raw block on it and that format didn't, or
+	// the other way, alone. Nonempty means nothing is written and Text is the input,
 	// since the next run with from would take the fresh text for that format
 	// again.
 	ErrorsLeft []int
@@ -4979,7 +4992,19 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 	if clean && ((!pin && (!told || (hasVersion && version == FormatMajor))) || (told && namesThis(named))) {
 		return up
 	}
-	m := migrateText(text, told, false, true, s, false)
+	var splitAt []int
+	m := migrateText(text, told, false, true, s, false, &splitAt)
+	// A line the old rules refused, kept as typed, where these rules open or
+	// close a raw block on it and those didn't, or the other way, turns the
+	// lines after it into another value. Nothing is written, with or without
+	// from, clean or not, and the line is named, since a canonical form that
+	// closes the block can still load clean (2026112913584407).
+	if m.Ambiguous == 0 && len(splitAt) != 0 {
+		up.Current = false
+		up.Diagnostics = before.diags
+		up.ErrorsLeft = splitAt
+		return up
+	}
 	// A 2.x file can load clean and still read differently now, as `a,b`
 	// does. One migrate leaves as it was has nothing to do, but an older
 	// Format line, which would keep the load's H007 hint, becomes this one.
@@ -11848,7 +11873,8 @@ const (
 	// UpgradeIO: a read or write failed; Err is a *WriteError saying why.
 	UpgradeIO
 	// UpgradeErrorsLeft: with from, the fresh text would still have an
-	// error on the input's Lines (Upgraded.ErrorsLeft).
+	// error on the input's Lines, or a line the old format refused opens or
+	// closes a raw block it didn't (Upgraded.ErrorsLeft).
 	UpgradeErrorsLeft
 	// UpgradeBadFrom: From names no format KnownFormat takes
 	// (Upgraded.BadFrom).
