@@ -65,6 +65,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Branch: `p3b-2026113010332686`
 	- Commit: `09fad4a2`, `6b74e4d6`
 
+- The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
+	- ID: 2026113012554159
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-rc.1
+	- Opened: 20261130-125541
+	- Opened by: me, whole-tree review pass 3 (2026112908555170)
+	- Related IDs: 2026112908555170
+	- Target OS: Windows, with MSVC
+	- Version and build: p3b at ae14c4b5 (source/ as dev 80958f84), MSVC 14.44 from Build Tools 2022 on b29w
+	- Steps to reproduce: on b29w, build a .cpp holding `#define SHCL_IMPLEMENTATION`, `#include "shcl.hpp"` and a parse with `cl /std:c++17 /EHsc` from a vcvars64 shell, and again with `/std:c++20` and `/std:c++latest`. `private/claude_simple/tools/winbox-cxx-review/run-msvc.ps1` builds `cxx-win-device.cpp` beside it this way through `winbox-c-review/drive.bash`. The veneer smoke stops earlier there, at its own `unistd.h`.
+	- Incorrect behavior: the build stops at 10 lines of shcl.h, each an `adopt(d, (ShclHeir){.kind = ..., .node = ...}, ...)` call (lines 9913, 9920, 10457, 10460, 10477, 10478, 10551, 10561, 10854 and 13323). MSVC gives C4576, a parenthesized type followed by an initializer list, at every standard, and C7555, designated initializers, below C++20. The same .cpp against v3.0.0-beta1's shcl.h and shcl.hpp builds at C++17 and C++20 and runs. A C program built with `cl /std:c11` or `/std:c17` against today's shcl.h builds and runs.
+	- Expected behavior: the C++ interface builds with MSVC, as it did in beta1, or the docs say which compilers it needs.
+	- Reproduced: Yes, 20261130, on b29w.
+	- Possible cause: compound literals and designated initializers are C. g++ and clang take them in C++ as an extension, and MSVC doesn't.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Avg. The build stops with the compiler's error, so nothing runs wrong, and no doc names MSVC: install.md says a C compiler, and the windows CI job builds with gcc. It is a regression from the released beta1 for a C++ program built with the default windows compiler, which could be read as a broken install, so questions.md has a `Check:` line on it.
+	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
+	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
+	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -305,28 +328,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261130: Avg, the top for a docs gap. The release is fine and the claim is true, but the page's own check fails on a good release, and it's the check a careful user runs.
 	- Sweep: README.md's "binaries are reproducible from the tag", install.md's DIY section, changelog.md's 3.0 entry and design.md's CI/CD bullet on reproducible builds. The packages and the drop-ins tarball have their own checks (shell-regress `dd5he`, `dd5hf`).
-
-- The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
-	- ID: 2026113012554159
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261130-125541
-	- Opened by: me, whole-tree review pass 3 (2026112908555170)
-	- Related IDs: 2026112908555170
-	- Target OS: Windows, with MSVC
-	- Version and build: p3b at ae14c4b5 (source/ as dev 80958f84), MSVC 14.44 from Build Tools 2022 on b29w
-	- Steps to reproduce: on b29w, build a .cpp holding `#define SHCL_IMPLEMENTATION`, `#include "shcl.hpp"` and a parse with `cl /std:c++17 /EHsc` from a vcvars64 shell, and again with `/std:c++20` and `/std:c++latest`. `private/claude_simple/tools/winbox-cxx-review/run-msvc.ps1` builds `cxx-win-device.cpp` beside it this way through `winbox-c-review/drive.bash`. The veneer smoke stops earlier there, at its own `unistd.h`.
-	- Incorrect behavior: the build stops at 10 lines of shcl.h, each an `adopt(d, (ShclHeir){.kind = ..., .node = ...}, ...)` call (lines 9913, 9920, 10457, 10460, 10477, 10478, 10551, 10561, 10854 and 13323). MSVC gives C4576, a parenthesized type followed by an initializer list, at every standard, and C7555, designated initializers, below C++20. The same .cpp against v3.0.0-beta1's shcl.h and shcl.hpp builds at C++17 and C++20 and runs. A C program built with `cl /std:c11` or `/std:c17` against today's shcl.h builds and runs.
-	- Expected behavior: the C++ interface builds with MSVC, as it did in beta1, or the docs say which compilers it needs.
-	- Reproduced: Yes, 20261130, on b29w.
-	- Possible cause: compound literals and designated initializers are C. g++ and clang take them in C++ as an extension, and MSVC doesn't.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261130: Avg. The build stops with the compiler's error, so nothing runs wrong, and no doc names MSVC: install.md says a C compiler, and the windows CI job builds with gcc. It is a regression from the released beta1 for a C++ program built with the default windows compiler, which could be read as a broken install, so questions.md has a `Check:` line on it.
-	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
-	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
 
 - upgrade folds `k: v` into a `-` list of `v` beside it, which every format to 3.0-a37 refused and read as 2 instances
 	- ID: 2026113008510635
