@@ -35,11 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The veneer smoke doesn't build on Windows since p3b: plant_link is unused there, and -Werror stops the hosted windows job
+	- ID: 2026120110293451
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-102934
+	- Opened by: me
+	- Target OS: Windows
+	- Version and build: dev d9d643f7, hosted run 46551064676
+	- Problem description: the create race rows added in p3b (2026113010332686) declare plant_link beside plant_text in source/c/tests/veneer_smoke.cpp. Its only uses are inside #ifndef _WIN32, so on Windows it's a static that nothing reads, and the -Werror build fails. The C runner's twin built and passed there.
+	- Steps to reproduce: the hosted ci.yml windows job, or bash cicd/utility/win-runners.bash on a Windows box with mingw.
+	- Incorrect behavior: veneer_smoke.cpp:806:33: error: 'plant_link' defined but not used [-Werror=unused-variable]; FAIL dfwd8 win-runners c++ veneer. dg0qw never runs on Windows.
+	- Expected behavior: the veneer smoke builds on Windows, and dg0qw runs there with the link row left out.
+	- Estimated effort: Low
+	- Severity reason: Avg, a test build failure with no change to what users get. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+
 - A create-only save that loses a race to make the file can report the changed check's refusal, which says force writes over it, rather than that a file is there
 	- ID: 2026113010332686
 	- Type: Bug
 	- Status: Waiting on automated testing
-	- Needs external testing: the box step's Go suite on vmDebARM64 (check-boxes `demxk`, with `dekmf` and `dg0qs`), and `dg0qr`, `dg0qs`, `dg0qt`, `dg0qv` and `dg0qw` on b29w with a short-name TEMP (`winbox-savetests`, which needs the Rust lib's unit test binary for `dg0qr`).
+	- Needs external testing: dg0qr, dg0qs, dg0qt, dg0qv and dg0qw on b29w with a short-name TEMP (winbox-savetests, which needs the Rust lib's unit test binary for dg0qr), once 2026120110293451 lets the veneer smoke build there.
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-103326
@@ -64,6 +81,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Low
 	- Branch: `p3b-2026113010332686`
 	- Commit: `09fad4a2`, `6b74e4d6`
+	- Prereq IDs: 2026120110293451
+	- Verified: 20261201, the full run at d9d643f7 (log run_full.log in the 20261130-170930_005 run dir) passed check-boxes demxk, with the Go suite on vmDebARM64 in 299 s, and dg0qr to dg0qw on Linux. The hosted windows job of run 46551064676 passed dg0qr, dg0qs, dg0qt and dg0qv. dg0qw didn't build there, which is 2026120110293451.
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
@@ -271,7 +290,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261130-163030
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
+	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490, 2026120110293451
 	- Related IDs: 2026112820090304, 2026112908555170
 	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -285,6 +304,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- 20261201: 2026120110293451 added as a prereq, since its fix changes veneer_smoke.cpp and this review reads it after.
 
 - Whole-tree review pass 4: installers
 	- ID: 2026113016303047
