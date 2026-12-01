@@ -228,6 +228,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
 
+- Hosted ci (tests): a fetch in the install step can stall or fail after the mirror check passes, and the gate then runs out of time
+	- ID: 2026120114180013
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-141800
+	- Opened by: me
+	- Related IDs: 2026112314544545
+	- Target OS: hosted ubuntu-24.04 runner
+	- Version and build: hosted runs 46551064676 (dev d9d643f7) and 46744239874 (p4 029941fe)
+	- Problem description: 2026112314544545's apt-mirror.bash times the first mirror once, before apt runs. On 46744239874 it measured us-west-2.ec2.archive.ubuntu.com at 3860 kB/s and kept it, then apt's package fetch from that mirror took 61 minutes (21:02 to 22:03), with single packages taking several minutes each. The tests job's gate got 12 of its 80 minutes and stopped itself at 724 s, exit 124. On 46551064676 the same step failed at once on the cargo-deny 0.19.9 release fetch, curl exit 22 with HTTP 618; the URL answered 200 when tried again later.
+	- Steps to reproduce: hosted ci.yml runs; it depends on the runner's network and mirror at the time.
+	- Incorrect behavior: ci (tests) fails with no code at fault: the gate runs out of time after a slow apt fetch, or the step stops on one failed curl.
+	- Expected behavior: a slow or failed fetch in the install step is retried or moved to another mirror, or the job fails in that step with a message naming the fetch, rather than starving the gate.
+	- Estimated effort: Low
+	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+
 - The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
 	- ID: 2026120113151711
 	- Type: Bug
