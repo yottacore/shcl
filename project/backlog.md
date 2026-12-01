@@ -74,6 +74,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High, by the same reading as 2026113008502166: line 3 had no error in the format the file was written in, and the upgrade takes its value at exit 0.
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, as `--from` already does.
 	- Sweep: every `E001` the fresh text gives on a line the old reading bound, not only a field at the item's column: a dotted line through an index, at the top level and under a parent (`a:`, `srv:` and `* web` under it, `srv[0].tls: on` at the parent's column loses `a.srv.tls` the same way), and deeper paths. In `upgrade_dated` and its 3 twins, and in the load with `migrate`. A value selector, `srv[web].tls: on`, already refuses, naming the line.
+	- 20261201: a field indented under the item is the same class (review pass 4, 2026113016302764). `printf 'x:\n\t* a\n\t\tc: 1\n\t\td: 2\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl x.c`. The v1.1.0 and v2.0.0 CLIs read `x` as `a`, `x.c` as `1` and `x.d` as `2` with no error, and b10c2009 and a37aa2ce read the same with `E001` on line 3 alone. All 4 CLIs say upgraded at exit 0, at an mtime in each era from 1.0 to 3.0-a37, and `x.c` and `x.d` read NotFound, with `E001` on lines 3 and 4. `migrate --write` writes it at exit 0 too, where the same text with the fields at the item's column exits 7 and names 2 lines lost. A load with `migrate` in the Python library gives HadErrors, a lost count of 0 and `x.c` NotFound, and its save writes, where the same-column text counts 2 lost and the save is refused. With `--from=2.0` the upgrade refuses, naming lines 3 and 4. The same for `- a` in place of `* a`, which v1.1.0 and v2.0.0 read with `x.c` as `1` and no error, and for `\t\tc:` with `\t\t\td: 2` under it. `item_beside` stops at the first line shallower than the field, so an item at a shallower column isn't seen.
 
 - The veneer smoke doesn't build on Windows since p3b: plant_link is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
@@ -225,14 +226,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 4: Rust write half and CLI
 	- ID: 2026113016302764
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-163027
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
-	- Related IDs: 2026112820090183, 2026112908555120
+	- Related IDs: 2026112820090183, 2026112908555120, 2026120110525687, 2026112820225101
 	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
@@ -245,6 +246,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p4 at 8973c742, whose source/ is dev d9d643f7 apart from the veneer smoke. Release builds of the 4 CLIs and of `rust-reload-fuzz` from that tree, and the v1.1.0, v2.0.0, b10c2009 and a37aa2ce CLIs built from their tags and pins.
+		- Methods new to this area: hand cases of p3b's upgrade refusal through the 4 CLIs, judged against the old CLIs at an mtime in each era from 1.0 to 3.0-9ef. Differential runs through the 4 CLIs at Loose and Strict, where pass 3 ran the default level, and `cli-save-reload.py` at Loose and Strict. The reload property at seeds no earlier pass used, at Strict with 40 edits and 8 mutations, and on the corpus files holding `- `. `init` probes through the 4 CLIs.
+		- p3b's fixes: read `fields_beside_items`, `item_beside` and their call at the end of `migrate_text`, and the create-only recheck in `save_file_with`, which looked right. 21 shapes of a field beside or under a `*` or `-` item through the 4 CLIs: CRLF, a bare `-` or `*`, `-\t`, a comment or blank between, a dotted field, a raw value, 2 items, space indents, a top-level `*` item, a selector parent and an old Format line. The 4 agree on exit code, reads and the bytes left. `item_beside` stops at the first line shallower than the field, so a field indented under the item isn't named, and `upgrade` and `migrate --write` lose it at exit 0. That's a High in the class of open 2026120110525687, put on that item. C's long-name refusal is in `shcl.h` and doesn't reach this area.
+		- Probed and found clean, the 4 CLIs agreeing on exit code, stdout and the written bytes: `cli-mutdiff.py` on 2,000 mutated corpus documents (seed 65100001), and on 1,200 each at Loose (67400001) and Strict (67500001) through wrappers. `cli-write-difffuzz-allops.py` on 3,000 (65300001).
+		- Probed and found clean: `cli-save-reload.py` on the Rust CLI, 20,000 documents with 17,679 writes at exit 0 read back (65200001), 12,000 at Loose with 10,638 writes (67200001), and 12,000 at Strict with 4,509 writes (67300001).
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 61000000 to 68400000: 400,000 documents and 1.6 million edits at Standard, 300,000 and 1 million at Loose after a merge, 200,000 and 2.9 million at Strict with 40 edits and 8 mutations, 200,000 on the corpus files holding `- `, 300,000 with the fixpoint check, and 200,000 at Strict after a merge with it. Also 200,000 random-string readbacks, 200,000 merge override checks and 300,000 loss checks. Every reload read as the edited document. The finds: 3 fixpoint misses, one a new shape put on 2026112820225101 (a comment under a kept `E007` line written first, one level deep), and 2 after a merge at Strict, a comment and a stamp set off by a blank, as pass 3 noted there. The loss check's 6 are the known BOM misread.
+		- Probed: `cli-write-hand-cases.py` through the 4 CLIs, which agree but for the system's error wording. Setters at the depth cap through the 4 CLIs: `--set` and a raw op at 511 and 512 levels write and read back, and 513 and 600 are refused with nothing created.
+		- Probed: `init-uncomment.py` on the 46 corpus schemas and `init-default-readback.py` on 1,500 random schemas (67100001) through the 4 CLIs, which agree. The 4 uncomment failures are corpus 073's `opt` and 127's `stage`, an optional valued parent with a must-exist child, which Code review 20260901 left alone. The readback's one find (seed 67101336) is a schema asking for `"a#b"` with a default and for `"a#b"("a b")` with a required child, so `init` writes 2 instances and `"a#b"` reads Multiple. It validates, since `V008` doesn't count an instance with children, a standing decision, so it's left alone.
+		- Read: `keep_lines_as` past its first 200 lines, with its reload check, `errors_within`, `authored_head` and `heads_only`, `generate` through its block emission, and the CLI's `set_value_opt`, `note_clash`, `unchanged_since_read`, `gone_since_read`, `read_regular`, `open_no_wait`, `write_target_ok`, `stdin_unattached`, `read_input`, `file_mtime` and `load_from`. Nothing looked wrong. The reload check compares the reload's canonical text, lost count and error codes, so a fault in the line-keeping loop falls back to the canonical save.
+		- Not covered: the windows save code, `merge` past pass 2's read, `generate` past its block emission, and the format steps beyond p3b's fix, which are the format area's (2026113016302819). Miri and the sanitizers weren't run, since the full run's `sanitize-rust.bash` runs the save tests, `dg0qr` included.
+	- Progress log: 20261201: no new Bug. A High shape went on open High 2026120110525687 and a Low shape on 2026112820225101. The High means this pass isn't clean.
+	- Test case: n/a, a review. Each finding names its own reproduction on the item it went on.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261201-114005
+	- Closed reason: Done
 
 - Whole-tree review pass 4: format detection, migrate and upgrade
 	- ID: 2026113016302819
@@ -1122,6 +1138,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: none yet. A corpus write case with this input and op would pin it in all 4, since the runners check that a case's canonical output formats to itself.
 	- 20261130, review 2026112908555110: found again with a kept error line in the run. `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1 MUTS=8` at seed 92125542 (the init corpus input, mutated): `host`'s trailing lines are `## int, required`, a blank, then `## string, required` and `zone: ]` (`E025`) 2 tabs deep. A `set_raw` adds `z` after `host`. The canonical text moves `zone: ]` up right under `host`, away from the comment above it, and leaves `## string, required` 2 tabs deep above `z`, and fmt then writes that comment at 1 tab. Every value and line stays, so it stays Low.
 	- 20261130, review 2026112908555120: reached through a merge too, at 6512a9a5. `rust-reload-fuzz` with `MERGE=1 FIXPOINT=1 NOCOMMENTS=1` at seed 98265049 fails with no edit: the merged canonical text holds a stamp line 2 tabs deep under a comment set off by a blank under `g`, and fmt writes it at 1 tab. Seeds 98214435 and 98224843 do the same after a setter. No value or line is lost, so it stays Low.
+	- 20261201, review pass 4 (2026113016302764): a comment one level under a kept `E007` line goes first in the canonical text, still one level deep, with no blank. `printf 'srv: a\n- 1\n\t#port: x\nsrv: b\n' > f.shcl; printf 'string-array\tsrv(1)\nstring-array\tsrv(0)\n' | shcl set --write f.shcl; shcl fmt --check f.shcl`. All 4 CLIs write `\t#port: x`, `srv: []`, `- 1` and the stamp, and `fmt --check` exits 6, since fmt writes the comment at column 0. `srv` reads `[]` and line 3 keeps its `E007` before and after. Found by `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1` at seed 64270417. No value or line is lost, so it stays Low.
 
 - A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
 	- ID: 2026112818362981
