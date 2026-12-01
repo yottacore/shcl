@@ -13,6 +13,10 @@
 // remains (the public shcl_* surface is separate and unchanged).
 typedef int Arena, Node, Value, Element, Str, Parser, Diag, Segment, Selector, Slot;
 
+// The create race rows make a file right after a create-only save's check finds nothing (2026113010332686).
+static void after_create_check(const char *path);
+#define SHCL_AFTER_CREATE_CHECK(path) after_create_check(path)
+
 #define SHCL_IMPLEMENTATION
 #include "shcl.h"
 
@@ -1779,6 +1783,17 @@ static void up_dir(char *dir, size_t cap, const char *tag) {
 	if (_mkdir(dir) != 0) fail(tag, "mkdir failed");
 #else
 	if (mkdir(dir, 0700) != 0) fail(tag, "mkdir failed");
+#endif
+}
+
+/* What after_create_check makes at the path: this text, or with plant_link a link to it. NULL makes nothing. */
+static const char *plant_text, *plant_link;
+static void after_create_check(const char *path) {
+	if (plant_text) put_file(path, plant_text);
+#ifndef _WIN32
+	if (plant_link && symlink(plant_link, path) != 0) fail("after_create_check", "symlink failed");
+#else
+	(void)plant_link;
 #endif
 }
 
@@ -8700,6 +8715,56 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(xdir);
 	}
+	test_id("dg0qv", "a_create_only_save_that_loses_the_race_is_told_the_file_is_there");
+	{
+		/* A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner. */
+		const char *at = "create_race";
+		char rdir[256], p[320];
+		up_dir(rdir, sizeof rdir, "createrace");
+		shcl_save_options rows[3];
+		memset(rows, 0, sizeof rows);
+		rows[0].create = rows[1].create = rows[2].create = 1;
+		rows[1].force = 1;
+		rows[2].keep_lines = rows[2].lossy = 1;
+		static const char *const rnames[3] = { "plain", "forced", "kept" };
+		/* Bytes this document never saw: the changed check is where it meets them. */
+		for (int i = 0; i < 3; i++) {
+			snprintf(p, sizeof p, "%s/%s.shcl", rdir, rnames[i]);
+			shcl_doc *doc = shcl_parse_keep_lines("a: 1\n", 5, SHCL_STANDARD);
+			plant_text = "b: 2\n";
+			if (shcl_save_file_with(doc, p, rows[i], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, rnames[i]);
+			if (!file_is(p, "b: 2\n")) fail(at, "a create that lost the race wrote");
+			shcl_free(doc);
+		}
+		/* The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them. */
+		snprintf(p, sizeof p, "%s/seen.shcl", rdir);
+		plant_text = NULL;
+		put_file(p, "a: 1\n");
+		shcl_doc *seen = shcl_load_file(p, NULL);
+		if (remove(p) != 0) fail(at, "remove failed");
+		plant_text = "a: 1\n";
+		if (shcl_save_file_with(seen, p, rows[0], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, "seen");
+		if (!file_is(p, "a: 1\n")) fail(at, "a create that lost the race wrote over the bytes it saw");
+		shcl_free(seen);
+		plant_text = NULL;
+		shcl_doc *doc = shcl_parse("a: 1\n", 5);
+#ifndef _WIN32
+		/* A link to nowhere is something at the path too. Static, since after_create_check reads it through a global. */
+		static char nowhere[320];
+		struct stat ns;
+		snprintf(p, sizeof p, "%s/dangling.shcl", rdir);
+		snprintf(nowhere, sizeof nowhere, "%s/nowhere.shcl", rdir);
+		plant_link = nowhere;
+		if (shcl_save_file_with(doc, p, rows[0], NULL, NULL) != SHCL_SAVE_EXISTS) fail(at, "link to nowhere");
+		if (lstat(nowhere, &ns) == 0) fail(at, "a refused create made the file a link to nowhere names");
+		plant_link = NULL;
+#endif
+		/* The control: with nothing made, the same save writes. */
+		snprintf(p, sizeof p, "%s/alone.shcl", rdir);
+		if (shcl_save_file_with(doc, p, rows[0], NULL, NULL) != SHCL_SAVE_OK) fail(at, "alone");
+		shcl_free(doc);
+		dir_clear(rdir);
+	}
 	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
 	{
 		/* Windows can't spell a name that isn't UTF-8, so every save to one fails with EINVAL, create-only too, where it used to end the process as out of memory (2026112811091721). Elsewhere the bytes are the name. */
@@ -8878,6 +8943,110 @@ int main(int argc, char **argv) {
 		}
 		nk_remove(base);
 #undef NK_DATED
+	}
+	test_id("dg0q9", "a_long_device_name_is_refused_on_windows");
+	{
+		/* A \\.\ name past MAX_PATH can't take the long form, and windows refused some calls on it and not others, so a save replaced a link, skipped the changed check and missed the mtime at exit 0 (2026113009064140). Every file call refuses it now with ENAMETOOLONG and leaves the file alone, while the plain, \\?\ and \??\ spellings of the same file and a short \\.\ name still read. Elsewhere there's no such name. */
+#ifdef _WIN32
+		const char *at = "device_long";
+		char ndir[1024];
+		size_t bn = (size_t)snprintf(ndir, sizeof ndir, "%s/shcl-dev-%ld", tmp_root(), (long)getpid()), dn = bn;
+		nk_mkdir(ndir);
+		for (int i = 0; i < 3; i++) { dn += (size_t)snprintf(ndir + dn, sizeof ndir - dn, "/%0100d", i); nk_mkdir(ndir); }
+		char f[1100], l[1100], fd[1100], dev[1100] = "", devl[1100] = "", devfd[1100] = "", vb[1100] = "", nt[1100] = "", sf[400], sdev[400];
+		snprintf(f, sizeof f, "%s/t.shcl", ndir);
+		snprintf(l, sizeof l, "%s/l.shcl", ndir);
+		snprintf(fd, sizeof fd, "%s/ndir.shcl", ndir);
+		char *spell[] = {dev, devl, devfd, vb, nt};
+		const char *pre[] = {"\\\\.\\", "\\\\.\\", "\\\\.\\", "\\\\?\\", "\\??\\"};
+		const char *src[] = {f, l, fd, f, f};
+		for (int i = 0; i < 5; i++) {
+			int n = snprintf(spell[i], 1100, "%s%s", pre[i], src[i]);
+			for (int j = 4; j < n; j++) if (spell[i][j] == '/') spell[i][j] = '\\';
+		}
+		nk_put(f, "a: 1\n");
+		const int have_link = nk_link(l, "t.shcl");
+		nk_mkdir(fd);
+
+		shcl_file_status st = SHCL_FILE_CLEAN;
+		errno = 0;
+		shcl_doc *ld = shcl_load_file(dev, &st);
+		if (st != SHCL_FILE_UNREADABLE) { char m[64]; snprintf(m, sizeof m, "load: status %d", (int)st); fail(at, m); }
+		shcl_free(ld);
+		size_t rn = 0;
+		errno = 0;
+		char *rt = shcl_read_file(dev, 0, &rn, NULL);
+		if (rt || errno != ENAMETOOLONG) fail(at, "read_file");
+		free(rt);
+		if (shcl_win_stat(dev, NULL) != ENAMETOOLONG) fail(at, "the CLI's stat");
+
+		shcl_doc *p = shcl_parse("a: 2\n", 5);
+		shcl_save_options how[4];
+		memset(how, 0, sizeof how);
+		how[1].force = 1;
+		how[2].create = 1;
+		how[3].create = how[3].force = 1;
+		const char *target[] = {dev, devl, devfd};
+		for (int t = 0; t < 3; t++) {
+			if (t == 1 && !have_link) continue;
+			for (int i = 0; i < 4; i++) {
+				shcl_write_status why = SHCL_WRITE_OK;
+				errno = 0;
+				shcl_save_result r = shcl_save_file_with(p, target[t], how[i], NULL, &why);
+				int e = errno;
+				if (r != SHCL_SAVE_FAILED || why != SHCL_WRITE_OTHER || e != ENAMETOOLONG) { char m[96]; snprintf(m, sizeof m, "save %d.%d: result %d why %s errno %d", t, i, (int)r, shcl_write_status_name(why), e); fail(at, m); }
+			}
+		}
+		errno = 0;
+		if (shcl_write_file_atomic(dev, "a: 3\n", 5, NULL) || errno != ENAMETOOLONG) fail(at, "write_file_atomic");
+		if (!file_is(vb, "a: 1\n")) fail(at, "the file changed");
+		if (have_link && !nk_is_link(l)) fail(at, "the link is gone");
+
+		shcl_upgraded up; char *uwhy = NULL;
+		shcl_upgrade_error ue = shcl_upgrade_file(dev, NULL, 0, &up, &uwhy, NULL);
+		if (ue != SHCL_UPGRADE_IO || !uwhy || strncmp(uwhy, dev, strlen(dev)) != 0 || !strstr(uwhy, strerror(ENAMETOOLONG))) fail(at, uwhy ? uwhy : "upgrade_file");
+		if (up.backup) nk_remove(up.backup);
+		shcl_upgraded_free(&up);
+		free(uwhy);
+		char *bk = NULL, *bwhy = NULL;
+		ue = shcl_write_backup(dev, "a: 1\n", 5, 0, &bk, &bwhy, NULL);
+		if (ue == SHCL_UPGRADE_OK) fail(at, "write_backup");
+		if (bk) nk_remove(bk);
+		free(bk); free(bwhy);
+
+		/* The other spellings of the same file still read and save. */
+		for (int i = 3; i < 5; i++) {
+			shcl_doc *v = shcl_load_file(spell[i], &st);
+			if (!v || st != SHCL_FILE_CLEAN) { char m[64]; snprintf(m, sizeof m, "%s spelling: load %d", i == 3 ? "\\\\?\\" : "\\??\\", (int)st); fail(at, m); }
+			shcl_free(v);
+		}
+		shcl_doc *v = shcl_load_file(f, &st);
+		if (!v || st != SHCL_FILE_CLEAN || shcl_save_file(v, f, NULL) != SHCL_SAVE_OK) fail(at, "plain spelling");
+		shcl_free(v);
+		/* A short \\.\ name is as given, under the long form's threshold. */
+		snprintf(sf, sizeof sf, "%.*s/s.shcl", (int)bn, ndir);
+		int sn = snprintf(sdev, sizeof sdev, "\\\\.\\%s", sf);
+		for (int j = 4; j < sn; j++) if (sdev[j] == '/') sdev[j] = '\\';
+		if (sn < 240) {
+			nk_put(sf, "a: 1\n");
+			v = shcl_load_file(sdev, &st);
+			if (v) shcl_set_int(v, "a", 1, 2);
+			if (!v || st != SHCL_FILE_CLEAN || shcl_save_file(v, sdev, NULL) != SHCL_SAVE_OK || !file_is(sf, "a: 2\n" SHCL_STAMP_LINE "\n")) fail(at, "a short device name");
+			shcl_free(v);
+			nk_remove(sf);
+		}
+		shcl_free(p);
+
+		nk_remove(l);
+		nk_remove(f);
+		nk_remove(fd);
+		for (;;) {
+			nk_remove(ndir);
+			char *cut = strrchr(ndir, '/');
+			if (!cut || (size_t)(cut - ndir) < bn) break;
+			*cut = '\0';
+		}
+#endif
 	}
 	test_id("dffw1", "a_newer_format_document_gives_no_text");
 	{
@@ -9677,6 +9846,67 @@ int main(int argc, char **argv) {
 			shcl_free(doc);
 		}
 		dir_clear(fdir);
+	}
+	test_id("dg0pc", "upgrade_refuses_fields_beside_an_item_an_old_format_read");
+	{
+		/* Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner. */
+		const char *at = "fields beside an item";
+		const int64_t v10 = 1784548800; /* 2026-07-20 12:00 */
+		const int64_t v20 = 1788264000; /* 2026-09-01 12:00 */
+		const int64_t f1f8 = 1790251200; /* 2026-09-24 12:00 */
+		const int64_t b10 = 1790942400; /* 2026-10-02 12:00 */
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t e9ef = 1792497600; /* 2026-10-20 12:00 */
+		#define DASH "x:\n\t- a\n\tc: 1\n\td: 2\n"
+		#define STAR "x:\n\t* a\n\tc: 1\n\td: 2\n"
+		/* text, mtime, from, the lines named (0 for none), and whether the load loses any. */
+		const struct { const char *text; int64_t mtime; const char *from; size_t lines[2]; int lost; } rows[] = {
+			{DASH, v20, NULL, {3, 4}, 1},
+			{STAR, v20, NULL, {3, 4}, 1},
+			{DASH, v10, NULL, {3, 4}, 1},
+			{STAR, v10, NULL, {3, 4}, 1},
+			{DASH, f1f8, NULL, {3, 4}, 1},
+			{STAR, b10, NULL, {3, 4}, 1},
+			{DASH, a37, NULL, {3, 4}, 1},
+			{STAR, a37, NULL, {3, 4}, 1},
+			{STAR, v20, "2.0", {3, 4}, 1},
+			{"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", v20, NULL, {6, 0}, 1},
+			{"x:\n\tc: 1\n\td: 2\n\t* a\n", v20, NULL, {0, 0}, 0},
+			{"x:\n\t* a\ny: 1\n", v20, NULL, {0, 0}, 0},
+			{DASH, e9ef, NULL, {0, 0}, 0},
+			{STAR, e9ef, NULL, {3, 4}, 1},
+		};
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "beside");
+		snprintf(f, sizeof f, "%s/f.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &rows[i].mtime, rows[i].from, 0);
+			size_t want = rows[i].lines[1] ? 2 : rows[i].lines[0] ? 1 : 0;
+			int named = up.errors_left_n == want;
+			for (size_t k = 0; named && k < want; k++) named = up.errors_left[k] == rows[i].lines[k];
+			if (want && (up.current || !up_is(&up, text))) named = 0;
+			if (!named) fail(at, text);
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+			pin_mtime(f, rows[i].mtime);
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			opts.from = rows[i].from;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc || (shcl_lost_count(doc) > 0) != rows[i].lost) fail(at, "load lost count");
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
+		/* With no format found the file may be 3.0, so only the fields the `*` rewrite takes count. */
+		const struct { const char *text, *from; size_t lost; } mrows[] = {{STAR, NULL, 2}, {DASH, NULL, 0}, {STAR, "2.0", 2}};
+		for (size_t i = 0; i < sizeof mrows / sizeof mrows[0]; i++) {
+			shcl_migration m = shcl_migrate(mrows[i].text, strlen(mrows[i].text), mrows[i].from);
+			if (m.lost != mrows[i].lost) fail(at, "migrate lost count");
+			free(m.text);
+		}
+		#undef DASH
+		#undef STAR
 	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,

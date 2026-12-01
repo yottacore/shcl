@@ -304,53 +304,45 @@ int main(void) {
 	if (arena_bytes(&d->arena) > held + 4096) fail("a released generation still grew the document");
 	shcl_free(d);
 
-	// The name index used to be rebuilt by walking the arena, which still holds
-	// every node a set-and-remove cycle ever made - so the first read after a
-	// merge grew with the number of edits, not with the document. Timed against
-	// the same document with no dead nodes; the ratio is what matters, since an
-	// absolute figure would be a machine constant.
+	// The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+	// Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain array sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+	// The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490). On windows the allocator hands the freed chain array back to the system and faults it in again on the next rebuild, which both sides pay alike.
 	{
-		double t[2];
-		for (int churned = 0; churned < 2; churned++) {
+		double t[2] = {0.0, 0.0};
+		shcl_doc *cds[2];
+		for (int subtree = 0; subtree < 2; subtree++) {
 			shcl_doc *cd = shcl_parse("g:\n\tk: 1\n", 9);
-			/* A subtree per cycle, not a leaf. A removed leaf leaves its
-			   parent's list, so the old walk only stepped over it and cost
-			   three times a sound build. A removed subtree keeps its own list,
-			   and the old walk indexed every dead child. */
-			if (churned) for (int i = 0; i < 50000; i++) if (shcl_set_int(cd, "g.tmp.x", 7, i) != SHCL_SET_OK || shcl_remove(cd, "g.tmp", 5) != 1) { fail("churn cycle: set or remove refused"); break; }
-			/* A second document, as the other three runners use. Merging one
-			   onto itself returns before the index is dropped, so both sides
-			   built the index once and timed 1999 hash lookups. */
-			shcl_doc *ov = shcl_parse("g:\n\tk: 1\n", 9);
-			double c0 = wall_ms();
-			for (int i = 0; i < 2000; i++) { shcl_merge(cd, ov); if (shcl_get_int_or(cd, "g.k", 3, -1) != 1) fail("index walk: wrong result"); }
-			t[churned] = wall_ms() - c0;
-			shcl_free(ov);
-			shcl_free(cd);
+			// Four nodes a cycle either way, so both arenas end the same size.
+			for (int i = 0; i < 25000; i++) {
+				int ok = 1;
+				if (subtree) ok = shcl_set_int(cd, "g.tmp.a", 7, i) == SHCL_SET_OK && shcl_set_int(cd, "g.tmp.b", 7, i) == SHCL_SET_OK && shcl_set_int(cd, "g.tmp.c", 7, i) == SHCL_SET_OK && shcl_remove(cd, "g.tmp", 5) == 1;
+				else for (int j = 0; j < 4 && ok; j++) ok = shcl_set_int(cd, "g.tmp", 5, i) == SHCL_SET_OK && shcl_remove(cd, "g.tmp", 5) == 1;
+				if (!ok) { fail("churn cycle: set or remove refused"); break; }
+			}
+			cds[subtree] = cd;
 		}
-		printf("mem_bounds: index rebuild: %.1f ms fresh, %.1f ms after 50k set+remove\n", t[0], t[1]);
+		// A second document: merging one onto itself returns before the index is dropped, so nothing would be rebuilt.
+		shcl_doc *ov = shcl_parse("g:\n\tk: 1\n", 9);
+		for (int round = 0; round < 20; round++) {
+			for (int turn = 0; turn < 2; turn++) {
+				int side = (round + turn) % 2;
+				double c0 = wall_ms();
+				for (int i = 0; i < 100; i++) { shcl_merge(cds[side], ov); if (shcl_get_int_or(cds[side], "g.k", 3, -1) != 1) fail("index walk: wrong result"); }
+				t[side] += wall_ms() - c0;
+			}
+		}
+		shcl_free(ov);
+		shcl_free(cds[0]);
+		shcl_free(cds[1]);
+		printf("mem_bounds: index rebuild: %.1f ms after 100k leaf set+remove, %.1f ms after 25k three-child subtree set+remove\n", t[0], t[1]);
 		/* A ratio between two timings says nothing under a sanitizer, which
 		   costs per allocation rather than per node walked. The plain build in
 		   the test stage is where this is judged. */
 #ifdef SHCL_UNDER_ASAN
 		printf("mem_bounds: index rebuild ratio not judged under a sanitizer\n");
 #else
-		/* A generous ratio on purpose: the chain array is still sized by the
-		   arena, which is a memset the walk cannot avoid. What the bound
-		   catches is the walk itself going over every dead node. Two thousand
-		   merges put that cost well past the constant term a shared runner
-		   needs. On windows the allocator hands a freed 800 KB block back to
-		   the system and faults it in again on the next rebuild, which the
-		   hosted runner measured at half a second over two thousand merges;
-		   the defect is seconds.
-		   A clock that cannot resolve the fresh side leaves the ratio with no
-		   denominator. That used to skip the judgment. The constant term alone
-		   is an absolute figure on whatever machine is running, so it gets
-		   room rather than being skipped. */
-		{
-			double bound = t[0] <= 0.0 ? 3000.0 : t[0] * 25 + 1000;
-			if (t[1] > bound) fail("the index rebuild walks nodes the document no longer holds");
-		}
+		if (t[0] <= 0.0) fail("the clock saw no time for 2000 rebuilds over the churned arena");
+		else if (t[1] > t[0] * 3) fail("the index rebuild walks nodes the document no longer holds");
 #endif
 	}
 

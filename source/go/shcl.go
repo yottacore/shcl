@@ -4877,6 +4877,30 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			*splitAt = u
 		}
 	}
+	// A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	if beside := fieldsBesideItems(out.String()); len(beside) != 0 {
+		var had []int
+		if !st.fromV2 && st.v2 == v2Either {
+			had = fieldsBesideItems(text)
+		}
+		for _, l := range beside {
+			if sortedHas(had, l) {
+				continue
+			}
+			st.lost++
+			if !fromV2 {
+				*splitAt = append(*splitAt, l)
+			}
+		}
+		sort.Ints(*splitAt)
+		u := (*splitAt)[:0]
+		for k, l := range *splitAt {
+			if k == 0 || l != u[len(u)-1] {
+				u = append(u, l)
+			}
+		}
+		*splitAt = u
+	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
 	// value.
@@ -4927,6 +4951,51 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 	return Migration{Text: out.String(), Ambiguous: st.ambiguous, Lost: st.lost, Unfinished: unfinished}
 }
 
+// fieldsBesideItems gives the field lines the text's parse gives E001 with a `- ` item at their column under the same parent, in order.
+func fieldsBesideItems(text string) []int {
+	if !strings.Contains(text, "- ") && !strings.Contains(text, "-\t") {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	var at []int
+	for _, d := range Parse(text).Diagnostics() {
+		if d.Code == "E001" && itemBeside(lines, d.Line) {
+			at = append(at, d.Line)
+		}
+	}
+	sort.Ints(at)
+	u := at[:0]
+	for k, l := range at {
+		if k == 0 || l != u[len(u)-1] {
+			u = append(u, l)
+		}
+	}
+	return u
+}
+
+// itemBeside says a `- ` item is at the column of the 1-based line, above it with no shallower line between.
+func itemBeside(lines []string, line int) bool {
+	if line < 1 || line > len(lines) {
+		return false
+	}
+	col := len(leadingWS(lines[line-1]))
+	for k := line - 2; k >= 0; k-- {
+		body := strings.TrimRight(lines[k], "\r")
+		lead := len(leadingWS(body))
+		rest := body[lead:]
+		if rest == "" || strings.HasPrefix(rest, "#") {
+			continue
+		}
+		if lead < col {
+			return false
+		}
+		if lead == col && (rest == "-" || strings.HasPrefix(rest, "- ") || strings.HasPrefix(rest, "-\t")) {
+			return true
+		}
+	}
+	return false
+}
+
 // Upgraded is what Upgrade made of a document, and UpgradeFile of a file.
 type Upgraded struct {
 	// Text is the fresh file's text, or the input when Current, Ambiguous or
@@ -4959,7 +5028,7 @@ type Upgraded struct {
 	// ErrorsLeft is, with from, the input's lines still in error once
 	// converted. With from or without, a line the old format refused, where
 	// these rules open or close a raw block on it and that format didn't, or
-	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance.
+	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`.
 	// Nonempty means nothing is written and Text is the input,
 	// since the next run with from would take the fresh text for that format
 	// again.
@@ -12690,6 +12759,9 @@ func (d *Document) SaveFileLossy(path string) error {
 	return err
 }
 
+// afterCreateCheck runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would.
+var afterCreateCheck = func(string) {}
+
 // SaveFileWith is the save the options describe: true when it kept the lines,
 // as SaveFileKeepLines says. All the save calls come here.
 func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
@@ -12720,12 +12792,17 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	if namesADirectory(path) {
 		return false, &WriteError{Status: WriteIsDirectory, Err: fmt.Errorf("%s: is a directory", path)}
 	}
+	somethingAt := func() bool {
+		_, err := os.Lstat(path)
+		return err == nil || linkAt(path)
+	}
 	// Before the changed check, so a create that loses to another program is
 	// told the file is there.
 	if opts.Create {
-		if _, err := os.Lstat(path); err == nil || linkAt(path) {
+		if somethingAt() {
 			return false, &SaveExists{Path: path}
 		}
+		afterCreateCheck(path)
 	}
 	if d.file == nil {
 		d.file = &seenBytes{}
@@ -12734,6 +12811,10 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	// whatever file the path names now. That's a check and not a lock: an
 	// edit between it and the rename is still lost.
 	if !opts.Force && !d.file.holds(path) {
+		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+		if opts.Create && somethingAt() {
+			return false, &SaveExists{Path: path}
+		}
 		return false, &SaveChanged{Path: path}
 	}
 	if err := writeFileHow(path, text, opts.Create, opts.Mode); err != nil {

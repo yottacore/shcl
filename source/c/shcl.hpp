@@ -315,7 +315,9 @@ Read<std::string> read_schema_ref(std::string_view text);
 // the backup still has. diagnostics: what loading the input found, empty when
 // current. backup: where upgrade_file() put the original, empty from
 // upgrade() and when nothing was written. errors_left: with from, the input's
-// lines still in error once converted; any means nothing is written.
+// lines still in error once converted, and the other lines shcl.h's
+// shcl_upgraded names, such as a field beside a `- ` item that an older format
+// read; any means nothing is written.
 // bad_from: from names no format known_format() takes, so nothing was
 // converted, text is the input, and current is false.
 struct Upgrade {

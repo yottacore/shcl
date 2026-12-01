@@ -2748,42 +2748,36 @@ def main():
 	if wdoc.get_string_or("k", "") != "q\"q'":
 		raise SystemExit("written value did not read back")
 	test_id("dc414", "index_rebuild_ignores_removed_nodes")
-	# The name index used to be rebuilt by walking the arena, which still holds
-	# every node a set-and-remove cycle ever made - so the first read after a
-	# merge grew with the number of edits, not with the document. Timed against
-	# the same document with no dead nodes; the ratio is what matters, since an
-	# absolute figure would be a machine constant. Same fixture in every runner.
-	ms = []
-	for churned in (False, True):
+	# The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+	# Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain list sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+	# The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
+	idocs = []
+	for subtree in (False, True):
 		idoc = shcl.Document.parse("g:\n\tk: 1\n")
-		if churned:
-			# A subtree per cycle, not a leaf. A removed leaf leaves its
-			# parent's list, so the old walk only stepped over it and cost
-			# three times a sound build. A removed subtree keeps its own list,
-			# and the old walk indexed every dead child.
-			for i in range(50000):
-				if not idoc.set_int("g.tmp.x", i) or idoc.remove("g.tmp") != 1:
-					raise SystemExit(f"churn cycle {i}: set or remove refused")
-		iother = shcl.Document.parse("g:\n\tk: 1\n")
-		t0 = time.perf_counter()
-		for _ in range(2000):
-			idoc.merge(iother)
-			if idoc.get_int_or("g.k", -1) != 1:
-				raise SystemExit("index walk: wrong result")
-		ms.append((time.perf_counter() - t0) * 1000.0)
-	# A generous ratio on purpose: the chain list is still sized by the arena,
-	# which is a fill the walk cannot avoid. What the bound catches is the walk
-	# itself going over every dead node. Two thousand merges put that cost well
-	# past the constant term a shared runner needs; the smaller fixture this
-	# used to run could not fail on any machine.
-	# A clock too coarse to see the fresh side leaves the ratio with no
-	# denominator. That used to skip the judgment, and skip it silently. The
-	# constant term alone is an absolute figure on whatever machine is running,
-	# so it gets room: the healthy churned side has measured half a second on
-	# the hosted windows runner, and the defect is tens of seconds.
-	bound = 3000.0 if ms[0] <= 0 else ms[0] * 25 + 1000
-	if ms[1] > bound:
-		raise SystemExit(f"index rebuild after churn {ms[1]:.1f} ms against {ms[0]:.1f} ms fresh (bound {bound:.1f} ms)")
+		# Four nodes a cycle either way, so both arenas end the same size.
+		for i in range(25000):
+			if subtree:
+				ok = idoc.set_int("g.tmp.a", i) and idoc.set_int("g.tmp.b", i) and idoc.set_int("g.tmp.c", i) and idoc.remove("g.tmp") == 1
+			else:
+				ok = all(idoc.set_int("g.tmp", i) and idoc.remove("g.tmp") == 1 for _ in range(4))
+			if not ok:
+				raise SystemExit(f"churn cycle {i}: set or remove refused")
+		idocs.append(idoc)
+	iother = shcl.Document.parse("g:\n\tk: 1\n")
+	ms = [0.0, 0.0]
+	for rnd in range(20):
+		for turn in range(2):
+			side = (rnd + turn) % 2
+			t0 = time.perf_counter()
+			for _ in range(100):
+				idocs[side].merge(iother)
+				if idocs[side].get_int_or("g.k", -1) != 1:
+					raise SystemExit("index walk: wrong result")
+			ms[side] += (time.perf_counter() - t0) * 1000.0
+	if ms[0] <= 0:
+		raise SystemExit("the clock saw no time for 2000 rebuilds over the churned arena")
+	if ms[1] > ms[0] * 3:
+		raise SystemExit(f"index rebuild after subtree churn {ms[1]:.1f} ms against {ms[0]:.1f} ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds")
 	test_id("dd29p", "merge_settles_only_what_it_touched")
 	# A merge settles the comments of the blocks it visited, not of the whole
 	# tree: a whole-tree pass made each small merge cost the document, and a
@@ -6695,6 +6689,73 @@ def main():
 			xdoc.save_file_with(mp, shcl.SaveOptions(mode=0o600))
 			xsame("kept mode", oct(xmode(mp)), oct(0o644))
 
+	test_id("dg0qt", "a_create_only_save_that_loses_the_race_is_told_the_file_is_there")
+	# A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner.
+	with tempfile.TemporaryDirectory() as rd:
+		def rread(p):
+			with open(p, encoding="utf-8", newline="") as fh:
+				return fh.read()
+
+		def rsame(what, got, want):
+			if got != want:
+				raise SystemExit(f"{what}: {got!r}, want {want!r}")
+
+		def rrefused(what, call, p):
+			try:
+				call()
+			except shcl.SaveExists as e:
+				if e.path != p:
+					raise SystemExit(f"{what}: path {e.path!r}") from None
+				return
+			except shcl.SaveError as e:
+				raise SystemExit(f"{what}: {e}, want SaveExists") from None
+			raise SystemExit(f"{what}: saved")
+
+		def rplant(text):
+			def write(p):
+				with open(p, "w", encoding="utf-8", newline="") as fh:
+					fh.write(text)
+			shcl._after_create_check = write
+
+		rhook = shcl._after_create_check
+		rcreate = shcl.SaveOptions(create=True)
+		try:
+			# Bytes this document never saw: the changed check is where it meets them.
+			for name, opts in (
+				("plain.shcl", rcreate),
+				("forced.shcl", shcl.SaveOptions(create=True, force=True)),
+				("kept.shcl", shcl.SaveOptions(create=True, keep_lines=True, lossy=True)),
+			):
+				rp = os.path.join(rd, name)
+				rdoc = shcl.Document.parse_keep_lines("a: 1\n", shcl.Strictness.Standard)
+				rplant("b: 2\n")
+				rrefused(name, lambda d=rdoc, p=rp, o=opts: d.save_file_with(p, o), rp)
+				rsame(name + " left", rread(rp), "b: 2\n")
+
+			# The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+			rp = os.path.join(rd, "seen.shcl")
+			with open(rp, "w", encoding="utf-8", newline="") as fh:
+				fh.write("a: 1\n")
+			rseen, _ = shcl.Document.load_file(rp)
+			os.remove(rp)
+			rplant("a: 1\n")
+			rrefused("seen", lambda: rseen.save_file_with(rp, rcreate), rp)
+			rsame("seen left", rread(rp), "a: 1\n")
+
+			# A link to nowhere is something at the path too.
+			if os.name != "nt":
+				rdangling = os.path.join(rd, "dangling.shcl")
+				rnowhere = os.path.join(rd, "nowhere.shcl")
+				shcl._after_create_check = lambda p: os.symlink(rnowhere, p)
+				rrefused("link to nowhere", lambda: shcl.Document.parse("a: 1\n").save_file_with(rdangling, rcreate), rdangling)
+				rsame("link to nowhere made", os.path.lexists(rnowhere), False)
+
+			# The control: with nothing made, the same save writes.
+			shcl._after_create_check = rhook
+			rsame("alone", shcl.Document.parse("a: 1\n").save_file_with(os.path.join(rd, "alone.shcl"), rcreate), False)
+		finally:
+			shcl._after_create_check = rhook
+
 	test_id("dekvv", "a_newer_format_document_saves_nowhere")
 	# A document from a newer format reads and edits as usual, and every save
 	# of it is refused with nothing written, whatever the options, before any
@@ -7151,6 +7212,51 @@ def main():
 			sf_doc, _ = shcl.Document.load_file_opts(sf_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=sf_from))
 			if (sf_doc.lost_count() > 0) != sf_lost:
 				raise SystemExit(f"load of {sf_text!r} at {sf_mtime} from {sf_from}: lost {sf_doc.lost_count()}")
+
+	test_id("dg0pb", "upgrade_refuses_fields_beside_an_item_an_old_format_read")
+	# Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+	fb_v10 = 1784548800  # 2026-07-20 12:00
+	fb_v20 = 1788264000  # 2026-09-01 12:00
+	fb_1f8 = 1790251200  # 2026-09-24 12:00
+	fb_b10 = 1790942400  # 2026-10-02 12:00
+	fb_a37 = 1791201600  # 2026-10-05 12:00
+	fb_9ef = 1792497600  # 2026-10-20 12:00
+	fb_dash = "x:\n\t- a\n\tc: 1\n\td: 2\n"
+	fb_star = "x:\n\t* a\n\tc: 1\n\td: 2\n"
+	# text, mtime, from, the lines named, and whether the load loses any.
+	fb_rows = [
+		(fb_dash, fb_v20, None, [3, 4], True),
+		(fb_star, fb_v20, None, [3, 4], True),
+		(fb_dash, fb_v10, None, [3, 4], True),
+		(fb_star, fb_v10, None, [3, 4], True),
+		(fb_dash, fb_1f8, None, [3, 4], True),
+		(fb_star, fb_b10, None, [3, 4], True),
+		(fb_dash, fb_a37, None, [3, 4], True),
+		(fb_star, fb_a37, None, [3, 4], True),
+		(fb_star, fb_v20, "2.0", [3, 4], True),
+		("p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", fb_v20, None, [6], True),
+		("x:\n\tc: 1\n\td: 2\n\t* a\n", fb_v20, None, [], False),
+		("x:\n\t* a\ny: 1\n", fb_v20, None, [], False),
+		(fb_dash, fb_9ef, None, [], False),
+		(fb_star, fb_9ef, None, [3, 4], True),
+	]
+	with tempfile.TemporaryDirectory() as fb_dir:
+		fb_f = os.path.join(fb_dir, "f.shcl")
+		for fb_text, fb_mtime, fb_from, fb_lines, fb_lost in fb_rows:
+			fb_up = shcl.upgrade_dated(fb_text, fb_mtime, fb_from, False)
+			if fb_up.errors_left != fb_lines or (fb_lines and (fb_up.current or fb_up.text != fb_text)):
+				raise SystemExit(f"{fb_text!r} at {fb_mtime} from {fb_from}: errors_left {fb_up.errors_left}, want {fb_lines}, current {fb_up.current}\n{fb_up.text}")
+			with open(fb_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(fb_text)
+			os.utime(fb_f, (fb_mtime, fb_mtime))
+			fb_doc, _ = shcl.Document.load_file_opts(fb_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=fb_from))
+			if (fb_doc.lost_count() > 0) != fb_lost:
+				raise SystemExit(f"load of {fb_text!r} at {fb_mtime} from {fb_from}: lost {fb_doc.lost_count()}")
+	# With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	for fb_text, fb_from, fb_n in ((fb_star, None, 2), (fb_dash, None, 0), (fb_star, "2.0", 2)):
+		fb_m = shcl.migrate(fb_text, fb_from)
+		if fb_m.lost != fb_n:
+			raise SystemExit(f"migrate {fb_text!r} from {fb_from}: lost {fb_m.lost}, want {fb_n}")
 
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,

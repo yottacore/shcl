@@ -3154,63 +3154,56 @@ func TestWrittenSpellingMatchesItsReload(t *testing.T) {
 	}
 }
 
-// The name index used to be rebuilt by walking the arena, which still holds
-// every node a set-and-remove cycle ever made - so the first read after a merge
-// grew with the number of edits, not with the document. Timed against the same
-// document with no dead nodes; the ratio is what matters, since an absolute
-// figure would be a machine constant. Same fixture in every runner.
+// The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+// Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain array sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+// The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
 func TestIndexRebuildIgnoresRemovedNodes(t *testing.T) {
 	defer testID(t, "dc413")
-	var ms [2]float64
-	for churned := 0; churned < 2; churned++ {
-		d := Parse("g:\n\tk: 1\n")
-		if churned == 1 {
-			// A subtree per cycle, not a leaf. A removed leaf leaves its
-			// parent's list, so the old walk only stepped over it and cost
-			// three times a sound build. A removed subtree keeps its own list,
-			// and the old walk indexed every dead child.
-			for i := 0; i < 50000; i++ {
-				if d.SetInt("g.tmp.x", int64(i)) != SetOk || d.Remove("g.tmp") != 1 {
-					t.Fatalf("churn cycle %d: set or remove refused", i)
-				}
-			}
-		}
-		other := Parse("g:\n\tk: 1\n")
-		t0 := time.Now()
-		for i := 0; i < 2000; i++ {
-			d.Merge(other)
-			if got := d.GetIntOr("g.k", -1); got != 1 {
-				t.Fatalf("index walk: got %d", got)
-			}
-		}
-		ms[churned] = float64(time.Since(t0).Microseconds()) / 1000.0
-	}
-	// A generous ratio on purpose: the chain slice is still sized by the arena,
-	// which is a fill the walk cannot avoid. What the bound catches is the walk
-	// itself going over every dead node.
-	// A shared runner is where a tight bound flakes: the churned side is real
-	// work and gets descheduled, the fresh side is under a millisecond and does
-	// not. The factor is what catches the defect - the rebuild used to grow
-	// with the number of edits, which is orders rather than a fraction - so the
-	// constant can absorb a slow machine. Two thousand merges put the defect
-	// at seconds to tens of seconds, well past that constant; at two hundred
-	// it could hide under it.
-	// A clock too coarse to see the fresh side leaves the ratio with no
-	// denominator. That used to skip the judgment, and it skipped it silently -
-	// through t.Logf, which the gate does not pass -v to - on the one platform
-	// where it fires, this hosted windows job. The constant term alone is an
-	// absolute figure on whatever machine is running, so it gets room: the
-	// healthy churned side has measured half a second there, and the defect is
-	// tens of seconds.
 	if raceOn {
 		t.Skip("not timed under -race")
 	}
-	bound := ms[0]*25 + 1000
-	if ms[0] <= 0 {
-		bound = 3000
+	var docs [2]*Document
+	for subtree := 0; subtree < 2; subtree++ {
+		d := Parse("g:\n\tk: 1\n")
+		// Four nodes a cycle either way, so both arenas end the same size.
+		for i := 0; i < 25000; i++ {
+			ok := true
+			if subtree == 1 {
+				ok = d.SetInt("g.tmp.a", int64(i)) == SetOk && d.SetInt("g.tmp.b", int64(i)) == SetOk && d.SetInt("g.tmp.c", int64(i)) == SetOk && d.Remove("g.tmp") == 1
+			} else {
+				for j := 0; j < 4 && ok; j++ {
+					ok = d.SetInt("g.tmp", int64(i)) == SetOk && d.Remove("g.tmp") == 1
+				}
+			}
+			if !ok {
+				t.Fatalf("churn cycle %d: set or remove refused", i)
+			}
+		}
+		docs[subtree] = d
 	}
-	if ms[1] > bound {
-		t.Errorf("index rebuild after churn %.1f ms against %.1f ms fresh (bound %.1f ms) - it walks nodes the document no longer holds", ms[1], ms[0], bound)
+	if len(docs[0].arena) != len(docs[1].arena) {
+		t.Fatalf("arenas differ: %d leaf-churned, %d subtree-churned", len(docs[0].arena), len(docs[1].arena))
+	}
+	other := Parse("g:\n\tk: 1\n")
+	var ms [2]float64
+	for round := 0; round < 20; round++ {
+		for turn := 0; turn < 2; turn++ {
+			side := (round + turn) % 2
+			t0 := time.Now()
+			for i := 0; i < 100; i++ {
+				docs[side].Merge(other)
+				if got := docs[side].GetIntOr("g.k", -1); got != 1 {
+					t.Fatalf("index walk: got %d", got)
+				}
+			}
+			ms[side] += float64(time.Since(t0).Microseconds()) / 1000.0
+		}
+	}
+	if ms[0] <= 0 {
+		t.Fatalf("the clock saw no time for 2000 rebuilds over a %d-node arena", len(docs[0].arena))
+	}
+	if ms[1] > ms[0]*3 {
+		t.Errorf("index rebuild after subtree churn %.1f ms against %.1f ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds", ms[1], ms[0])
 	}
 }
 
@@ -8663,6 +8656,91 @@ func TestACreateOnlySaveRefusesAFileAlreadyThere(t *testing.T) {
 	}
 }
 
+// A create-only save that loses the race to make its file, at each place the loser can meet the winner's file: another save makes it right after this one's create check, so this one meets it at the changed check, or with force at the write's own check. Every row is Exists, with the winner's file left as it was (2026113010332686). Same rows in every runner.
+func TestACreateOnlySaveThatLosesTheRaceIsToldTheFileIsThere(t *testing.T) {
+	defer testID(t, "dg0qs")
+	defer func() { afterCreateCheck = func(string) {} }()
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	has := func(what, p, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(p); err != nil || string(got) != want {
+			t.Errorf("%s: %s holds %q (%v), want %q", what, p, got, err, want)
+		}
+	}
+	exists := func(what string, err error, p string) {
+		t.Helper()
+		var e *SaveExists
+		if !errors.As(err, &e) || e.Path != p {
+			t.Errorf("%s: got %v, want *SaveExists for %s", what, err, p)
+		}
+	}
+	plant := func(text string) {
+		afterCreateCheck = func(p string) {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	create := SaveOptions{Create: true}
+
+	// Bytes this document never saw: the changed check is where it meets them.
+	for _, row := range []struct {
+		name string
+		opts SaveOptions
+	}{
+		{"plain.shcl", create},
+		{"forced.shcl", SaveOptions{Create: true, Force: true}},
+		{"kept.shcl", SaveOptions{Create: true, KeepLines: true, Lossy: true}},
+	} {
+		p := at(row.name)
+		doc, err := ParseKeepLines("a: 1\n", Standard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plant("b: 2\n")
+		_, err = doc.SaveFileWith(p, row.opts)
+		exists(row.name, err, p)
+		has(row.name, p, "b: 2\n")
+	}
+
+	// The bytes this document loaded, from a file removed since: the changed check passes, and the write's own check meets them.
+	p := at("seen.shcl")
+	if err := os.WriteFile(p, []byte("a: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := LoadFile(p)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	plant("a: 1\n")
+	_, err := doc.SaveFileWith(p, create)
+	exists("seen", err, p)
+	has("seen", p, "a: 1\n")
+
+	// A link to nowhere is something at the path too.
+	if runtime.GOOS != "windows" {
+		p := at("dangling.shcl")
+		nowhere := at("nowhere.shcl")
+		afterCreateCheck = func(p string) {
+			if err := os.Symlink(nowhere, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := Parse("a: 1\n").SaveFileWith(p, create)
+		exists("link to nowhere", err, p)
+		if _, err := os.Lstat(nowhere); err == nil {
+			t.Errorf("a refused create made the file a link to nowhere names")
+		}
+	}
+
+	// The control: with nothing made, the same save writes.
+	afterCreateCheck = func(string) {}
+	if _, err := Parse("a: 1\n").SaveFileWith(at("alone.shcl"), create); err != nil {
+		t.Errorf("alone: %v", err)
+	}
+}
+
 // TestASaveCanAddTheInfoBlock: a save adds the info block only when its options
 // ask, and the document keeps it, so the next save writes it too. Without, the
 // file gets only the stamp. The block's Format line is the stamp, so none goes
@@ -9200,6 +9278,72 @@ func TestUpgradeRefusesA2xScalarBesideAStarListOfIt(t *testing.T) {
 		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
 		if (doc.LostCount() > 0) != r.lost {
 			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+}
+
+// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with Migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
+	defer testID(t, "dg0pa")
+	v10 := int64(1784548800)  // 2026-07-20 12:00
+	v20 := int64(1788264000)  // 2026-09-01 12:00
+	f1f8 := int64(1790251200) // 2026-09-24 12:00
+	b10 := int64(1790942400)  // 2026-10-02 12:00
+	a37 := int64(1791201600)  // 2026-10-05 12:00
+	e9ef := int64(1792497600) // 2026-10-20 12:00
+	dash := "x:\n\t- a\n\tc: 1\n\td: 2\n"
+	star := "x:\n\t* a\n\tc: 1\n\td: 2\n"
+	// text, mtime, from, the lines named, and whether the load loses any.
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+		lost  bool
+	}{
+		{dash, v20, "", []int{3, 4}, true},
+		{star, v20, "", []int{3, 4}, true},
+		{dash, v10, "", []int{3, 4}, true},
+		{star, v10, "", []int{3, 4}, true},
+		{dash, f1f8, "", []int{3, 4}, true},
+		{star, b10, "", []int{3, 4}, true},
+		{dash, a37, "", []int{3, 4}, true},
+		{star, a37, "", []int{3, 4}, true},
+		{star, v20, "2.0", []int{3, 4}, true},
+		{"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", v20, "", []int{6}, true},
+		{"x:\n\tc: 1\n\td: 2\n\t* a\n", v20, "", nil, false},
+		{"x:\n\t* a\ny: 1\n", v20, "", nil, false},
+		{dash, e9ef, "", nil, false},
+		{star, e9ef, "", []int{3, 4}, true},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != r.lost {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+	// With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	for _, c := range []struct {
+		text, from string
+		lost       int
+	}{{star, "", 2}, {dash, "", 0}, {star, "2.0", 2}} {
+		if m := Migrate(c.text, c.from); m.Lost != c.lost {
+			t.Errorf("migrate %q from %q: lost %d, want %d", c.text, c.from, m.Lost, c.lost)
 		}
 	}
 }

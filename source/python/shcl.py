@@ -4038,6 +4038,18 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 						split_at.append(line)
 			if split_at is not None:
 				split_at[:] = sorted(set(split_at))
+	# A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	beside = _fields_beside_items("".join(out))
+	if beside:
+		had = set(_fields_beside_items(text)) if not st.from_v2 and st.v2 is _V2Read.EITHER else set()
+		for line in beside:
+			if line in had:
+				continue
+			st.lost += 1
+			if split_at is not None and not from_v2:
+				split_at.append(line)
+		if split_at is not None:
+			split_at[:] = sorted(set(split_at))
 	# 2.x let a comma list head lines of its own, and nothing spells that
 	# now: in brackets it is E028, and as one string it reads as another
 	# value.
@@ -4076,6 +4088,31 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 	return Migration("".join(out), ambiguous=st.ambiguous, lost=st.lost, unfinished=unfinished)
 
 
+def _fields_beside_items(text):
+	"""The field lines the text's parse gives E001 with a `- ` item at their column under the same parent, in order."""
+	if "- " not in text and "-\t" not in text:
+		return []
+	lines = text.split("\n")
+	return sorted({d.line for d in Document.parse(text).diagnostics() if d.code == "E001" and _item_beside(lines, d.line)})
+
+
+def _item_beside(lines, line):
+	"""A `- ` item at the column of the 1-based line, above it with no shallower line between."""
+	if line < 1 or line > len(lines):
+		return False
+	col = len(_leading_ws(lines[line - 1]))
+	for k in range(line - 2, -1, -1):
+		body = lines[k].rstrip("\r")
+		lead = len(_leading_ws(body))
+		rest = body[lead:]
+		if not rest or rest.startswith("#"):
+			continue
+		if lead < col:
+			return False
+		if lead == col and (rest == "-" or rest.startswith(("- ", "-\t"))):
+			return True
+	return False
+
 class Upgrade:
 	"""What upgrade() made of a document, and upgrade_file() of a file.
 
@@ -4098,7 +4135,7 @@ class Upgrade:
 	from upgrade(), and when nothing was written. errors_left: with from_, the
 	input's lines still in error once converted, and with from_ or without, a
 	line the old format refused, where these rules open or close a raw block
-	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance; nonempty means nothing is
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -8416,12 +8453,17 @@ class Document:
 			raise SaveFailed(f"{os.fspath(path)}: is a directory", WriteStatus.IsDirectory)
 		# Before the changed check, so a create that loses to another program
 		# is told the file is there.
-		if opts.create and _something_at(path):
-			raise SaveExists(path)
+		if opts.create:
+			if _something_at(path):
+				raise SaveExists(path)
+			_after_create_check(path)
 		# The bytes at the path have to be ones this document has seen there,
 		# whatever file the path names now. That's a check and not a lock: an
 		# edit between it and the rename is still lost.
 		if not opts.force and not self._file.holds(path):
+			# A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
+			if opts.create and _something_at(path):
+				raise SaveExists(path)
 			raise SaveChanged(path)
 		_save_text(path, text, opts.create, opts.mode)
 		self._file.saved = text
@@ -12116,6 +12158,10 @@ def _link_at(path) -> bool:
 	resolve follows a link to nowhere and finds nothing where it points
 	(2026110312163207, and on Windows 2026110408432594)."""
 	return os.path.islink(path)
+
+
+def _after_create_check(path) -> None:
+	"""Runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would."""
 
 
 def _something_at(path) -> bool:

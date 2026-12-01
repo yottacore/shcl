@@ -3309,11 +3309,9 @@ fn written_spelling_matches_its_reload() {
 	assert_eq!(d.get_string_or("k", String::new()), "q\"q'");
 }
 
-/// The name index used to be rebuilt by walking the arena, which still holds
-/// every node a set-and-remove cycle ever made - so the first read after a
-/// merge grew with the number of edits, not with the document. Timed against
-/// the same document with no dead nodes; the ratio is what matters, since an
-/// absolute figure would be a machine constant. Same fixture in every runner.
+/// The name index used to be rebuilt by walking the arena, which still holds every node a set-and-remove cycle ever made - so the first read after a merge grew with the number of edits, not with the document. Same fixture in every runner.
+/// Two documents with the same arena: one churned by leaves, one by subtrees. A removed leaf leaves its parent's list, so neither walk indexes it; a removed subtree keeps its own list, and the old walk indexed every dead child. Three children a subtree, so the dead children the old walk indexed outnumber the dead nodes it only stepped over, which Python pays for the most. A sound rebuild walks from the root and fills a chain array sized by the arena, the same work on both, so the ratio sits near 1, and the old walk put it at 6 or more.
+/// The two sides take turns, in rounds, so a slow or loaded machine slows both alike. A fixed time term was a machine constant, and it failed under emulation on a loaded host (2026113010333490).
 #[cfg_attr(
 	miri,
 	ignore = "times a ratio, which means nothing under Miri, and never finishes there (2026102106592600)"
@@ -3325,49 +3323,47 @@ fn written_spelling_matches_its_reload() {
 #[test]
 fn index_rebuild_ignores_removed_nodes() {
 	let _id = test_id("dc412");
-	let mut ms = [0.0f64; 2];
-	for (churned, slot) in ms.iter_mut().enumerate() {
+	let mut docs: Vec<Document> = Vec::new();
+	for subtree in [false, true] {
 		let mut d = Document::parse("g:\n\tk: 1\n");
-		if churned == 1 {
-			// A subtree per cycle, not a leaf. A removed leaf leaves its
-			// parent's list, so the old walk only stepped over it and cost
-			// three times a sound build. A removed subtree keeps its own list,
-			// and the old walk indexed every dead child.
-			for i in 0..50_000 {
-				assert_eq!(d.set_int("g.tmp.x", i), shcl::SetStatus::Ok);
+		// Four nodes a cycle either way, so both arenas end the same size.
+		for i in 0..25_000 {
+			if subtree {
+				for p in ["g.tmp.a", "g.tmp.b", "g.tmp.c"] {
+					assert_eq!(d.set_int(p, i), shcl::SetStatus::Ok);
+				}
 				assert_eq!(d.remove("g.tmp"), 1);
+			} else {
+				for _ in 0..4 {
+					assert_eq!(d.set_int("g.tmp", i), shcl::SetStatus::Ok);
+					assert_eq!(d.remove("g.tmp"), 1);
+				}
 			}
 		}
-		let other = Document::parse("g:\n\tk: 1\n");
-		let t0 = std::time::Instant::now();
-		for _ in 0..2000 {
-			d.merge(&other);
-			assert_eq!(d.get_int_or("g.k", -1), 1);
-		}
-		*slot = t0.elapsed().as_secs_f64() * 1000.0;
+		docs.push(d);
 	}
-	// A generous ratio on purpose: the chain array is still sized by the arena,
-	// which is a memset the walk cannot avoid. What the bound catches is the
-	// walk itself going over every dead node, which is orders larger. Two
-	// thousand merges put that cost well past the constant term a shared
-	// runner needs; at two hundred the constant could absorb the defect.
-	// A clock too coarse to see the fresh side leaves the ratio with no
-	// denominator. That used to skip the judgment, and it skipped it silently
-	// on the one platform where it fires - the hosted windows job. The constant
-	// term alone is an absolute figure on whatever machine is running, so it
-	// gets room: the healthy churned side has measured half a second there, and
-	// the defect is tens of seconds.
-	let bound = if ms[0] <= 0.0 {
-		3000.0
-	} else {
-		ms[0] * 25.0 + 1000.0
-	};
+	let other = Document::parse("g:\n\tk: 1\n");
+	let mut ms = [0.0f64; 2];
+	for round in 0..20 {
+		for turn in 0..2 {
+			let side = (round + turn) % 2;
+			let t0 = std::time::Instant::now();
+			for _ in 0..100 {
+				docs[side].merge(&other);
+				assert_eq!(docs[side].get_int_or("g.k", -1), 1);
+			}
+			ms[side] += t0.elapsed().as_secs_f64() * 1000.0;
+		}
+	}
 	assert!(
-		ms[1] <= bound,
-		"index rebuild after churn {:.1} ms against {:.1} ms fresh (bound {:.1} ms) - it walks nodes the document no longer holds",
+		ms[0] > 0.0,
+		"the clock saw no time for 2000 rebuilds over the churned arena"
+	);
+	assert!(
+		ms[1] <= ms[0] * 3.0,
+		"index rebuild after subtree churn {:.1} ms against {:.1} ms after leaf churn of the same arena (bound 3x) - it walks nodes the document no longer holds",
 		ms[1],
-		ms[0],
-		bound
+		ms[0]
 	);
 }
 
@@ -8109,6 +8105,83 @@ fn upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it() {
 		);
 	}
 	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with `from`, and a load with `migrate` counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
+	let _id = test_id("dg0p9");
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let v10 = 1784548800; // 2026-07-20 12:00
+	let v20 = 1788264000; // 2026-09-01 12:00
+	let f1f8 = 1790251200; // 2026-09-24 12:00
+	let b10 = 1790942400; // 2026-10-02 12:00
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let e9ef = 1792497600; // 2026-10-20 12:00
+	let dash = "x:\n\t- a\n\tc: 1\n\td: 2\n";
+	let star = "x:\n\t* a\n\tc: 1\n\td: 2\n";
+	// text, mtime, from, the lines named, and whether the load loses any.
+	let rows = [
+		(dash, v20, None, vec![3, 4], true),
+		(star, v20, None, vec![3, 4], true),
+		(dash, v10, None, vec![3, 4], true),
+		(star, v10, None, vec![3, 4], true),
+		(dash, f1f8, None, vec![3, 4], true),
+		(star, b10, None, vec![3, 4], true),
+		(dash, a37, None, vec![3, 4], true),
+		(star, a37, None, vec![3, 4], true),
+		(star, v20, Some("2.0"), vec![3, 4], true),
+		(
+			"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n",
+			v20,
+			None,
+			vec![6],
+			true,
+		),
+		("x:\n\tc: 1\n\td: 2\n\t* a\n", v20, None, vec![], false),
+		("x:\n\t* a\ny: 1\n", v20, None, vec![], false),
+		(dash, e9ef, None, vec![], false),
+		(star, e9ef, None, vec![3, 4], true),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-beside-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines, lost) in rows {
+		let up = upgrade_dated(text, Some(mtime), from, false);
+		assert_eq!(
+			up.errors_left, lines,
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert!(!up.current, "{text:?} at {mtime} from {from:?}");
+			assert_eq!(up.text, text);
+		}
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(
+			doc.lost_count() > 0,
+			lost,
+			"load of {text:?} at {mtime} from {from:?}"
+		);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+	// With no format found the file may be 3.0, so only the fields the `*` rewrite takes count.
+	assert_eq!(shcl::migrate(star, None).lost, 2);
+	assert_eq!(shcl::migrate(dash, None).lost, 0);
+	assert_eq!(shcl::migrate(star, Some("2.0")).lost, 2);
 }
 
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
