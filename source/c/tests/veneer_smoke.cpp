@@ -803,7 +803,10 @@ static int a_create_only_save_refuses_a_file_already_there() {
 }
 
 // What after_create_check makes at the path: this text, or with plant_link a link to it. Null makes nothing.
-static const char *plant_text, *plant_link;
+static const char *plant_text;
+#ifndef _WIN32
+static const char *plant_link;
+#endif
 static void after_create_check(const char *path) {
 	if (plant_text) {
 		// codeql[cpp/world-writable-file-creation] a test's scratch file, made the way fopen makes any file
