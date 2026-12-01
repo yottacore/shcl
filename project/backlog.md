@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Go reads a time with a no-break space or another Unicode blank before its AM, PM or zone as BadType, where Rust, C and Python read it
+	- ID: 2026120110590058
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-105900
+	- Opened by: me, in review pass 4 (2026113016302719)
+	- Related IDs: 2026113016302719
+	- Version and build: p4 at f6355ce9, whose source/ is dev d9d643f7
+	- Steps to reproduce: a file holding `d: "1:30` then U+00A0 then `PM"`, then `shcl get --datetime FILE d`. The same with `"10:30` U+00A0 `Z"`, `"10:30` U+3000 `+05:30"`, and `"2026-01-05 1:30` U+00A0 `pm"`.
+	- Incorrect behavior: the Go CLI says it can't read `d` as a datetime. The Rust, C and Python CLIs print `13:30`, `10:30Z`, `10:30+05:30` and `2026-01-05T13:30`.
+	- Expected behavior: all 4 give the same answer. spec.md allows "whitespace before the meridiem or the zone" without saying which.
+	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at f6355ce9. The 4 agree on a Unicode blank at either end of the value and between a named month's parts.
+	- Possible cause: Rust's `parse_time_part` trims the text before the meridiem and the zone with `trim_end`, which takes any Unicode blank. Go's `parseTimePart` uses `trimEndWS` there, which takes a space, a tab and a CR only.
+	- Estimated effort: Low
+	- Note: Low, since the value has to be quoted to hold such a blank, and Go reports BadType rather than another value. Rust is the reference by parity over idiom, unless the fix narrows all 4 to the spec's space.
+	- Sweep: every trim in the datetime, duration and size parsers of the 4 bindings, against Rust's.
+	- 20261201: the 4 CLIs agree on durations, sizes, ints, floats and bools with a no-break space or U+3000 at an edge or inside, so only the time part differs.
+
+- upgrade without from drops a field written through an index selector, as `srv[0].tls: on` under a `*` or `-` list, which 2.0 and 3.0-a37 read, at exit 0
+	- ID: 2026120110525687
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-105256
+	- Opened by: me, in review pass 4 (2026113016302719)
+	- Related IDs: 2026113008502166, 2026113016302719
+	- Version and build: p4 at f6355ce9, whose source/ is dev d9d643f7
+	- Steps to reproduce: `printf 'srv:\n\t* web\nsrv[0].tls: on\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl srv.tls`. The same with `- web` in place of `* web`, with `x:`, `* a`, `x[0].c: 1`, and with the mtime at 2026-10-05, in the 3.0-a37 era. The v2.0.0 and a37aa2ce CLIs read `srv.tls` as `on`.
+	- Incorrect behavior: all 4 CLIs say upgraded at exit 0 and keep a backup. The fresh file has `srv(0).tls: on` after `- web`, which is `E001`, and `srv.tls` reads NotFound. With `--from=2.0` the upgrade already refuses, naming line 3, at exit 7.
+	- Expected behavior: without `from`, as with it, the upgrade writes nothing and names the line, as for a field line beside the item (2026113008502166).
+	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at f6355ce9, against v2.0.0 and a37aa2ce built from their tags.
+	- Possible cause: `fields_beside_items` counts only an `E001` line that has a `- ` item at its own column (`item_beside`). A dotted line through an index at the parent's column gets `E001` from the items under the instance the index picks, by the standing call that an index can pick a list, so it isn't named and `upgrade_dated` writes.
+	- Estimated effort: Low
+	- Note: High, by the same reading as 2026113008502166: line 3 had no error in the format the file was written in, and the upgrade takes its value at exit 0.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, as `--from` already does.
+	- Sweep: every `E001` the fresh text gives on a line the old reading bound, not only a field at the item's column: a dotted line through an index, at the top level and under a parent (`a:`, `srv:` and `* web` under it, `srv[0].tls: on` at the parent's column loses `a.srv.tls` the same way), and deeper paths. In `upgrade_dated` and its 3 twins, and in the load with `migrate`. A value selector, `srv[web].tls: on`, already refuses, naming the line.
+
 - The veneer smoke doesn't build on Windows since p3b: plant_link is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
 	- Type: Bug
@@ -147,7 +187,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 4: Rust parse and read half
 	- ID: 2026113016302719
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-163027
@@ -167,6 +207,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p4 at f6355ce9, whose source/ is dev d9d643f7, the tree the release checks ran on. Release builds of the 4 CLIs, the v2.0.0 and a37aa2ce CLIs built from their tags, and `rust-read-probe` with 2 new modes.
+		- New method, trivia properties (`rust-read-probe` mode `meta`): a whole-line comment or blank line at any indent, trailing blanks, CRLF, a trailing comment, tab indents as spaces, and case flips in names outside selectors, checked against spec.md's "no part in merging, reads, or diagnostics" and "comments are never discarded". About 7 million mutated corpus documents at all 3 levels. Every read and every diagnostic code stayed the same, and each whole-line comment came back in the canonical text. Watched to fail with a field line in place of the comment (`FAULT=1`). Its finds were all the probe's own: a BOM moved off the first line, a no-break space trim, and a fence run with a CR then a blank, which doesn't close by design.
+		- New method, spelling equivalence (mode `inline`): about 1.9 million random trees with value selectors, quoted and escaped values, names that differ in case, arrays and repeated leaves, each spelled nested, dotted with paren selectors, mixed, and with each instance's children split over 2 occurrences that merge. Every read agrees at all 3 levels. Watched to fail with a bare-number selector, which is an index.
+		- Differential through the 4 CLIs on those 2 input classes (`cli-files-diff.py`, new): 1,200 nested, dotted and split files and 1,232 trivia pairs through `paths`, `fmt`, `check` and `paths` at Loose. All 4 agree, stderr included.
+		- Read line by line, which pass 1 only probed: `parse_datetime`, `parse_date_part`, `parse_time_part`, `parse_year4`, `parse_num2`, `days_in_month`, `valid_date`, `month_from_name`, `node_at`, `raw_of`, `scalar_element` and `read_scalar`. Then 1,500 random date, time and combined spellings through the 4 CLIs (`cli-datetime-difffuzz.py`, new), which found 2026120110590058 in Go alone.
+		- p3b's fixes: read `fields_beside_items`, `item_beside` and their call in `migrate_text`, and the create-only recheck in `save_file_with`, which looked right. `item_beside` counts only an item at the field's own column, which led to 2026120110525687. C's long-name refusal is in `shcl.h` and doesn't reach this area.
+		- Found: 2026120110525687 (High, all 4 CLIs): upgrade without from loses `srv[0].tls: on` under a `*` or `-` list at exit 0. It's in the upgrade class, so the format area's code. 2026120110590058 (Low, Go only): a Unicode blank before AM, PM or a zone is BadType.
+		- Looked at and left alone: a closing fence run with a CR and then a blank after it, or a CR before it, doesn't close, so the rest of the file goes into the body with `E005`, where 2.0 closed it. spec.md's Migrating from 2.x section records that rule, and the 4 agree. A quoted int, float, bool or datetime with a no-break space at an edge reads, while a duration or size with one is BadType, in all 4.
+		- Not covered: Windows, and the format, migrate and upgrade steps beyond p3b's fix, which are the format area's.
+	- Progress log: 20261201: 1 High and 1 Low filed. The High is in the upgrade class and was found by reading p3b's fix, so this pass isn't clean.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261201-110402
+	- Closed reason: Done
 
 - Whole-tree review pass 4: Rust write half and CLI
 	- ID: 2026113016302764
