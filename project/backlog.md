@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The veneer smoke doesn't build on Windows since p3b: plant_link is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-102934
@@ -49,6 +49,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Steps to reproduce: the hosted ci.yml windows job, or bash cicd/utility/win-runners.bash on a Windows box with mingw.
 	- Incorrect behavior: veneer_smoke.cpp:806:33: error: 'plant_link' defined but not used [-Werror=unused-variable]; FAIL dfwd8 win-runners c++ veneer. dg0qw never runs on Windows.
 	- Expected behavior: the veneer smoke builds on Windows, and dg0qw runs there with the link row left out.
+	- Needs external testing: the hosted ci.yml windows job (or win-runners.bash on b29w), to build the veneer smoke and run dg0qw. No mingw g++ is installed here, so the Windows build wasn't run locally.
+	- Actual cause: plant_link was declared on the same line as plant_text for all builds, and every use of it is under `#ifndef _WIN32`.
+	- Actual fix: plant_link is declared under `#ifndef _WIN32`, beside its uses. Nothing else changed.
+	- Test case: the veneer smoke's own build under -Wall -Wextra -Werror, then dg0qw. No new test.
+	- Verified: 20261201, with the Windows preprocessing of the plant_link lines applied to a copy (guarded declaration and every use dropped), `g++ -std=c++17 -O2 -Wall -Wextra -Werror -c` gave `plant_link defined but not used [-Werror=unused-variable]` before the fix and built clean after. The unmodified Linux build with the same flags passes, and dg0qw passes.
+	- Swept: plant_text has uses outside the guard, so it stays unguarded. No other static in the create race rows is used only under `_WIN32`.
+	- Branch: `p4-2026120110293451`
 	- Estimated effort: Low
 	- Severity reason: Avg, a test build failure with no change to what users get. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
 
