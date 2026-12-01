@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
+	- ID: 2026120113151711
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-131517
+	- Opened by: me
+	- Related IDs: 2026113008502166, 2026120110293451
+	- Target OS: Windows
+	- Version and build: p4 029941fe, b29w with msys2 mingw64 g++ (msvcrt), Pacific time
+	- Problem description: `upgrade_file_refuses_fields_beside_an_item` (dg0pd, from 2026113008502166) sets the file's mtime to 2026-08-20 through SetFileTime, then checks it with `stat`. msvcrt's `stat` goes through local time, so in winter it reads a summer mtime an hour early. The library is right, since shcl.h reads the mtime through GetFileTime for that reason. Only the test's own read is wrong. dg0pd never ran on Windows before p4, since the veneer smoke didn't build there (2026120110293451).
+	- Steps to reproduce: build source/c/tests/veneer_smoke.cpp with msys2 mingw64 g++ on b29w, as win-runners does, and run it while the box isn't on daylight time.
+	- Incorrect behavior: `veneer FAIL: stat(f.c_str(), &sb) == 0 && sb.st_mtime == 1787227200 (line 681)`, twice, then `FAIL dg0pd`, so the veneer smoke exits 1 and win-runners dfwd8 fails on b29w. The hosted runner runs in UTC and has no daylight time, so it can pass there.
+	- Expected behavior: dg0pd reads the file's own mtime and passes on Windows in any season.
+	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
+	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
+	- Estimated effort: Low
+
 - upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
 	- ID: 2026120111534761
 	- Type: Bug
@@ -101,7 +120,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The veneer smoke doesn't build on Windows since p3b: `plant_link` is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
 	- Type: Bug
-	- Status: Waiting on automated testing
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-102934
@@ -112,21 +131,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Steps to reproduce: the hosted ci.yml windows job, or bash cicd/utility/win-runners.bash on a Windows box with mingw.
 	- Incorrect behavior: `veneer_smoke.cpp:806:33: error: 'plant_link' defined but not used [-Werror=unused-variable]`; FAIL dfwd8 win-runners c++ veneer. dg0qw never runs on Windows.
 	- Expected behavior: the veneer smoke builds on Windows, and dg0qw runs there with the link row left out.
-	- Needs external testing: the hosted ci.yml windows job (or win-runners.bash on b29w), to build the veneer smoke and run dg0qw. No mingw g++ is installed here, so the Windows build wasn't run locally.
 	- Actual cause: `plant_link` was declared on the same line as `plant_text` for all builds, and every use of it is under `#ifndef _WIN32`.
 	- Actual fix: `plant_link` is declared under `#ifndef _WIN32`, beside its uses. Nothing else changed.
 	- Test case: the veneer smoke's own build under -Wall -Wextra -Werror, then dg0qw. No new test.
 	- Verified: 20261201, with the Windows preprocessing of the `plant_link` lines applied to a copy (guarded declaration and every use dropped), `g++ -std=c++17 -O2 -Wall -Wextra -Werror -c` gave `plant_link defined but not used [-Werror=unused-variable]` before the fix and built clean after. The unmodified Linux build with the same flags passes, and dg0qw passes.
 	- Swept: `plant_text` has uses outside the guard, so it stays unguarded. No other static in the create race rows is used only under `_WIN32`.
 	- Branch: `p4-2026120110293451`
+	- Commit: `f6355ce9`
 	- Estimated effort: Low
 	- Severity reason: Avg, a test build failure with no change to what users get. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Verified: 20261201, on b29w at p4 029941fe with a short-name TEMP, the box's msys2 mingw64 g++ built veneer_smoke.cpp with -Wall -Wextra -Werror, and dg0qw passed. The same run failed dg0pd, which is 2026120113151711. Hosted run 46744239874's windows job was still running.
+	- Acceptance signoff: Self-closed: the veneer smoke built and dg0qw passed on b29w.
+	- Closed: 20261201-131530
+	- Closed reason: Done
 
 - A create-only save that loses a race to make the file can report the changed check's refusal, which says force writes over it, rather than that a file is there
 	- ID: 2026113010332686
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: dg0qr, dg0qs, dg0qt, dg0qv and dg0qw on b29w with a short-name TEMP (winbox-savetests, which needs the Rust lib's unit test binary for dg0qr), once 2026120110293451 lets the veneer smoke build there.
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-103326
@@ -153,6 +175,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Commit: `09fad4a2`, `6b74e4d6`
 	- Prereq IDs: 2026120110293451
 	- Verified: 20261201, the full run at d9d643f7 (log run_full.log in the 20261130-170930_005 run dir) passed check-boxes demxk, with the Go suite on vmDebARM64 in 299 s, and dg0qr to dg0qw on Linux. The hosted windows job of run 46551064676 passed dg0qr, dg0qs, dg0qt and dg0qv. dg0qw didn't build there, which is 2026120110293451.
+	- Verified: 20261201, on b29w at p4 029941fe with a short-name TEMP: dg0qr (the Rust lib's unit test, cross-built), dg0qs, dg0qt, dg0qv and dg0qw passed. The C runner passed all 225 cases there, and Python ran its whole suite with no FAIL line.
+	- Acceptance signoff: Self-closed: every race row passed on Linux, vmDebARM64 and b29w.
+	- Closed: 20261201-131530
+	- Closed reason: Done
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
