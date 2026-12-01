@@ -98,7 +98,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: a field indented under the item is the same class (review pass 4, 2026113016302764). `printf 'x:\n\t* a\n\t\tc: 1\n\t\td: 2\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl x.c`. The v1.1.0 and v2.0.0 CLIs read `x` as `a`, `x.c` as `1` and `x.d` as `2` with no error, and b10c2009 and a37aa2ce read the same with `E001` on line 3 alone. All 4 CLIs say upgraded at exit 0, at an mtime in each era from 1.0 to 3.0-a37, and `x.c` and `x.d` read NotFound, with `E001` on lines 3 and 4. `migrate --write` writes it at exit 0 too, where the same text with the fields at the item's column exits 7 and names 2 lines lost. A load with `migrate` in the Python library gives HadErrors, a lost count of 0 and `x.c` NotFound, and its save writes, where the same-column text counts 2 lost and the save is refused. With `--from=2.0` the upgrade refuses, naming lines 3 and 4. The same for `- a` in place of `* a`, which v1.1.0 and v2.0.0 read with `x.c` as `1` and no error, and for `\t\tc:` with `\t\t\td: 2` under it. `item_beside` stops at the first line shallower than the field, so an item at a shallower column isn't seen.
 	- 20261201: a 3.0-9ef file reaches the index case with no upgrade step (review pass 4, 2026113016302819). `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error. From a65eceb8 on it is `E001`, by the standing call of 2026-10-24. All 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. The step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so a load with `migrate` reads it the same way. Nothing is written and every load reports the `E001`, so this part alone is Avg. Probed and found clean in this class, through the 4 CLIs in each era with and without `from` (`private/claude_simple/tools/format-item-shape-probe.py`): a plain dotted line `x.c: 1` after the items, at the top level and under a parent, a second `x:` block holding fields, a dotted parent `p.x:`, a field with children beside the item, and a comment or blank between. Each refuses or keeps its value.
 
-- The veneer smoke doesn't build on Windows since p3b: plant_link is unused there, and -Werror stops the hosted windows job
+- The veneer smoke doesn't build on Windows since p3b: `plant_link` is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
 	- Type: Bug
 	- Status: Waiting on automated testing
@@ -108,16 +108,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened by: me
 	- Target OS: Windows
 	- Version and build: dev d9d643f7, hosted run 46551064676
-	- Problem description: the create race rows added in p3b (2026113010332686) declare plant_link beside plant_text in source/c/tests/veneer_smoke.cpp. Its only uses are inside #ifndef _WIN32, so on Windows it's a static that nothing reads, and the -Werror build fails. The C runner's twin built and passed there.
+	- Problem description: the create race rows added in p3b (2026113010332686) declare `plant_link` beside `plant_text` in `source/c/tests/veneer_smoke.cpp`. Its only uses are inside `#ifndef _WIN32`, so on Windows it's a static that nothing reads, and the -Werror build fails. The C runner's twin built and passed there.
 	- Steps to reproduce: the hosted ci.yml windows job, or bash cicd/utility/win-runners.bash on a Windows box with mingw.
-	- Incorrect behavior: veneer_smoke.cpp:806:33: error: 'plant_link' defined but not used [-Werror=unused-variable]; FAIL dfwd8 win-runners c++ veneer. dg0qw never runs on Windows.
+	- Incorrect behavior: `veneer_smoke.cpp:806:33: error: 'plant_link' defined but not used [-Werror=unused-variable]`; FAIL dfwd8 win-runners c++ veneer. dg0qw never runs on Windows.
 	- Expected behavior: the veneer smoke builds on Windows, and dg0qw runs there with the link row left out.
 	- Needs external testing: the hosted ci.yml windows job (or win-runners.bash on b29w), to build the veneer smoke and run dg0qw. No mingw g++ is installed here, so the Windows build wasn't run locally.
-	- Actual cause: plant_link was declared on the same line as plant_text for all builds, and every use of it is under `#ifndef _WIN32`.
-	- Actual fix: plant_link is declared under `#ifndef _WIN32`, beside its uses. Nothing else changed.
+	- Actual cause: `plant_link` was declared on the same line as `plant_text` for all builds, and every use of it is under `#ifndef _WIN32`.
+	- Actual fix: `plant_link` is declared under `#ifndef _WIN32`, beside its uses. Nothing else changed.
 	- Test case: the veneer smoke's own build under -Wall -Wextra -Werror, then dg0qw. No new test.
-	- Verified: 20261201, with the Windows preprocessing of the plant_link lines applied to a copy (guarded declaration and every use dropped), `g++ -std=c++17 -O2 -Wall -Wextra -Werror -c` gave `plant_link defined but not used [-Werror=unused-variable]` before the fix and built clean after. The unmodified Linux build with the same flags passes, and dg0qw passes.
-	- Swept: plant_text has uses outside the guard, so it stays unguarded. No other static in the create race rows is used only under `_WIN32`.
+	- Verified: 20261201, with the Windows preprocessing of the `plant_link` lines applied to a copy (guarded declaration and every use dropped), `g++ -std=c++17 -O2 -Wall -Wextra -Werror -c` gave `plant_link defined but not used [-Werror=unused-variable]` before the fix and built clean after. The unmodified Linux build with the same flags passes, and dg0qw passes.
+	- Swept: `plant_text` has uses outside the guard, so it stays unguarded. No other static in the create race rows is used only under `_WIN32`.
 	- Branch: `p4-2026120110293451`
 	- Estimated effort: Low
 	- Severity reason: Avg, a test build failure with no change to what users get. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
