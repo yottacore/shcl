@@ -8953,7 +8953,7 @@ int main(int argc, char **argv) {
 		size_t bn = (size_t)snprintf(ndir, sizeof ndir, "%s/shcl-dev-%ld", tmp_root(), (long)getpid()), dn = bn;
 		nk_mkdir(ndir);
 		for (int i = 0; i < 3; i++) { dn += (size_t)snprintf(ndir + dn, sizeof ndir - dn, "/%0100d", i); nk_mkdir(ndir); }
-		char f[1100], l[1100], fd[1100], dev[1100], devl[1100], devfd[1100], vb[1100], nt[1100], sf[400], sdev[400];
+		char f[1100], l[1100], fd[1100], dev[1100] = "", devl[1100] = "", devfd[1100] = "", vb[1100] = "", nt[1100] = "", sf[400], sdev[400];
 		snprintf(f, sizeof f, "%s/t.shcl", ndir);
 		snprintf(l, sizeof l, "%s/l.shcl", ndir);
 		snprintf(fd, sizeof fd, "%s/ndir.shcl", ndir);

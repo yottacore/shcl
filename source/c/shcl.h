@@ -4513,7 +4513,7 @@ static size_t fields_beside_items(ShclMigrateOwn *own, ShclStr text, unsigned ch
 	size_t n = 0;
 	for (size_t k = 0; k < dv->len; k++) {
 		size_t line = dv->data[k].line;
-		if (strcmp(dv->data[k].code, "E001") || line < 1 || line > nlines || mark[line] || !item_beside(text, line)) continue;
+		if (strcmp(dv->data[k].code, "E001") != 0 || line < 1 || line > nlines || mark[line] || !item_beside(text, line)) continue;
 		mark[line] = 1;
 		n++;
 	}
