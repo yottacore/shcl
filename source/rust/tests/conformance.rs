@@ -8185,7 +8185,6 @@ fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
 }
 
 /// Each row's text upgraded at its mtime and `from` names the lines given and writes nothing, and a load with `migrate` loses a value exactly when a line is named.
-#[cfg(not(miri))]
 fn assert_upgrade_names(tag: &str, rows: &[(&str, i64, Option<&str>, Vec<usize>)]) {
 	use shcl::LoadOptions;
 	use std::time::{Duration, UNIX_EPOCH};
