@@ -899,6 +899,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261129: Low. Only a caller already holding a privilege that can read and replace any file gets past the entry, so nothing is exposed that it couldn't reach, and the file holds what the user asked for. It's a difference from Rust, not a hole.
+	- 20261202: with SeBackupPrivilege and SeRestorePrivilege removed from the token, the Go CLI is refused by a deny ACL entry as the Rust CLI is, exit 8 and the file unchanged, on b29w. So the difference comes from those privileges alone (2026113016302960).
 
 - Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
 	- ID: 2026112915531499
