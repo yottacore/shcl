@@ -35,6 +35,92 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On macOS and FreeBSD a plain install.bash run plans 2.0.0, which has no binary for them, and stops after the prompt on a hint that doesn't name --release dev
+	- ID: 2026120117321338
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-173213
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: macOS, FreeBSD
+	- Test environment: vmKt6m (macOS 15.8) and vmFreeBSD (FreeBSD 15.1), user and system targets
+	- Version and build: p4b at a4e1eb84, install.bash 1.7.0, against the real releases
+	- Steps to reproduce: on either box, run install.bash without --release in a fresh HOME. Then install with `--release dev` and run it again without --release.
+	- Incorrect behavior: in the fresh HOME the plan says "shcl 2.0.0 (stable, freebsd-x86_64) -> ... (new install)" and lists the binary, drop-ins, man page and completions it will lay down. After the prompt and the sums download it stops on "release v2.0.0 doesn't have a freebsd-x86_64 binary - pick a newer release, or build from source: cargo install shcl" at exit 1, with nothing changed. The installer has no way to pick a release apart from --release dev, which the line doesn't name, and the release list it already has names v2.0.0's assets, so this was known before the plan. Over a dev install the plan says it replaces the newer 3.0.0-beta1 and to re-run with --release dev to keep it, then stops on the same line. macOS gives the same with macos-universal.
+	- Expected behavior: before the prompt and any download, the plan says the stable release has no binary for this platform and to re-run with --release dev.
+	- Reproduced: Yes, 20261201, against the real releases: both cases on vmFreeBSD in the user target, and the case over dev on vmKt6m in the user target and on both boxes in the system target.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Low. It fails closed with nothing changed, and README.md and install.md both say to add --release dev on macOS and FreeBSD until 3.0.0 is out, after which stable has those binaries.
+	- Sweep: install.bash's binary check after the sums. install.ps1 has the same order, but every release has a windows binary.
+
+- install.ps1 without -Yes in a -NonInteractive shell stops on a raw multi-line Read-Host error
+	- ID: 2026120117321313
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-173213
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: Windows
+	- Test environment: pwsh 7.6.10 on b23, through a copy of install.ps1 with only its Windows check turned off
+	- Version and build: p4b at a4e1eb84, install.ps1 1.4.2
+	- Steps to reproduce: with an install in %LOCALAPPDATA%\Programs\Shcl, run `pwsh -NonInteractive -File install.ps1 -Uninstall` without -Yes. The install's own prompt after the plan is the same code.
+	- Incorrect behavior: after the "removing shcl" line it prints the Read-Host error over several lines, with the script line and "PowerShell is in NonInteractive mode. Read and Prompt functionality is not available.", at exit 1 and without the closing blank line. Nothing is removed. install.bash says "no terminal to confirm on - pass --yes" in the same case.
+	- Expected behavior: one plain line saying there's no console to confirm on and to pass -Yes, as install.bash does.
+	- Reproduced: Yes, 20261201, under pwsh 7.6 on b23 with LOCALAPPDATA pointed at a scratch folder holding an empty shcl.exe. With stdin from /dev/null and no -NonInteractive, the prompt reads nothing and the run stops on "aborted" at exit 1, as it should. Not run on Windows.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Low. It fails closed with nothing changed, and only automation reaches it, where -Yes is what's meant anyway.
+	- Sweep: both Read-Host calls, the uninstall's and the install's.
+
+- install.ps1 stops at the drop-ins when TEMP has a letter such as U+0100 in it, since Windows' tar.exe can't open the path
+	- ID: 2026120117321288
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-173212
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300, ANSI code page 65001, OEM 437), pwsh 7 and Windows PowerShell 5.1
+	- Version and build: p4b at a4e1eb84, install.ps1 1.4.2, against the real v3.0.0-beta1 release
+	- Steps to reproduce: make a folder named `t-` plus U+0100, set TEMP and TMP to it, and run install.ps1 -Release dev -Yes. The tool `installer-real/win-drive-temp.bash` runs it under both shells, with a folder named `t-` plus U+00E9 as the control.
+	- Incorrect behavior: the binary downloads and its hash matches, then tar.exe prints "Error opening archive: Failed to open '...\t-A\shcl-install-...\dropins.tgz'", with the U+0100 turned into a plain A, and the run stops on "can't unpack shcl-3.0.0-beta1-dropins.tar.gz" at exit 1. Nothing is installed. TEMP is under the profile folder, so a user whose folder name has such a letter gets this on every run of the one-liner. With U+00E9 the same run installs.
+	- Expected behavior: the install doesn't depend on which letters the TEMP path has. Running tar from inside the temp folder with relative names would keep the path off its command line.
+	- Reproduced: Yes, 20261201, on b29w under pwsh 7 and 5.1, with the control installing in both. The user PATH was put back as found and no temp folder was left.
+	- Possible cause: tar.exe takes its arguments in a narrow code page, so a letter outside it becomes a lookalike and the path names a folder that isn't there. libarchive issue 2092 reports the same with the tar Windows includes.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Avg. It fails closed on a line naming the step, and the old install stays whole. It fails every time for a user whose profile folder has such a letter, and the ways around it, an ASCII TEMP, the setup .exe or the DIY route, aren't in the message.
+	- Sweep: every native call in install.ps1: tar.exe for the drop-ins, and shcl.exe for the smoke run and the installed version. The smoke run ran from the U+00E9 TEMP, and the U+0100 run stopped before it. install.bash's tar ran clean under a HOME and TMPDIR with U+0100 and a space.
+
+- On macOS, a system install through sudo under umask 077 writes links only root can read, so later runs refuse them and the uninstall leaves them behind
+	- ID: 2026120117321263
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-173212
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: macOS
+	- Test environment: vmKt6m (macOS 15.8), as an admin user with passwordless sudo
+	- Version and build: p4b at a4e1eb84, install.bash 1.7.0, against the real v3.0.0-beta1 release
+	- Steps to reproduce: as a user that isn't root, run `umask 077; bash install.bash --target=system --release dev --yes`, then `bash install.bash --target=system --yes`, then `bash install.bash --target=system --uninstall --yes`. The tool `installer-real/box-sys.bash` runs these, with `UMASK=022` as the control.
+	- Incorrect behavior: the install goes through, and other users can run shcl, but `/usr/local/bin/shcl` and `/usr/local/share/man/man1/shcl.1` are root's links with mode 700. macOS refuses readlink on them for anyone else, so fLinkOwner, run as the user, reads an empty target. The next run stops before any download on "/usr/local/bin/shcl is a symlink to  - move it aside first, then re-run", naming no target. The uninstall removes /opt/shcl, says "removed" at exit 0, and leaves both links pointing at nothing, so every later install refuses them the same way until they're removed by hand. Linux and FreeBSD read such a link anyway, and the same run on vmFreeBSD was clean.
+	- Expected behavior: a run through sudo reads and removes its own links whatever the umask, as on Linux and FreeBSD, and the links are readable by everyone, as fWidenModes makes the files.
+	- Reproduced: Yes, 20261201, on vmKt6m. With umask 022 the same steps are clean: the links are 755, the second run gets to the release check, and the uninstall takes both links.
+	- Possible cause: the `ln -sfn` calls run under sudo with the caller's umask. fWidenModes runs `chmod -R a+rX`, which doesn't change a link's own mode, and isn't run on a /usr/local/bin that was already there. fLinkOwner calls readlink without sudo.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
+	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
+
 - A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
 	- ID: 2026120116172612
 	- Type: Bug
@@ -313,7 +399,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 4: installers
 	- ID: 2026113016303047
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-163030
@@ -333,6 +419,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p4b at a4e1eb84, `install.bash` 1.7.0 and `install.ps1` 1.4.2, the text passes 2 and 3 read, since neither changed after cd1fa979. Methods new to this area: macOS and FreeBSD against the real releases in the user and system targets, the Windows system target against the real release, a GITHUB_TOKEN that GitHub accepts, a glibc below the floor, a TEMP with a letter outside Latin-1 on b29w, and a line by line read of both installers. The tools are `installer-real/box-sys.bash` and `installer-real/win-drive-temp.bash` (new), beside pass 3's.
+		- Pass 3's Not covered lines: a token GitHub accepts went through the real API in the curl and wget arms on b23, which answered with the 5000 limit, and both installed. The system target on b29w against the real release ran clean under pwsh 7 and 5.1: stable, a rerun, dev, stable back, the rejected token, the iex form, a short 8.3 TEMP and the uninstall, with the machine PATH back as found and no temp folder left. debian:buster-slim (glibc 2.28) stopped both channels on the glibc line with nothing left in HOME or TMPDIR. wget2's exit 0 with no file ran through the whole installer with a stand-in wget, noted on 2026113013205644.
+		- Run clean against the real releases on vmFreeBSD (15.1) as `bsdtest` and vmKt6m (macOS 15.8) as `mactest`, user target: dev, the piped form, shcl reading a file, and the uninstall, with HOME and TMPDIR left empty. System target through sudo as `collierjr` under umask 077 on vmFreeBSD: every dir and file under `/usr/local/shcl` 755 or 644, `nobody` ran it and read the drop-ins, `man -w` found the page, `/opt` wasn't made, the user uninstall pointed at the system install, and the system uninstall took everything. vmKt6m gave the same for the files, and the links are 2026120117321263. Its umask 022 control was clean.
+		- Read line by line and found clean, install.bash: the option parse, the tag pick, the token's path in both arms, the signature check before any hash and the anchored sums matches, the smoke run before any write, fLayDown's staging, rename order and failure lines, fRemoveLaidDown and the uninstall's link checks, fRmTmp's guard, and the Bash 3.2 forms under `set -u`, with no empty array expanded. A HOME and TMPDIR with U+0100 and a space installed and uninstalled.
+		- Read line by line and found clean, install.ps1: the scope block, which leaves only `$global:LASTEXITCODE` and the TLS setting pass 1 judged harmless in the caller's shell, `Update-ShclPath`'s exact-entry add and remove, `Test-InstallTarget`, `Install-ShclFile`, `Remove-ShclFile`, `Remove-SafeTree`, and the `-notin` checks on both prompts, which take a missing answer as no (run under pwsh with stdin from /dev/null).
+		- Read and left alone: install.ps1 reuses the name `$rel` for the payload loop after the release object's last use.
+		- p3b's fixes don't reach this area. The installers run only `shcl --version`, and copy the drop-in files as they come.
+		- Found: 2026120117321263 (Avg, macOS system install under umask 077), 2026120117321288 (Avg, install.ps1's tar and a TEMP letter outside its code page), 2026120117321313 (Low, the prompt in a -NonInteractive shell) and 2026120117321338 (Low, the stable channel on macOS and FreeBSD). No Critical or High. A line added to 2026113013205644.
+		- Not covered: install.ps1 on a localized Windows with its own code pages, a real profile folder with such a letter, since TEMP was set by hand, Windows on ARM, and the macOS system target under umask 027.
+	- Progress log: 20261201: 2 Avg and 2 Low Bugs filed, no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261201-173410
+	- Closed reason: Done
 
 - Hosted ci (tests): a fetch in the install step can stall or fail after the mirror check passes, and the gate then runs out of time
 	- ID: 2026120114180013
@@ -744,6 +844,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261130: Low. It takes a box with no curl and a wget that isn't GNU Wget 1.x. Fedora ships curl in its base, and on Alpine the prebuilt binary doesn't run on musl anyway. Each case fails closed or installs the release it should, and no token leaks. What's wrong is the dropped token and the misleading message.
 	- Sweep: fFetch, fFetchApi, fApiStatus, fWget and fWgetRc in the wget arm. The curl arm isn't affected. install.ps1 has no wget arm.
+	- 20261201: run through the whole installer with a stand-in wget that exits 0 and writes nothing, as wget2 does on a refused redirect (pass 4, 2026113016303047). For the sums or its signature the run stops on "signature check failed on sha256sums". For the binary or the drop-ins it stops at exit 1 on openssl's raw "No such file or directory" lines with no install.bash line, since fSha256's pipe fails under pipefail before the hash check. Each left the install and TMPDIR as they were.
 
 - C: an upgrade that runs out of memory under an SHCL_OOM hook that longjmps leaks its working memory and a refusal's line list
 	- ID: 2026113009070085
