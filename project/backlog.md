@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- codeql-scan fails de5ag on a path-injection finding in the C runner's put_file call at conformance.c line 1807, from p4b
+	- ID: 2026120214180317
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-141803
+	- Opened by: me
+	- Version and build: dec2 at dff2f43a
+	- Problem description: `put_file(f, text)` in the upgrade refusal rows added by f2353954 (p4b) writes to a path built from TMPDIR. CodeQL reports it as `cpp/path-injection`, and it has none of the suppressions the C runner's other test paths have. So the full run's codeql-scan stage fails.
+	- Steps to reproduce: `cicd/utility/codeql-scan.bash`
+	- Incorrect behavior: `codeql: source/c/tests/conformance.c:1807: cpp/path-injection`, then `FAIL de5ag codeql-scan nothing found in the C and C++ code`.
+	- Expected behavior: de5ag passes.
+	- Reproduced: Yes, 20261202, one run. git blame dates the line to f2353954, before round dec2.
+	- Possible cause: the new rows' file path needs the same line suppression with its reason that the runner's other test paths have (20261110 decision on the C runner's path findings).
+	- Estimated effort: Low
+
 - Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
 	- ID: 2026120116035062
 	- Type: Bug
@@ -204,7 +221,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
 	- ID: 2026120113151711
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-131517
@@ -219,6 +236,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
 	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
 	- Estimated effort: Low
+	- Actual cause: dg0pd checked the mtime it set through the C runtime's `stat`, which in msys2 mingw64's msvcrt goes through local time, so in winter it read a summer mtime an hour early. The library reads it through GetFileTime and was right.
+	- Actual fix: the veneer smoke reads the mtime through `vn_file_mtime`, beside `vn_mtime`, which uses GetFileAttributesExW on Windows and `stat` elsewhere. Test code only.
+	- Test case: dg0pd itself, run before and after on b29w.
+	- Verified: 20261202, on b29w in Pacific standard time with a short-name TEMP, the veneer smoke built with C:\msys64\mingw64\bin\g++.exe at -Wall -Wextra -Werror, as dfwd8 does: before the fix dg0pd failed at line 681 twice and the smoke exited 1, after it dg0pd passed and the smoke exited 0 (`winbox-savetests/run-2026120113151711.ps1`). On Linux the quick run's c area passed, the veneer smoke included.
+	- Swept: no other `st_mtime`, `_stat64` or `_wstat` read in source/c/tests (grep). The C runner pins with SetFileTime.
+	- Branch: `dec2-2026120113151711`
+	- Acceptance signoff: Self-closed: test-only fix, failed before and passed after on b29w.
+	- Closed: 20261202-141038
+	- Closed reason: Done
+	- Commit: `321baff1`
 	- 20261202 control: built with MSVC 14.44 and its UCRT, dg0pd passed on b29w in winter time, so the wrong mtime comes from the mingw C runtime's stat rather than from Windows (2026113016303005).
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word

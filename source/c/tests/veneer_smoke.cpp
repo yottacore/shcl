@@ -554,6 +554,18 @@ static void vn_mtime(const std::string &p, std::int64_t secs) {
 	CHECK(utime(p.c_str(), &times) == 0);
 #endif
 }
+// The file's own mtime, read as shcl.h reads it: mingw's stat goes through local time, and in winter read a summer date an hour early.
+static std::int64_t vn_file_mtime(const std::string &p) {
+#ifdef _WIN32
+	WIN32_FILE_ATTRIBUTE_DATA fa;
+	if (!GetFileAttributesExW(vn_wide(p).c_str(), GetFileExInfoStandard, &fa)) return -1;
+	const std::uint64_t t = (static_cast<std::uint64_t>(fa.ftLastWriteTime.dwHighDateTime) << 32) | fa.ftLastWriteTime.dwLowDateTime;
+	return static_cast<std::int64_t>((t - UINT64_C(116444736000000000)) / 10000000);
+#else
+	struct stat sb;
+	return stat(p.c_str(), &sb) == 0 ? static_cast<std::int64_t>(sb.st_mtime) : -1;
+#endif
+}
 
 // The C runner's dfzq4, through the veneer, whose saves and upgrade_file hand the path to the C calls as given: every kind of name gives the short ASCII name's answer to the changed check, a create-only save over a file, a save through a link and upgrade by mtime (2026112914394950, 2026112914530390).
 static int a_long_or_non_ascii_name_reads_and_saves_as_a_short_one() {
@@ -677,8 +689,7 @@ static int upgrade_file_refuses_fields_beside_an_item() {
 		CHECK(err && err->kind == shcl::UpgradeErrorKind::ErrorsLeft && (err->lines == std::vector<std::size_t>{3, 4}));
 		CHECK(up.backup.empty());
 		CHECK(shcl::read_file(f).first == text);
-		struct stat sb;
-		CHECK(stat(f.c_str(), &sb) == 0 && sb.st_mtime == 1787227200);
+		CHECK(vn_file_mtime(f) == 1787227200);
 		shcl::LoadOptions opts;
 		opts.migrate = true;
 		const auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
