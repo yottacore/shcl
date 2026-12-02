@@ -4298,13 +4298,8 @@ fn v2_reads_body_otherwise(lines: &[&str], ch: u8, len: usize) -> bool {
 			.any(|v| v2_raw_body(lines, ch, len, v).iter().any(Option::is_some))
 }
 
-/// 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a
-/// list of `x` alone under the same parent were one instance, which a fold
-/// made where the list closed. A list isn't a scalar now, so they read as 2.
-/// Each such scalar is written as an array of one, and the text read again,
-/// since a line of the same scalar that folded into it reads apart then. None
-/// when nothing changes, else the text and the lines written.
-fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
+/// 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then. None when nothing changes, else the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761).
+fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>, Vec<usize>)> {
 	// Only a stacked list or brackets make an array.
 	if !text.contains('-') && !text.contains('[') {
 		return None;
@@ -4312,6 +4307,7 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
 	let mut lines: Vec<String> = lines_of(text).map(str::to_string).collect();
 	let mut tok = Tokens::default();
 	let mut wrote_at: Vec<usize> = Vec::new();
+	let mut held: Vec<usize> = Vec::new();
 	// Each pass writes at least one scalar, which is then an array, so the
 	// passes are fewer than the lines.
 	for _ in 0..lines.len() {
@@ -4338,7 +4334,14 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
 				if let Value::Cell(e) = &nd.value
 					&& nd.line > 0 && lists.contains(&(nd.name.as_str(), e.text.as_str()))
 				{
-					hits.push((nd.line - 1, emit_array(std::slice::from_ref(e))));
+					// A selector line made the instance, and the value on it is a child's.
+					if nd.children.iter().any(|&k| doc.arena[k].line == nd.line) {
+						if !held.contains(&nd.line) {
+							held.push(nd.line);
+						}
+					} else {
+						hits.push((nd.line - 1, emit_array(std::slice::from_ref(e))));
+					}
 				}
 			}
 		}
@@ -4375,7 +4378,8 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>)> {
 			break;
 		}
 	}
-	(!wrote_at.is_empty()).then(|| (lines.join("\n"), wrote_at))
+	held.sort_unstable();
+	(!wrote_at.is_empty() || !held.is_empty()).then(|| (lines.join("\n"), wrote_at, held))
 }
 
 /// `beta` takes a file naming this format as 2.x too, which only `upgrade`
@@ -4549,7 +4553,7 @@ fn migrate_text(
 	}
 	// A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.from_v2
-		&& let Some((t, at)) = v2_fold_scalars(&out)
+		&& let Some((t, at, held)) = v2_fold_scalars(&out)
 	{
 		out = t;
 		// It can put back what the line's own rewrite took off.
@@ -4557,13 +4561,21 @@ fn migrate_text(
 		bracketed.extend(at);
 		bracketed.sort_unstable();
 		bracketed.dedup();
+		// A scalar the fold can't write was one instance with its list then and is 2 now, so its line is named and counted lost, and the upgrade writes nothing, since the fresh text can load clean (2026120111534761).
+		for l in held {
+			st.lost += 1;
+			split_at.push(l);
+		}
+		split_at.sort_unstable();
+		split_at.dedup();
 	} else if !st.from_v2
 		&& st.v2 != V2Read::Either
-		&& let Some((_, at)) = v2_fold_scalars(&out)
+		&& let Some((_, mut at, held)) = v2_fold_scalars(&out)
 	{
 		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
+		at.extend(held);
 		let had = v2_fold_scalars(body_text)
-			.map(|(_, a)| a)
+			.map(|(_, a, h)| [a, h].concat())
 			.unwrap_or_default();
 		for l in at.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -4572,7 +4584,7 @@ fn migrate_text(
 		split_at.sort_unstable();
 		split_at.dedup();
 	}
-	// A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	// A field beside a `- ` item under one parent is E001 now and binds nothing, and so is one indented under the item, or reaching the items through an index, as `srv(0).tls` (2026120110525687). Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
 	let beside = fields_beside_items(&out);
 	if !beside.is_empty() {
 		let had = if st.from_v2 || st.v2 != V2Read::Either {
@@ -4649,44 +4661,20 @@ fn migrate_text(
 	}
 }
 
-/// The field lines the text's parse gives `E001` with a `- ` item at their column under the same parent, in order.
+/// The field lines the text's parse gives `E001`, in order. That code is only for a field line where a parent holds `- ` items, whatever its column or path.
 fn fields_beside_items(text: &str) -> Vec<usize> {
-	if !text.contains("- ") && !text.contains("-\t") {
+	if !text.contains('-') {
 		return Vec::new();
 	}
-	let lines: Vec<&str> = lines_of(text).collect();
 	let mut at: Vec<usize> = Document::parse(text)
 		.diagnostics()
 		.iter()
-		.filter(|d| d.code == "E001" && item_beside(&lines, d.line))
+		.filter(|d| d.code == "E001")
 		.map(|d| d.line)
 		.collect();
 	at.sort_unstable();
 	at.dedup();
 	at
-}
-
-/// A `- ` item at the column of the 1-based line, above it with no shallower line between.
-fn item_beside(lines: &[&str], line: usize) -> bool {
-	let Some(own) = line.checked_sub(1).and_then(|k| lines.get(k)) else {
-		return false;
-	};
-	let col = leading_ws(own).len();
-	for l in lines[..line - 1].iter().rev() {
-		let body = l.trim_end_matches('\r');
-		let lead = leading_ws(body).len();
-		let rest = &body[lead..];
-		if rest.is_empty() || rest.starts_with('#') {
-			continue;
-		}
-		if lead < col {
-			return false;
-		}
-		if lead == col && (rest == "-" || rest.starts_with("- ") || rest.starts_with("-\t")) {
-			return true;
-		}
-	}
-	false
 }
 
 /// What `upgrade` made of a document, and `upgrade_file` of a file.

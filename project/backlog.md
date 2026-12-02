@@ -180,7 +180,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
 	- ID: 2026120111534761
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-115347
@@ -197,12 +197,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High, by the reading that a save which changes a value on reload is High, as for 2026113008502166. Every format before 3.0-9ef read the line with no error, and the value is gone at exit 0 with nothing reported.
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, or a fold that skips an instance whose line is not its own value line.
 	- Sweep: `v2_fold_scalars` and its 3 twins (Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`), both calls in `migrate_text` and its twins, so `upgrade_dated`, `migrate` with `from`, and `convert` in the load with `migrate`. Any other rewrite that takes `nd.line` as the line holding a node's value, for a node a selector or a dotted path made.
+	- Actual cause: `v2_fold_scalars` wrote `[x]` over the value on the line of each scalar instance beside a one-element list of it. An instance a value selector made has the selector line as its line, and the value there is the child's.
+	- Actual fix: the fold leaves an instance whose line also holds a child of it, and gives that line back. `migrate_text` counts it lost and names it in `errors_left`, with `from` or without, since the fresh text can load clean, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A dotted line whose last name is the scalar still folds. In all 4 (`v2_fold_scalars`, Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`, marking the line 8 in its flags), with spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261201: a refusal that names the line, not writing `servers(web).port: 80` beside the list, which would read as 2 instances where the old formats read one. The test is structural, a child on the instance's own line, rather than the line's spelling, so `a(b).x: v` still folds.
+	- Swept: both calls of the fold in `migrate_text` and twins, so `upgrade_dated`, `migrate` with `from`, and `convert` in the load with `migrate`. The branch without `from` names the held line as it names a written one. No other rewrite in the migrate code writes on `nd.line`: `fields_beside_items` reads diagnostics only.
+	- Verified: each new test failed on the unfixed library and passed with the fix in all 4 bindings. cargo test, clippy and rustfmt, the Go tests, the Python and C conformance runners, `--backlog-run-quick rust go python c cli` (lint report clean), cli-regress (`dg2bd` and `dg2be`, which the unfixed C CLI fails at exit 0), crosscheck, check-formats over all 11 formats, check-migrate and `test-ids.py check` passed. The C++ `upgrade_file` refuses each shape in `cxx-upgrade-p4highs.cpp`, and `cxx-upgrade-refusals.cpp` under ASan and UBSan passes.
+	- Test case: `upgrade_refuses_a_fold_onto_a_selector_line` (Rust `dg2b6`, Go `dg2b7`, Python `dg2b8`, C `dg2b9`), cli-regress `dg2be`.
+	- Branch: `p4b-2026120110525687`
+	- Commit: `b5f7a534`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the repeat High rule.
+	- Closed: 20261201-180433
+	- Closed reason: Done
 	- 20261201: the C++ interface reaches it the same way (review pass 4 C++, 2026113016303005). `upgrade_file` on `servers[web].port: 80` beside `* web`, dated now, and with `from` 2.0, returns no error with a lost count of 0 and keeps a backup, and `servers(web).port` then reads `[web]`. A load with `migrate` gives Clean, a lost count of 0 and `[web]`, and its save writes. `private/claude_simple/tools/cxx-upgrade-p4highs.cpp` shows it.
 
 - upgrade without from drops a field written through an index selector, as `srv[0].tls: on` under a `*` or `-` list, which 2.0 and 3.0-a37 read, at exit 0
 	- ID: 2026120110525687
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-105256
@@ -218,9 +230,38 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High, by the same reading as 2026113008502166: line 3 had no error in the format the file was written in, and the upgrade takes its value at exit 0.
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, as `--from` already does.
 	- Sweep: every `E001` the fresh text gives on a line the old reading bound, not only a field at the item's column: a dotted line through an index, at the top level and under a parent (`a:`, `srv:` and `* web` under it, `srv[0].tls: on` at the parent's column loses `a.srv.tls` the same way), and deeper paths. In `upgrade_dated` and its 3 twins, and in the load with `migrate`. A value selector, `srv[web].tls: on`, already refuses, naming the line.
+	- Actual cause: `fields_beside_items` counted an `E001` line only with a `- ` item at its own column (`item_beside`). A field indented under the item, and a dotted line through an index, get `E001` with the item at another column, so they weren't named and `upgrade_dated` wrote the file.
+	- Actual fix: every `E001` line in the fresh text counts, since that code is only for a field line where a parent holds `- ` items, and `item_beside` is gone. In all 4 (`fields_beside_items`, Go `fieldsBesideItems`, Python `_fields_beside_items`, C `fields_beside_items`), with spec.md's UpgradeFile bullet, design.md, the format versions doc and the changelog. The 3.0-9ef part is child 2026120118015517 (Avg), since its step is `Same` and nothing is written.
+	- Decisions:
+		- me, 20261201: a refusal that names the line, by the repeat High rule, reusing `errors_left` as p3b did. Every `E001` line counts rather than a wider `item_beside`, since `E001` has one meaning and the column test is what missed these 2 shapes. A line that was already an error in the old format is refused too, which writes nothing, as with `from`.
+	- Swept: `fields_beside_items` in all 4 and its 2 calls in `migrate_text` and twins, which `upgrade_dated`, `migrate` and the load with `migrate` reach. The C++ veneer calls the C one, so it needs no change. A value selector already refused.
+	- Verified: each new test failed on the unfixed library and passed with the fix in all 4 bindings. cargo test, clippy and rustfmt, the Go tests, the Python and C conformance runners, `--backlog-run-quick rust go python c cli` (lint report clean), cli-regress (`dg2bd` and `dg2be`, which the unfixed C CLI fails at exit 0), crosscheck, check-formats over all 11 formats, check-migrate and `test-ids.py check` passed. The C++ `upgrade_file` refuses each shape in `cxx-upgrade-p4highs.cpp`, and `cxx-upgrade-refusals.cpp` under ASan and UBSan passes.
+	- Test case: `upgrade_refuses_a_field_an_index_or_an_item_held` (Rust `dg2b2`, Go `dg2b3`, Python `dg2b4`, C `dg2b5`), cli-regress `dg2bd`.
+	- Branch: `p4b-2026120110525687`
+	- Commit: `b5f7a534`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the repeat High rule.
+	- Closed: 20261201-180433
+	- Closed reason: Done
 	- 20261201: a field indented under the item is the same class (review pass 4, 2026113016302764). `printf 'x:\n\t* a\n\t\tc: 1\n\t\td: 2\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl x.c`. The v1.1.0 and v2.0.0 CLIs read `x` as `a`, `x.c` as `1` and `x.d` as `2` with no error, and b10c2009 and a37aa2ce read the same with `E001` on line 3 alone. All 4 CLIs say upgraded at exit 0, at an mtime in each era from 1.0 to 3.0-a37, and `x.c` and `x.d` read NotFound, with `E001` on lines 3 and 4. `migrate --write` writes it at exit 0 too, where the same text with the fields at the item's column exits 7 and names 2 lines lost. A load with `migrate` in the Python library gives HadErrors, a lost count of 0 and `x.c` NotFound, and its save writes, where the same-column text counts 2 lost and the save is refused. With `--from=2.0` the upgrade refuses, naming lines 3 and 4. The same for `- a` in place of `* a`, which v1.1.0 and v2.0.0 read with `x.c` as `1` and no error, and for `\t\tc:` with `\t\t\td: 2` under it. `item_beside` stops at the first line shallower than the field, so an item at a shallower column isn't seen.
 	- 20261201: a 3.0-9ef file reaches the index case with no upgrade step (review pass 4, 2026113016302819). `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error. From a65eceb8 on it is `E001`, by the standing call of 2026-10-24. All 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. The step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so a load with `migrate` reads it the same way. Nothing is written and every load reports the `E001`, so this part alone is Avg. Probed and found clean in this class, through the 4 CLIs in each era with and without `from` (`private/claude_simple/tools/format-item-shape-probe.py`): a plain dotted line `x.c: 1` after the items, at the top level and under a parent, a second `x:` block holding fields, a dotted parent `p.x:`, a field with children beside the item, and a comment or blank between. Each refuses or keeps its value.
 	- 20261201: the C++ interface reaches it the same way (review pass 4 C++, 2026113016303005). `upgrade_file` without `from` on `srv[0].tls: on` under `* web` or `- web`, and on `c: 1` and `d: 2` indented under `* a` or `- a`, each dated 2026-08-20, returns no error with a lost count of 0 and keeps a backup, and a load then reads `srv.tls` or `x.c` as NotFound. A load with `migrate` gives HadErrors, a lost count of 0 and the same NotFound, and its save writes. `private/claude_simple/tools/cxx-upgrade-p4highs.cpp` shows it.
+
+- A 3.0-9ef file with `srv(0).tls: on` after a `- ` list reads `srv.tls` as NotFound now, where 3.0-9ef read `on`, and upgrade says nothing to upgrade
+	- ID: 2026120118015517
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-180155
+	- Opened by: me, split from 2026120110525687
+	- Parent ID: 2026120110525687
+	- Related IDs: 2026113016302819, 2026111908443663
+	- Steps to reproduce: `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error.
+	- Incorrect behavior: all 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. A load with `migrate` reads it the same way.
+	- Expected behavior: the upgrade names the line and writes nothing, as for the same line in an older format, or spec.md says why a 3.0-9ef file keeps it in error.
+	- Possible cause: the step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so `migrate_text` never runs. From a65eceb8 on the line is `E001` by the standing call of 2026-10-24.
+	- Estimated effort: Low
+	- Note: Avg. Nothing is written and every load reports the `E001`.
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159

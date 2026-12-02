@@ -3855,13 +3855,16 @@ def _v2_fold_scalars(text):
 	where the list closed. A list isn't a scalar now, so they read as 2. Each
 	such scalar is written as an array of one, and the text read again, since a
 	line of the same scalar that folded into it reads apart then. None when
-	nothing changes, else the text and the lines written."""
+	nothing changes, else the text, the lines written, and the lines of each
+	such scalar left as it was because its line holds a child's value, as
+	`k[x].c: 1` does (2026120111534761)."""
 	# Only a stacked list or brackets make an array.
 	if "-" not in text and "[" not in text:
 		return None
 	lines = text.split("\n")
 	tok = Tokens()
 	wrote_at: list[int] = []
+	held: set[int] = set()
 	# Each pass writes at least one scalar, which is then an array, so the
 	# passes are fewer than the lines.
 	for _ in range(len(lines)):
@@ -3881,7 +3884,11 @@ def _v2_fold_scalars(text):
 			for c in kids:
 				nd = arena[c]
 				if nd.value.kind == "cell" and nd.line > 0 and (nd.name, nd.value.els[0].text) in lists:
-					hits.append((nd.line - 1, _emit_array(nd.value.els[:1])))
+					# A selector line made the instance, and the value on it is a child's.
+					if any(arena[k].line == nd.line for k in nd.children):
+						held.add(nd.line)
+					else:
+						hits.append((nd.line - 1, _emit_array(nd.value.els[:1])))
 		before = len(wrote_at)
 		for i, with_ in hits:
 			if i >= len(lines):
@@ -3901,7 +3908,7 @@ def _v2_fold_scalars(text):
 			wrote_at.append(i + 1)
 		if len(wrote_at) == before:
 			break
-	return ("\n".join(lines), wrote_at) if wrote_at else None
+	return ("\n".join(lines), wrote_at, sorted(held)) if wrote_at or held else None
 
 
 def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
@@ -4025,20 +4032,24 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 			# It can put back what the line's own rewrite took off.
 			changed = folded[0] != whole
 			bracketed.extend(folded[1])
+			# A scalar the fold can't write was one instance with its list then and is 2 now, so its line is named and counted lost, and the upgrade writes nothing, since the fresh text can load clean (2026120111534761).
+			st.lost += len(folded[2])
+			if split_at is not None and folded[2]:
+				split_at[:] = sorted(set(split_at) | set(folded[2]))
 	elif st.v2 is not _V2Read.EITHER:
 		# Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
 		folded = _v2_fold_scalars("".join(out))
 		if folded is not None:
 			had = _v2_fold_scalars(text)
-			had_at = set(had[1]) if had is not None else set()
-			for line in folded[1]:
+			had_at = set(had[1]) | set(had[2]) if had is not None else set()
+			for line in folded[1] + folded[2]:
 				if line not in had_at:
 					st.lost += 1
 					if split_at is not None:
 						split_at.append(line)
 			if split_at is not None:
 				split_at[:] = sorted(set(split_at))
-	# A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	# A field beside a `- ` item under one parent is E001 now and binds nothing, and so is one indented under the item, or reaching the items through an index, as `srv(0).tls` (2026120110525687). Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
 	beside = _fields_beside_items("".join(out))
 	if beside:
 		had = set(_fields_beside_items(text)) if not st.from_v2 and st.v2 is _V2Read.EITHER else set()
@@ -4089,29 +4100,11 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 
 
 def _fields_beside_items(text):
-	"""The field lines the text's parse gives E001 with a `- ` item at their column under the same parent, in order."""
-	if "- " not in text and "-\t" not in text:
+	"""The field lines the text's parse gives E001, in order. That code is only for a field line where a parent holds `- ` items, whatever its column or path."""
+	if "-" not in text:
 		return []
-	lines = text.split("\n")
-	return sorted({d.line for d in Document.parse(text).diagnostics() if d.code == "E001" and _item_beside(lines, d.line)})
+	return sorted({d.line for d in Document.parse(text).diagnostics() if d.code == "E001"})
 
-
-def _item_beside(lines, line):
-	"""A `- ` item at the column of the 1-based line, above it with no shallower line between."""
-	if line < 1 or line > len(lines):
-		return False
-	col = len(_leading_ws(lines[line - 1]))
-	for k in range(line - 2, -1, -1):
-		body = lines[k].rstrip("\r")
-		lead = len(_leading_ws(body))
-		rest = body[lead:]
-		if not rest or rest.startswith("#"):
-			continue
-		if lead < col:
-			return False
-		if lead == col and (rest == "-" or rest.startswith(("- ", "-\t"))):
-			return True
-	return False
 
 class Upgrade:
 	"""What upgrade() made of a document, and upgrade_file() of a file.

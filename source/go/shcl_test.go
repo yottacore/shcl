@@ -9348,6 +9348,87 @@ func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 	}
 }
 
+// upgradeNames checks each row's text upgraded at its mtime and from names the lines given and writes nothing, and a load with Migrate loses a value exactly when a line is named.
+func upgradeNames(t *testing.T, rows []upgradeNamesRow) {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	for _, r := range rows {
+		at := r.mtime
+		up := UpgradeDated(r.text, &at, r.from, false)
+		if !reflect.DeepEqual(up.ErrorsLeft, r.lines) && !(len(up.ErrorsLeft) == 0 && len(r.lines) == 0) {
+			t.Errorf("%q at %d from %q: ErrorsLeft %v, want %v\n%s", r.text, r.mtime, r.from, up.ErrorsLeft, r.lines, up.Text)
+		}
+		if len(r.lines) != 0 && (up.Current || up.Text != r.text) {
+			t.Errorf("%q at %d from %q: current %v, text %q", r.text, r.mtime, r.from, up.Current, up.Text)
+		}
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(at, 0), time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true, From: r.from})
+		if (doc.LostCount() > 0) != (len(r.lines) != 0) {
+			t.Errorf("load of %q at %d from %q: lost %d", r.text, r.mtime, r.from, doc.LostCount())
+		}
+	}
+}
+
+type upgradeNamesRow struct {
+	text  string
+	mtime int64
+	from  string
+	lines []int
+}
+
+// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with Migrate counts it lost (2026120110525687). Same rows in every runner.
+func TestUpgradeRefusesAFieldAnIndexOrAnItemHeld(t *testing.T) {
+	defer testID(t, "dg2b3")
+	v10 := int64(1784548800)  // 2026-07-20 12:00
+	v20 := int64(1787227200)  // 2026-08-20 12:00
+	a37 := int64(1791201600)  // 2026-10-05 12:00
+	e9ef := int64(1792497600) // 2026-10-20 12:00
+	under := "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n"
+	upgradeNames(t, []upgradeNamesRow{
+		{"srv:\n\t* web\nsrv[0].tls: on\n", v20, "", []int{3}},
+		{"srv:\n\t- web\nsrv[0].tls: on\n", v20, "", []int{3}},
+		{"x:\n\t* a\nx[0].c: 1\n", a37, "", []int{3}},
+		{"a:\n\tsrv:\n\t\t* web\n\tsrv[0].tls: on\n", v20, "", []int{4}},
+		{"srv:\n\t* web\nsrv[0].tls: on\n", v20, "2.0", []int{3}},
+		{under, v20, "", []int{3, 4}},
+		{under, v10, "", []int{3, 4}},
+		{under, a37, "", []int{3, 4}},
+		{"x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", v20, "", []int{3, 4}},
+		{"x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", v20, "", []int{3}},
+		{under, v20, "2.0", []int{3, 4}},
+		{"x:\n\t- a\n\t\tc: 1\n", e9ef, "", nil},
+		{"x:\n\t* a\ny.c: 1\n", v20, "", nil},
+	})
+}
+
+// A value selector that makes the instance a scalar folds into, as `servers[web].port: 80` beside `* web`, holds the leaf's value on its line, not the instance's. The fold leaves it, and the upgrade writes nothing and names the line, with from or without, and a load with Migrate counts it lost. A dotted line whose last name is the scalar still folds (2026120111534761). Same rows in every runner.
+func TestUpgradeRefusesAFoldOntoASelectorLine(t *testing.T) {
+	defer testID(t, "dg2b7")
+	v20 := int64(1787227200)  // 2026-08-20 12:00
+	a37 := int64(1791201600)  // 2026-10-05 12:00
+	dec1 := int64(1796126400) // 2026-12-01 12:00
+	sel := "servers:\n\t* web\nservers[web].port: 80\n"
+	upgradeNames(t, []upgradeNamesRow{
+		{sel, dec1, "", []int{3}},
+		{sel, a37, "", []int{3}},
+		{sel, dec1, "2.0", []int{3}},
+		{sel, v20, "", []int{3}},
+		{"servers:\n\t* web\nservers(web).port: 80\n", a37, "3.0-a37", []int{3}},
+		{"servers:\n\t* web\nservers[web].port: 80\nservers[web].host: h\n", a37, "", []int{3}},
+		{"x:\n\t* a\nx[a].c.d: 7\n", a37, "", []int{3}},
+		{"p:\n\tx:\n\t\t* a\np.x[a].c: 7\n", a37, "", []int{4}},
+	})
+	up := Upgrade("p.x: a\np:\n\tx:\n\t\t* a\n", "2.0", false)
+	if len(up.ErrorsLeft) != 0 || !strings.HasPrefix(up.Text, "p.x: [a]\n") {
+		t.Errorf("dotted fold: %v %q", up.ErrorsLeft, up.Text)
+	}
+}
+
 // TestUpgradeFrom1xOr2xKeepsARawBodyAndAnOpenQuoteAsRead: 1.0 to 2.0 took
 // the indent shared by a raw body's lines off each line, where now only the
 // closing fence's comes off. 1.x blanked a line of blanks, and 2.0 took off

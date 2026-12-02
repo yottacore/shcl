@@ -4481,39 +4481,14 @@ static const ShclVecDiag *migrate_load(ShclMigrateOwn *own, ShclStr text) {
 }
 static void migrate_unload(ShclMigrateOwn *own) { shcl_free(own->doc); own->doc = NULL; }
 
-/* A `- ` item at the column of the 1-based line, above it with no shallower line between. */
-static int item_beside(ShclStr text, size_t line) {
-	size_t ln = 1, own_start = 0;
-	for (size_t i = 0; i < text.n && ln < line; i++)
-		if (text.p[i] == '\n') { ln++; own_start = i + 1; }
-	if (ln != line) return 0;
-	size_t col = leading_ws(s_slice(text, own_start, text.n)).n;
-	size_t end = own_start;
-	while (end > 0) {
-		size_t e = end - 1, b = e;
-		while (b > 0 && text.p[b - 1] != '\n') b--;
-		end = b;
-		ShclStr body = s_slice(text, b, e);
-		while (body.n && body.p[body.n - 1] == '\r') body.n--;
-		size_t lead = leading_ws(body).n;
-		ShclStr rest = s_slice(body, lead, body.n);
-		if (!rest.n || rest.p[0] == '#') continue;
-		if (lead < col) return 0;
-		if (lead == col && rest.p[0] == '-' && (rest.n == 1 || rest.p[1] == ' ' || rest.p[1] == '\t')) return 1;
-	}
-	return 0;
-}
-
-/* Marks in mark the field lines the text's parse gives E001 with a `- ` item at their column under the same parent, and gives how many. */
+/* Marks in mark the field lines the text's parse gives E001, and gives how many. That code is only for a field line where a parent holds `- ` items, whatever its column or path. */
 static size_t fields_beside_items(ShclMigrateOwn *own, ShclStr text, unsigned char *mark, size_t nlines) {
-	int dash = 0;
-	for (size_t i = 0; i + 1 < text.n && !dash; i++) dash = text.p[i] == '-' && (text.p[i + 1] == ' ' || text.p[i + 1] == '\t');
-	if (!dash) return 0;
+	if (!text.n || !memchr(text.p, '-', text.n)) return 0;
 	const ShclVecDiag *dv = migrate_load(own, text);
 	size_t n = 0;
 	for (size_t k = 0; k < dv->len; k++) {
 		size_t line = dv->data[k].line;
-		if (strcmp(dv->data[k].code, "E001") != 0 || line < 1 || line > nlines || mark[line] || !item_beside(text, line)) continue;
+		if (strcmp(dv->data[k].code, "E001") != 0 || line < 1 || line > nlines || mark[line]) continue;
 		mark[line] = 1;
 		n++;
 	}
@@ -4636,7 +4611,9 @@ static int v2_reads_body_otherwise(ShclArena *a, ShclStr rest, unsigned char ch,
    such scalar is written as an array of one, and the text read again, since a
    line of the same scalar that folded into it reads apart then. 0 when nothing
    changes, else 1 with the text in *out and each line written marked 2 in
-   flags, as a bracketed comma list is. */
+   flags, as a bracketed comma list is. The line of each such scalar left as it
+   was because it holds a child's value, as `k[x].c: 1` does, is marked 8
+   (2026120111534761). */
 static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, unsigned char *flags, size_t nlines, ShclStr *out) { // NOLINT(bugprone-easily-swappable-parameters): flags and nlines go together
 	ShclArena *a = &own->a;
 	/* Only a stacked list or brackets make an array. */
@@ -4649,7 +4626,7 @@ static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, u
 		lines[k++] = s_slice(text, start, i);
 		start = i + 1;
 	}
-	int wrote = 0;
+	int wrote = 0, held = 0;
 	ShclSB joined = {0, 0, 0};
 	/* Each pass writes at least one scalar, which is then an array, so the
 	   passes are fewer than the lines. */
@@ -4684,6 +4661,14 @@ static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, u
 					hit = s_eq(l->name, nd->name) && s_eq(l->value.els[0].text, nd->value.els[0].text);
 				}
 				if (!hit) continue;
+				/* A selector line made the instance, and the value on it is a child's. */
+				int own_line = 1;
+				for (size_t q = 0; q < nd->children.len && own_line; q++) own_line = d->nodes.data[nd->children.data[q]].line != nd->line;
+				if (!own_line) {
+					if (nd->line <= nlines) flags[nd->line] |= 8;
+					held = 1;
+					continue;
+				}
 				size_t i = nd->line - 1;
 				ShclStr line = lines[i];
 				size_t bom = i == 0 && line.n >= 3 && (unsigned char)line.p[0] == 0xEF && (unsigned char)line.p[1] == 0xBB && (unsigned char)line.p[2] == 0xBF ? 3 : 0;
@@ -4708,7 +4693,7 @@ static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, u
 		if (!wrote_now) break;
 		wrote = 1;
 	}
-	if (!wrote) return 0;
+	if (!wrote && !held) return 0;
 	joined.len = 0;
 	for (size_t k = 0; k < n; k++) {
 		if (k) sb_putc(a, &joined, '\n');
@@ -4869,6 +4854,9 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		/* It can put back what the line's own rewrite took off. */
 		changed = !s_eq(folded, whole);
 		bracketed = 1;
+		/* A scalar the fold can't write was one instance with its list then and is 2 now, so its line is named and counted lost, and the upgrade writes nothing, since the fresh text can load clean (2026120111534761). */
+		for (size_t k = 1; k <= nlines; k++)
+			if (flags[k] & 8) { st->lost++; flags[k] |= 4; }
 	} else if (!st->from_v2 && st->v2 != SHCL_V2_EITHER) {
 		/* Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays. */
 		unsigned char *now_at = (unsigned char *)arena_alloc(a, nlines + 1), *had_at = (unsigned char *)arena_alloc(a, nlines + 1);
@@ -4876,10 +4864,10 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 		if (v2_fold_scalars(own, sb_S(&out), &tok, now_at, nlines, &folded)) {
 			(void)v2_fold_scalars(own, text, &tok, had_at, nlines, &folded);
 			for (size_t k = 1; k <= nlines; k++)
-				if ((now_at[k] & 2) && !(had_at[k] & 2)) { st->lost++; flags[k] |= 4; }
+				if ((now_at[k] & 10) && !(had_at[k] & 10)) { st->lost++; flags[k] |= 4; }
 		}
 	}
-	/* A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001. */
+	/* A field beside a `- ` item under one parent is E001 now and binds nothing, and so is one indented under the item, or reaching the items through an index, as `srv(0).tls` (2026120110525687). Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001. */
 	unsigned char *beside = (unsigned char *)arena_alloc(a, nlines + 1);
 	memset(beside, 0, nlines + 1);
 	if (fields_beside_items(own, sb_S(&out), beside, nlines)) {
