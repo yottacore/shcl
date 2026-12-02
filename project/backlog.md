@@ -35,6 +35,47 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
+	- ID: 2026120215102176
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-151021
+	- Opened by: me, in review pass 5 (2026120214033164)
+	- Related IDs: 2026120214033164
+	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf 'a: 1\n\xef\xbb\xbfx: 2\n' > lb.shcl; printf 'b: 2\n' > lf.shcl; shcl set --set=b=3 --layer=lb.shcl lf.shcl; shcl fmt --layer=lb.shcl lf.shcl`.
+	- Incorrect behavior: `set` exits 7 with `lf.shcl: refusing to print: this result would delete 1 line(s) or value(s) from the file (--lossy overrides)`, though the lost line is lb.shcl's line 2 and lf.shcl loses nothing. `fmt` prints the same merge at exit 0. A layer stamped with a newer format does the same through `set`'s newer-format refusal, which names FILE too. The Rust, C, Go and Python CLIs agree.
+	- Expected behavior: the refusal names the layer the line came from, or `set` with `--layer` prints as `fmt` does. The print refuses because it stands for what `--write` would write, and `--write` refuses `--layer`.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
+	- Possible cause: `do_set` checks the merged document's `lost_count` and `newer_format`, which a merge adds up from every layer, and words the refusal for FILE.
+	- Estimated effort: Low
+	- Note: Low. Nothing is written or lost, and `--lossy` gets the print.
+	- Sweep: `do_set` in the 4 CLIs (Rust `do_set`, Go `doSet`, Python `do_set`, C `do_set`).
+
+- A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
+	- ID: 2026120215010501
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261202-150105
+	- Opened by: me, in review pass 5 (2026120214033164)
+	- Related IDs: 2026120214033164, 2026120116172612
+	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl; shcl upgrade s.shcl; shcl set --write --set b=2 s.shcl; shcl upgrade s.shcl`. The same with no stamp and the mtime in the 2.0 era (`touch -d '2026-08-20 12:00 UTC'`), and with `fmt --write` in place of `set --write`.
+	- Incorrect behavior: before the save, `upgrade` writes `a: [x, y]`, as 2.0 read it. `set --write` and `fmt --write` write at exit 0 with `E026` on stderr, and `H007` where the file has the stamp, keep `a: x, y` as written, and put `## SHCL format 3.0` in place of the 2.0 stamp, or at the end of an unstamped file. From then on `upgrade` says nothing to upgrade, so `upgrade_file` on a program's start never converts it, and `a` reads NotFound with `E026` on every load. The Rust, C, Go and Python CLIs do the same. `upgrade --from=2.0` still converts it.
+	- Expected behavior: the format versions doc says the stamp names the newest format the file is compatible with. So a save of a document whose text was found to be an older format, and wasn't converted, keeps that format's stamp, or refuses and names `upgrade`, rather than stamping 3.0 over lines 3.0 reads differently.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
+	- Possible cause: the stamp step (`stamped` and `restamp_as`, each binding's spelling) in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format `find_format` gives the text. A plain load doesn't migrate, so the 2.0 lines go out unconverted under a 3.0 stamp.
+	- Estimated effort: Avg
+	- Note: Avg. Every line stays in the file, each load reports `E026` on it, and `upgrade --from=2.0`, which `H007` names, still converts it. The 20261120 decision on 2026112007272912's rows covers a file that loads clean, where the load restamps and nothing reads differently.
+	- Sweep: the stamp step in all 4 bindings and the C++ interface's save, `set_banner` (a `banner off` op on the same file writes the same 3.0 stamp), and `H007`'s wording, which would no longer hold once the stamp is gone.
+	- 20261202: the same for a pin's stamp. `printf '## SHCL format 3.0-a37\na: x, y\nb: 1\n' > p.shcl`, where `upgrade` writes `a: [x, y]`. `set --write --set b=2` writes `## SHCL format 3.0` over it at exit 0 with only `E026`, since a pin of this major gets no `H007`, and `upgrade` then leaves the file as it is.
+	- 20261202: with a line 3.0 reads clean beside the error line, the save leaves no way back. `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > pq.shcl`, where `upgrade` writes `p: [a, b]` and `q: [x, y]`. `set --write --set q=1` comments out line 3, writes the 3.0 stamp at exit 0 with no backup, and `check` is then clean. `upgrade --from=2.0` says nothing to upgrade and `migrate --from=2.0` says the file already names its format, so `p` reads `a,b` with no diagnostic in every path, the same in the 4 CLIs. Avg still, since the 20261120 call on 2026112007272912 leaves a clean 2.0-stamped file to these rules and has a load restamp it, but this is the case to weigh for High.
+	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
+
 - upgrade with from writes a selector line with nothing after its colon as a second instance beside the list it picked, as `servers[web]:` after `* web`, which 2.0 read as one
 	- ID: 2026120214444524
 	- Type: Bug
@@ -3794,7 +3835,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: Rust write half and CLI
 	- ID: 2026120214033164
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140331
@@ -3814,6 +3855,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at dec2 02f14788, whose library and CLI sources are dev 201bbfdf's. Release builds of the 4 CLIs and of `rust-reload-fuzz` from `git archive` of that tree in one run dir, and a dev-profile Rust CLI with overflow checks on. The tools named below are in the private tools folder.
+		- Methods new to this area: print against write through the 4 CLIs, the structural selector generator through the write path and through `--layer` merges, hand cases from spec.md's Layered loading section with a reload and fixpoint check on each merge, the write tools against a build with overflow checks, and the reload property at new seeds in mode pairs no earlier pass ran.
+		- Probed and found clean, a new method: `cli-print-write-diff.py` (new), 12,000 mutated corpus documents (seeds 82100001, 83100001, 84100001), CRLF and no last newline among them. Each ran `fmt`, `set` with 1 to 3 edit options, `set` with an ops script, `migrate` or `upgrade` with and without `--from`, at a random strictness and mtime era, without `--write` and with it on a fresh copy. Print and write gave the same exit code, the printed bytes were the written bytes, a refusal left the file as it was, and the 4 CLIs agreed on exit codes and written bytes. fmt's print at 0 beside a write refused at 7 is by design. Watched to fail with a CLI whose write adds a line.
+		- Probed and found clean, a new method: `cli-selwrite-fuzz.py` (new), the write-side twin of `cli-selmerge-fuzz.py`. 12,000 documents of index and value selectors, merges by case, quotes and escapes, stacked and `*` lists and raw blocks (seeds 91100001, 92100001, 93100001), with 1 to 3 edit options or an ops script at instance paths and selector paths, 8,765 writes at exit 0. Each written file read as the in-memory edit, its fmt was a fixpoint and read the same, and the 4 CLIs wrote the same bytes. With `LAYER=1`, 6,000 merges of such a document with a fresh or mutated second one under or over FILE, then edits (91600001, 92600001): 3,374 prints at exit 0 read as `paths --json` with the same options and formatted to themselves, and the 4 printed the same bytes. Through wrappers at Loose and Strict, 2,000 more each (97100001, 97200001), with 1,464 and 807 writes. Both modes watched to fail.
+		- Probed and found clean, a new method: 33 hand cases (68 commands) from spec.md's Layered loading section through the 4 CLIs (`cli-layer-hand.py`, new, cases in `cli-layer-hand-cases.txt`): the leaf override spliced at the first place, a repeated leaf replaced whole, a bare leaf clearing, wrapper mentions, merges by name and value, the raw fill of an empty binding, one with children too, and its limit to raw blocks, raw against raw by body and info string, the override's comments and its moved kept line, doubled container comments, the fold that isn't associative, the base's strictness, a shared footer, `--set` precedence and its ambiguous-path refusal, `--write` beside `--layer` and `--set`, `--lossy` on fmt, competing options, the last edit option winning, `--layer=-`, layers with a newer stamp, a lost line or an `E019` line, `*` items against a leaf and a container, and index and dotted lines in a layer. The 4 agree, each answer matches the spec, and each merged fmt formats to itself and reads as the merge. Also 24 write cases (45 commands, `cli-write-hand-cases2.txt`): CRLF, mixed endings and the LF tie, BOM, a stamp in the middle, doubled, indented, inside a raw body or after an unclosed one, removes around trailing comments and raw values, a value on a binding with children, selector creates, defaults over arrays, and kept `E019` and `*` lines beside a set.
+		- Probed and found clean, a new method: the dev-profile Rust CLI with overflow checks, through `cli-save-reload.py` (3,000 at 95300001, 2,665 writes), and against the release CLI through `cli-selwrite-fuzz.py` (3,000 at 95100001) and `cli-print-write-diff.py` (3,000 at 95200001). No panic and no disagreement.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 71000000 to 74150000: 600,000 documents and 2.84 million edits in 4 mode pairs: a merge at Loose with the fixpoint check, 20 edits and 8 mutations; a merge with the comment count check; the kept-line check at Loose with 8 mutations; and a merge at Strict on the corpus files holding a fence, with 20 edits. Also 200,000 merge override checks at Loose (75000000) and 200,000 loss checks after a merge at Strict with 8 mutations (76000000). Every reload read as the edited document. The finds: 8 fixpoint misses after a merge, each a comment or stamp line a tab shallower on the next fmt, the class of 2026112820225101, which already has the merge shape. 50 kept-line finds, each a blank, tab-only or stamp line, a same-named kept line written as a comment, as design.md's Kept lines table says, or a later empty binding's list folded into the first, as in 2026112820464736. The loss check's one find is the known BOM misread.
+		- Read line by line, where earlier passes only probed: `merge` past pass 2's read (the end stamp held last, the footer dedup with `whole` and `room`), all of `overlay` (the per-name grouping, the leaf replace, the raw fill, the instance arm, the rebuild and the `blank_over` calls), `clone_subtree`, and `merge_top`. `generate` past its block emission: the cut list, the banner, the self-check and the readback of each commented default. A type with a newline can't reach the cut list's comment, since `V091` refuses it. The stamp step (`restamp_as`, `restamped_lead`, `repeat_line`, `names_this`, `stamped_eol`, `stamp_hint`), `try_remove`, `set_comment`, `push_comment`, `try_clear_comments`, `set_literal` and the default forms. In main.rs: `write_failed`, `status_code`, `Set::apply`, `asked_for`, `unusable_path`, `refuse_read_path`, `refusal`, `say_diagnostics_from`, `load_layered_from`, `rewritten_lines`, `say_ambiguous`, `cut_pairs`, `do_upgrade`, `run`, `run_cli`, `main`, `json_line`, `push_json` and `do_set`'s print refusals. stdout to a full disk exits 8 in the 4 CLIs. Nothing looked wrong but the 2 finds below.
+		- p4b's fixes: read `fields_beside_items` and both its calls in `migrate_text`, and every `E001` site in the parser. Each comes from a field line under stacked dash items, so the early return on a text with no `-` holds. `do_upgrade` turns `ErrorsLeft` into exit 7 with nothing written in both arms.
+		- Found: 2026120215010501 (Avg, all 4 CLIs): a plain save of a file found to be 2.0 or a pin, stamped or by its mtime, writes the 3.0 stamp over it without converting it, so `upgrade` without `from` then leaves its old lines as errors. Where the save also clears the last error, no tool can convert the file back, which the item marks as the case to weigh for High. 2026120215102176 (Low, all 4 CLIs): `set` with `--layer` refuses to print over a line a layer lost or a layer's newer stamp, and names FILE. No Critical or High.
+		- Looked at and left alone: `upgrade`'s print and write at exit 0 with lines reported lost and the backup holding them, as built. `--set-literal` of an array on a field holding `*` lines writes the array above the kept `E013` lines, which read back the same. Two concurrent saves can still lose one edit, as spec.md says of the changed check.
+		- Not covered: the Windows save code and a real box, Miri and the sanitizers, which the full run's `sanitize-rust.bash` runs, and the format steps past p4b's fixes, which are the format area's.
+	- Progress log: 20261202: 1 Avg and 1 Low filed. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-153235
+	- Closed reason: Done
 
 - Whole-tree review pass 5: format detection, migrate and upgrade
 	- ID: 2026120214033188
