@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
+	- ID: 2026120116172612
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-161726
+	- Opened by: me, in review pass 4 (2026113016302960)
+	- Related IDs: 2026113016302960, 2026112914090753
+	- Version and build: p4b at 46ee5075, whose source/ is dev d9d643f7 but for the veneer smoke
+	- Steps to reproduce: `printf 'p: a, b\n## SHCL format 3.0\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`, and in a binding a load of m.shcl with `migrate` and `from` `2.0`, then a read of `p`. Go `LoadFileOpts(path, Standard, LoadOptions{Migrate: true, From: "2.0"})`, Python `load_file_opts(path, Strictness.Standard, LoadOptions(migrate=True, from_='2.0'))`.
+	- Incorrect behavior: the upgrade takes the file as 2.0, and `upgrade --write --from=2.0` writes `p: [a, b]` at exit 0 and keeps a backup. The load parses it as it is, gives HadErrors with `E026` on line 1, and `p` reads NotFound, with a lost count of 0. The same for corpus `088-mid-text-quote`'s expected text, where `b` and `c` read NotFound on the load and have values in the upgrade. With a `## SHCL format 2.0` stamp and `from` `1.0` the 2 agree.
+	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, in place of the stamp. So the load reads the file as the upgrade would write it, `p` as `[a, b]`, or spec.md says a load's `from` doesn't override a stamp naming this format, and why.
+	- Reproduced: Yes, 20261201, in the Go and Python libraries and through the 4 CLIs' `upgrade --from=2.0`, which agree. Found by `private/claude_simple/tools/go-native-fuzz/` (`FuzzUpgrade`) on its corpus seeds.
+	- Possible cause: `convert` and its 3 twins (Rust `convert`, Python `_convert`, C `s_convert`) call `migrate_text` with `beta` false, so a stamp naming 3.0 returns Current. `upgrade_dated` passes `beta` true when `from` is given and the file loads with an error, by spec.md's "With `from`, a file naming this major that loads with an error is taken as that format".
+	- Estimated effort: Low
+	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
+	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
+
 - Hosted macos job wasn't given a runner on 46744239874, in either attempt
 	- ID: 2026120116040114
 	- Type: Bug
@@ -212,7 +231,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 4: Go binding and CLI
 	- ID: 2026113016302960
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-163029
@@ -232,6 +251,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p4b at 46ee5075, whose source/ is dev d9d643f7 but for the veneer smoke. Release Rust, C, Go and Python CLIs from `git archive` in one run dir, and the Go and Rust CLIs cross-built for windows. Methods new to this area: coverage-guided fuzzing with go's own fuzzer, where every earlier pass mutated corpus documents at random; a property that an upgrade and a load with `migrate` read a file alike; a b29w run with the backup and restore privileges removed, from the Not run line of passes 2 and 3; the reload property through the Go CLI at Strict; and a line-by-line read against Rust of code passes 1 to 3 only probed. The tools named below are in the private tools folder.
+		- Probed and found clean, a new method: `go-native-fuzz/` (new), go's own fuzzer seeded from the corpus inputs. `FuzzReload`: a load at a random level, half of them merged with a second text, then up to 6 edits from 18 setters, `SetStacked`, `TryClearComments`, `SetBanner` and the defaults included, and each canonical and kept-lines text reloads with the same paths, kinds, reads, counts and instances, error lines included. 4,072,147 runs in 28 minutes at 4 workers. Watched to fail with one digit changed in the canonical text. `FuzzFixpoint`: the canonical text of a canonical text is itself, and a kept-lines text reloads as the document reads, at every level, 3,625,727 runs in 10 minutes.
+		- Found by a new method: `FuzzUpgrade` in the same tool. An upgrade that writes gives text that upgrades again to itself, and that reads as a load with `migrate` of the same file at the same mtime and `from` reads it, with nothing lost there, at noon on each format's first day, a day before any format and one after the newest, without `from` and with 10. It found 2026120116172612 on a corpus seed. With that case left out it ran 4,229,741 runs in 25 minutes and found nothing else.
+		- Probed and found clean on b29w, from the Not run line of passes 2 and 3 (`winbox-go-review/run-noprivs.ps1`, new): with SeBackupPrivilege and SeRestorePrivilege removed from the token, a deny of read, generic read or delete to Everyone stops `get`, `set --write` and `fmt --write` in the Go CLI as in the Rust CLI, at exit 8 with `Access is denied` and the file as it was. With them on, the same 5 cases give 2026112916483528's difference, so its cause is the privileges alone.
+		- Probed and found clean: `cli-save-reload.py` on the Go CLI at Strict, where earlier passes ran Standard and Loose, 16,500 mutated documents with 6,374 writes at exit 0 read back (seeds 60210001, 60230001). Through the 4 CLIs: `cli-argv-difffuzz.py` on 3,000 (60220001), where pass 1 ran Go against Rust alone, `cli-write-difffuzz-allops.py` on 3,000 (60410001) and `cli-layer-difffuzz.py` on 2,000 (60510001). `go-api-fuzz` in its default mode on 30,000 (60310001) found no panic or hang.
+		- Read against Rust line by line and found the same: p3b's `fieldsBesideItems` and `itemBeside` and their place in `migrateText`, and the create-only save's second look in `SaveFileWith`, whose tests `dg0pa` and `dg0qs` pass here. The merge's `overlay` from the per-name pass on. The setter core (`place`, `setChild`, `setValueAs`, `sameInstance`). The parser's index walks (`underItems`, `throughItems`, `heldNode`, `indexMiss`, `arrayOpens`, `foundStep`, `emptyChild`). The element emitter (`needsQuotes`, `emitElement`, `emitScalar`, `backtickHolds`, `writerMark`, `quoteWith`), and `invisibleAt` on bytes that aren't UTF-8. `nameUnit` and the escape-name `EqualFold` sites can match only ASCII, as Rust's do. `windowsCreateTemp`'s DACL copy. In main.go: `doFmt`, `migrateWouldRefuse`, `fileMtime` and `schemaFor`, and `--layer` refused beside `--write`.
+		- C's refusal of long `\\.\` names doesn't reach Go, which has no such helper. Pass 3 ran the Go CLI through `run-device.ps1` and it gave Rust's answers.
+		- Not run: the go 1.20 toolchain itself (the hosted go-floor job), Go on arm64 beyond the full run's box step, which runs the Go suite on vmDebARM64, and a box with LongPathsEnabled off. Not read line by line: the parser's line loop, the settle, the validator and generate.
+		- Found: 2026120116172612 (Avg). No Critical or High.
+	- Progress log: 20261201: 1 Avg Bug filed, no Critical or High. The Go library and CLI agreed with Rust on every probe but 2026112916483528's elevated case, and the Avg is shared by all 4 bindings.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: High
+	- Closed: 20261201-164221
+	- Closed reason: Done
 
 - Whole-tree review pass 4: C++ interface
 	- ID: 2026113016303005
