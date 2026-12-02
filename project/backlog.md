@@ -114,6 +114,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
 	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
 	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
+	- 20261202: Pass 4 filed 2 Highs, fixed in p4b, so pass 5 starts a new pair. Its 8 areas are 2026120214033140 to 2026120214033311. The C core, C++ and format areas wait on this round's fixes in their Prereq IDs.
 	- Decisions:
 		- me, 20261129: the 11 round A items stay in beta.2. Each change stays inside an area pass 2 hasn't reviewed, so the review reads the code that goes out. JC allowed Low and Avg items in beta.2 where the timing matters.
 		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
@@ -3704,6 +3705,198 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its findings filed.
 	- Closed: 20261128-204717
 	- Closed reason: Done
+
+- Whole-tree review pass 5: Rust parse and read half
+	- ID: 2026120214033140
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140331
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302719, 2026112908555110
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: Rust write half and CLI
+	- ID: 2026120214033164
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140331
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302764, 2026112908555120
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: format detection, migrate and upgrade
+	- ID: 2026120214033188
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140331
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302819, 2026112908555130
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: C core and C CLI
+	- ID: 2026120214033212
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302866, 2026112908555140
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: Python binding and CLI
+	- ID: 2026120214033236
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302910, 2026112908555150
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: Go binding and CLI
+	- ID: 2026120214033261
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302960, 2026112908555160
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: C++ interface
+	- ID: 2026120214033286
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120113151711
+	- Related IDs: 2026113016303005, 2026112908555170
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: installers
+	- ID: 2026120214033311
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140333
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016303047, 2026112908555180
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
