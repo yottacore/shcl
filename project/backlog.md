@@ -370,6 +370,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
 	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
 	- Estimated effort: Low
+	- 20261202 control: built with MSVC 14.44 and its UCRT, dg0pd passed on b29w in winter time, so the wrong mtime comes from the mingw C runtime's stat rather than from Windows (2026113016303005).
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
