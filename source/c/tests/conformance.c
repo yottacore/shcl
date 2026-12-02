@@ -1786,6 +1786,36 @@ static void up_dir(char *dir, size_t cap, const char *tag) {
 #endif
 }
 
+/* One upgrade row: text, mtime, from, and the lines named, 0 ending them. */
+typedef struct { const char *text; int64_t mtime; const char *from; size_t lines[3]; } UpNamesRow;
+
+/* Each row's text upgraded at its mtime and from names the lines given and writes nothing, and a load with migrate loses a value exactly when a line is named. */
+static void up_names(const char *at, const char *tag, const UpNamesRow *rows, size_t n) {
+	char fdir[256], f[320];
+	up_dir(fdir, sizeof fdir, tag);
+	snprintf(f, sizeof f, "%s/f.shcl", fdir);
+	for (size_t i = 0; i < n; i++) {
+		const char *text = rows[i].text;
+		shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &rows[i].mtime, rows[i].from, 0);
+		size_t want = 0;
+		while (want < 3 && rows[i].lines[want]) want++;
+		int named = up.errors_left_n == want;
+		for (size_t k = 0; named && k < want; k++) named = up.errors_left[k] == rows[i].lines[k];
+		if (want && (up.current || !up_is(&up, text))) named = 0;
+		if (!named) fail(at, text);
+		shcl_upgraded_free(&up);
+		put_file(f, text);
+		pin_mtime(f, rows[i].mtime);
+		shcl_load_options opts = {0};
+		opts.migrate = 1;
+		opts.from = rows[i].from;
+		shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+		if (!doc || (shcl_lost_count(doc) > 0) != (want > 0)) fail(at, "load lost count");
+		shcl_free(doc);
+	}
+	dir_clear(fdir);
+}
+
 /* What after_create_check makes at the path: this text, or with plant_link a link to it. NULL makes nothing. */
 static const char *plant_text, *plant_link;
 static void after_create_check(const char *path) {
@@ -9907,6 +9937,57 @@ int main(int argc, char **argv) {
 		}
 		#undef DASH
 		#undef STAR
+	}
+	test_id("dg2b5", "upgrade_refuses_a_field_an_index_or_an_item_held");
+	{
+		/* A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). Same rows in every runner. */
+		const int64_t v10 = 1784548800; /* 2026-07-20 12:00 */
+		const int64_t v20 = 1787227200; /* 2026-08-20 12:00 */
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t e9ef = 1792497600; /* 2026-10-20 12:00 */
+		#define UNDER "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n"
+		const UpNamesRow rows[] = {
+			{"srv:\n\t* web\nsrv[0].tls: on\n", v20, NULL, {3}},
+			{"srv:\n\t- web\nsrv[0].tls: on\n", v20, NULL, {3}},
+			{"x:\n\t* a\nx[0].c: 1\n", a37, NULL, {3}},
+			{"a:\n\tsrv:\n\t\t* web\n\tsrv[0].tls: on\n", v20, NULL, {4}},
+			{"srv:\n\t* web\nsrv[0].tls: on\n", v20, "2.0", {3}},
+			{UNDER, v20, NULL, {3, 4}},
+			{UNDER, v10, NULL, {3, 4}},
+			{UNDER, a37, NULL, {3, 4}},
+			{"x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", v20, NULL, {3, 4}},
+			{"x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", v20, NULL, {3}},
+			{UNDER, v20, "2.0", {3, 4}},
+			{"x:\n\t- a\n\t\tc: 1\n", e9ef, NULL, {0}},
+			{"x:\n\t* a\ny.c: 1\n", v20, NULL, {0}},
+		};
+		#undef UNDER
+		up_names("field an index or an item held", "held", rows, sizeof rows / sizeof rows[0]);
+	}
+	test_id("dg2b9", "upgrade_refuses_a_fold_onto_a_selector_line");
+	{
+		/* A value selector that makes the instance a scalar folds into, as `servers[web].port: 80` beside `* web`, holds the leaf's value on its line, not the instance's. The fold leaves it, and the upgrade writes nothing and names the line, with from or without, and a load with migrate counts it lost. A dotted line whose last name is the scalar still folds (2026120111534761). Same rows in every runner. */
+		const char *at = "fold onto a selector line";
+		const int64_t v20 = 1787227200; /* 2026-08-20 12:00 */
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t dec1 = 1796126400; /* 2026-12-01 12:00 */
+		#define SEL "servers:\n\t* web\nservers[web].port: 80\n"
+		const UpNamesRow rows[] = {
+			{SEL, dec1, NULL, {3}},
+			{SEL, a37, NULL, {3}},
+			{SEL, dec1, "2.0", {3}},
+			{SEL, v20, NULL, {3}},
+			{"servers:\n\t* web\nservers(web).port: 80\n", a37, "3.0-a37", {3}},
+			{"servers:\n\t* web\nservers[web].port: 80\nservers[web].host: h\n", a37, NULL, {3}},
+			{"x:\n\t* a\nx[a].c.d: 7\n", a37, NULL, {3}},
+			{"p:\n\tx:\n\t\t* a\np.x[a].c: 7\n", a37, NULL, {4}},
+		};
+		#undef SEL
+		up_names(at, "foldsel", rows, sizeof rows / sizeof rows[0]);
+		const char *dotted = "p.x: a\np:\n\tx:\n\t\t* a\n";
+		shcl_upgraded up = shcl_upgrade(dotted, strlen(dotted), "2.0", 0);
+		if (up.errors_left_n || !up.text || strncmp(up.text, "p.x: [a]\n", 9) != 0) fail(at, "dotted fold");
+		shcl_upgraded_free(&up);
 	}
 	test_id("dfjbk", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read");
 	/* 1.0 to 2.0 took the indent shared by a raw body's lines off each line,

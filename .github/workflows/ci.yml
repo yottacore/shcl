@@ -68,10 +68,12 @@ jobs:
             runner: ubuntu-24.04
             args: --merge-gate --no-tests --no-release --no-remote
             minutes: 80
+          ## The tests part's gate took 59 of its 70 minutes on 46461890171,
+          ## and ran out on a runner about 1.4 times slower (2026120116035062).
           - part: tests
             runner: ubuntu-24.04
             args: --merge-gate --no-lint --no-release --no-cross --no-remote --skip=codeql-scan.bash
-            minutes: 80
+            minutes: 100
           - part: release
             runner: ubuntu-24.04
             args: --merge-gate --no-lint --no-tests --no-cross --no-remote
@@ -151,14 +153,16 @@ jobs:
           ## rather than 1 or 2 on some runs, and -qq left no sign of where.
           ## On 45301493250 it was the runner's first mirror at 110 kB/s, which
           ## apt never moves off for being slow, so apt-mirror.bash times it and
-          ## takes it out of apt's list when the next one is faster.
-          sudo bash cicd/utility/apt-mirror.bash
-          sudo apt-get update -q && sudo apt-get install -y -q nsis zsh bash-completion gcc-mingw-w64-x86-64 strace rpm jq gcc-14 g++-14 clang-19 clang-tidy-19 clang-tools-19 'heaptrack=1.5.0*' qemu-system-x86 busybox cpio
+          ## takes it out of apt's list when the next one is faster. On
+          ## 46744239874 the first mirror passed that check and then gave apt
+          ## 74 kB/s for an hour, so --install fetches under a 10-minute limit
+          ## and tries the next mirror once when it runs past (2026120114180013).
+          sudo bash cicd/utility/apt-mirror.bash --install nsis zsh bash-completion gcc-mingw-w64-x86-64 strace rpm jq gcc-14 g++-14 clang-19 clang-tidy-19 clang-tools-19 'heaptrack=1.5.0*' qemu-system-x86 busybox cpio
           sudo chmod a+r "/boot/vmlinuz-$(uname -r)"
           pip install ruff==0.15.22 mypy==2.3.0 cppcheck==1.5.1 build==1.5.0 pillow==11.1.0
           npm install -g markdownlint-cli2@0.23.1
           pwsh -NoProfile -Command 'Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Force -Scope CurrentUser'
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/shellcheck.tar.xz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz"
           # sha256 of shellcheck-v0.11.0.linux.x86_64.tar.xz: a gating tool
           # installed over the image's copy gets the same integrity pin as the
@@ -167,7 +171,7 @@ jobs:
           tar -xJf /tmp/shellcheck.tar.xz -C /tmp
           sudo install -m 0755 /tmp/shellcheck-v0.11.0/shellcheck /usr/local/bin/shellcheck
           shellcheck --version
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/zig-0.16.0.tar.xz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/zig-0.16.0.tar.xz \
             "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
           echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig-0.16.0.tar.xz" | sha256sum -c -
           tar -xJf /tmp/zig-0.16.0.tar.xz -C /tmp
@@ -177,13 +181,15 @@ jobs:
       ## Versions match TOOL_PINS, same as everything above. cargo-deny
       ## comes as a prebuilt binary rather than a cargo install: building it
       ## from source costs minutes here and pulls a dependency tree the gate has
-      ## no reason to compile.
+      ## no reason to compile. Every curl here retries, since one fetch of it
+      ## failed at once with HTTP 618 and answered 200 later (46551064676), and
+      ## gives up on a fetch that stalls under 10 kB/s for a minute.
       - run: |
           go install honnef.co/go/tools/cmd/staticcheck@2026.1
           go install golang.org/x/vuln/cmd/govulncheck@v1.5.0
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/cargo-deny.tar.gz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/cargo-deny.tar.gz \
             "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.19.9/cargo-deny-0.19.9-x86_64-unknown-linux-musl.tar.gz"
           # Same integrity pin the shellcheck tarball gets: a gating tool
           # fetched over the wire must fail here if the bytes ever change.
@@ -320,9 +326,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - run: |
-          ## The same slow mirror check and fetch lines as the ci job's install.
-          sudo bash cicd/utility/apt-mirror.bash
-          sudo apt-get update -q && sudo apt-get install -y -q nsis gcc-mingw-w64-x86-64
+          ## The same slow mirror check and timed fetch as the ci job's install,
+          ## with a limit that fits 2 tries in this job's 15 minutes.
+          sudo APT_FETCH_SECONDS=180 bash cicd/utility/apt-mirror.bash --install nsis gcc-mingw-w64-x86-64
           cargo build --release --manifest-path source/rust/Cargo.toml --target x86_64-pc-windows-gnu
           ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' source/rust/Cargo.toml | head -n 1)"
           mkdir -p setup-art
@@ -385,7 +391,7 @@ jobs:
           pip install --no-deps cargo-zigbuild==0.23.0
       ## A step of its own, so the sha256sum below is the GNU one added above.
       - run: |
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/zig-aarch64-macos-0.16.0.tar.xz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/zig-aarch64-macos-0.16.0.tar.xz \
             "https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz"
           echo "b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489  /tmp/zig-aarch64-macos-0.16.0.tar.xz" | sha256sum -c -
           tar -xJf /tmp/zig-aarch64-macos-0.16.0.tar.xz -C /tmp
@@ -436,7 +442,7 @@ jobs:
           python-version: "3.13"
       - run: |
           pip install --no-deps cargo-zigbuild==0.23.0
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/zig-aarch64-linux-0.16.0.tar.xz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/zig-aarch64-linux-0.16.0.tar.xz \
             "https://ziglang.org/download/0.16.0/zig-aarch64-linux-0.16.0.tar.xz"
           echo "ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17  /tmp/zig-aarch64-linux-0.16.0.tar.xz" | sha256sum -c -
           tar -xJf /tmp/zig-aarch64-linux-0.16.0.tar.xz -C /tmp
@@ -472,7 +478,7 @@ jobs:
           python-version: "3.13"
       - run: |
           pip install --no-deps cargo-zigbuild==0.23.0
-          curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/zig-x86_64-linux-0.16.0.tar.xz \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --speed-limit 10000 --speed-time 60 -o /tmp/zig-x86_64-linux-0.16.0.tar.xz \
             "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
           echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig-x86_64-linux-0.16.0.tar.xz" | sha256sum -c -
           tar -xJf /tmp/zig-x86_64-linux-0.16.0.tar.xz -C /tmp

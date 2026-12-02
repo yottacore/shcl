@@ -8184,6 +8184,117 @@ fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
 	assert_eq!(shcl::migrate(star, Some("2.0")).lost, 2);
 }
 
+/// Each row's text upgraded at its mtime and `from` names the lines given and writes nothing, and a load with `migrate` loses a value exactly when a line is named.
+fn assert_upgrade_names(tag: &str, rows: &[(&str, i64, Option<&str>, Vec<usize>)]) {
+	use shcl::LoadOptions;
+	use std::time::{Duration, UNIX_EPOCH};
+	let dir = std::env::temp_dir().join(format!("shcl-{tag}-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, lines) in rows {
+		let up = upgrade_dated(text, Some(*mtime), *from, false);
+		assert_eq!(
+			&up.errors_left, lines,
+			"{text:?} at {mtime} from {from:?}: {}",
+			up.text
+		);
+		if !lines.is_empty() {
+			assert!(!up.current, "{text:?} at {mtime} from {from:?}");
+			assert_eq!(&up.text, text);
+		}
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(*mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: true,
+			from: *from,
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(
+			doc.lost_count() > 0,
+			!lines.is_empty(),
+			"load of {text:?} at {mtime} from {from:?}"
+		);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with `from`, and a load with `migrate` counts it lost (2026120110525687). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_a_field_an_index_or_an_item_held() {
+	let _id = test_id("dg2b2");
+	let v10 = 1784548800; // 2026-07-20 12:00
+	let v20 = 1787227200; // 2026-08-20 12:00
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let e9ef = 1792497600; // 2026-10-20 12:00
+	let under = "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n";
+	let rows = [
+		("srv:\n\t* web\nsrv[0].tls: on\n", v20, None, vec![3]),
+		("srv:\n\t- web\nsrv[0].tls: on\n", v20, None, vec![3]),
+		("x:\n\t* a\nx[0].c: 1\n", a37, None, vec![3]),
+		(
+			"a:\n\tsrv:\n\t\t* web\n\tsrv[0].tls: on\n",
+			v20,
+			None,
+			vec![4],
+		),
+		("srv:\n\t* web\nsrv[0].tls: on\n", v20, Some("2.0"), vec![3]),
+		(under, v20, None, vec![3, 4]),
+		(under, v10, None, vec![3, 4]),
+		(under, a37, None, vec![3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", v20, None, vec![3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", v20, None, vec![3]),
+		(under, v20, Some("2.0"), vec![3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n", e9ef, None, vec![]),
+		("x:\n\t* a\ny.c: 1\n", v20, None, vec![]),
+	];
+	assert_upgrade_names("held", &rows);
+}
+
+/// A value selector that makes the instance a scalar folds into, as `servers[web].port: 80` beside `* web`, holds the leaf's value on its line, not the instance's. The fold leaves it, and the upgrade writes nothing and names the line, with `from` or without, and a load with `migrate` counts it lost. A dotted line whose last name is the scalar still folds (2026120111534761). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn upgrade_refuses_a_fold_onto_a_selector_line() {
+	let _id = test_id("dg2b6");
+	let v20 = 1787227200; // 2026-08-20 12:00
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let dec1 = 1796126400; // 2026-12-01 12:00
+	let sel = "servers:\n\t* web\nservers[web].port: 80\n";
+	let rows = [
+		(sel, dec1, None, vec![3]),
+		(sel, a37, None, vec![3]),
+		(sel, dec1, Some("2.0"), vec![3]),
+		(sel, v20, None, vec![3]),
+		(
+			"servers:\n\t* web\nservers(web).port: 80\n",
+			a37,
+			Some("3.0-a37"),
+			vec![3],
+		),
+		(
+			"servers:\n\t* web\nservers[web].port: 80\nservers[web].host: h\n",
+			a37,
+			None,
+			vec![3],
+		),
+		("x:\n\t* a\nx[a].c.d: 7\n", a37, None, vec![3]),
+		("p:\n\tx:\n\t\t* a\np.x[a].c: 7\n", a37, None, vec![4]),
+	];
+	assert_upgrade_names("foldsel", &rows);
+	let up = shcl::upgrade("p.x: a\np:\n\tx:\n\t\t* a\n", Some("2.0"), false);
+	assert!(
+		up.errors_left.is_empty() && up.text.starts_with("p.x: [a]\n"),
+		"{:?} {}",
+		up.errors_left,
+		up.text
+	);
+}
+
 /// Without `from` or a Format line, a raw body that 1.0, 1.1 or 2.0 read
 /// otherwise, with its shared indent taken off or closed on a fence run with
 /// a Unicode blank at its edge, reads two ways, since the 2.x builds after

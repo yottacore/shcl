@@ -4619,21 +4619,15 @@ func v2ReadsBodyOtherwise(lines []string, ch byte, length int) bool {
 	return false
 }
 
-// v2FoldScalars: 1.0 to 3.0-a37 keyed an instance by its strings alone, so
-// `k: x` and a list of `x` alone under the same parent were one instance,
-// which a fold made where the list closed. A list isn't a scalar now, so they
-// read as 2. Each such scalar is written as an array of one, and the text read
-// again, since a line of the same scalar that folded into it reads apart then.
-// ok is false when nothing changes, else it gives the text and the lines
-// written.
-func v2FoldScalars(text string) (string, []int, bool) {
+// v2FoldScalars: 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then. ok is false when nothing changes, else it gives the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761).
+func v2FoldScalars(text string) (string, []int, []int, bool) {
 	// Only a stacked list or brackets make an array.
 	if !strings.ContainsAny(text, "-[") {
-		return "", nil, false
+		return "", nil, nil, false
 	}
 	lines := strings.Split(text, "\n")
 	var tok Tokens
-	var wroteAt []int
+	var wroteAt, held []int
 	type key struct{ name, text string }
 	// Each pass writes at least one scalar, which is then an array, so the
 	// passes are fewer than the lines.
@@ -4662,7 +4656,22 @@ func v2FoldScalars(text string) (string, []int, bool) {
 			for _, c := range kids {
 				nd := &doc.arena[c]
 				if nd.value.kind == vCell && nd.line > 0 && lists[key{nd.name, nd.value.els[0].text}] {
-					hits = append(hits, hit{nd.line - 1, emitArray(nd.value.els[:1])})
+					// A selector line made the instance, and the value on it is a child's.
+					ownLine := true
+					for _, k := range nd.children {
+						if doc.arena[k].line == nd.line {
+							ownLine = false
+							break
+						}
+					}
+					if !ownLine {
+						if !sortedHas(held, nd.line) {
+							held = append(held, nd.line)
+							sort.Ints(held)
+						}
+					} else {
+						hits = append(hits, hit{nd.line - 1, emitArray(nd.value.els[:1])})
+					}
 				}
 			}
 		}
@@ -4691,10 +4700,10 @@ func v2FoldScalars(text string) (string, []int, bool) {
 			break
 		}
 	}
-	if len(wroteAt) == 0 {
-		return "", nil, false
+	if len(wroteAt) == 0 && len(held) == 0 {
+		return "", nil, nil, false
 	}
-	return strings.Join(lines, "\n"), wroteAt, true
+	return strings.Join(lines, "\n"), wroteAt, held, true
 }
 
 // migrateText: beta takes a file naming this format as 2.x too, which only
@@ -4847,7 +4856,7 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 	}
 	// A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.fromV2 {
-		if t, at, ok := v2FoldScalars(out.String()); ok {
+		if t, at, held, ok := v2FoldScalars(out.String()); ok {
 			out.Reset()
 			out.WriteString(t)
 			// It can put back what the line's own rewrite took off.
@@ -4855,11 +4864,26 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			// sortedHas only asks, so a line twice does no harm.
 			bracketed = append(bracketed, at...)
 			sort.Ints(bracketed)
+			// A scalar the fold can't write was one instance with its list then and is 2 now, so its line is named and counted lost, and the upgrade writes nothing, since the fresh text can load clean (2026120111534761).
+			for _, l := range held {
+				st.lost++
+				*splitAt = append(*splitAt, l)
+			}
+			sort.Ints(*splitAt)
+			u := (*splitAt)[:0]
+			for k, l := range *splitAt {
+				if k == 0 || l != u[len(u)-1] {
+					u = append(u, l)
+				}
+			}
+			*splitAt = u
 		}
 	} else if st.v2 != v2Either {
 		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
-		if _, at, ok := v2FoldScalars(out.String()); ok {
-			_, had, _ := v2FoldScalars(text)
+		if _, at, held, ok := v2FoldScalars(out.String()); ok {
+			at = append(at, held...)
+			_, had, hadHeld, _ := v2FoldScalars(text)
+			had = append(had, hadHeld...)
 			sort.Ints(had)
 			for _, l := range at {
 				if !sortedHas(had, l) {
@@ -4877,7 +4901,7 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			*splitAt = u
 		}
 	}
-	// A field beside a `- ` item under one parent is E001 now and binds nothing. Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
+	// A field beside a `- ` item under one parent is E001 now and binds nothing, and so is one indented under the item, or reaching the items through an index, as `srv(0).tls` (2026120110525687). Every format before 3.0-9ef refused a `- ` line and read the fields beside it, and read the fields beside a `*` item, which the rewrite makes a `- ` one. So in a file known to be old, each such field line counts lost and is named, and the upgrade writes nothing, as with `from`, whose own check names them (2026113008502166). One that may be 3.0 counts only the lines the rewrite gave the E001.
 	if beside := fieldsBesideItems(out.String()); len(beside) != 0 {
 		var had []int
 		if !st.fromV2 && st.v2 == v2Either {
@@ -4951,15 +4975,14 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 	return Migration{Text: out.String(), Ambiguous: st.ambiguous, Lost: st.lost, Unfinished: unfinished}
 }
 
-// fieldsBesideItems gives the field lines the text's parse gives E001 with a `- ` item at their column under the same parent, in order.
+// fieldsBesideItems gives the field lines the text's parse gives E001, in order. That code is only for a field line where a parent holds `- ` items, whatever its column or path.
 func fieldsBesideItems(text string) []int {
-	if !strings.Contains(text, "- ") && !strings.Contains(text, "-\t") {
+	if !strings.Contains(text, "-") {
 		return nil
 	}
-	lines := strings.Split(text, "\n")
 	var at []int
 	for _, d := range Parse(text).Diagnostics() {
-		if d.Code == "E001" && itemBeside(lines, d.Line) {
+		if d.Code == "E001" {
 			at = append(at, d.Line)
 		}
 	}
@@ -4971,29 +4994,6 @@ func fieldsBesideItems(text string) []int {
 		}
 	}
 	return u
-}
-
-// itemBeside says a `- ` item is at the column of the 1-based line, above it with no shallower line between.
-func itemBeside(lines []string, line int) bool {
-	if line < 1 || line > len(lines) {
-		return false
-	}
-	col := len(leadingWS(lines[line-1]))
-	for k := line - 2; k >= 0; k-- {
-		body := strings.TrimRight(lines[k], "\r")
-		lead := len(leadingWS(body))
-		rest := body[lead:]
-		if rest == "" || strings.HasPrefix(rest, "#") {
-			continue
-		}
-		if lead < col {
-			return false
-		}
-		if lead == col && (rest == "-" || strings.HasPrefix(rest, "- ") || strings.HasPrefix(rest, "-\t")) {
-			return true
-		}
-	}
-	return false
 }
 
 // Upgraded is what Upgrade made of a document, and UpgradeFile of a file.

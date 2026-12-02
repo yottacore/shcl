@@ -7258,6 +7258,62 @@ def main():
 		if fb_m.lost != fb_n:
 			raise SystemExit(f"migrate {fb_text!r} from {fb_from}: lost {fb_m.lost}, want {fb_n}")
 
+	def up_names(rows):
+		# Each row's text upgraded at its mtime and from names the lines given and writes nothing, and a load with migrate loses a value exactly when a line is named.
+		with tempfile.TemporaryDirectory() as un_dir:
+			un_f = os.path.join(un_dir, "f.shcl")
+			for un_text, un_mtime, un_from, un_lines in rows:
+				un_up = shcl.upgrade_dated(un_text, un_mtime, un_from, False)
+				if un_up.errors_left != un_lines or (un_lines and (un_up.current or un_up.text != un_text)):
+					raise SystemExit(f"{un_text!r} at {un_mtime} from {un_from}: errors_left {un_up.errors_left}, want {un_lines}, current {un_up.current}\n{un_up.text}")
+				with open(un_f, "w", encoding="utf-8", newline="") as fh:
+					fh.write(un_text)
+				os.utime(un_f, (un_mtime, un_mtime))
+				un_doc, _ = shcl.Document.load_file_opts(un_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_=un_from))
+				if (un_doc.lost_count() > 0) != bool(un_lines):
+					raise SystemExit(f"load of {un_text!r} at {un_mtime} from {un_from}: lost {un_doc.lost_count()}")
+
+	test_id("dg2b4", "upgrade_refuses_a_field_an_index_or_an_item_held")
+	# A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). Same rows in every runner.
+	un_v10 = 1784548800  # 2026-07-20 12:00
+	un_v20 = 1787227200  # 2026-08-20 12:00
+	un_a37 = 1791201600  # 2026-10-05 12:00
+	un_9ef = 1792497600  # 2026-10-20 12:00
+	un_under = "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n"
+	up_names([
+		("srv:\n\t* web\nsrv[0].tls: on\n", un_v20, None, [3]),
+		("srv:\n\t- web\nsrv[0].tls: on\n", un_v20, None, [3]),
+		("x:\n\t* a\nx[0].c: 1\n", un_a37, None, [3]),
+		("a:\n\tsrv:\n\t\t* web\n\tsrv[0].tls: on\n", un_v20, None, [4]),
+		("srv:\n\t* web\nsrv[0].tls: on\n", un_v20, "2.0", [3]),
+		(un_under, un_v20, None, [3, 4]),
+		(un_under, un_v10, None, [3, 4]),
+		(un_under, un_a37, None, [3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", un_v20, None, [3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", un_v20, None, [3]),
+		(un_under, un_v20, "2.0", [3, 4]),
+		("x:\n\t- a\n\t\tc: 1\n", un_9ef, None, []),
+		("x:\n\t* a\ny.c: 1\n", un_v20, None, []),
+	])
+
+	test_id("dg2b8", "upgrade_refuses_a_fold_onto_a_selector_line")
+	# A value selector that makes the instance a scalar folds into, as `servers[web].port: 80` beside `* web`, holds the leaf's value on its line, not the instance's. The fold leaves it, and the upgrade writes nothing and names the line, with from or without, and a load with migrate counts it lost. A dotted line whose last name is the scalar still folds (2026120111534761). Same rows in every runner.
+	un_dec1 = 1796126400  # 2026-12-01 12:00
+	un_sel = "servers:\n\t* web\nservers[web].port: 80\n"
+	up_names([
+		(un_sel, un_dec1, None, [3]),
+		(un_sel, un_a37, None, [3]),
+		(un_sel, un_dec1, "2.0", [3]),
+		(un_sel, un_v20, None, [3]),
+		("servers:\n\t* web\nservers(web).port: 80\n", un_a37, "3.0-a37", [3]),
+		("servers:\n\t* web\nservers[web].port: 80\nservers[web].host: h\n", un_a37, None, [3]),
+		("x:\n\t* a\nx[a].c.d: 7\n", un_a37, None, [3]),
+		("p:\n\tx:\n\t\t* a\np.x[a].c: 7\n", un_a37, None, [4]),
+	])
+	un_up = shcl.upgrade("p.x: a\np:\n\tx:\n\t\t* a\n", "2.0", False)
+	if un_up.errors_left or not un_up.text.startswith("p.x: [a]\n"):
+		raise SystemExit(f"dotted fold: {un_up.errors_left} {un_up.text!r}")
+
 	test_id("dfjbj", "upgrade_from_1x_or_2x_keeps_a_raw_body_and_an_open_quote_as_read")
 	# 1.0 to 2.0 took the indent shared by a raw body's lines off each line,
 	# where now only the closing fence's comes off. 1.x blanked a line of

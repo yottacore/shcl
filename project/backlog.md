@@ -35,48 +35,35 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
-	- ID: 2026120111534761
+- Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
+	- ID: 2026120116035062
 	- Type: Bug
-	- Status: Queued
-	- Severity: High
+	- Status: Waiting on automated testing
+	- Needs external testing: hosted ci.yml: ci (tests) passes inside its new limit. On 46796513736 it printed gate time limit: 92 minutes and reached sanitize-rust after 32 minutes of Tests, then failed de2pc on a Miri build error from 2026120110525687's tests, fixed in dfbcea1c, so the limit itself isn't shown yet (20261202).
+	- Severity: Avg
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261201-115347
-	- Opened by: me, in review pass 4 (2026113016302819)
-	- Related IDs: 2026113016302819, 2026113008510635, 2026112008173368
-	- Version and build: p4 at c5b0266b, whose source/ is dev d9d643f7
-	- Steps to reproduce: `printf 'servers:\n\t* web\nservers[web].port: 80\n' > s.shcl; shcl upgrade --write s.shcl; shcl get s.shcl 'servers(web).port'`. The same with `--from=2.0` or any older format, with the mtime in any era from 3.0-1f8 to 3.0-a37 or before 2026-07-14, with a `## SHCL format 2.0` line, with `servers(web).port`, a line those formats refused, in place of the bracket, with `- web` in place of `* web` in the 3.0-1f8 to 3.0-a37 eras or with `from`, under a parent, and with a deeper path (`p.x[a].c.d: 7`). The CLIs built at v1.0.0, v1.1.0, v2.0.0, 1f880093, b10c2009 and a37aa2ce read `servers.port` and `servers[web].port` as `80`, with no error.
-	- Incorrect behavior: all 4 CLIs say upgraded at exit 0, with nothing reported lost, and keep a backup. The fresh file has `servers(web).port: [web]`, and `servers(web).port` reads `[web]`. The 80 is only in the backup. A second selector line under the same instance, as `servers[web].host: h`, keeps its value, so only the first line the instance was made on is hit. A load with `migrate` in the Python library gives Clean, a lost count of 0, and `[web]` for the port. With the mtime in the 1.0 to 2.0 eras and no `from`, the upgrade refuses, naming line 3, at exit 7.
-	- Expected behavior: the selector line keeps its own value, written in parens as `servers(web).port: 80`, or the upgrade writes nothing and names the line.
-	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at c5b0266b, against the old CLIs built from their tags and pins. `private/claude_simple/tools/format-item-shape-probe.py` found it (shapes `bracket-sel*` and `value-sel*`, and 44 random documents at seed 4190001).
-	- Possible cause: `v2_fold_scalars` looks for a scalar instance beside a one-element list of the same name and value, and writes `[x]` over the value on the instance's line. An instance a value selector made has the selector line as its line, and the value on that line is the leaf's, so the leaf's value is overwritten. It runs whenever `from_v2` is set, by `from`, a Format line or a pin's mtime.
+	- Opened: 20261201-160350
+	- Opened by: me
+	- Related IDs: 2026120114180013
+	- Target OS: hosted ubuntu-24.04 runner
+	- Version and build: hosted run 46744239874 attempt 2 (p4 029941fe); last green 46461890171 (dev 2ddbec94)
+	- Problem description: on the rerun of 46744239874's failed jobs the install step took 1 minute, so 2026120114180013's slow fetch didn't happen. The gate got 72 minutes and stopped itself at 4353 s, exit 124, inside sanitize-rust's Miri run, with every test before it passing. The steps ran about 1.4 times slower than on green run 46461890171: the Tests stage reached sanitize-rust after 47 minutes against 32, and Miri ran 21 minutes without finishing against 15 for all of it. On the green run the gate used about 60 of its 70 minutes, so it has little room for a slower runner.
+	- Steps to reproduce: hosted ci.yml runs; it shows on a runner that is slower than usual.
+	- Incorrect behavior: ci (tests) fails with no code at fault when the runner is about a sixth slower than usual.
+	- Expected behavior: the tests job finishes on a runner somewhat slower than usual, such as by moving the Miri suite or another long step to a job of its own, or giving the job more time.
 	- Estimated effort: Low
-	- Origin: 319c0768 (2026-11-20, fold scalar list pair). No earlier pass saw it. Confirmed.
-	- Note: High, by the reading that a save which changes a value on reload is High, as for 2026113008502166. Every format before 3.0-9ef read the line with no error, and the value is gone at exit 0 with nothing reported.
-	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, or a fold that skips an instance whose line is not its own value line.
-	- Sweep: `v2_fold_scalars` and its 3 twins (Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`), both calls in `migrate_text` and its twins, so `upgrade_dated`, `migrate` with `from`, and `convert` in the load with `migrate`. Any other rewrite that takes `nd.line` as the line holding a node's value, for a node a selector or a dotted path made.
-
-- upgrade without from drops a field written through an index selector, as `srv[0].tls: on` under a `*` or `-` list, which 2.0 and 3.0-a37 read, at exit 0
-	- ID: 2026120110525687
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261201-105256
-	- Opened by: me, in review pass 4 (2026113016302719)
-	- Related IDs: 2026113008502166, 2026113016302719
-	- Version and build: p4 at f6355ce9, whose source/ is dev d9d643f7
-	- Steps to reproduce: `printf 'srv:\n\t* web\nsrv[0].tls: on\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl srv.tls`. The same with `- web` in place of `* web`, with `x:`, `* a`, `x[0].c: 1`, and with the mtime at 2026-10-05, in the 3.0-a37 era. The v2.0.0 and a37aa2ce CLIs read `srv.tls` as `on`.
-	- Incorrect behavior: all 4 CLIs say upgraded at exit 0 and keep a backup. The fresh file has `srv(0).tls: on` after `- web`, which is `E001`, and `srv.tls` reads NotFound. With `--from=2.0` the upgrade already refuses, naming line 3, at exit 7.
-	- Expected behavior: without `from`, as with it, the upgrade writes nothing and names the line, as for a field line beside the item (2026113008502166).
-	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at f6355ce9, against v2.0.0 and a37aa2ce built from their tags.
-	- Possible cause: `fields_beside_items` counts only an `E001` line that has a `- ` item at its own column (`item_beside`). A dotted line through an index at the parent's column gets `E001` from the items under the instance the index picks, by the standing call that an index can pick a list, so it isn't named and `upgrade_dated` writes.
-	- Estimated effort: Low
-	- Note: High, by the same reading as 2026113008502166: line 3 had no error in the format the file was written in, and the upgrade takes its value at exit 0.
-	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, as `--from` already does.
-	- Sweep: every `E001` the fresh text gives on a line the old reading bound, not only a field at the item's column: a dotted line through an index, at the top level and under a parent (`a:`, `srv:` and `* web` under it, `srv[0].tls: on` at the parent's column loses `a.srv.tls` the same way), and deeper paths. In `upgrade_dated` and its 3 twins, and in the load with `migrate`. A value selector, `srv[web].tls: on`, already refuses, naming the line.
-	- 20261201: a field indented under the item is the same class (review pass 4, 2026113016302764). `printf 'x:\n\t* a\n\t\tc: 1\n\t\td: 2\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl x.c`. The v1.1.0 and v2.0.0 CLIs read `x` as `a`, `x.c` as `1` and `x.d` as `2` with no error, and b10c2009 and a37aa2ce read the same with `E001` on line 3 alone. All 4 CLIs say upgraded at exit 0, at an mtime in each era from 1.0 to 3.0-a37, and `x.c` and `x.d` read NotFound, with `E001` on lines 3 and 4. `migrate --write` writes it at exit 0 too, where the same text with the fields at the item's column exits 7 and names 2 lines lost. A load with `migrate` in the Python library gives HadErrors, a lost count of 0 and `x.c` NotFound, and its save writes, where the same-column text counts 2 lost and the save is refused. With `--from=2.0` the upgrade refuses, naming lines 3 and 4. The same for `- a` in place of `* a`, which v1.1.0 and v2.0.0 read with `x.c` as `1` and no error, and for `\t\tc:` with `\t\t\td: 2` under it. `item_beside` stops at the first line shallower than the field, so an item at a shallower column isn't seen.
-	- 20261201: a 3.0-9ef file reaches the index case with no upgrade step (review pass 4, 2026113016302819). `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error. From a65eceb8 on it is `E001`, by the standing call of 2026-10-24. All 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. The step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so a load with `migrate` reads it the same way. Nothing is written and every load reports the `E001`, so this part alone is Avg. Probed and found clean in this class, through the 4 CLIs in each era with and without `from` (`private/claude_simple/tools/format-item-shape-probe.py`): a plain dotted line `x.c: 1` after the items, at the top level and under a parent, a second `x:` block holding fields, a dotted parent `p.x:`, a field with children beside the item, and a comment or blank between. Each refuses or keeps its value.
+	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Actual cause: the tests part's gate has grown to about 59 minutes on a normal runner, against the 70 to 72 its 80-minute job leaves it after the install and the 5-minute stop. A runner 1.4 times slower needs about 83.
+	- Actual fix: the tests part's `minutes` went from 80 to 100, so its gate gets about 91 minutes, 1.5 times the green run's 59.
+	- Decisions:
+		- me: more time rather than a job of its own for sanitize-rust. The split needs check-pins to accept a skip that another job runs, a shell-regress row for that, and a job with its own nightly install and cargo cache, which is more tooling change under the freeze than a red gate calls for. Filed as 2026120118134482, which would also take about 25 minutes off every hosted run.
+		- me: only the tests part moves. On 46461890171 lint used 46 of its 80 minutes and release 20.
+		- Against: 2026112311213741's "keep each part at 80 minutes". That call was for lint, with a cold cppcheck and about 30 minutes to spare, while the tests part had 10.
+	- Test case: check-pins `dfpxm` (the gate's limit and the job's timeout come from the one `minutes` key). No test bounds the hosted time itself.
+	- Verified: 20261201. check-pins, shell-regress and `--backlog-run-quick cicd` pass on the new ci.yml.
+	- Swept: the 3 ci parts' `minutes`. The other jobs run no cicd.bash and finished well inside their own limits on both runs.
+	- Branch: `p4b-2026120116035062`
+	- Commit: `f67428fa`
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
@@ -100,6 +87,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
 	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
 	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
+	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
+	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -131,120 +120,85 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
 
-- Whole-tree review pass 4: Python binding and CLI
-	- ID: 2026113016302910
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261130-163029
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
-	- Related IDs: 2026112820090254, 2026112908555150
-	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
-		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 4: Go binding and CLI
-	- ID: 2026113016302960
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261130-163029
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
-	- Related IDs: 2026112820090279, 2026112908555160
-	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 4: C++ interface
-	- ID: 2026113016303005
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261130-163030
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490, 2026120110293451
-	- Related IDs: 2026112820090304, 2026112908555170
-	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- 20261201: 2026120110293451 added as a prereq, since its fix changes veneer_smoke.cpp and this review reads it after.
-
-- Whole-tree review pass 4: installers
-	- ID: 2026113016303047
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261130-163030
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
-	- Related IDs: 2026112820090327, 2026112908555180
-	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Hosted ci (tests): a fetch in the install step can stall or fail after the mirror check passes, and the gate then runs out of time
-	- ID: 2026120114180013
+- install.ps1 stops at the drop-ins when TEMP has a letter such as U+0100 in it, since Windows' tar.exe can't open the path
+	- ID: 2026120117321288
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261201-141800
-	- Opened by: me
-	- Related IDs: 2026112314544545
-	- Target OS: hosted ubuntu-24.04 runner
-	- Version and build: hosted runs 46551064676 (dev d9d643f7) and 46744239874 (p4 029941fe)
-	- Problem description: 2026112314544545's apt-mirror.bash times the first mirror once, before apt runs. On 46744239874 it measured us-west-2.ec2.archive.ubuntu.com at 3860 kB/s and kept it, then apt's package fetch from that mirror took 61 minutes (21:02 to 22:03), with single packages taking several minutes each. The tests job's gate got 12 of its 80 minutes and stopped itself at 724 s, exit 124. On 46551064676 the same step failed at once on the cargo-deny 0.19.9 release fetch, curl exit 22 with HTTP 618; the URL answered 200 when tried again later.
-	- Steps to reproduce: hosted ci.yml runs; it depends on the runner's network and mirror at the time.
-	- Incorrect behavior: ci (tests) fails with no code at fault: the gate runs out of time after a slow apt fetch, or the step stops on one failed curl.
-	- Expected behavior: a slow or failed fetch in the install step is retried or moved to another mirror, or the job fails in that step with a message naming the fetch, rather than starving the gate.
+	- Target version: v3.0.0
+	- Opened: 20261201-173212
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300, ANSI code page 65001, OEM 437), pwsh 7 and Windows PowerShell 5.1
+	- Version and build: p4b at a4e1eb84, install.ps1 1.4.2, against the real v3.0.0-beta1 release
+	- Steps to reproduce: make a folder named `t-` plus U+0100, set TEMP and TMP to it, and run install.ps1 -Release dev -Yes. The tool `installer-real/win-drive-temp.bash` runs it under both shells, with a folder named `t-` plus U+00E9 as the control.
+	- Incorrect behavior: the binary downloads and its hash matches, then tar.exe prints "Error opening archive: Failed to open '...\t-A\shcl-install-...\dropins.tgz'", with the U+0100 turned into a plain A, and the run stops on "can't unpack shcl-3.0.0-beta1-dropins.tar.gz" at exit 1. Nothing is installed. TEMP is under the profile folder, so a user whose folder name has such a letter gets this on every run of the one-liner. With U+00E9 the same run installs.
+	- Expected behavior: the install doesn't depend on which letters the TEMP path has. Running tar from inside the temp folder with relative names would keep the path off its command line.
+	- Reproduced: Yes, 20261201, on b29w under pwsh 7 and 5.1, with the control installing in both. The user PATH was put back as found and no temp folder was left.
+	- Possible cause: tar.exe takes its arguments in a narrow code page, so a letter outside it becomes a lookalike and the path names a folder that isn't there. libarchive issue 2092 reports the same with the tar Windows includes.
 	- Estimated effort: Low
-	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Decisions:
+		- me, 20261201: Avg. It fails closed on a line naming the step, and the old install stays whole. It fails every time for a user whose profile folder has such a letter, and the ways around it, an ASCII TEMP, the setup .exe or the DIY route, aren't in the message.
+	- Sweep: every native call in install.ps1: tar.exe for the drop-ins, and shcl.exe for the smoke run and the installed version. The smoke run ran from the U+00E9 TEMP, and the U+0100 run stopped before it. install.bash's tar ran clean under a HOME and TMPDIR with U+0100 and a space.
+
+- On macOS, a system install through sudo under umask 077 writes links only root can read, so later runs refuse them and the uninstall leaves them behind
+	- ID: 2026120117321263
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-173212
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: macOS
+	- Test environment: vmKt6m (macOS 15.8), as an admin user with passwordless sudo
+	- Version and build: p4b at a4e1eb84, install.bash 1.7.0, against the real v3.0.0-beta1 release
+	- Steps to reproduce: as a user that isn't root, run `umask 077; bash install.bash --target=system --release dev --yes`, then `bash install.bash --target=system --yes`, then `bash install.bash --target=system --uninstall --yes`. The tool `installer-real/box-sys.bash` runs these, with `UMASK=022` as the control.
+	- Incorrect behavior: the install goes through, and other users can run shcl, but `/usr/local/bin/shcl` and `/usr/local/share/man/man1/shcl.1` are root's links with mode 700. macOS refuses readlink on them for anyone else, so fLinkOwner, run as the user, reads an empty target. The next run stops before any download on "/usr/local/bin/shcl is a symlink to  - move it aside first, then re-run", naming no target. The uninstall removes /opt/shcl, says "removed" at exit 0, and leaves both links pointing at nothing, so every later install refuses them the same way until they're removed by hand. Linux and FreeBSD read such a link anyway, and the same run on vmFreeBSD was clean.
+	- Expected behavior: a run through sudo reads and removes its own links whatever the umask, as on Linux and FreeBSD, and the links are readable by everyone, as fWidenModes makes the files.
+	- Reproduced: Yes, 20261201, on vmKt6m. With umask 022 the same steps are clean: the links are 755, the second run gets to the release check, and the uninstall takes both links.
+	- Possible cause: the `ln -sfn` calls run under sudo with the caller's umask. fWidenModes runs `chmod -R a+rX`, which doesn't change a link's own mode, and isn't run on a /usr/local/bin that was already there. fLinkOwner calls readlink without sudo.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
+	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
+
+- A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
+	- ID: 2026120116172612
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-161726
+	- Opened by: me, in review pass 4 (2026113016302960)
+	- Related IDs: 2026113016302960, 2026112914090753
+	- Version and build: p4b at 46ee5075, whose source/ is dev d9d643f7 but for the veneer smoke
+	- Steps to reproduce: `printf 'p: a, b\n## SHCL format 3.0\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`, and in a binding a load of m.shcl with `migrate` and `from` `2.0`, then a read of `p`. Go `LoadFileOpts(path, Standard, LoadOptions{Migrate: true, From: "2.0"})`, Python `load_file_opts(path, Strictness.Standard, LoadOptions(migrate=True, from_='2.0'))`.
+	- Incorrect behavior: the upgrade takes the file as 2.0, and `upgrade --write --from=2.0` writes `p: [a, b]` at exit 0 and keeps a backup. The load parses it as it is, gives HadErrors with `E026` on line 1, and `p` reads NotFound, with a lost count of 0. The same for corpus `088-mid-text-quote`'s expected text, where `b` and `c` read NotFound on the load and have values in the upgrade. With a `## SHCL format 2.0` stamp and `from` `1.0` the 2 agree.
+	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, in place of the stamp. So the load reads the file as the upgrade would write it, `p` as `[a, b]`, or spec.md says a load's `from` doesn't override a stamp naming this format, and why.
+	- Reproduced: Yes, 20261201, in the Go and Python libraries and through the 4 CLIs' `upgrade --from=2.0`, which agree. Found by `private/claude_simple/tools/go-native-fuzz/` (`FuzzUpgrade`) on its corpus seeds.
+	- Possible cause: `convert` and its 3 twins (Rust `convert`, Python `_convert`, C `s_convert`) call `migrate_text` with `beta` false, so a stamp naming 3.0 returns Current. `upgrade_dated` passes `beta` true when `from` is given and the file loads with an error, by spec.md's "With `from`, a file naming this major that loads with an error is taken as that format".
+	- Estimated effort: Low
+	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
+	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
+
+- A 3.0-9ef file with `srv(0).tls: on` after a `- ` list reads `srv.tls` as NotFound now, where 3.0-9ef read `on`, and upgrade says nothing to upgrade
+	- ID: 2026120118015517
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-180155
+	- Opened by: me, split from 2026120110525687
+	- Parent ID: 2026120110525687
+	- Related IDs: 2026113016302819, 2026111908443663
+	- Steps to reproduce: `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error.
+	- Incorrect behavior: all 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. A load with `migrate` reads it the same way.
+	- Expected behavior: the upgrade names the line and writes nothing, as for the same line in an older format, or spec.md says why a 3.0-9ef file keeps it in error.
+	- Possible cause: the step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so `migrate_text` never runs. From a65eceb8 on the line is `E001` by the standing call of 2026-10-24.
+	- Estimated effort: Low
+	- Note: Avg. Nothing is written and every load reports the `E001`.
 
 - The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
 	- ID: 2026120113151711
@@ -264,6 +218,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
 	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
 	- Estimated effort: Low
+	- 20261202 control: built with MSVC 14.44 and its UCRT, dg0pd passed on b29w in winter time, so the wrong mtime comes from the mingw C runtime's stat rather than from Windows (2026113016303005).
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -531,6 +486,48 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- On macOS and FreeBSD a plain install.bash run plans 2.0.0, which has no binary for them, and stops after the prompt on a hint that doesn't name --release dev
+	- ID: 2026120117321338
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-173213
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: macOS, FreeBSD
+	- Test environment: vmKt6m (macOS 15.8) and vmFreeBSD (FreeBSD 15.1), user and system targets
+	- Version and build: p4b at a4e1eb84, install.bash 1.7.0, against the real releases
+	- Steps to reproduce: on either box, run install.bash without --release in a fresh HOME. Then install with `--release dev` and run it again without --release.
+	- Incorrect behavior: in the fresh HOME the plan says "shcl 2.0.0 (stable, freebsd-x86_64) -> ... (new install)" and lists the binary, drop-ins, man page and completions it will lay down. After the prompt and the sums download it stops on "release v2.0.0 doesn't have a freebsd-x86_64 binary - pick a newer release, or build from source: cargo install shcl" at exit 1, with nothing changed. The installer has no way to pick a release apart from --release dev, which the line doesn't name, and the release list it already has names v2.0.0's assets, so this was known before the plan. Over a dev install the plan says it replaces the newer 3.0.0-beta1 and to re-run with --release dev to keep it, then stops on the same line. macOS gives the same with macos-universal.
+	- Expected behavior: before the prompt and any download, the plan says the stable release has no binary for this platform and to re-run with --release dev.
+	- Reproduced: Yes, 20261201, against the real releases: both cases on vmFreeBSD in the user target, and the case over dev on vmKt6m in the user target and on both boxes in the system target.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Low. It fails closed with nothing changed, and README.md and install.md both say to add --release dev on macOS and FreeBSD until 3.0.0 is out, after which stable has those binaries.
+	- Sweep: install.bash's binary check after the sums. install.ps1 has the same order, but every release has a windows binary.
+
+- install.ps1 without -Yes in a -NonInteractive shell stops on a raw multi-line Read-Host error
+	- ID: 2026120117321313
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-173213
+	- Opened by: me, whole-tree review pass 4 2026113016303047
+	- Related IDs: 2026113016303047
+	- Target OS: Windows
+	- Test environment: pwsh 7.6.10 on b23, through a copy of install.ps1 with only its Windows check turned off
+	- Version and build: p4b at a4e1eb84, install.ps1 1.4.2
+	- Steps to reproduce: with an install in %LOCALAPPDATA%\Programs\Shcl, run `pwsh -NonInteractive -File install.ps1 -Uninstall` without -Yes. The install's own prompt after the plan is the same code.
+	- Incorrect behavior: after the "removing shcl" line it prints the Read-Host error over several lines, with the script line and "PowerShell is in NonInteractive mode. Read and Prompt functionality is not available.", at exit 1 and without the closing blank line. Nothing is removed. install.bash says "no terminal to confirm on - pass --yes" in the same case.
+	- Expected behavior: one plain line saying there's no console to confirm on and to pass -Yes, as install.bash does.
+	- Reproduced: Yes, 20261201, under pwsh 7.6 on b23 with LOCALAPPDATA pointed at a scratch folder holding an empty shcl.exe. With stdin from /dev/null and no -NonInteractive, the prompt reads nothing and the run stops on "aborted" at exit 1, as it should. Not run on Windows.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261201: Low. It fails closed with nothing changed, and only automation reaches it, where -Yes is what's meant anyway.
+	- Sweep: both Read-Host calls, the uninstall's and the install's.
+
 - Go reads a time with a no-break space or another Unicode blank before its AM, PM or zone as BadType, where Rust, C and Python read it
 	- ID: 2026120110590058
 	- Type: Bug
@@ -637,6 +634,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261130: Low. It takes a box with no curl and a wget that isn't GNU Wget 1.x. Fedora ships curl in its base, and on Alpine the prebuilt binary doesn't run on musl anyway. Each case fails closed or installs the release it should, and no token leaks. What's wrong is the dropped token and the misleading message.
 	- Sweep: fFetch, fFetchApi, fApiStatus, fWget and fWgetRc in the wget arm. The curl arm isn't affected. install.ps1 has no wget arm.
+	- 20261201: run through the whole installer with a stand-in wget that exits 0 and writes nothing, as wget2 does on a refused redirect (pass 4, 2026113016303047). For the sums or its signature the run stops on "signature check failed on sha256sums". For the binary or the drop-ins it stops at exit 1 on openssl's raw "No such file or directory" lines with no install.bash line, since fSha256's pipe fails under pipefail before the hash check. Each left the install and TMPDIR as they were.
 
 - C: an upgrade that runs out of memory under an SHCL_OOM hook that longjmps leaks its working memory and a refusal's line list
 	- ID: 2026113009070085
@@ -811,6 +809,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261129: Low. Only a caller already holding a privilege that can read and replace any file gets past the entry, so nothing is exposed that it couldn't reach, and the file holds what the user asked for. It's a difference from Rust, not a hole.
+	- 20261202: with SeBackupPrivilege and SeRestorePrivilege removed from the token, the Go CLI is refused by a deny ACL entry as the Rust CLI is, exit 8 and the file unchanged, on b29w. So the difference comes from those privileges alone (2026113016302960).
 
 - Python read_named_schema, write_backup and backup_file_name raise AttributeError for a pathlib.Path, where the other file calls take one
 	- ID: 2026112915531499
@@ -1168,6 +1167,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
+- Hosted ci (tests): run the Rust sanitizer and Miri suite in a job of its own
+	- ID: 2026120118134482
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-181344
+	- Opened by: me, from 2026120116035062
+	- Related IDs: 2026120116035062
+	- Problem description: the tests part is the longest hosted job, about 64 minutes, and sanitize-rust's ASan, TSan and Miri runs are 24 of them on a normal runner. 2026120116035062 gave the part more time rather than splitting it. A job of its own would take about 25 minutes off every hosted run.
+	- Requirements: the tests part leaves sanitize-rust.bash out, and a new job runs it under the same time limit wrapper, with the nightly install and its own cargo cache. check-pins accepts that skip only when another ci.yml job runs the step, and a shell-regress row watches that fail. design.md's CI/CD section says so.
+	- Estimated effort: Avg
+
 - Rust's file calls can't save to a path that isn't UTF-8
 	- ID: 2026111217560157
 	- Type: Enhancement
@@ -1507,6 +1519,290 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Hosted macos job wasn't given a runner on 46744239874, in either attempt
+	- ID: 2026120116040114
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-160401
+	- Opened by: me
+	- Related IDs: 2026120114180013
+	- Target OS: hosted macos-15 runner
+	- Version and build: hosted run 46744239874 attempts 1 and 2 (p4 029941fe)
+	- Problem description: the macos job ended canceled with no steps run, 15 minutes after it was queued in attempt 2 (job 143039995639). Its annotations say the job was not acquired by a hosted runner even after multiple attempts, and that capacity limits may slow macOS arm64 runners. The same job passed in 4 minutes on 46551064676 (dev d9d643f7) and 46461890171 (dev 2ddbec94).
+	- Steps to reproduce: hosted ci.yml runs while GitHub's macOS arm64 runners are short on capacity.
+	- Incorrect behavior: the hosted run ends red with no code at fault, and the macOS build and tests don't run.
+	- Expected behavior: the macos job runs and passes. A rerun of the job when runners are free is its test.
+	- Estimated effort: Low
+	- Severity reason: Low. GitHub's runner capacity, not the code. It targets beta.2 since a green macos job is part of the hosted run the release bar needs (me, 20261201).
+	- Needs external testing: No. Passed on hosted 46796513736, 20261202.
+	- Test case: none by ID; the hosted macos job is the test.
+	- Verified: 20261202, hosted ci.yml 46796513736 on p4b at 7f2ac323: the macos job was given a runner and passed.
+	- Acceptance signoff: Self-closed: the job ran and passed on the next hosted run, so the cause was GitHub's runner capacity at the time.
+	- Closed: 20261201-193927
+	- Closed reason: Could not reproduce
+
+- upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
+	- ID: 2026120111534761
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-115347
+	- Opened by: me, in review pass 4 (2026113016302819)
+	- Related IDs: 2026113016302819, 2026113008510635, 2026112008173368
+	- Version and build: p4 at c5b0266b, whose source/ is dev d9d643f7
+	- Steps to reproduce: `printf 'servers:\n\t* web\nservers[web].port: 80\n' > s.shcl; shcl upgrade --write s.shcl; shcl get s.shcl 'servers(web).port'`. The same with `--from=2.0` or any older format, with the mtime in any era from 3.0-1f8 to 3.0-a37 or before 2026-07-14, with a `## SHCL format 2.0` line, with `servers(web).port`, a line those formats refused, in place of the bracket, with `- web` in place of `* web` in the 3.0-1f8 to 3.0-a37 eras or with `from`, under a parent, and with a deeper path (`p.x[a].c.d: 7`). The CLIs built at v1.0.0, v1.1.0, v2.0.0, 1f880093, b10c2009 and a37aa2ce read `servers.port` and `servers[web].port` as `80`, with no error.
+	- Incorrect behavior: all 4 CLIs say upgraded at exit 0, with nothing reported lost, and keep a backup. The fresh file has `servers(web).port: [web]`, and `servers(web).port` reads `[web]`. The 80 is only in the backup. A second selector line under the same instance, as `servers[web].host: h`, keeps its value, so only the first line the instance was made on is hit. A load with `migrate` in the Python library gives Clean, a lost count of 0, and `[web]` for the port. With the mtime in the 1.0 to 2.0 eras and no `from`, the upgrade refuses, naming line 3, at exit 7.
+	- Expected behavior: the selector line keeps its own value, written in parens as `servers(web).port: 80`, or the upgrade writes nothing and names the line.
+	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at c5b0266b, against the old CLIs built from their tags and pins. `private/claude_simple/tools/format-item-shape-probe.py` found it (shapes `bracket-sel*` and `value-sel*`, and 44 random documents at seed 4190001).
+	- Possible cause: `v2_fold_scalars` looks for a scalar instance beside a one-element list of the same name and value, and writes `[x]` over the value on the instance's line. An instance a value selector made has the selector line as its line, and the value on that line is the leaf's, so the leaf's value is overwritten. It runs whenever `from_v2` is set, by `from`, a Format line or a pin's mtime.
+	- Estimated effort: Low
+	- Origin: 319c0768 (2026-11-20, fold scalar list pair). No earlier pass saw it. Confirmed.
+	- Note: High, by the reading that a save which changes a value on reload is High, as for 2026113008502166. Every format before 3.0-9ef read the line with no error, and the value is gone at exit 0 with nothing reported.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, or a fold that skips an instance whose line is not its own value line.
+	- Sweep: `v2_fold_scalars` and its 3 twins (Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`), both calls in `migrate_text` and its twins, so `upgrade_dated`, `migrate` with `from`, and `convert` in the load with `migrate`. Any other rewrite that takes `nd.line` as the line holding a node's value, for a node a selector or a dotted path made.
+	- Actual cause: `v2_fold_scalars` wrote `[x]` over the value on the line of each scalar instance beside a one-element list of it. An instance a value selector made has the selector line as its line, and the value there is the child's.
+	- Actual fix: the fold leaves an instance whose line also holds a child of it, and gives that line back. `migrate_text` counts it lost and names it in `errors_left`, with `from` or without, since the fresh text can load clean, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7. A dotted line whose last name is the scalar still folds. In all 4 (`v2_fold_scalars`, Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`, marking the line 8 in its flags), with spec.md's UpgradeFile bullet, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261201: a refusal that names the line, not writing `servers(web).port: 80` beside the list, which would read as 2 instances where the old formats read one. The test is structural, a child on the instance's own line, rather than the line's spelling, so `a(b).x: v` still folds.
+	- Swept: both calls of the fold in `migrate_text` and twins, so `upgrade_dated`, `migrate` with `from`, and `convert` in the load with `migrate`. The branch without `from` names the held line as it names a written one. No other rewrite in the migrate code writes on `nd.line`: `fields_beside_items` reads diagnostics only.
+	- Verified: each new test failed on the unfixed library and passed with the fix in all 4 bindings. cargo test, clippy and rustfmt, the Go tests, the Python and C conformance runners, `--backlog-run-quick rust go python c cli` (lint report clean), cli-regress (`dg2bd` and `dg2be`, which the unfixed C CLI fails at exit 0), crosscheck, check-formats over all 11 formats, check-migrate and `test-ids.py check` passed. The C++ `upgrade_file` refuses each shape in `cxx-upgrade-p4highs.cpp`, and `cxx-upgrade-refusals.cpp` under ASan and UBSan passes.
+	- Test case: `upgrade_refuses_a_fold_onto_a_selector_line` (Rust `dg2b6`, Go `dg2b7`, Python `dg2b8`, C `dg2b9`), cli-regress `dg2be`.
+	- Branch: `p4b-2026120110525687`
+	- Commit: `b5f7a534`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the repeat High rule.
+	- Closed: 20261201-180433
+	- Closed reason: Done
+	- 20261201: the C++ interface reaches it the same way (review pass 4 C++, 2026113016303005). `upgrade_file` on `servers[web].port: 80` beside `* web`, dated now, and with `from` 2.0, returns no error with a lost count of 0 and keeps a backup, and `servers(web).port` then reads `[web]`. A load with `migrate` gives Clean, a lost count of 0 and `[web]`, and its save writes. `private/claude_simple/tools/cxx-upgrade-p4highs.cpp` shows it.
+
+- upgrade without from drops a field written through an index selector, as `srv[0].tls: on` under a `*` or `-` list, which 2.0 and 3.0-a37 read, at exit 0
+	- ID: 2026120110525687
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-105256
+	- Opened by: me, in review pass 4 (2026113016302719)
+	- Related IDs: 2026113008502166, 2026113016302719
+	- Version and build: p4 at f6355ce9, whose source/ is dev d9d643f7
+	- Steps to reproduce: `printf 'srv:\n\t* web\nsrv[0].tls: on\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl srv.tls`. The same with `- web` in place of `* web`, with `x:`, `* a`, `x[0].c: 1`, and with the mtime at 2026-10-05, in the 3.0-a37 era. The v2.0.0 and a37aa2ce CLIs read `srv.tls` as `on`.
+	- Incorrect behavior: all 4 CLIs say upgraded at exit 0 and keep a backup. The fresh file has `srv(0).tls: on` after `- web`, which is `E001`, and `srv.tls` reads NotFound. With `--from=2.0` the upgrade already refuses, naming line 3, at exit 7.
+	- Expected behavior: without `from`, as with it, the upgrade writes nothing and names the line, as for a field line beside the item (2026113008502166).
+	- Reproduced: Yes, 20261201, release builds of the 4 CLIs at f6355ce9, against v2.0.0 and a37aa2ce built from their tags.
+	- Possible cause: `fields_beside_items` counts only an `E001` line that has a `- ` item at its own column (`item_beside`). A dotted line through an index at the parent's column gets `E001` from the items under the instance the index picks, by the standing call that an index can pick a list, so it isn't named and `upgrade_dated` writes.
+	- Estimated effort: Low
+	- Note: High, by the same reading as 2026113008502166: line 3 had no error in the format the file was written in, and the upgrade takes its value at exit 0.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal that names the line, as `--from` already does.
+	- Sweep: every `E001` the fresh text gives on a line the old reading bound, not only a field at the item's column: a dotted line through an index, at the top level and under a parent (`a:`, `srv:` and `* web` under it, `srv[0].tls: on` at the parent's column loses `a.srv.tls` the same way), and deeper paths. In `upgrade_dated` and its 3 twins, and in the load with `migrate`. A value selector, `srv[web].tls: on`, already refuses, naming the line.
+	- Actual cause: `fields_beside_items` counted an `E001` line only with a `- ` item at its own column (`item_beside`). A field indented under the item, and a dotted line through an index, get `E001` with the item at another column, so they weren't named and `upgrade_dated` wrote the file.
+	- Actual fix: every `E001` line in the fresh text counts, since that code is only for a field line where a parent holds `- ` items, and `item_beside` is gone. In all 4 (`fields_beside_items`, Go `fieldsBesideItems`, Python `_fields_beside_items`, C `fields_beside_items`), with spec.md's UpgradeFile bullet, design.md, the format versions doc and the changelog. The 3.0-9ef part is child 2026120118015517 (Avg), since its step is `Same` and nothing is written.
+	- Decisions:
+		- me, 20261201: a refusal that names the line, by the repeat High rule, reusing `errors_left` as p3b did. Every `E001` line counts rather than a wider `item_beside`, since `E001` has one meaning and the column test is what missed these 2 shapes. A line that was already an error in the old format is refused too, which writes nothing, as with `from`.
+	- Swept: `fields_beside_items` in all 4 and its 2 calls in `migrate_text` and twins, which `upgrade_dated`, `migrate` and the load with `migrate` reach. The C++ veneer calls the C one, so it needs no change. A value selector already refused.
+	- Verified: each new test failed on the unfixed library and passed with the fix in all 4 bindings. cargo test, clippy and rustfmt, the Go tests, the Python and C conformance runners, `--backlog-run-quick rust go python c cli` (lint report clean), cli-regress (`dg2bd` and `dg2be`, which the unfixed C CLI fails at exit 0), crosscheck, check-formats over all 11 formats, check-migrate and `test-ids.py check` passed. The C++ `upgrade_file` refuses each shape in `cxx-upgrade-p4highs.cpp`, and `cxx-upgrade-refusals.cpp` under ASan and UBSan passes.
+	- Test case: `upgrade_refuses_a_field_an_index_or_an_item_held` (Rust `dg2b2`, Go `dg2b3`, Python `dg2b4`, C `dg2b5`), cli-regress `dg2bd`.
+	- Branch: `p4b-2026120110525687`
+	- Commit: `b5f7a534`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the repeat High rule.
+	- Closed: 20261201-180433
+	- Closed reason: Done
+	- 20261201: a field indented under the item is the same class (review pass 4, 2026113016302764). `printf 'x:\n\t* a\n\t\tc: 1\n\t\td: 2\n' > d.shcl; touch -d '2026-08-20 12:00 UTC' d.shcl; shcl upgrade --write d.shcl; shcl get d.shcl x.c`. The v1.1.0 and v2.0.0 CLIs read `x` as `a`, `x.c` as `1` and `x.d` as `2` with no error, and b10c2009 and a37aa2ce read the same with `E001` on line 3 alone. All 4 CLIs say upgraded at exit 0, at an mtime in each era from 1.0 to 3.0-a37, and `x.c` and `x.d` read NotFound, with `E001` on lines 3 and 4. `migrate --write` writes it at exit 0 too, where the same text with the fields at the item's column exits 7 and names 2 lines lost. A load with `migrate` in the Python library gives HadErrors, a lost count of 0 and `x.c` NotFound, and its save writes, where the same-column text counts 2 lost and the save is refused. With `--from=2.0` the upgrade refuses, naming lines 3 and 4. The same for `- a` in place of `* a`, which v1.1.0 and v2.0.0 read with `x.c` as `1` and no error, and for `\t\tc:` with `\t\t\td: 2` under it. `item_beside` stops at the first line shallower than the field, so an item at a shallower column isn't seen.
+	- 20261201: a 3.0-9ef file reaches the index case with no upgrade step (review pass 4, 2026113016302819). `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error. From a65eceb8 on it is `E001`, by the standing call of 2026-10-24. All 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. The step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so a load with `migrate` reads it the same way. Nothing is written and every load reports the `E001`, so this part alone is Avg. Probed and found clean in this class, through the 4 CLIs in each era with and without `from` (`private/claude_simple/tools/format-item-shape-probe.py`): a plain dotted line `x.c: 1` after the items, at the top level and under a parent, a second `x:` block holding fields, a dotted parent `p.x:`, a field with children beside the item, and a comment or blank between. Each refuses or keeps its value.
+	- 20261201: the C++ interface reaches it the same way (review pass 4 C++, 2026113016303005). `upgrade_file` without `from` on `srv[0].tls: on` under `* web` or `- web`, and on `c: 1` and `d: 2` indented under `* a` or `- a`, each dated 2026-08-20, returns no error with a lost count of 0 and keeps a backup, and a load then reads `srv.tls` or `x.c` as NotFound. A load with `migrate` gives HadErrors, a lost count of 0 and the same NotFound, and its save writes. `private/claude_simple/tools/cxx-upgrade-p4highs.cpp` shows it.
+	- 20261202: hosted 46796513736 failed de2pc, since assert_upgrade_names was gated cfg(not(miri)) while its 2 tests are only ignored under Miri, so conformance.rs didn't build there. dfbcea1c drops the gate; sanitize-rust --miri passed on the fix.
+
+- Whole-tree review pass 4: Python binding and CLI
+	- ID: 2026113016302910
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-163029
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
+	- Related IDs: 2026112820090254, 2026112908555150
+	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p4b at 23ea09c2, whose source/ is dev d9d643f7 but for the veneer smoke, the tree the release checks ran on. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: the reload property run on the Python library itself, merges included, where earlier passes ran it only through the CLI, which can't merge and save; differential runs of merges with an edit after them through the 4 CLIs; `cli-mutdiff.py` at Loose and Strict, from pass 3's Not run line; a line-by-line read against Rust of code passes 1 to 3 only probed; and a check of spec.md's claim that a Python read changes nothing on a document but the lookup index.
+		- Probed and found clean, a new method: `py-merge-reload-fuzz.py` (new), 1,500,000 mutated corpus documents with error lines at a random level, parsed with or without kept lines, half of them merged with a mutated layer, then up to 4 edits. The first 1,000,000 (seeds 46100001 to 46400001) drew from `set_string`, `set_int`, `remove`, `set_literal`, `set_comment` and `set_string_array`, and the last 500,000 (46500001, 46600001) also from `set_stacked`, `try_clear_comments`, `set_empty`, `set_string_default` and `set_banner`. Each canonical text a save would let through, and each line-keeping text that kept its lines, 1,410,549 in all, reloads with the same paths, kinds, string-array reads, raw reads and instances. Watched to fail with one digit changed in the canonical text.
+		- Probed and found clean, a new method: `cli-layer-difffuzz.py` (new), 6,000 mutated documents with 1 or 2 mutated layers, most of them mutations of the document itself so that names meet, at a random level (seeds 47100001 to 47400001). It runs `fmt`, `paths --json`, `count` and `get` with `--layer`, and `fmt` and `set` with `--layer` and an in-memory `--set`, `--remove`, `--set-literal` or `--set-default`. The 4 CLIs agree on exit code and stdout. Watched to fail with one CLI's stdout changed.
+		- Probed and found clean, pass 3's Not run line: `cli-mutdiff.py` at Loose and at Strict through the 4 CLIs, 2,400 mutated documents at each level (seeds 451010001 to 451060001 and 452010001 to 452060001), each CLI handed `--strictness` by a wrapper.
+		- Probed and found clean: `cli-save-reload.py` on the Python CLI at Loose, 1,500 documents with 1,337 writes at exit 0 read back (48210001), and at Strict, 1,500 with 581 (48220001). `cli-schema-difffuzz.py` through the 4 CLIs, 800 cases (48100001). `py-api-exc-fuzz.py`, 340,000 documents (seeds 451100001 to 451400001). `py-spec-file-cases.py` (51 cases) and `py-file-calls-probe.py` on this tree.
+		- Probed and found clean, a new method: spec.md's line that a Python read changes nothing on a document but the lookup index, so threads can share one for reads. Every public read and text call, on each corpus document plain and with kept lines, left the pickled document as it was (`py-read-mutation-probe.py`, new). Watched to fail with `count` planted to reorder the root's children.
+		- Read against Rust line by line and found the same, from pass 3's Not read line: the parser's line loop in `_Parser.parse` and its tail (the fence, list item, `*` and field arms, both caps, the orphans and `E022`); the settle (`_settle_block`, `_settle_tail`, `_settle_head`, `_set_off`, `_settle_inside`, `_settle_pairs`, `_refile_pair`, `_set_off_tail`, `_blank_over`); the setter core (`_set_value_as`, `_place`, `_set_child`, `_same_instance`); the element emitter (`_emit_element`, `_emit_scalar`, `_quote_with`, `_writer_mark`); `_migrate_line` past b2fix's fence arm; and `_overlay_level` from the matched-instance arm on. In main.py: `do_fmt`, `do_migrate`, `migrate_would_refuse`, `do_upgrade`, `file_mtime`, `do_check`, `schema_for` and `do_init`.
+		- The only gaps from Rust in that read: `_overlay_level` defers a matched pair's level through `_overlay`'s stack, where Rust recurses, and brackets a block after its own level rather than after its subtree. `_bracket` reads only the node, and the walk stays depth-first, so the result is the same. It also copies a moved kept line without its `kept` flag and source line. `is_kept_line` counts a line not led by `#` either way, and a merged document saves canonical, so nothing reads either.
+		- p3b's fixes: read `_fields_beside_items`, `_item_beside` and their call in `_migrate_text`, and the create-only recheck in `save_file_with`, which match Rust. `_item_beside`'s own-column limit is 2026120110525687's, filed by the Rust read area. C's long-name refusal is in `shcl.h`, and Python reads such names as Rust does (pass 3 on b29w).
+		- Found: no new Bug. Pass 4's 2 open upgrade Highs, 2026120110525687 and 2026120111534761, already name the Python library and CLI, so nothing was added there.
+		- Not covered: Windows and the real boxes, which pass 3 ran and whose code hasn't changed since. Not read line by line, and covered only by the probes: the validator, `generate`, `_emit_line` and `_emit_all`, the setters past `_set_value_as` (`set_comment`, `remove`, the banner and stacked setters), and the Python CLI's `do_get`, `do_set` and listing commands.
+	- Progress log: 20261201: no new Bug. No Critical or High in this area. The Python library kept every value through about 1.4 million merged, edited and saved documents, and the Python CLI agreed with the other 3 on every probe.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261201-155900
+	- Closed reason: Done
+
+- Whole-tree review pass 4: Go binding and CLI
+	- ID: 2026113016302960
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-163029
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
+	- Related IDs: 2026112820090279, 2026112908555160
+	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p4b at 46ee5075, whose source/ is dev d9d643f7 but for the veneer smoke. Release Rust, C, Go and Python CLIs from `git archive` in one run dir, and the Go and Rust CLIs cross-built for windows. Methods new to this area: coverage-guided fuzzing with go's own fuzzer, where every earlier pass mutated corpus documents at random; a property that an upgrade and a load with `migrate` read a file alike; a b29w run with the backup and restore privileges removed, from the Not run line of passes 2 and 3; the reload property through the Go CLI at Strict; and a line-by-line read against Rust of code passes 1 to 3 only probed. The tools named below are in the private tools folder.
+		- Probed and found clean, a new method: `go-native-fuzz/` (new), go's own fuzzer seeded from the corpus inputs. `FuzzReload`: a load at a random level, half of them merged with a second text, then up to 6 edits from 18 setters, `SetStacked`, `TryClearComments`, `SetBanner` and the defaults included, and each canonical and kept-lines text reloads with the same paths, kinds, reads, counts and instances, error lines included. 4,072,147 runs in 28 minutes at 4 workers. Watched to fail with one digit changed in the canonical text. `FuzzFixpoint`: the canonical text of a canonical text is itself, and a kept-lines text reloads as the document reads, at every level, 3,625,727 runs in 10 minutes.
+		- Probed with a new method, which filed 2026120116172612: `FuzzUpgrade` in the same tool. An upgrade that writes gives text that upgrades again to itself, and that reads as a load with `migrate` of the same file at the same mtime and `from` reads it, with nothing lost there, at noon on each format's first day, a day before any format and one after the newest, without `from` and with 10. It found 2026120116172612 on a corpus seed. With that case left out it ran 4,229,741 runs in 25 minutes and found nothing else.
+		- Probed and found clean on b29w, from the Not run line of passes 2 and 3 (`winbox-go-review/run-noprivs.ps1`, new): with SeBackupPrivilege and SeRestorePrivilege removed from the token, a deny of read, generic read or delete to Everyone stops `get`, `set --write` and `fmt --write` in the Go CLI as in the Rust CLI, at exit 8 with `Access is denied` and the file as it was. With them on, the same 5 cases give 2026112916483528's difference, so its cause is the privileges alone.
+		- Probed and found clean: `cli-save-reload.py` on the Go CLI at Strict, where earlier passes ran Standard and Loose, 16,500 mutated documents with 6,374 writes at exit 0 read back (seeds 60210001, 60230001). Through the 4 CLIs: `cli-argv-difffuzz.py` on 3,000 (60220001), where pass 1 ran Go against Rust alone, `cli-write-difffuzz-allops.py` on 3,000 (60410001) and `cli-layer-difffuzz.py` on 2,000 (60510001). `go-api-fuzz` in its default mode on 30,000 (60310001) found no panic or hang.
+		- Read against Rust line by line and found the same: p3b's `fieldsBesideItems` and `itemBeside` and their place in `migrateText`, and the create-only save's second look in `SaveFileWith`, whose tests `dg0pa` and `dg0qs` pass here. The merge's `overlay` from the per-name pass on. The setter core (`place`, `setChild`, `setValueAs`, `sameInstance`). The parser's index walks (`underItems`, `throughItems`, `heldNode`, `indexMiss`, `arrayOpens`, `foundStep`, `emptyChild`). The element emitter (`needsQuotes`, `emitElement`, `emitScalar`, `backtickHolds`, `writerMark`, `quoteWith`), and `invisibleAt` on bytes that aren't UTF-8. `nameUnit` and the escape-name `EqualFold` sites can match only ASCII, as Rust's do. `windowsCreateTemp`'s DACL copy. In main.go: `doFmt`, `migrateWouldRefuse`, `fileMtime` and `schemaFor`, and `--layer` refused beside `--write`.
+		- C's refusal of long `\\.\` names doesn't reach Go, which has no such helper. Pass 3 ran the Go CLI through `run-device.ps1` and it gave Rust's answers.
+		- Not run: the go 1.20 toolchain itself (the hosted go-floor job), Go on arm64 beyond the full run's box step, which runs the Go suite on vmDebARM64, and a box with LongPathsEnabled off. Not read line by line: the parser's line loop, the settle, the validator and generate.
+		- Found: 2026120116172612 (Avg). No Critical or High.
+	- Progress log: 20261201: 1 Avg Bug filed, no Critical or High. The Go library and CLI agreed with Rust on every probe but 2026112916483528's elevated case, and the Avg is shared by all 4 bindings.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: High
+	- Closed: 20261201-164221
+	- Closed reason: Done
+
+- Whole-tree review pass 4: C++ interface
+	- ID: 2026113016303005
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-163030
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490, 2026120110293451
+	- Related IDs: 2026112820090304, 2026112908555170
+	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p4b at fc3830a8, whose `source/` is dev d9d643f7 apart from the veneer smoke's `plant_link` guard (f6355ce9). `shcl.hpp` is unchanged since pass 2. g++ 14.2 unless named, and the tools named below are in the private tools folder. Methods new to this area: a line-by-line read of `shcl.hpp`, the reload property at new seeds through the veneer, a differential of the reads pass 3's shim left out, and MSVC past its build failure on b29w.
+		- Read line by line and found clean, all of `shcl.hpp`: the static_asserts that tie each enum and constant to shcl.h, every wrapped C call's arguments and how its answer is copied, the lock on every const member and on the schema or overlay a write reads, `fresh` before each read that hands back read-arena memory, and the error paths of `write_backup` and `upgrade_file`. Checked against shcl.h: each list read sets its out-pointer when it finds nothing, `to_text_keep_lines` sets an empty text on TooNew, `shcl_backup_file_name` never returns NULL, so `backup_file_name`'s NUL splice always has a name, and `read_named_schema` gives a relative name under `./` when it gets no folder. `FORMAT_NAMES` read from another file's static initializer, in both link orders, with g++ and clang 19 at -O0 and -O2, gives every row.
+		- Probed and found clean, the reload property (`cxx-reload-fuzz.cpp`, new): `py-merge-reload-fuzz.py` ported to the veneer. It compares paths and top-level children, and for each path the kind, the string-array read with slots, the raw read, instances, children and child fields. 2,000,000 documents from seeds 41000000 to 42999999, with 1,888,305 saves read back, and 80,000 under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seeds 43000000 to 43079999, 75,401 saves). With `MIGRATE`, each base is a file dated in the 2.0 era, the 3.0-a37 era or now, loaded with `load_file_opts` migrate, edited, saved over itself with `save_file_with` and loaded again: 480,000 documents (seeds from 45100000), 347,436 saves read back, and 12,000 under the sanitizers. No find and no report. `FAULT=1` cuts the saved text's first line before the reload, and gave 135 finds over 300 documents, and 54 over 200 with `MIGRATE`.
+		- Probed and found clean, differential (`cxx-read-diff2.py`, new, with `cxx-cli-shim.cpp` now taking `instances`, `children`, `--slots`, `--default=` and `--layer=`), against the release Rust CLI on cxx-read-diff.py's documents with a second one as the layer: children at the top and under each path, instances plain and with `--paths`, `get --slots` as a scalar, a string array and an int array, `get --default=` as a scalar and an array, and paths, children, get and instances with `--layer=`. Each path the CLI lists, a wildcard on its first segment and 3 random names. 12,000 documents from seeds 44100000 to 44179999, 1,039,370 calls, and 300 through an ASan and UBSan build of the shim (26,110 calls), with no difference. A shim with 2 faults planted went red on 54 of 60 documents.
+		- Rerun on this tree and found clean under ASan and UBSan: the veneer smoke, `cxx-filetier-hand.cpp` (67 cases) and `cxx-upgrade-refusals.cpp`. p3b's fixes through the veneer: `upgrade_file` on fields beside a `-` or `*` item gives ErrorsLeft naming lines 3 and 4 with no backup (the `info 2026113008502166` lines), the create race is the smoke's `dg0qw`, and the long-name refusal shows on b29w below.
+		- MSVC 14.44 on b29w, past 2026113012554159: with the 10 `ShclHeir` literals rewritten in a copy of shcl.h (`winbox-cxx-review/msvc-heir-patch.py`), the veneer smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH. The `\\.\` ones past 248 characters are refused, as 2026113009064140's fix gives. /W4's C4701 and C4702 warnings in shcl.h went on that item. The C4701 in Windows' `local_clock` copies an unset FILETIME only when the system clock calls fail, which they don't for the clock's own time, so it was left alone.
+		- Lines added: 2026120110525687 and 2026120111534761 (`upgrade_file` and a load with migrate reach both through C++, `cxx-upgrade-p4highs.cpp`), and 2026113012554159 (MSVC past the build failure, and spec.md's stale "only the `.c`" sentence).
+		- Found: none. No Critical or High of the C++ interface's own.
+		- Not covered: TSan, libc++ and the mingw build on this tree. Pass 2 ran TSan and pass 3 the other 2, and `shcl.hpp` hasn't changed since. An unpatched MSVC build is the open item.
+	- Progress log: 20261201: no Bug filed. Lines added on 2 open upgrade Highs and the MSVC item.
+	- Test case: n/a, a review. It filed no Bug.
+	- Acceptance signoff: Self-closed: review done, nothing found to file.
+	- Closed: 20261201-171700
+	- Closed reason: Done
+	- 20261201: 2026120110293451 added as a prereq, since its fix changes veneer_smoke.cpp and this review reads it after.
+
+- Whole-tree review pass 4: installers
+	- ID: 2026113016303047
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261130-163030
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026113008502166, 2026113009064140, 2026113010332686, 2026113010333490
+	- Related IDs: 2026112820090327, 2026112908555180
+	- Problem description: one area of the fourth whole-tree review 2026112509394527. Pass 3 filed 2 Highs, fixed in round p3b, so this is the first pass of a new pair. If this pass and pass 5 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on the tree after round p3b's merge, the commit where the 2M fuzz, the full run and the hosted run start.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p3b's fixes where they reach this area: the upgrade refusal beside a list item, C's refusal of long names that can't take the long form, and the create-only save's answer when it loses a race.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p4b at a4e1eb84, `install.bash` 1.7.0 and `install.ps1` 1.4.2, the text passes 2 and 3 read, since neither changed after cd1fa979. Methods new to this area: macOS and FreeBSD against the real releases in the user and system targets, the Windows system target against the real release, a GITHUB_TOKEN that GitHub accepts, a glibc below the floor, a TEMP with a letter outside Latin-1 on b29w, and a line by line read of both installers. The tools are `installer-real/box-sys.bash` and `installer-real/win-drive-temp.bash` (new), beside pass 3's.
+		- Pass 3's Not covered lines: a token GitHub accepts went through the real API in the curl and wget arms on b23, which answered with the 5000 limit, and both installed. The system target on b29w against the real release ran clean under pwsh 7 and 5.1: stable, a rerun, dev, stable back, the rejected token, the iex form, a short 8.3 TEMP and the uninstall, with the machine PATH back as found and no temp folder left. debian:buster-slim (glibc 2.28) stopped both channels on the glibc line with nothing left in HOME or TMPDIR. wget2's exit 0 with no file ran through the whole installer with a stand-in wget, noted on 2026113013205644.
+		- Run clean against the real releases on vmFreeBSD (15.1) as `bsdtest` and vmKt6m (macOS 15.8) as `mactest`, user target: dev, the piped form, shcl reading a file, and the uninstall, with HOME and TMPDIR left empty. System target through sudo as `collierjr` under umask 077 on vmFreeBSD: every dir and file under `/usr/local/shcl` 755 or 644, `nobody` ran it and read the drop-ins, `man -w` found the page, `/opt` wasn't made, the user uninstall pointed at the system install, and the system uninstall took everything. vmKt6m gave the same for the files, and the links are 2026120117321263. Its umask 022 control was clean.
+		- Read line by line and found clean, install.bash: the option parse, the tag pick, the token's path in both arms, the signature check before any hash and the anchored sums matches, the smoke run before any write, fLayDown's staging, rename order and failure lines, fRemoveLaidDown and the uninstall's link checks, fRmTmp's guard, and the Bash 3.2 forms under `set -u`, with no empty array expanded. A HOME and TMPDIR with U+0100 and a space installed and uninstalled.
+		- Read line by line and found clean, install.ps1: the scope block, which leaves only `$global:LASTEXITCODE` and the TLS setting pass 1 judged harmless in the caller's shell, `Update-ShclPath`'s exact-entry add and remove, `Test-InstallTarget`, `Install-ShclFile`, `Remove-ShclFile`, `Remove-SafeTree`, and the `-notin` checks on both prompts, which take a missing answer as no (run under pwsh with stdin from /dev/null).
+		- Read and left alone: install.ps1 reuses the name `$rel` for the payload loop after the release object's last use.
+		- p3b's fixes don't reach this area. The installers run only `shcl --version`, and copy the drop-in files as they come.
+		- Found: 2026120117321263 (Avg, macOS system install under umask 077), 2026120117321288 (Avg, install.ps1's tar and a TEMP letter outside its code page), 2026120117321313 (Low, the prompt in a -NonInteractive shell) and 2026120117321338 (Low, the stable channel on macOS and FreeBSD). No Critical or High. A line added to 2026113013205644.
+		- Not covered: install.ps1 on a localized Windows with its own code pages, a real profile folder with such a letter, since TEMP was set by hand, Windows on ARM, and the macOS system target under umask 027.
+	- Progress log: 20261201: 2 Avg and 2 Low Bugs filed, no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261201-173410
+	- Closed reason: Done
+
+- Hosted ci (tests): a fetch in the install step can stall or fail after the mirror check passes, and the gate then runs out of time
+	- ID: 2026120114180013
+	- Type: Bug
+	- Status: Closed
+	- Needs external testing: No. Passed on hosted 46796513736, 20261202.
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-141800
+	- Opened by: me
+	- Related IDs: 2026112314544545
+	- Target OS: hosted ubuntu-24.04 runner
+	- Version and build: hosted runs 46551064676 (dev d9d643f7) and 46744239874 (p4 029941fe)
+	- Problem description: 2026112314544545's apt-mirror.bash times the first mirror once, before apt runs. On 46744239874 it measured us-west-2.ec2.archive.ubuntu.com at 3860 kB/s and kept it, then apt's package fetch from that mirror took 61 minutes (21:02 to 22:03), with single packages taking several minutes each. The tests job's gate got 12 of its 80 minutes and stopped itself at 724 s, exit 124. On 46551064676 the same step failed at once on the cargo-deny 0.19.9 release fetch, curl exit 22 with HTTP 618; the URL answered 200 when tried again later.
+	- Steps to reproduce: hosted ci.yml runs; it depends on the runner's network and mirror at the time.
+	- Incorrect behavior: ci (tests) fails with no code at fault: the gate runs out of time after a slow apt fetch, or the step stops on one failed curl.
+	- Expected behavior: a slow or failed fetch in the install step is retried or moved to another mirror, or the job fails in that step with a message naming the fetch, rather than starving the gate.
+	- Estimated effort: Low
+	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Actual cause: apt-mirror.bash probes the first mirror once, with a 4 MiB fetch. On 46744239874 us-west-2.ec2 probed at 3860 kB/s, then gave apt 74 kB/s for 60 minutes without ever stalling, so neither the probe nor apt's own move on a failed fetch left it. The install step's curl calls had no retry, so one HTTP 618 stopped the step on 46551064676.
+	- Actual fix: `apt-mirror.bash --install PACKAGE...` runs the probe, then apt-get update and the package fetch, each under a time limit (10 minutes in the ci job, 3 in setup-build). When either runs past it or fails, it takes the first mirror out and fetches once more, then installs from apt's cache. A second miss stops the step with exit 3 and a line naming the fetch and the mirror. Every curl in ci.yml retries 4 times on any error, and gives up on a fetch under 10 kB/s for a minute.
+	- Decisions:
+		- me: 10 minutes takes the 275 MB fetch at about 460 kB/s; the green run's took 2.4 minutes at 2 MB/s. setup-build's 3 minutes fits 2 tries in its 15-minute job.
+		- me: not apt's `Acquire::http::Timeout`, since that fetch trickled rather than stalled, which the timeout doesn't see. Not the step's own `timeout-minutes`, which runs on the cancel path that kept nothing in 2026112311213741.
+	- Test case: shell-regress `dg2c2`.
+	- Verified: 20261201. `dg2c2` passes. It fails on the old script and on 3 broken copies: one that never takes the mirror out, one that installs after a second miss, and one with no time limit on the fetch. In an ubuntu:26.04 container as root, `--install jq` fetched and installed jq with the real apt-get. At a 1-second limit it ended apt-get update twice, moved the list once and exited 3, with no lock error on the second try. shell-regress, check-pins and `--backlog-run-quick cicd` pass.
+	- Verified: 20261202, hosted ci.yml 46796513736 on p4b at 7f2ac323: the install steps of ci (lint), ci (tests), ci (release) and setup-build each printed an apt-mirror line and passed, and macos, linux-arm and winarm-build fetched zig with the new curl flags and passed. ci (tests) failed later on de2pc, a Miri build error from 2026120110525687's tests, fixed in dfbcea1c.
+	- Swept: every apt-get and curl in ci.yml. apt runs in the ci job's install step and setup-build, and curl fetches shellcheck, cargo-deny and zig 4 times. check-cpu-floor.bash's `apt-get download` runs inside the release part's gate and reports its own failure, so it's left. The cicd/container images fetch in their own builds.
+	- Branch: `p4b-2026120116035062`
+	- Commit: `f67428fa`
+	- Acceptance signoff: Self-closed: every install step passed on the hosted run, and dg2c2 holds the mirror move.
+	- Closed: 20261201-193927
+	- Closed reason: Done
 
 - The veneer smoke doesn't build on Windows since p3b: `plant_link` is unused there, and -Werror stops the hosted windows job
 	- ID: 2026120110293451
