@@ -35,6 +35,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Hosted macos job wasn't given a runner on 46744239874, in either attempt
+	- ID: 2026120116040114
+	- Type: Bug
+	- Status: Waiting on automated testing
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-160401
+	- Opened by: me
+	- Related IDs: 2026120114180013
+	- Target OS: hosted macos-15 runner
+	- Version and build: hosted run 46744239874 attempts 1 and 2 (p4 029941fe)
+	- Problem description: the macos job ended canceled with no steps run, 15 minutes after it was queued in attempt 2 (job 143039995639). Its annotations say the job was not acquired by a hosted runner even after multiple attempts, and that capacity limits may slow macOS arm64 runners. The same job passed in 4 minutes on 46551064676 (dev d9d643f7) and 46461890171 (dev 2ddbec94).
+	- Steps to reproduce: hosted ci.yml runs while GitHub's macOS arm64 runners are short on capacity.
+	- Incorrect behavior: the hosted run ends red with no code at fault, and the macOS build and tests don't run.
+	- Expected behavior: the macos job runs and passes. A rerun of the job when runners are free is its test.
+	- Estimated effort: Low
+	- Severity reason: Low. GitHub's runner capacity, not the code. It targets beta.2 since a green macos job is part of the hosted run the release bar needs (me, 20261201).
+	- Needs external testing: hosted ci.yml macos job on the round branch or dev; it closes when the job is given a runner and passes.
+
+- Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
+	- ID: 2026120116035062
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-160350
+	- Opened by: me
+	- Related IDs: 2026120114180013
+	- Target OS: hosted ubuntu-24.04 runner
+	- Version and build: hosted run 46744239874 attempt 2 (p4 029941fe); last green 46461890171 (dev 2ddbec94)
+	- Problem description: on the rerun of 46744239874's failed jobs the install step took 1 minute, so 2026120114180013's slow fetch didn't happen. The gate got 72 minutes and stopped itself at 4353 s, exit 124, inside sanitize-rust's Miri run, with every test before it passing. The steps ran about 1.4 times slower than on green run 46461890171: the Tests stage reached sanitize-rust after 47 minutes against 32, and Miri ran 21 minutes without finishing against 15 for all of it. On the green run the gate used about 60 of its 70 minutes, so it has little room for a slower runner.
+	- Steps to reproduce: hosted ci.yml runs; it shows on a runner that is slower than usual.
+	- Incorrect behavior: ci (tests) fails with no code at fault when the runner is about a sixth slower than usual.
+	- Expected behavior: the tests job finishes on a runner somewhat slower than usual, such as by moving the Miri suite or another long step to a job of its own, or giving the job more time.
+	- Estimated effort: Low
+	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+
 - upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
 	- ID: 2026120111534761
 	- Type: Bug
