@@ -5470,7 +5470,7 @@ fTest dfrfn 2026112314544545-apt-drops-a-slow-mirror
 ##	faster, and a dead first mirror counts as slow.
 amDir="${tmpDir}/apt-mirror"; mkdir -p "${amDir}/bin"
 # shellcheck disable=SC2016  ## the stub's own $1
-printf '#!/bin/sh\nfor a in "$@"; do u="$a"; done\ncase "$u" in http://slow.x/*) printf 110000.000 ;; http://fast.x/*) printf 30000000 ;; http://slower.x/*) printf 9000 ;; *) printf 0; exit 28 ;; esac\n' > "${amDir}/bin/curl"
+printf '#!/bin/sh\nfor a in "$@"; do u="$a"; done\ncase "$u" in http://slow.x/*) printf 110000.000 ;; http://fast.x/*|http://trickle.x/*) printf 30000000 ;; http://slower.x/*) printf 9000 ;; *) printf 0; exit 28 ;; esac\n' > "${amDir}/bin/curl"
 chmod 755 "${amDir}/bin/curl"
 fAmRun(){   ## fAmRun FIRST NEXT: the mirror list after apt-mirror.bash ran over FIRST, NEXT and a third
 	printf '%s\tpriority:1\n%s\tpriority:2\nhttps://security.x/ubuntu/\tpriority:3\n' "${1}" "${2}" > "${amDir}/list"
@@ -5488,6 +5488,37 @@ amList="$(fAmRun http://slow.x/ubuntu/ http://slower.x/ubuntu/)"
 amList="$(fAmRun http://dead.x/ubuntu/ http://fast.x/ubuntu/)"
 [[ "${amList}" == "http://fast.x/ubuntu/ https://security.x/ubuntu/ " ]] || fBad "apt-mirror.bash kept a first mirror that timed out: ${amList@Q}"
 amOut="$(bash "${repoDir}/cicd/utility/apt-mirror.bash" "${amDir}/none" 2>&1)" && [[ "${amOut}" == *"no ${amDir}/none"* ]] || fBad "apt-mirror.bash with no mirror list: ${amOut@Q}"
+fTest dg2c2 2026120114180013-apt-fetch-moves-off-a-trickling-mirror
+##	On 46744239874 the first mirror passed the probe, then gave apt 74 kB/s for
+##	an hour. A stub apt-get stalls the package fetch while trickle.x is first,
+##	and fails it on trickle.x/broken. --install takes the first mirror out and fetches
+##	once more, installs only after a fetch that finished, and stops with exit 3
+##	when the second try goes the same way.
+# shellcheck disable=SC2016  ## the stub's own variables
+printf '#!/bin/sh\nm="$(head -n 1 "$APT_MIRRORS" | cut -f1)"\necho "$* @ $m" >> "$AM_LOG"\ncase "$*:$m" in *download-only*:http://trickle.x/broken/*) exit 100 ;; *download-only*:http://trickle.x/*) sleep 5 ;; esac\nexit 0\n' > "${amDir}/bin/apt-get"
+chmod 755 "${amDir}/bin/apt-get"
+fAmInstall(){   ## fAmInstall FIRST NEXT: the mirror list after apt-mirror.bash --install over FIRST, NEXT and a third
+	printf '%s\tpriority:1\n%s\tpriority:2\nhttps://security.x/ubuntu/\tpriority:3\n' "${1}" "${2}" > "${amDir}/list"
+	: > "${amDir}/apt.log"
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	PATH="${amDir}/bin:${PATH}" APT_CODENAME=noble APT_MIRRORS="${amDir}/list" AM_LOG="${amDir}/apt.log" APT_FETCH_SECONDS=1 \
+		bash "${repoDir}/cicd/utility/apt-mirror.bash" --install pkg-a pkg-b > "${amDir}/out" 2>&1 || echo "exit $?" >> "${amDir}/out"
+	cut -f1 "${amDir}/list" | tr '\n' ' '
+}
+amList="$(fAmInstall http://trickle.x/ubuntu/ http://fast.x/ubuntu/)"; amOut="$(cat "${amDir}/out")"; amLog="$(cat "${amDir}/apt.log")"
+[[ "${amList}" == "http://fast.x/ubuntu/ https://security.x/ubuntu/ " && "${amOut}" == *"the package fetch from http://trickle.x/ubuntu/ ran past 1 s, so apt tries http://fast.x/ubuntu/ first"* && "${amOut}" != *exit* \
+	&& "${amLog}" == *"install -y -q --download-only pkg-a pkg-b @ http://fast.x/ubuntu/"$'\n'"install -y -q pkg-a pkg-b @ http://fast.x/ubuntu/" ]] \
+	|| fBad "apt-mirror.bash --install stayed on a mirror whose fetch ran long: ${amList@Q} ${amOut@Q} ${amLog@Q}"
+amList="$(fAmInstall http://trickle.x/broken/ http://fast.x/ubuntu/)"; amOut="$(cat "${amDir}/out")"
+[[ "${amList}" == "http://fast.x/ubuntu/ https://security.x/ubuntu/ " && "${amOut}" == *"from http://trickle.x/broken/ failed with exit 100, so apt tries"* && "${amOut}" != *$'\n'"exit "* ]] \
+	|| fBad "apt-mirror.bash --install stayed on a mirror whose fetch failed: ${amList@Q} ${amOut@Q}"
+amList="$(fAmInstall http://fast.x/ubuntu/ http://slow.x/ubuntu/)"; amOut="$(cat "${amDir}/out")"; amLog="$(cat "${amDir}/apt.log")"
+[[ "${amList}" == "http://fast.x/ubuntu/ http://slow.x/ubuntu/ https://security.x/ubuntu/ " && "${amOut}" != *exit* \
+	&& "${amLog}" == "update -q @ http://fast.x/ubuntu/"$'\n'"install -y -q --download-only pkg-a pkg-b @ http://fast.x/ubuntu/"$'\n'"install -y -q pkg-a pkg-b @ http://fast.x/ubuntu/" ]] \
+	|| fBad "apt-mirror.bash --install with a fetch that finished: ${amList@Q} ${amOut@Q} ${amLog@Q}"
+amList="$(fAmInstall http://trickle.x/ubuntu/ http://trickle.x/other/)"; amOut="$(cat "${amDir}/out")"; amLog="$(cat "${amDir}/apt.log")"
+[[ "${amOut}" == *"the package fetch from http://trickle.x/other/ ran past 1 s, on the second mirror tried too"*"exit 3" && "${amLog}" != *"install -y -q pkg-a"* ]] \
+	|| fBad "apt-mirror.bash --install with 2 mirrors that ran long: ${amOut@Q} ${amLog@Q}"
 
 fTestEnd
 

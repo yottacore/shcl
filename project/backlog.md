@@ -35,6 +35,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Hosted ci (tests): run the Rust sanitizer and Miri suite in a job of its own
+	- ID: 2026120118134482
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.0.0
+	- Opened: 20261201-181344
+	- Opened by: me, from 2026120116035062
+	- Related IDs: 2026120116035062
+	- Problem description: the tests part is the longest hosted job, about 64 minutes, and sanitize-rust's ASan, TSan and Miri runs are 24 of them on a normal runner. 2026120116035062 gave the part more time rather than splitting it. A job of its own would take about 25 minutes off every hosted run.
+	- Requirements: the tests part leaves sanitize-rust.bash out, and a new job runs it under the same time limit wrapper, with the nightly install and its own cargo cache. check-pins accepts that skip only when another ci.yml job runs the step, and a shell-regress row watches that fail. design.md's CI/CD section says so.
+	- Estimated effort: Avg
+
 - On macOS and FreeBSD a plain install.bash run plans 2.0.0, which has no binary for them, and stops after the prompt on a hint that doesn't name --release dev
 	- ID: 2026120117321338
 	- Type: Bug
@@ -162,7 +175,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
 	- ID: 2026120116035062
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: hosted ci.yml on p4b: ci (tests) passes inside its new limit and prints `gate time limit: 9x minutes` (about 91).
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-160350
@@ -176,6 +190,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: the tests job finishes on a runner somewhat slower than usual, such as by moving the Miri suite or another long step to a job of its own, or giving the job more time.
 	- Estimated effort: Low
 	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Actual cause: the tests part's gate has grown to about 59 minutes on a normal runner, against the 70 to 72 its 80-minute job leaves it after the install and the 5-minute stop. A runner 1.4 times slower needs about 83.
+	- Actual fix: the tests part's `minutes` went from 80 to 100, so its gate gets about 91 minutes, 1.5 times the green run's 59.
+	- Decisions:
+		- me: more time rather than a job of its own for sanitize-rust. The split needs check-pins to accept a skip that another job runs, a shell-regress row for that, and a job with its own nightly install and cargo cache, which is more tooling change under the freeze than a red gate calls for. Filed as 2026120118134482, which would also take about 25 minutes off every hosted run.
+		- me: only the tests part moves. On 46461890171 lint used 46 of its 80 minutes and release 20.
+		- Against: 2026112311213741's "keep each part at 80 minutes". That call was for lint, with a cold cppcheck and about 30 minutes to spare, while the tests part had 10.
+	- Test case: check-pins `dfpxm` (the gate's limit and the job's timeout come from the one `minutes` key). No test bounds the hosted time itself.
+	- Verified: 20261201. check-pins, shell-regress and `--backlog-run-quick cicd` pass on the new ci.yml.
+	- Swept: the 3 ci parts' `minutes`. The other jobs run no cicd.bash and finished well inside their own limits on both runs.
+	- Branch: `p4b-2026120116035062`
+	- Commit: `f67428fa`
 
 - upgrade writes a `*` list item over the value of a selector line that picks it, as `servers[web].port: 80` beside `* web` becomes `servers(web).port: [web]`, at exit 0
 	- ID: 2026120111534761
@@ -478,7 +503,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Hosted ci (tests): a fetch in the install step can stall or fail after the mirror check passes, and the gate then runs out of time
 	- ID: 2026120114180013
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs external testing: hosted ci.yml on p4b: the install step of ci (lint), ci (tests) and ci (release), and setup-build, print an apt-mirror line and pass, and macos, linux-arm and winarm-build fetch zig with the new curl flags. The move to another mirror is held by `dg2c2`, since a slow mirror can't be called up.
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-141800
@@ -492,6 +518,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: a slow or failed fetch in the install step is retried or moved to another mirror, or the job fails in that step with a message naming the fetch, rather than starving the gate.
 	- Estimated effort: Low
 	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Actual cause: apt-mirror.bash probes the first mirror once, with a 4 MiB fetch. On 46744239874 us-west-2.ec2 probed at 3860 kB/s, then gave apt 74 kB/s for 60 minutes without ever stalling, so neither the probe nor apt's own move on a failed fetch left it. The install step's curl calls had no retry, so one HTTP 618 stopped the step on 46551064676.
+	- Actual fix: `apt-mirror.bash --install PACKAGE...` runs the probe, then apt-get update and the package fetch, each under a time limit (10 minutes in the ci job, 3 in setup-build). When either runs past it or fails, it takes the first mirror out and fetches once more, then installs from apt's cache. A second miss stops the step with exit 3 and a line naming the fetch and the mirror. Every curl in ci.yml retries 4 times on any error, and gives up on a fetch under 10 kB/s for a minute.
+	- Decisions:
+		- me: 10 minutes takes the 275 MB fetch at about 460 kB/s; the green run's took 2.4 minutes at 2 MB/s. setup-build's 3 minutes fits 2 tries in its 15-minute job.
+		- me: not apt's `Acquire::http::Timeout`, since that fetch trickled rather than stalled, which the timeout doesn't see. Not the step's own `timeout-minutes`, which runs on the cancel path that kept nothing in 2026112311213741.
+	- Test case: shell-regress `dg2c2`.
+	- Verified: 20261201. `dg2c2` passes. It fails on the old script and on 3 broken copies: one that never takes the mirror out, one that installs after a second miss, and one with no time limit on the fetch. In an ubuntu:26.04 container as root, `--install jq` fetched and installed jq with the real apt-get. At a 1-second limit it ended apt-get update twice, moved the list once and exited 3, with no lock error on the second try. shell-regress, check-pins and `--backlog-run-quick cicd` pass.
+	- Swept: every apt-get and curl in ci.yml. apt runs in the ci job's install step and setup-build, and curl fetches shellcheck, cargo-deny and zig 4 times. check-cpu-floor.bash's `apt-get download` runs inside the release part's gate and reports its own failure, so it's left. The cicd/container images fetch in their own builds.
+	- Branch: `p4b-2026120116035062`
+	- Commit: `f67428fa`
 
 - The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
 	- ID: 2026120113151711
