@@ -115,8 +115,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
 	- ID: 2026120116035062
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs external testing: hosted ci.yml: ci (tests) passes inside its new limit. On 46796513736 it printed gate time limit: 92 minutes and reached sanitize-rust after 32 minutes of Tests, then failed de2pc on a Miri build error from 2026120110525687's tests, fixed in dfbcea1c, so the limit itself isn't shown yet (20261202).
+	- Status: Closed
+	- Needs external testing: No. Passed on 20261202, hosted run 46980764504.
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-160350
@@ -138,9 +138,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Against: 2026112311213741's "keep each part at 80 minutes". That call was for lint, with a cold cppcheck and about 30 minutes to spare, while the tests part had 10.
 	- Test case: check-pins `dfpxm` (the gate's limit and the job's timeout come from the one `minutes` key). No test bounds the hosted time itself.
 	- Verified: 20261201. check-pins, shell-regress and `--backlog-run-quick cicd` pass on the new ci.yml.
+	- Verified: 20261202. Hosted ci.yml run 46980764504 on dev 201bbfdf, every job green. ci (tests) printed gate time limit: 92 minutes and finished in 64 of its 100, with PASS de2pc (Miri) at 53 minutes.
 	- Swept: the 3 ci parts' `minutes`. The other jobs run no cicd.bash and finished well inside their own limits on both runs.
 	- Branch: `p4b-2026120116035062`
 	- Commit: `f67428fa`
+	- Acceptance signoff: Self-closed: the hosted run passed inside the new limit.
+	- Closed: 20261202-153609
+	- Closed reason: Done
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
