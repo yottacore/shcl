@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- upgrade with from writes a selector line with nothing after its colon as a second instance beside the list it picked, as `servers[web]:` after `* web`, which 2.0 read as one
+	- ID: 2026120214444524
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261202-144445
+	- Opened by: me, in review pass 5 (2026120214033140)
+	- Related IDs: 2026120214033140, 2026120111534761, 2026113008510635
+	- Version and build: dec2 at 846e99e1, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf 'servers:\n\t* web\nservers[web]:\n' > s.shcl; shcl upgrade --write --from=2.0 s.shcl; shcl count s.shcl servers; shcl get s.shcl servers`. The same with a `## SHCL format 2.0` line in place of `--from`, and with `port: 80` under the selector line, which 2.0 reads with `E001` on it. The v2.0.0 CLI built from its tag checks the file clean, counts 1 `servers` and reads it as `web`.
+	- Incorrect behavior: all 4 CLIs write `servers:`, `- web` and `servers: web` at exit 0, say 1 line or value isn't in the fresh file, and keep a backup. The fresh file counts 2 `servers`, and `get servers` is Multiple. `migrate --write` with the same `from` refuses it as lossy. Without `from`, at a 2.0-era mtime, the upgrade refuses and names line 3.
+	- Expected behavior: as spec.md's UpgradeFile bullet says for a scalar beside a list of it with `from`: the scalar is written `[web]`, which joins the list, or nothing is written and the line is named, as for `k[x].c: 1`.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 846e99e1, against v2.0.0 built from its tag.
+	- Possible cause: `v2_fold_scalars` finds the scalar the selector line made, but its rewrite skips a line with no value element (`tok.elements.len() != 1`), so the scalar is neither written as `[web]` nor held like the p4b shape, where a child is on the line.
+	- Estimated effort: Low
+	- Note: Avg rather than High, since the upgrade reports a line or value lost and keeps the backup. The same change at exit 0 with nothing reported would be High, as 2026120111534761 was.
+	- Sweep: `v2_fold_scalars` and its 3 twins (Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`), and any other rewrite in `migrate_text` that skips a line whose value it can't splice.
+
 - codeql-scan fails de5ag on a path-injection finding in the C runner's put_file call at conformance.c line 1807, from p4b
 	- ID: 2026120214180317
 	- Type: Bug
@@ -946,6 +965,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: a kept line stays among the kept lines it was written with, so a reload reports each line as the first load did.
 	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. Found by `private/claude_simple/tools/rust-read-probe/` in `diags` mode.
 	- Estimated effort: Avg
+	- 20261202: a third shape, from review pass 5 (2026120214033140): `printf 'srv: x\nsrv:\n\t- a\nsrv(1).tls: on\nsrv(0).tls: off\n' > h.shcl`, then the same. The `E001` line `srv(1).tls: on` goes to the top of the file, above `srv: x`, since the next line adds a child to `srv(0)`, and there it's `E003`. The same under a parent, as `p.srv(1).tls: on`. Every value reads the same, and the line is still there. In all 4 CLIs.
 
 - Python and Go: a negative Tokens cap caps every array
 	- ID: 2026112910012664
@@ -3736,7 +3756,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: Rust parse and read half
 	- ID: 2026120214033140
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140331
@@ -3756,6 +3776,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at dec2 846e99e1, whose library and CLI sources are dev 201bbfdf's. Release builds of the 4 CLIs, a dev-profile Rust CLI with overflow checks on, and the v2.0.0 CLI built from its tag.
+		- New method, read line by line, which earlier passes only probed: the merge identity (`Fnv`, `merge_hash`, `merge_eq`, `disp_hash`, `Slot`), the parser's instance maps (`select_or_create`, `remap_child`, `star_flush`, `find_by_value`, `array_under`, `name_key`, `fold_node_into`), the index walk on binding lines (`under_items`, `through_items`, `held_node`, `index_miss`, `array_opens`, `found_step`, `empty_child`, `keep_body`), the line fault rules (`bare_trouble`, `piece_fault`, `array_fault`, `value_fault`, `item_fault`, `path_fault`, `line_fault`, `name_fault`, `wildcard_fault`, `opens_later`, `kept_for_place`, `indexed_path`), the lookup side (`name_index`, `children_named`, the wildcard arms of `resolve_from`, `read_count`, `read_children`, `read_fields`, `read_child_fields`, `instance_walk`, `read_instances`, `read_comments`), the fence helpers (`line_fence`, `child_fence`, `fence_open`, `is_fence_close`, `strip_common`), `same_moment`, `days_from_civil`, `datetime_reads_back`, `gen_annotation`, `allowed_join`, `v007_sanctioned`, and both `local_clock` versions with their FFI calls. Nothing looked wrong.
+		- New method, a structural generator (`private/claude_simple/tools/cli-selmerge-fuzz.py`, new): documents built from index and value selectors (escaped, quoted, padded, `+1`), names that merge through case, quotes and escapes, stacked and bracket lists, `*` items, raw blocks in both spellings, dotted lines through an index into items, and comments. Checked through the Rust CLI: fmt is a fixpoint, every path's `instances` reads the same before and after fmt, and so do 5 wildcard `get --array --slots` reads from seed 5700001 on, and every line an Error names keeps its text in fmt's output. About 44,000 documents at seeds 5100001 to 5900001, and 1,800 through all 4 CLIs comparing fmt, paths and check, stderr included. Watched to fail with a fmt that drops a line. Its only finds were by design: lines under a refused line (`E018`) and tab-indented misplaced lines (`E012`) count as lost, so the save refuses, and an `E001` line that opens a raw block goes with the block, as spec.md's `E001` row says.
+		- New method, the release CLI against a dev-profile build with overflow checks: `cli-typed-diff.py`, `cli-number-difffuzz.py` (1,500 at seed 6100001), `cli-read-difffuzz.py` (1,500 at 6200001), `cli-edge-diff.py`, and the generator above (1,000 at 5900001). No panic and no disagreement.
+		- Hand cases through the 4 CLIs (`private/claude_simple/tools/cli-hand-batch.py`, new), about 100 commands from spec.md's Merging and instances, Raw blocks, and Paths, selectors, and traversal sections: merges by escaped and quoted spellings, raw block identity by info string and fence, the nesting strip, CRLF bodies, raw reads by type, an index across parents, wildcard flattening, non-ASCII name folding, backtick, `+1`, `001` and padded selectors, a selector holding a `.` or a quoted paren, paths with blanks, `#`, empty segments or a value, and index lines into stacked items. The 4 agree, and each answer matches the spec.
+		- p4b's fixes: read `fields_beside_items` (every `E001` line, and a plain parse has no diagnostic cap) and the hold in `v2_fold_scalars`, and probed the fold against v2.0.0. That found 2026120214444524.
+		- Found: 2026120214444524 (Avg, all 4 CLIs, in the format area's code): upgrade with `from` writes `servers[web]:` after a `*` list of `web` as a second instance, which v2.0.0 read as one, while it reports 1 line or value lost. A third shape on 2026112911231065 (Low): fmt moves a kept `E001` index line to the top of the file, where it's `E003`. No Critical or High.
+		- Looked at and left alone: a lookup index past the last instance, beside an instance with that number as its value, is NotFound with no `H010`, as 2026113007280730's note records. A backtick selector body is `E025` in a file and BadPath in a lookup, and the message calls it a quote. `x(+1)` and `x(001)` are index 1.
+		- Not covered: Windows, since this area has no path code, and the format, migrate and upgrade steps beyond the fold shape above, which are the format area's.
+	- Progress log: 20261202: 1 Avg filed and a shape added to a Low. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-144600
+	- Closed reason: Done
 
 - Whole-tree review pass 5: Rust write half and CLI
 	- ID: 2026120214033164
