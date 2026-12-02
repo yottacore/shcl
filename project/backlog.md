@@ -134,7 +134,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 4: Python binding and CLI
 	- ID: 2026113016302910
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261130-163029
@@ -154,6 +154,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p4b at 23ea09c2, whose source/ is dev d9d643f7 but for the veneer smoke, the tree the release checks ran on. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: the reload property run on the Python library itself, merges included, where earlier passes ran it only through the CLI, which can't merge and save; differential runs of merges with an edit after them through the 4 CLIs; `cli-mutdiff.py` at Loose and Strict, from pass 3's Not run line; a line-by-line read against Rust of code passes 1 to 3 only probed; and a check of spec.md's claim that a Python read changes nothing on a document but the lookup index.
+		- Probed and found clean, a new method: `py-merge-reload-fuzz.py` (new), 1,500,000 mutated corpus documents with error lines at a random level, parsed with or without kept lines, half of them merged with a mutated layer, then up to 4 edits. The first 1,000,000 (seeds 46100001 to 46400001) drew from `set_string`, `set_int`, `remove`, `set_literal`, `set_comment` and `set_string_array`, and the last 500,000 (46500001, 46600001) also from `set_stacked`, `try_clear_comments`, `set_empty`, `set_string_default` and `set_banner`. Each canonical text a save would let through, and each line-keeping text that kept its lines, 1,410,549 in all, reloads with the same paths, kinds, string-array reads, raw reads and instances. Watched to fail with one digit changed in the canonical text.
+		- Probed and found clean, a new method: `cli-layer-difffuzz.py` (new), 6,000 mutated documents with 1 or 2 mutated layers, most of them mutations of the document itself so that names meet, at a random level (seeds 47100001 to 47400001). It runs `fmt`, `paths --json`, `count` and `get` with `--layer`, and `fmt` and `set` with `--layer` and an in-memory `--set`, `--remove`, `--set-literal` or `--set-default`. The 4 CLIs agree on exit code and stdout. Watched to fail with one CLI's stdout changed.
+		- Probed and found clean, pass 3's Not run line: `cli-mutdiff.py` at Loose and at Strict through the 4 CLIs, 2,400 mutated documents at each level (seeds 451010001 to 451060001 and 452010001 to 452060001), each CLI handed `--strictness` by a wrapper.
+		- Probed and found clean: `cli-save-reload.py` on the Python CLI at Loose, 1,500 documents with 1,337 writes at exit 0 read back (48210001), and at Strict, 1,500 with 581 (48220001). `cli-schema-difffuzz.py` through the 4 CLIs, 800 cases (48100001). `py-api-exc-fuzz.py`, 340,000 documents (seeds 451100001 to 451400001). `py-spec-file-cases.py` (51 cases) and `py-file-calls-probe.py` on this tree.
+		- Probed and found clean, a new method: spec.md's line that a Python read changes nothing on a document but the lookup index, so threads can share one for reads. Every public read and text call, on each corpus document plain and with kept lines, left the pickled document as it was (`py-read-mutation-probe.py`, new). Watched to fail with `count` planted to reorder the root's children.
+		- Read against Rust line by line and found the same, from pass 3's Not read line: the parser's line loop in `_Parser.parse` and its tail (the fence, list item, `*` and field arms, both caps, the orphans and `E022`); the settle (`_settle_block`, `_settle_tail`, `_settle_head`, `_set_off`, `_settle_inside`, `_settle_pairs`, `_refile_pair`, `_set_off_tail`, `_blank_over`); the setter core (`_set_value_as`, `_place`, `_set_child`, `_same_instance`); the element emitter (`_emit_element`, `_emit_scalar`, `_quote_with`, `_writer_mark`); `_migrate_line` past b2fix's fence arm; and `_overlay_level` from the matched-instance arm on. In main.py: `do_fmt`, `do_migrate`, `migrate_would_refuse`, `do_upgrade`, `file_mtime`, `do_check`, `schema_for` and `do_init`.
+		- The only gaps from Rust in that read: `_overlay_level` defers a matched pair's level through `_overlay`'s stack, where Rust recurses, and brackets a block after its own level rather than after its subtree. `_bracket` reads only the node, and the walk stays depth-first, so the result is the same. It also copies a moved kept line without its `kept` flag and source line. `is_kept_line` counts a line not led by `#` either way, and a merged document saves canonical, so nothing reads either.
+		- p3b's fixes: read `_fields_beside_items`, `_item_beside` and their call in `_migrate_text`, and the create-only recheck in `save_file_with`, which match Rust. `_item_beside`'s own-column limit is 2026120110525687's, filed by the Rust read area. C's long-name refusal is in `shcl.h`, and Python reads such names as Rust does (pass 3 on b29w).
+		- Found: no new Bug. Pass 4's 2 open upgrade Highs, 2026120110525687 and 2026120111534761, already name the Python library and CLI, so nothing was added there.
+		- Not covered: Windows and the real boxes, which pass 3 ran and whose code hasn't changed since. Not read line by line, and covered only by the probes: the validator, `generate`, `_emit_line` and `_emit_all`, the setters past `_set_value_as` (`set_comment`, `remove`, the banner and stacked setters), and the Python CLI's `do_get`, `do_set` and listing commands.
+	- Progress log: 20261201: no new Bug. No Critical or High in this area. The Python library kept every value through about 1.4 million merged, edited and saved documents, and the Python CLI agreed with the other 3 on every probe.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261201-155900
+	- Closed reason: Done
 
 - Whole-tree review pass 4: Go binding and CLI
 	- ID: 2026113016302960
