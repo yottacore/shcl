@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
+	- ID: 2026120311082264
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-rc.1
+	- Opened: 20261203-110822
+	- Opened by: me, from gitsby's fuzz (gitsby Bug 2026120306543200)
+	- Target OS: All
+	- Version and build: the shcl CLI v3.0.0-beta1 build dfwgf (2026-11-27), and the Go module at dev 949d1299
+	- Steps to reproduce: `printf 'account: w\n\tname: \\\f\n\tlist: a\\ , b\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`. In Go, `MigrateUnstamped` of the same text, with `from` `2.0` or empty.
+	- Incorrect behavior: 2.0 reads name as a lone backslash, and the upgrade writes `name: "\◉FF◉"`, a backslash and a form feed. It writes `list: ["a\ ", b]`, where 2.0 read the first item as `a\` with no space. No diagnostic either way. The same for a vertical tab, a no-break space or U+3000 after a backslash at the end of a value, before a `#`, and at the end of a list item. Before a list's comma a plain space or a tab does it too.
+	- Expected behavior: the upgrade writes what 2.0 read, or refuses the line.
+	- Reproduced: Yes, 20261203, with the CLI above and with a Go probe against v2.0.0's reads. The probe's 12 cases are in gitsby's `src-go/cfgformat_test.go`, `TestOld2xEdgeSpaces` and `TestOld2xListBackslashRefuses`.
+	- Possible cause: 2.0 trimmed each piece with `strings.TrimSpace` and then read its escapes. The 2.x rules in the value scan let a backslash take the byte after it first, so that byte counts as content and the trim never sees it. At the end of a line or before a `#` a plain space or tab still comes off, but nothing else does.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: High by the 2026-11-25 rule, since the upgrade writes a different value with no diagnostic. It takes a backslash right before an unusual space, or a backslash then a gap before a list's comma, so it should be rare.
+		- me, 20261203: a lone backslash before a gap and a comma has no bare spelling, since `a\,` would escape the comma. Quote that item, as `"a\"` (a backslash is text in any quote), or refuse the line.
+	- Note: gitsby works around it in `trim2xEdges` (cfgformat.go) since 8aa35a5. It writes each edge space as a plain one before the upgrade, and refuses the list case.
+	- Note: the other divergence gitsby found the same day, a quote mid-item in a list (`dev, O'Brien, work`), already converts right at dev 949d1299, so it isn't filed.
+
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
 	- Type: Bug
