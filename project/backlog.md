@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A load with migrate leaves a value that reads 2 ways as typed and reports nothing, and its save writes it under a 3.0 stamp, as `p: a,b` beside a `*` list in a 1.1 or 2.0 file, where upgrade refuses the file
+	- ID: 2026120219214186
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-192141
+	- Opened by: me, in review pass 5 (2026120214033188)
+	- Related IDs: 2026120214033188, 2026120215010501, 2026112919212852, 2026111016205703
+	- Version and build: dec3 at 7798824c, whose library sources are dev 5c7cfa49's
+	- Steps to reproduce: `printf 'p: a,b\nk:\n\t* x\n' > f.shcl; touch -d '2026-08-10 12:00 UTC' f.shcl`, then in Python `d, st = Document.load_file_opts('f.shcl', Strictness.Standard, LoadOptions(migrate=True))`, `d.read_string_array('p')`, `d.save_file('f.shcl')`, and `shcl upgrade --from=1.1 f.shcl`. The same in C with `shcl_load_file_opts` and `shcl_save_file`, and at a 2.0-era mtime (`2026-09-01`). The v1.0.0, v1.1.0 and v2.0.0 CLIs read `p` as `[a, b]` with no error, and `find_format` gives 1.1.
+	- Incorrect behavior: before the save, `shcl upgrade f.shcl` refuses at exit 7, "1 value(s) read one way under 2.x and another under these rules". The load gives Clean, a lost count of 0 and no diagnostic, rewrites the `*` item, and reads `p` as the one string `a,b`. `save_file` writes `p: "a,b"`, `- x` and `## SHCL format 3.0` with no refusal, and from then on `upgrade --from=1.1` and `migrate --from=1.1` leave the file as it is, so `[a, b]` is gone. The 4 bindings load it the same way. The same for a backtick value and an escape mark in double quotes beside an error line, which the upgrade counts as reading 2 ways. With `from` the load reads every piece converted, but for a comma inside a backtick or paren pair, which reads as typed, as the upgrade refusal says nobody means the split.
+	- Expected behavior: the format versions doc says a line a step is not sure of stays as typed and is reported. So the load counts each value that reads 2 ways as lost, as it does for a raw block the 2 rule sets read apart (2026112919212852), and its save refuses until `upgrade --from` or a hand edit settles it.
+	- Reproduced: Yes, 20261202, the Python and C libraries at 7798824c, and the load through a driver for each of the 4 libraries, against the v1.0.0, v1.1.0 and v2.0.0 CLIs built from their tags.
+	- Possible cause: `load_file_any` and its twins add `Migration::lost` to the document and drop `ambiguous`, so the pieces `migrate_text` left as typed never reach the save gate. `upgrade_dated` returns on `ambiguous`, so the 2 calls part only here.
+	- Estimated effort: Low
+	- Note: High, by JC's 20261202 call on 2026120215010501: the save writes at success, clears the last error line, and leaves no way back to the meaning every format the mtime allows read. A clean file with the same line is the recorded rule that a clean 1.x or 2.0 file reads by these rules, and is 2026120215010501's 20261202 note.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal: the load counts each such piece lost, so the save refuses, rather than a new rewrite of the piece.
+	- Sweep: `load_file_any` and its 3 twins (Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`), the C++ `LoadOptions` load, `merge` of a layer loaded with `migrate`, and every other caller of `convert` that keeps `lost` and drops `ambiguous`. 2026120215010501's planned refusal covers a plain load, not one with `migrate`.
+
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
 	- Type: Bug
@@ -119,7 +139,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: format detection, migrate and upgrade
 	- ID: 2026120214033188
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140331
@@ -139,6 +159,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at 7798824c (dec3), whose library sources are dev 5c7cfa49's. Release Rust CLIs built from the 11 format tags and pins, and a driver over each of the 4 libraries' load. New methods here: a differential of the load with `migrate` through the Rust, Go, C and Python libraries, which earlier passes ran only in Python and through the CLIs; that load and the upgrade against the old CLI of the format found, on files the old CLI reads clean; the C load under ASan and UBSan; and a line-by-line read of `migrate_line` in Go and Python and `swap_banner` in all 4, from pass 4's Not read line. The new tools are `format-load-4way/` and `format-load-vs-era.py` in private/claude_simple/tools/.
+		- Probed and found clean: the load with `migrate` through the 4 libraries on 4,500 generated and mutated corpus documents (`format-load-4way/`, seeds 5120301 and 5120302), each in 4 random eras without `from` and with a random format, pin or major, 36,000 loads. Status, lost count, each diagnostic's line and code, and the canonical text agree in every load. So do hand cases with non-ASCII names and selectors before a bracket body, bad `from` names, and newer stamps. The C driver under ASan and UBSan with leak checks, on 12,000 of the loads: no report.
+		- Probed: `format-load-vs-era.py` at seeds 6120301 to 6120305, about 4,600 documents and 27,000 loads and upgrades. At seeds 6120303 to 6120305, every upgrade that wrote at exit 0 with nothing said lost read each path the old CLI read clean the same. Every load that counted nothing lost and read such a path otherwise is a recorded rule (a clean 1.x or 2.0 file reads by these rules, a comma inside a backtick or paren pair reads as typed, a clean file stamped 3.0 stays under an older `from`), open 2026120116172612, or the new High below.
+		- Probed: Go's `FuzzUpgrade` at parallel 8. It found the restamp case of 2026112914053184 in 90 s, noted there. With that case skipped it ran 1,559,407 runs in 200 s and found nothing else.
+		- Read and found clean: `swap_banner` in Go, Python and C against Rust. `migrate_line` in Go and Python against Rust. The fold and beside branches at the end of `migrate_text` in all 4 after p4b. `kept_by_9ef` and `convert` in all 4, and the `Same` branch of `upgrade_dated` in Rust. `s_load_file_any`, `s_convert` and `migration_as_is` in C.
+		- Examined and left: in a 1.0 or 1.1 era file without `from`, a value that reads 2 ways counts as ambiguous, though the mtime rules out the 2.x builds that read it the current way. The upgrade refuses it, which writes nothing.
+		- Notes added to open items: 2026120116172612 (the same with beta1's `Format 3` and a pin's stamp), 2026112914090753 (a load with `migrate` counts a line lost on a clean 2.0 file the upgrade leaves), 2026112914053184 (the restamp with `from`).
+		- Not read or probed: the Windows paths, which need b29w, and the C++ veneer's load with `migrate` beyond the C library it wraps.
+		- Found: 2026120219214186 (High).
+	- Progress log: 20261202: 1 High Bug filed: a load with `migrate` reads a value that reads 2 ways as typed with nothing reported, and its save writes it under a 3.0 stamp, where the upgrade refuses the file. Pass 5 was already not clean, by 2026120215010501.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-193300
+	- Closed reason: Done
 
 - Whole-tree review pass 5: C core and C CLI
 	- ID: 2026120214033212
@@ -366,6 +400,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
 	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
+	- 20261202: the same with beta1's `##    Format   3` or a pin's stamp, as `## SHCL format 3.0-a37`, in place of `## SHCL format 3.0` (review pass 5, 2026120214033188). `printf 'p: a, b\n##    Format   3\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`, which writes `p: [a, b]`, and a load with `migrate` and `from` `2.0`, which gives HadErrors, `E026` on line 1 and `p` NotFound in all 4 libraries.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -459,6 +494,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, Python binding, against the v2.0.0 CLI. 21 of 1,473 generated documents that neither call refused differed, all in a raw body's shared indent in the 1.0 to 2.0 eras.
 	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
 	- Estimated effort: Low
+	- 20261202: the 2 calls part on the lost count too (review pass 5, 2026120214033188). `printf 'a:[x, y]\nb: 1\n' > c.shcl; touch -d '2026-09-01 12:00 UTC' c.shcl`: `shcl upgrade c.shcl` says nothing to upgrade, and a load with `migrate` gives Clean with a lost count of 1 in all 4 libraries, so its save is refused. v2.0.0 read line 1 with an error, so no value differs.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
@@ -1069,6 +1105,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, in all 4 CLIs, against the v2.0.0 CLI.
 	- Possible cause: `upgrade_dated` returns current for a file that loads clean when the rewrite leaves the text as it was, before it reads `m.lost`.
 	- Estimated effort: Low
+	- 20261202: with a Format line naming an older format, the same return restamps the file and writes it (review pass 5, 2026120214033188). `printf 'a:[x,y]\nk: 1\n## SHCL format 2.0\n' > f.shcl; shcl upgrade --write --from=2.0 f.shcl` says upgraded at exit 0, keeps a backup, and writes `##    Format   3.0` with nothing said lost, where `migrate --from=2.0` and a load with `migrate` and `from` `2.0` count the line lost. v2.0.0 read the line with an error, so no value 2.0 read clean changes. Go's `FuzzUpgrade` (`private/claude_simple/tools/go-native-fuzz/`) found it in 90 s, and now skips it unless `FUZZ_RESTAMP` is set.
 
 - fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
 	- ID: 2026112911231065
