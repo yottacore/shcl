@@ -88,6 +88,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `upgrade()` and `upgrade_file()` without `from` wrote a file dated before 3.0-9ef where a field sits indented under a `- ` or `*` item, or reaches the items through an index, as `srv[0].tls: on` after `srv:` and `* web`. Those formats read the field, and the fresh file gave it `E001` and read nothing there, at exit 0. They now write nothing and name the line in `errors_left`, and `shcl upgrade` exits 7. A load with `migrate` counts the line as lost.
 
+- `upgrade()` and `upgrade_file()` said there was nothing to upgrade in a file dated in the 3.0-9ef era with a line that is `E001` now, such as `srv(0).tls: on` after `srv:` and `- web`. 3.0-9ef read the field, and these rules read nothing there. They now write nothing and name the line in `errors_left`, with `from` or without, and `shcl upgrade` exits 7. A load with `migrate` counts the line as lost.
+
 - `upgrade()` and `upgrade_file()` wrote `[x]` over the value of a value selector line that made the instance a scalar folds into, so `servers[web].port: 80` beside `* web` became `servers(web).port: [web]`, at exit 0. They now write nothing and name the line in `errors_left`, with `from` or without, and `shcl upgrade` exits 7. A load with `migrate` counts the line as lost.
 
 - `upgrade()` and `upgrade_file()` without `from` split a file dated in the 1.0 to 2.0 eras, with no Format line, where a scalar has a `*` list of it alone, as `k: v` beside `k:` with `* v`. Those formats read one instance, and the upgrade wrote 2 at exit 0. They now write nothing and name the scalar's line in `errors_left`, and `shcl upgrade` exits 7. A load with `migrate` counts the line as lost. With `from` the scalar is still written `[v]`.

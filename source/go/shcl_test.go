@@ -9282,7 +9282,7 @@ func TestUpgradeRefusesA2xScalarBesideAStarListOfIt(t *testing.T) {
 	}
 }
 
-// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with Migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with from, and a load with Migrate counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-a65 on is left, but 3.0-9ef kept the fields beside it with an E001, so one dated then is named too (2026120118015517), and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
 func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 	defer testID(t, "dg0pa")
 	v10 := int64(1784548800)  // 2026-07-20 12:00
@@ -9291,6 +9291,7 @@ func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 	b10 := int64(1790942400)  // 2026-10-02 12:00
 	a37 := int64(1791201600)  // 2026-10-05 12:00
 	e9ef := int64(1792497600) // 2026-10-20 12:00
+	a65 := int64(1793534400)  // 2026-11-01 12:00
 	dash := "x:\n\t- a\n\tc: 1\n\td: 2\n"
 	star := "x:\n\t* a\n\tc: 1\n\td: 2\n"
 	// text, mtime, from, the lines named, and whether the load loses any.
@@ -9313,7 +9314,8 @@ func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 		{"p:\n\tx:\n\t\t* a\n\t\t# n\n\n\t\tc: 1\n", v20, "", []int{6}, true},
 		{"x:\n\tc: 1\n\td: 2\n\t* a\n", v20, "", nil, false},
 		{"x:\n\t* a\ny: 1\n", v20, "", nil, false},
-		{dash, e9ef, "", nil, false},
+		{dash, e9ef, "", []int{3, 4}, true},
+		{dash, a65, "", nil, false},
 		{star, e9ef, "", []int{3, 4}, true},
 	}
 	f := filepath.Join(t.TempDir(), "f.shcl")
@@ -9381,13 +9383,15 @@ type upgradeNamesRow struct {
 	lines []int
 }
 
-// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with Migrate counts it lost (2026120110525687). Same rows in every runner.
+// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with Migrate counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner.
 func TestUpgradeRefusesAFieldAnIndexOrAnItemHeld(t *testing.T) {
 	defer testID(t, "dg2b3")
 	v10 := int64(1784548800)  // 2026-07-20 12:00
 	v20 := int64(1787227200)  // 2026-08-20 12:00
 	a37 := int64(1791201600)  // 2026-10-05 12:00
 	e9ef := int64(1792497600) // 2026-10-20 12:00
+	a65 := int64(1793534400)  // 2026-11-01 12:00
+	idx := "srv:\n\t- web\nsrv(0).tls: on\n"
 	under := "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n"
 	upgradeNames(t, []upgradeNamesRow{
 		{"srv:\n\t* web\nsrv[0].tls: on\n", v20, "", []int{3}},
@@ -9401,8 +9405,15 @@ func TestUpgradeRefusesAFieldAnIndexOrAnItemHeld(t *testing.T) {
 		{"x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", v20, "", []int{3, 4}},
 		{"x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", v20, "", []int{3}},
 		{under, v20, "2.0", []int{3, 4}},
-		{"x:\n\t- a\n\t\tc: 1\n", e9ef, "", nil},
+		{"x:\n\t- a\n\t\tc: 1\n", e9ef, "", []int{3}},
 		{"x:\n\t* a\ny.c: 1\n", v20, "", nil},
+		{idx, e9ef, "", []int{3}},
+		{idx, e9ef, "3.0-9ef", []int{3}},
+		{idx, a65, "3.0-9ef", []int{3}},
+		{"x:\n\t- a\n\tc: 1\n\td: 2\n", e9ef, "", []int{3, 4}},
+		{idx, a65, "", nil},
+		{idx, a65, "3.0-a65", nil},
+		{"x:\n\t- a\ny: 1\n", e9ef, "", nil},
 	})
 }
 

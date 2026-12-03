@@ -3436,7 +3436,12 @@ def _convert(text: str, from_: str | None, fmt: str | None, told: bool) -> Migra
 	step = _step_of(text, from_, fmt)
 	if step is not None:
 		return _migrate_text(text, told, False, False, step, False)
-	return Migration(text, True, 0, 0)
+	return Migration(text, True, 0, len(_kept_by_9ef(text, fmt)))
+
+
+def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:
+	"""In a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517)."""
+	return _fields_beside_items(text) if fmt == "3.0-9ef" else []
 
 
 def _format_line_read(text: str) -> Read[int]:
@@ -4128,7 +4133,7 @@ class Upgrade:
 	from upgrade(), and when nothing was written. errors_left: with from_, the
 	input's lines still in error once converted, and with from_ or without, a
 	line the old format refused, where these rules open or close a raw block
-	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`; nonempty means nothing is
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -4185,7 +4190,7 @@ def upgrade(text: str, from_: str | None, banner: bool) -> Upgrade:
 	Without from_, the file's format is find_format()'s, from the text alone,
 	and only a format whose steps to this one rewrite anything gets made over:
 	one from 3.0-9ef on is current, its errors kept as typed, as a load with
-	migrate keeps them. One from 3.0-1f8 to 3.0-a37 goes through that format's
+	migrate keeps them, but for an E001 line in one from 3.0-9ef, which errors_left names. One from 3.0-1f8 to 3.0-a37 goes through that format's
 	step rather than migrate_unstamped(), and is made over even when it loads
 	clean, since `"x\\ty"` loads clean now and held a tab then. One from 1.0
 	to 2.0 goes through the 2.x rewrite with that format's reads of a quoted
@@ -4216,6 +4221,11 @@ def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: boo
 		fmt = find_format(text, mtime)
 	step = _step_of(text, from_, fmt)
 	if step is None or step.kind is _StepKind.SAME:
+		kept = _kept_by_9ef(text, fmt)
+		if kept:
+			up.current = False
+			up.diagnostics = Document.parse(text).diagnostics()
+			up.errors_left = kept
 		return up
 	pin = step.pin if step.kind is _StepKind.PIN else None
 	before = Document.parse(text)

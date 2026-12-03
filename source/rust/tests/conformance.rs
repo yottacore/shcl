@@ -8107,7 +8107,7 @@ fn upgrade_refuses_a_2x_scalar_beside_a_star_list_of_it() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with `from`, and a load with `migrate` counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-9ef on is left, and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
+/// Every format before 3.0-9ef refused a `- ` line and read a `*` item, and read the fields beside either under one parent. Now those fields are E001 and bind nothing, so in a file found to be that old the upgrade writes nothing and names each such field line, as with `from`, and a load with `migrate` counts them lost. A field above the item keeps its value. A `- ` item dated from 3.0-a65 on is left, but 3.0-9ef kept the fields beside it with an E001, so one dated then is named too (2026120118015517), and a `*` one, which those formats refuse, is read by an older format whatever the mtime (2026113008502166). Same rows in every runner.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
@@ -8120,6 +8120,7 @@ fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
 	let b10 = 1790942400; // 2026-10-02 12:00
 	let a37 = 1791201600; // 2026-10-05 12:00
 	let e9ef = 1792497600; // 2026-10-20 12:00
+	let a65 = 1793534400; // 2026-11-01 12:00
 	let dash = "x:\n\t- a\n\tc: 1\n\td: 2\n";
 	let star = "x:\n\t* a\n\tc: 1\n\td: 2\n";
 	// text, mtime, from, the lines named, and whether the load loses any.
@@ -8142,7 +8143,8 @@ fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
 		),
 		("x:\n\tc: 1\n\td: 2\n\t* a\n", v20, None, vec![], false),
 		("x:\n\t* a\ny: 1\n", v20, None, vec![], false),
-		(dash, e9ef, None, vec![], false),
+		(dash, e9ef, None, vec![3, 4], true),
+		(dash, a65, None, vec![], false),
 		(star, e9ef, None, vec![3, 4], true),
 	];
 	let dir = std::env::temp_dir().join(format!("shcl-beside-{}", std::process::id()));
@@ -8223,7 +8225,7 @@ fn assert_upgrade_names(tag: &str, rows: &[(&str, i64, Option<&str>, Vec<usize>)
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with `from`, and a load with `migrate` counts it lost (2026120110525687). Same rows in every runner.
+/// A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with `from`, and a load with `migrate` counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn upgrade_refuses_a_field_an_index_or_an_item_held() {
@@ -8232,6 +8234,8 @@ fn upgrade_refuses_a_field_an_index_or_an_item_held() {
 	let v20 = 1787227200; // 2026-08-20 12:00
 	let a37 = 1791201600; // 2026-10-05 12:00
 	let e9ef = 1792497600; // 2026-10-20 12:00
+	let a65 = 1793534400; // 2026-11-01 12:00
+	let idx = "srv:\n\t- web\nsrv(0).tls: on\n";
 	let under = "x:\n\t* a\n\t\tc: 1\n\t\td: 2\n";
 	let rows = [
 		("srv:\n\t* web\nsrv[0].tls: on\n", v20, None, vec![3]),
@@ -8250,8 +8254,15 @@ fn upgrade_refuses_a_field_an_index_or_an_item_held() {
 		("x:\n\t- a\n\t\tc: 1\n\t\td: 2\n", v20, None, vec![3, 4]),
 		("x:\n\t- a\n\t\tc: 1\n\t\t\td: 2\n", v20, None, vec![3]),
 		(under, v20, Some("2.0"), vec![3, 4]),
-		("x:\n\t- a\n\t\tc: 1\n", e9ef, None, vec![]),
+		("x:\n\t- a\n\t\tc: 1\n", e9ef, None, vec![3]),
 		("x:\n\t* a\ny.c: 1\n", v20, None, vec![]),
+		(idx, e9ef, None, vec![3]),
+		(idx, e9ef, Some("3.0-9ef"), vec![3]),
+		(idx, a65, Some("3.0-9ef"), vec![3]),
+		("x:\n\t- a\n\tc: 1\n\td: 2\n", e9ef, None, vec![3, 4]),
+		(idx, a65, None, vec![]),
+		(idx, a65, Some("3.0-a65"), vec![]),
+		("x:\n\t- a\ny: 1\n", e9ef, None, vec![]),
 	];
 	assert_upgrade_names("held", &rows);
 }

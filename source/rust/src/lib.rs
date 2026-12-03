@@ -3734,10 +3734,19 @@ fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> 
 			text: text.to_string(),
 			current: true,
 			ambiguous: 0,
-			lost: 0,
+			lost: kept_by_9ef(text, format).len(),
 			unfinished: false,
 			bad_from: false,
 		},
+	}
+}
+
+/// In a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).
+fn kept_by_9ef(text: &str, format: Option<&str>) -> Vec<usize> {
+	if format == Some("3.0-9ef") {
+		fields_beside_items(text)
+	} else {
+		Vec::new()
 	}
 }
 
@@ -4710,7 +4719,7 @@ pub struct Upgrade {
 	/// With `from`, the input's lines still in error once converted. With
 	/// `from` or without, a line the old format refused, where these rules
 	/// open or close a raw block on it and that format didn't, or the other
-	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`.
+	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,
@@ -4755,7 +4764,7 @@ pub struct Upgrade {
 /// Without `from`, the file's format is `find_format`'s, from the text
 /// alone, and only a format whose steps to this one rewrite anything gets
 /// made over: one from 3.0-9ef on is `current`, its errors kept as typed, as
-/// a load with `migrate` keeps them. One from 3.0-1f8 to 3.0-a37 goes through
+/// a load with `migrate` keeps them, but for an E001 line in one from 3.0-9ef, which `errors_left` names. One from 3.0-1f8 to 3.0-a37 goes through
 /// that format's step rather than `migrate_unstamped`, and is made over even
 /// when it loads clean, since `"x\ty"` loads clean now and held a tab then.
 /// One from 1.0 to 2.0 goes through the 2.x rewrite with that format's reads
@@ -4798,7 +4807,15 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 	let format = told.unwrap_or_else(|| find_format(text, mtime));
 	let told = told.is_some();
 	let step = match step_of(text, from, format) {
-		Some(Step::Same) | None => return up,
+		Some(Step::Same) | None => {
+			let kept = kept_by_9ef(text, format);
+			if !kept.is_empty() {
+				up.current = false;
+				up.diagnostics = Document::parse(text).diags;
+				up.errors_left = kept;
+			}
+			return up;
+		}
 		Some(s) => s,
 	};
 	let pin = match step {

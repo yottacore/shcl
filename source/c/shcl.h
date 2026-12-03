@@ -977,7 +977,7 @@ shcl_read_str shcl_read_schema_ref(const char *text, size_t len);
 // with from, the input's lines still in error once converted, malloc'd (NULL
 // when none), and with from or without, a line the old format refused, where
 // these rules open or close a raw block on it and that format didn't, or the
-// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`;
+// other way, alone, and without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`;
 // any means nothing is written and text is the input, since the
 // next run with from would take the fresh text for that format again.
 // bad_from: from names no format shcl_known_format takes, such as `1.2` or
@@ -1029,7 +1029,7 @@ typedef struct {
 // Without from, the file's format is shcl_find_format's, from the text
 // alone, and only a format whose steps to this one rewrite anything gets made
 // over: one from 3.0-9ef on is current, its errors kept as typed, as a load
-// with migrate keeps them. One from 3.0-1f8 to 3.0-a37 goes through that
+// with migrate keeps them, but for an E001 line in one from 3.0-9ef, which errors_left names. One from 3.0-1f8 to 3.0-a37 goes through that
 // format's step rather than shcl_migrate_unstamped, and is made over even when
 // it loads clean, since `"x\ty"` loads clean now and held a tab then. One from
 // 1.0 to 2.0 goes through the 2.x rewrite with that format's reads of a quoted
@@ -5148,6 +5148,23 @@ static size_t error_lines(const shcl_doc *d, size_t **out, jmp_buf *panic) {
 	return u;
 }
 
+/* In a file found to be 3.0-9ef, the field lines d gives E001, which bind nothing now, in order, each once, into *out (malloc'd). Returns how many. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517). */
+static size_t kept_by_9ef(const char *format, const shcl_doc *d, size_t **out, jmp_buf *panic) {
+	*out = NULL;
+	if (!format || strcmp(format, "3.0-9ef") != 0) return 0;
+	size_t nd = shcl_diag_count(d), n = 0;
+	size_t *lines = (size_t *)malloc((nd ? nd : 1) * sizeof *lines);
+	if (!lines) arena_panic(panic);
+	*out = lines;
+	for (size_t i = 0; i < nd; i++)
+		if (strcmp(shcl_diag_code(d, i), "E001") == 0) lines[n++] = shcl_diag_line(d, i);
+	if (n) qsort(lines, n, sizeof *lines, size_cmp);
+	size_t u = 0;
+	for (size_t i = 0; i < n; i++)
+		if (!u || lines[i] != lines[u - 1]) lines[u++] = lines[i];
+	return u;
+}
+
 static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, size_t len, const int64_t *mtime, const char *from, int banner, shcl_upgraded *up) { // NOLINT(bugprone-easily-swappable-parameters): shcl_upgrade_dated's order, as in the Rust twin
 	if (!text) { text = ""; len = 0; }
 	/* Read here rather than before the setjmp, where -Wclobbered guesses
@@ -5171,7 +5188,15 @@ static void upgrade_into(ShclUpgradeOwn *own, jmp_buf *panic, const char *text, 
 	} else if (!newer) {
 		const char *format = NULL;
 		told = from_format(text, len, mtime, from, &format);
-		step = s_step_of(text, len, from, told ? format : shcl_find_format(text, len, mtime));
+		if (!told) format = shcl_find_format(text, len, mtime);
+		step = s_step_of(text, len, from, format);
+		if (step.kind == SHCL_STEP_SAME && format && strcmp(format, "3.0-9ef") == 0) {
+			own->before = shcl_parse(text, len);
+			if (!own->before) longjmp(*panic, 1);
+			free(own->left);
+			size_t n = kept_by_9ef(format, own->before, &own->left, panic);
+			if (n) { up->current = 0; up->errors_left = own->left; up->errors_left_n = n; own->left = NULL; }
+		}
 	}
 	if (step.kind != SHCL_STEP_SAME) {
 		int pinned = step.kind == SHCL_STEP_PIN;
@@ -17544,7 +17569,16 @@ static int s_something_at(const char *path) {
 static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
 	ShclStep step = s_step_of(text, len, from, format);
 	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL);
-	return migration_as_is(text, len);
+	shcl_migration m = migration_as_is(text, len);
+	if (format && strcmp(format, "3.0-9ef") == 0) {
+		shcl_doc *d = shcl_parse(text, len);
+		if (!d) arena_panic(NULL);
+		size_t *lines = NULL;
+		m.lost = kept_by_9ef(format, d, &lines, NULL);
+		free(lines);
+		shcl_free(d);
+	}
+	return m;
 }
 
 /* 1 with path's mtime in Unix seconds in *out, or 0 when it can't be read or

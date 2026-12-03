@@ -2849,6 +2849,7 @@ fSaveSetup() {
 		upgrade-2x-clean-block) printf 's(p).h: \x60\x60\x60\nc: 1\nd: 2\n\x60\x60\x60\ne: 3\n' > f.shcl; fPin2x f.shcl; cp f.shcl ../cleanblock.shcl ;;
 		upgrade-2x-star-fold) printf 'k: v\nk:\n\t* v\n' > f.shcl; fPin2x f.shcl; cp f.shcl ../starfold.shcl ;;
 		upgrade-index-held) printf 'srv:\n\t* web\nsrv[0].tls: on\n' > f.shcl; touch -d 2026-08-20T12:00:00 f.shcl; cp f.shcl ../indexheld.shcl ;;
+		upgrade-9ef-index-held) printf 'srv:\n\t- web\nsrv(0).tls: on\n' > f.shcl; touch -d 2026-10-20T12:00:00 f.shcl; cp f.shcl ../indexheld9ef.shcl ;;
 		upgrade-fold-selector) printf 'servers:\n\t* web\nservers[web].port: 80\n' > f.shcl; touch -d 2026-10-05T12:00:00 f.shcl; cp f.shcl ../foldsel.shcl ;;
 		upgrade-from-2x-left) printf '"k\xe2\x97\x89Q\xe2\x97\x89": 1\n\x27C:\\\x27: ~~~\n\tx\n\t~~~\nport: 8\xe3\x80\x80080\n' > f.shcl; cp f.shcl ../left.shcl ;;
 	esac
@@ -2947,6 +2948,8 @@ saveCases=(
 	## A scalar beside a `*` list of it was one instance in 2.0 and is 2 once the `*` line is a `- ` item, so a file dated in 2.0's era with no --from or Format line is left as it is and the scalar's line named (2026112914012958).
 	'dfzp5|upgrade-2x-star-fold|upgrade --write f.shcl|7|cmp -s f.shcl ../starfold.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 1 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'dg2bd|upgrade-index-held|upgrade --write f.shcl|7|cmp -s f.shcl ../indexheld.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
+	## 3.0-9ef kept a field reached through an index after `- ` items, with an E001 for its parent, and it binds nothing now, so a file dated in that era is left as it is and the line named (2026120118015517).
+	'dg3pv|upgrade-9ef-index-held|upgrade --write f.shcl|7|cmp -s f.shcl ../indexheld9ef.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'dg2be|upgrade-fold-selector|upgrade --write f.shcl|7|cmp -s f.shcl ../foldsel.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed -e "s/^port: \(.*\)\$/port: \"\1\"/" -e "2s/\\\\/&&/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	## The Format line after the block of a refused line led by a tilde is
