@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
+	- ID: 2026120221025323
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-210253
+	- Opened by: me, in review pass 5 (2026120214033286)
+	- Related IDs: 2026120214033286, 2026120118015517
+	- Version and build: dec3 at 1b76473e, whose library sources are dev 5c7cfa49's
+	- Steps to reproduce: read the comment above `upgrade` in source/c/shcl.hpp, then `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > b.shcl; touch -d '2026-10-20 12:00 UTC' b.shcl` and call `shcl::upgrade_file("b.shcl", std::nullopt, true)`.
+	- Incorrect behavior: the comment says that without from a file from 3.0-9ef on is current, its errors kept as typed. upgrade_file gives ErrorsLeft naming line 3 and writes nothing, as `shcl upgrade` exits 7 naming it. The Rust, Go, Python and C comments at the same sentence add "but for an E001 line in one from 3.0-9ef, which errors_left names".
+	- Expected behavior: the C++ comment says what the other 4 say.
+	- Reproduced: Yes, 20261202, by reading the 5 comments, and through the C++ `upgrade_file` on the file above and on a `## SHCL format 3` copy of it dated the same, which give ErrorsLeft naming line 3 and line 4 (`private/claude_simple/tools/cxx-pass5-highs.cpp`), as the release Rust CLI's `upgrade` does at exit 7.
+	- Possible cause: 2026120118015517's fix updated the `upgrade` doc comment in the 4 bindings and missed the C++ copy, which repeats it.
+	- Estimated effort: Low
+	- Origin: fbd95c16 (dec2, 9ef upgrade refusal). Confirmed by reading.
+	- Sweep: the `upgrade` comment in shcl.hpp, and the `current` sentence on a beta1 `Format 3` file found to be 3.0-9ef or later in all 5 (shcl.hpp's `Upgrade`, shcl.h's `shcl_upgraded`, Rust, Go, Python), which reads as current where a `## SHCL format 3` copy of the file above, dated the same, is refused at exit 7.
+
 - The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
 	- ID: 2026120219561466
 	- Type: Bug
@@ -74,6 +93,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High, by JC's 20261202 call on 2026120215010501: the save writes at success, clears the last error line, and leaves no way back to the meaning every format the mtime allows read. A clean file with the same line is the recorded rule that a clean 1.x or 2.0 file reads by these rules, and is 2026120215010501's 20261202 note.
 	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal: the load counts each such piece lost, so the save refuses, rather than a new rewrite of the piece.
 	- Sweep: `load_file_any` and its 3 twins (Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`), the C++ `LoadOptions` load, `merge` of a layer loaded with `migrate`, and every other caller of `convert` that keeps `lost` and drops `ambiguous`. 2026120215010501's planned refusal covers a plain load, not one with `migrate`.
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_opts` with migrate on the 1.1-dated file gives Clean, a lost count of 0, no diagnostic and `p` as the one string `a,b`. `save_file` gives Ok and writes `p: "a,b"`, `- x` and the 3.0 stamp, and `upgrade_file` with `from` 1.1 or without then says current. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
@@ -123,6 +143,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
 	- Decisions:
 		- me, 20261202: per the plan's rule for a repeat High in the upgrade class, the fix is a refusal: a save of a document found to be an older format, not converted, refuses and names `upgrade`, rather than another change to the stamp step's conversion.
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_with` or `load_file_keep_lines` of the 2.0-stamped, the 2.0-dated and the 3.0-a37-stamped file, `set_int("b", 2)`, then `save_file` or `save_file_keep_lines` gives Ok and writes `## SHCL format 3.0` with `a: x, y` as typed. `upgrade_file` then says current, and `a` reads NotFound with 1 error. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
+	- 20261202: the same for a 3.0-9ef file, which 2026120118015517's refusal is for, and for a load with `migrate` and keep_lines (pass 5 C++, 2026120214033286). `printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl`, where `upgrade` refuses naming line 3. `set --write --set b=2` writes at exit 0 with `E001` on stderr, keeps line 3 and adds `## SHCL format 3.0`, and `upgrade` then says nothing to upgrade, so the `on` that 3.0-9ef read is gone. Through C++, `load_file_opts` with migrate and keep_lines counts the line lost, and `save_file_with` keep_lines still gives Ok, kept, and writes the same text, then `upgrade_file` says current. The canonical save is refused by the lost count. So the planned refusal covers a load with `migrate` too, where the lost count doesn't stop a keep-lines save.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -279,7 +301,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: C++ interface
 	- ID: 2026120214033286
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140332
@@ -299,6 +321,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: dec3 at 1b76473e, whose `source/` is dev 5c7cfa49's apart from one line in conformance.c. `shcl.hpp` is unchanged since pass 4's line-by-line read, and `shcl.h` changed for p4b's 2 upgrade refusals and dec2's 3.0-9ef refusal. g++ 14.2 unless named, and the tools named below are in the private tools folder. Methods new to this area: a differential of the write side against the release Rust CLI, NUL and control characters in the read differential, and the C++ interface's fmt over the corpus on b29w against Linux.
+		- Read line by line and found clean, what `shcl.h` changed since pass 4 that C++ reaches through `upgrade_file`, `upgrade` and `load_file_opts` with migrate: `fields_beside_items` counting every `E001` line, `v2_fold_scalars`' held line and its lost count in `migrate`, and `kept_by_9ef` in `upgrade_into`'s `Same` branch and in `s_convert`, with the owner of its malloc'd list and the panic on each path. The C++ wrapper hands `errors_left` to `UpgradeError::lines` as it is. The C++ `upgrade` comment wasn't updated with the other 4: 2026120221025323.
+		- Probed and found clean, the write differential (`cxx-write-diff.py`, new, with `cxx-cli-shim.cpp` now taking `set` with a write-ops script on stdin, `--layer=`, `--lossy` and Strict's load gate): `set FILE` printed through the shim and the release Rust CLI built at this commit, comparing exit code and stdout. Every op but the datetime ones, on listed paths, selectors on them, new paths and random names, with values from pools of quotes, comment marks, commas, brackets and blanks. 40,000 documents from seeds 52000000 to 52039999 (120,000 calls, 49,308 printed), 40,000 with `--lossy`, `--strictness=` and a second document as `--layer=` at random (seeds from 55000000, 120,000 calls, 42,300 printed), and 32,000 with NUL and other control characters in the text and the values (seeds from 58000000, 96,000 calls, 31,400 printed). 2,800 more through an ASan and UBSan build of the shim (8,400 calls). No difference. `FAULT=1`, which shuffles the shim's ops, went red on 17 of 200 documents.
+		- Probed, the read differential with NUL and control characters (`cxx-read-diff.py` with `EXTRA=1`): 8,000 documents from seeds 61000000 to 61007999, 168,738 calls. The only differences are check's exit 8 for a Schema line naming a missing file (102 documents), which the shim doesn't model, as in pass 3.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `cxx-filetier-hand.cpp` (67 cases), `cxx-upgrade-refusals.cpp`, `cxx-upgrade-p4highs.cpp` (each p4b shape gives ErrorsLeft naming its lines, with no backup) and `cxx-veneer-probe.cpp`'s single-thread cases, where the moved-from read is the documented unusable case. Under TSan, `cxx-upgrade-threads.cpp` and the probe's 3 thread cases. The only reports are glibc's `tzset` under `backup_file_name`, as in pass 2: none with TZ set, and none with libc's frames suppressed.
+		- libc++: clang 19 with libc++ 19 in a Debian trixie container builds the veneer smoke at C++17 under ASan and UBSan and at C++20 with -O2, with the pipeline's warning flags and -Werror, and both pass. So do the 67 File tier cases, and `cxx-pass5-highs.cpp` gives the answers it gives with libstdc++.
+		- On b29w: the veneer smoke built with msys2 mingw64 g++ 16.2 at the pipeline's -Werror flags passes under a short-name TEMP, `dfzq5`, `dekmk` and `dg0pd` included, and the shim's fmt of all 225 corpus inputs gives the Linux bytes, apart from the CRLF of its text-mode stdout (`winbox-cxx-review/run-pass5-mingw.ps1`).
+		- Lines added: 2026120215010501 (C++ reaches it, and a 3.0-9ef file and a load with migrate saved keeping its lines are in its class) and 2026120219214186 (C++ reaches it), both shown by `cxx-pass5-highs.cpp`.
+		- Found: 2026120221025323 (Low). No Critical or High of the C++ interface's own.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler and the build box no cross compiler. The write differential's datetime ops and escape marks. An unpatched MSVC build is the open item 2026113012554159.
+	- Progress log: 20261202: 1 Low Bug filed (2026120221025323), none Critical or High. Lines added on 2 open Highs.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261202-211113
+	- Closed reason: Done
 
 - Whole-tree review pass 5: installers
 	- ID: 2026120214033311
