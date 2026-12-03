@@ -35,41 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- A load with migrate leaves a value that reads 2 ways as typed and reports nothing, and its save writes it under a 3.0 stamp, as `p: a,b` beside a `*` list in a 1.1 or 2.0 file, where upgrade refuses the file
-	- ID: 2026120219214186
-	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs local test suite run?: the cppcheck line from LINT_EXTRA, since shcl.h changed (about 41 minutes), and the 2M release fuzz of fuzz_smoke, since the load with `migrate` changed. Both are the gate step's for this round.
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-192141
-	- Opened by: me, in review pass 5 (2026120214033188)
-	- Related IDs: 2026120214033188, 2026120215010501, 2026112919212852, 2026111016205703
-	- Version and build: dec3 at 7798824c, whose library sources are dev 5c7cfa49's
-	- Steps to reproduce: `printf 'p: a,b\nk:\n\t* x\n' > f.shcl; touch -d '2026-08-10 12:00 UTC' f.shcl`, then in Python `d, st = Document.load_file_opts('f.shcl', Strictness.Standard, LoadOptions(migrate=True))`, `d.read_string_array('p')`, `d.save_file('f.shcl')`, and `shcl upgrade --from=1.1 f.shcl`. The same in C with `shcl_load_file_opts` and `shcl_save_file`, and at a 2.0-era mtime (`2026-09-01`). The v1.0.0, v1.1.0 and v2.0.0 CLIs read `p` as `[a, b]` with no error, and `find_format` gives 1.1.
-	- Incorrect behavior: before the save, `shcl upgrade f.shcl` refuses at exit 7, "1 value(s) read one way under 2.x and another under these rules". The load gives Clean, a lost count of 0 and no diagnostic, rewrites the `*` item, and reads `p` as the one string `a,b`. `save_file` writes `p: "a,b"`, `- x` and `## SHCL format 3.0` with no refusal, and from then on `upgrade --from=1.1` and `migrate --from=1.1` leave the file as it is, so `[a, b]` is gone. The 4 bindings load it the same way. The same for a backtick value and an escape mark in double quotes beside an error line, which the upgrade counts as reading 2 ways. With `from` the load reads every piece converted, but for a comma inside a backtick or paren pair, which reads as typed, as the upgrade refusal says nobody means the split.
-	- Expected behavior: the format versions doc says a line a step is not sure of stays as typed and is reported. So the load counts each value that reads 2 ways as lost, as it does for a raw block the 2 rule sets read apart (2026112919212852), and its save refuses until `upgrade --from` or a hand edit settles it.
-	- Reproduced: Yes, 20261202, the Python and C libraries at 7798824c, and the load through a driver for each of the 4 libraries, against the v1.0.0, v1.1.0 and v2.0.0 CLIs built from their tags.
-	- Possible cause: `load_file_any` and its twins add `Migration::lost` to the document and drop `ambiguous`, so the pieces `migrate_text` left as typed never reach the save gate. `upgrade_dated` returns on `ambiguous`, so the 2 calls part only here.
-	- Estimated effort: Low
-	- Note: High, by JC's 20261202 call on 2026120215010501: the save writes at success, clears the last error line, and leaves no way back to the meaning every format the mtime allows read. A clean file with the same line is the recorded rule that a clean 1.x or 2.0 file reads by these rules, and is 2026120215010501's 20261202 note.
-	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal: the load counts each such piece lost, so the save refuses, rather than a new rewrite of the piece.
-	- Sweep: `load_file_any` and its 3 twins (Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`), the C++ `LoadOptions` load, `merge` of a layer loaded with `migrate`, and every other caller of `convert` that keeps `lost` and drops `ambiguous`. 2026120215010501's planned refusal covers a plain load, not one with `migrate`.
-	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_opts` with migrate on the 1.1-dated file gives Clean, a lost count of 0, no diagnostic and `p` as the one string `a,b`. `save_file` gives Ok and writes `p: "a,b"`, `- x` and the 3.0 stamp, and `upgrade_file` with `from` 1.1 or without then says current. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
-	- Actual cause: the load with `migrate` added the conversion's `lost` to the document and dropped its `ambiguous`, so a piece it kept as typed because it reads 2 ways was never said or counted. 2026120215010501's save refusal after such a load asked only for the lines the upgrade names in `errors_left`, and the upgrade refuses this file as ambiguous, with no line, so the save went through.
-	- Actual fix: a refusal, by the plan's rule for a repeat High. `migrate_text` and its twins note the line of each piece they count in `ambiguous`, and `upgrade_dated` hands them out through a private twin (`upgrade_at`, Go `upgradeAt`, Python `_upgrade_at`, C `s_upgrade_at`). A load with `migrate` whose conversion counts any runs the upgrade with the same `from`, and each line it names gets an `E031` error and counts in the lost count. The save refusal after such a load names the first of them when `errors_left` is empty, so every save and `to_text_keep_lines` refuse with the old-format kind, and the CLIs' explain tables have `E031`. In all 4 bindings, with spec.md's code table, its `LoadFileOpts` and older-format bullets, design.md, the format versions doc and the changelog. The C++ interface wraps C's load, so it needed nothing.
-	- Actual effort: Avg
-	- Decisions:
-		- me, 20261203: the lines come from the upgrade's own run with the same `from`, not the load's conversion, so the load says `E031` exactly where `upgrade_file` refuses as reading 2 ways. A clean 1.x or 2.0 file without `from` gets nothing, as the upgrade leaves it (the recorded rule on 2026120215010501). The upgrade runs only when the load's conversion counted a piece, so a load of any other file pays nothing more.
-		- me, 20261203: one `E031` per line, at the line holding the piece, or the line that opens a raw body or a run of lines the 2 rule sets read apart, and each line counts once in the lost count, as `lost` counts lines.
-		- me, 20261203: an error, not a hint, since the value reads otherwise than the file meant and a program that filters on Error would never hear of it. `E030` is about the call, at line 0, so the piece gets its own code. No API or C ABI change: the line goes out through the diagnostic and the existing old-format refusal.
-		- me, 20261203: 2 asserts got new values for the change this item asks for, a file dated 2.0 whose `"c\td"` reads 2 ways. `a_load_converts_from_a_1x_or_2x_format` (Rust `dfhe6`, Go `dfhes`, Python `dfhf2`, C `dfhfn`): at 2026-09-01 the lost count went from 0 to 1, and the kept text to the old-format refusal at line 3. `a_file_whose_stamp_mtime_and_content_disagree_loads_and_upgrades_by_its_read` (Rust `dfj9k`, Go `dfj9m`, Python `dfj9n`, C `dfj9p`): the row at 1790121599 went from no error to `E031@2`, and its kept text to the refusal at line 2. C's `text_kept` helper takes the old-format refusal where `shcl_old_format_line` names a line.
-	- Swept: `load_file_any` and its 3 twins, the only loads that convert. The C++ `LoadOptions` load wraps `s_load_file_any`, and `cxx-pass5-highs.cpp` now gives HadErrors, a lost count of 1 and a refused save on the item's file. `merge` adds a layer's lost count, so a merge of a layer loaded with `migrate` carries its `E031` lines into the lost-content gate. Every other caller of `convert` or `migrate_text` (`migrate`, `migrate_unstamped`, `upgrade_dated`, `unconverted_line`) already refuses or reports `ambiguous` itself.
-	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, the C suite under ASan and UBSan, the veneer smoke in both arms, `--backlog-run-quick rust go python c cli`, cli-regress (718 rows), crosscheck (24243 comparisons), analyze-c, codeql-scan, Miri's `format_version_caps_at_32_bits`, and `explain E031` byte-identical in the 4 CLIs. The man page's date, which check-docs `dcv66` failed on after this round's earlier man page edit, is its own commit.
-	- Test case: `a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses` (Rust `dg4kn`, Go `dg4kp`, Python `dg4kq`, C `dg4kr`).
-	- Branch: `dec3c-2026120219214186`
-	- Commit: `ef38d935`, `7e39cf57` (man page date)
-
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
 	- Type: Bug
@@ -94,47 +59,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
 	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
 	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
-
-- A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
-	- ID: 2026120215010501
-	- Type: Bug
-	- Status: Waiting on automated testing
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-150105
-	- Opened by: me, in review pass 5 (2026120214033164)
-	- Related IDs: 2026120214033164, 2026120116172612
-	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
-	- Steps to reproduce: `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl; shcl upgrade s.shcl; shcl set --write --set b=2 s.shcl; shcl upgrade s.shcl`. The same with no stamp and the mtime in the 2.0 era (`touch -d '2026-08-20 12:00 UTC'`), and with `fmt --write` in place of `set --write`.
-	- Incorrect behavior: before the save, `upgrade` writes `a: [x, y]`, as 2.0 read it. `set --write` and `fmt --write` write at exit 0 with `E026` on stderr, and `H007` where the file has the stamp, keep `a: x, y` as written, and put `## SHCL format 3.0` in place of the 2.0 stamp, or at the end of an unstamped file. From then on `upgrade` says nothing to upgrade, so `upgrade_file` on a program's start never converts it, and `a` reads NotFound with `E026` on every load. The Rust, C, Go and Python CLIs do the same. `upgrade --from=2.0` still converts it.
-	- Expected behavior: the format versions doc says the stamp names the newest format the file is compatible with. So a save of a document whose text was found to be an older format, and wasn't converted, keeps that format's stamp, or refuses and names `upgrade`, rather than stamping 3.0 over lines 3.0 reads differently.
-	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
-	- Possible cause: the stamp step (`stamped` and `restamp_as`, each binding's spelling) in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format `find_format` gives the text. A plain load doesn't migrate, so the 2.0 lines go out unconverted under a 3.0 stamp.
-	- Estimated effort: Avg
-	- Note: High (JC, 20261202), from the Check: entry on this item's severity. A plain save leaves no way back to the 2.0 meaning when it also clears the last error line.
-	- Sweep: the stamp step in all 4 bindings and the C++ interface's save, `set_banner` (a `banner off` op on the same file writes the same 3.0 stamp), and `H007`'s wording, which would no longer hold once the stamp is gone.
-	- 20261202: the same for a pin's stamp. `printf '## SHCL format 3.0-a37\na: x, y\nb: 1\n' > p.shcl`, where `upgrade` writes `a: [x, y]`. `set --write --set b=2` writes `## SHCL format 3.0` over it at exit 0 with only `E026`, since a pin of this major gets no `H007`, and `upgrade` then leaves the file as it is.
-	- 20261202: with a line 3.0 reads clean beside the error line, the save leaves no way back. `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > pq.shcl`, where `upgrade` writes `p: [a, b]` and `q: [x, y]`. `set --write --set q=1` comments out line 3, writes the 3.0 stamp at exit 0 with no backup, and `check` is then clean. `upgrade --from=2.0` says nothing to upgrade and `migrate --from=2.0` says the file already names its format, so `p` reads `a,b` with no diagnostic in every path, the same in the 4 CLIs. Avg still, since the 20261120 call on 2026112007272912 leaves a clean 2.0-stamped file to these rules and has a load restamp it, but this is the case to weigh for High.
-	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
-	- Decisions:
-		- me, 20261202: per the plan's rule for a repeat High in the upgrade class, the fix is a refusal: a save of a document found to be an older format, not converted, refuses and names `upgrade`, rather than another change to the stamp step's conversion.
-		- me, 20261203: only a file whose stamp or mtime rules 3.0 out counts as an older format here, the first 2 of `find_format`'s steps. A file with no stamp and a recent mtime whose tells alone point older, as a comma list's do, saves as before. Such a file is most often one typed today with a slip, and the first build, on `find_format`'s whole answer, refused 16 corpus files at `fmt --write` and cost a tells scan on every save of an unstamped file. The case left open is an old unstamped file whose mtime a copy reset, which `upgrade_file` still converts when it runs first. A `Check:` entry asks about it.
-		- me, 20261203: the refusal is a new save kind in every binding, beside `TooNew`, with the line on it (in C and C++ through `shcl_old_format_line` and `old_format_line()`, since their save gives only a result code). It comes right after `TooNew` and nothing overrides it, `force` and `lossy` included, since no option converts the lines.
-		- me, 20261203: after a load with `migrate`, the document is converted, so only a line the upgrade with the same `from` names in `errors_left` refuses, as the 3.0-9ef `E001` line. A line the lost count holds alone, such as a selector holding a comma, still saves keeping its lines, as the upgrade writes it. The answer is worked out on the first save, not at the load, so a program that only reads pays nothing.
-		- me, 20261203: a document from a parse isn't refused, since it read no file to date. The CLI parses what it read, so it asks `unconverted_line` with FILE's mtime itself, and stdin is never refused.
-		- me, 20261203: cli-regress gained 4 rows, though cicd/ is otherwise held until the cut, since only cli-regress runs the 4 CLIs' writes against fixed answers. check-docs' list of Python-only names gained `SaveOldFormat`, which its `ddydt` check needed.
-		- me, 20261203: the line named is the first one the upgrade names, else the first one the load with `migrate` rewrites, skipping the stamp. For text that reads 2 ways, which 2026120219214186 covers for the load with `migrate`, it's the first line the conversion with the found format as `from` rewrites, else line 1.
-	- Needs local test suite run?: the cppcheck line from LINT_EXTRA, since shcl.h changed (about 41 minutes), and the 2M release fuzz of fuzz_smoke, since the save path changed. Both are the gate step's for this round.
-	- Actual cause: the stamp step in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format the file was found to be, and no save asked whether the file still held lines an older format read otherwise. A plain load converts nothing, so those lines went out as typed under the 3.0 stamp, and the next upgrade found the file current.
-	- Actual fix: a refusal, by the plan's rule for a repeat High. `unconverted_line(text, mtime)` (Go `UnconvertedLine`, Python `unconverted_line`, C `shcl_unconverted_line`, C++ `unconverted_line`) gives the first line of a file whose stamp or mtime rules 3.0 out and that `upgrade_dated` without `from` would convert: a line it names in `errors_left`, else the first line the load with `migrate` rewrites. Every save of a document loaded from such a file, and `to_text_keep_lines`, refuses with a new kind that names the line and `upgrade`, right after `TooNew`, with no override: Rust `SaveError::OldFormat`, Go `*SaveOldFormat`, Python `SaveOldFormat`, C `SHCL_SAVE_OLD_FORMAT` with `shcl_old_format_line`, C++ `SaveResult::OldFormat` with `old_format_line()`. After a load with `migrate`, a line the upgrade with the same `from` names refuses. The 4 CLIs' `--write`, `fmt --check` and `set`'s print exit 7 naming the line and `shcl upgrade`. spec.md, design.md, the format versions doc, the style guide, the man page and the changelog say so.
-	- Actual effort: High
-	- Swept: the save in all 4 bindings and the C++ interface (`save_file_with` and `to_text_keep_lines`, which every save call and `set_banner`'s and the `banner` option's saves reach), each load that records the file (`load_file_any` and its 3 twins, merges keep the record), the 4 CLIs' `write_back`, `fmt --check` and `set`'s print, the C switches over `shcl_save_result` (`fs_property.c`), and check-docs' Python-only list. `H007`'s wording stays, since the refusal keeps the older stamp, so its pointer to `upgrade --from=FORMAT` still holds.
-	- Verified: the new tests fail with the refusal taken out (Rust, Go, Python, C, veneer) and pass with it. cli-regress `dg4hh`, `dg4hj` and `dg4hk` fail on the unfixed Rust CLI and pass in the 4 CLIs (`dg4hm` passes both ways, as a control). `--backlog-run-quick rust go python c cli`, crosscheck (24240 comparisons), cli-regress, perf-gate, analyze-c, codeql-scan, Miri's `format_version_caps_at_32_bits` build, clippy, rustfmt and gofmt passed. A save of an unstamped 40,000-line file costs the same CPU as before.
-	- Test case: `a_save_of_an_older_format_file_refuses_and_names_the_line` (Rust `dg4h2`, Go `dg4h3`, Python `dg4h4`, C `dg4h5`, veneer `dg4h6`), cli-regress `dg4hh`, `dg4hj`, `dg4hk`, `dg4hm`.
-	- Branch: `dec3c-2026120215010501`
-	- Commit: `3cec9dcc`, `78d4b287` (cli-regress rows), `ea3c72cd`
-	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_with` or `load_file_keep_lines` of the 2.0-stamped, the 2.0-dated and the 3.0-a37-stamped file, `set_int("b", 2)`, then `save_file` or `save_file_keep_lines` gives Ok and writes `## SHCL format 3.0` with `a: x, y` as typed. `upgrade_file` then says current, and `a` reads NotFound with 1 error. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
-	- 20261202: the same for a 3.0-9ef file, which 2026120118015517's refusal is for, and for a load with `migrate` and keep_lines (pass 5 C++, 2026120214033286). `printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl`, where `upgrade` refuses naming line 3. `set --write --set b=2` writes at exit 0 with `E001` on stderr, keeps line 3 and adds `## SHCL format 3.0`, and `upgrade` then says nothing to upgrade, so the `on` that 3.0-9ef read is gone. Through C++, `load_file_opts` with migrate and keep_lines counts the line lost, and `save_file_with` keep_lines still gives Ok, kept, and writes the same text, then `upgrade_file` says current. The canonical save is refused by the lost count. So the planned refusal covers a load with `migrate` too, where the lost count doesn't stop a keep-lines save.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -170,6 +94,207 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 5's format area filed High 2026120219214186. The fix round takes it with 2026120215010501.
 	- 20261203: pass 5's 8 areas are closed. It filed 2 Highs, 2026120215010501 and 2026120219214186, so it isn't clean. Next is a fix round for those 2, then passes 6 and 7 as a new pair. This item stays open until then.
 	- 20261203: JC set 2026120219561466, from pass 5's C core area, to High. Prereq IDs now name the 3 Highs the fix round takes. Pass 6's 8 area children are filed once those close.
+	- 20261203: the 3 Highs closed in round dec3c. Pass 6's 8 areas are 2026120310163944 to 2026120310164880, with the 3 as Prereq IDs. Pass 6 finishes its areas even if it files a High, and a new High waits for the next fix round.
+
+- Whole-tree review pass 6: Rust parse and read half
+	- ID: 2026120310163944
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101639
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033140, 2026113016302719
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: Rust write half and CLI
+	- ID: 2026120310164079
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101640
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033164, 2026113016302764
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: Python binding and CLI
+	- ID: 2026120310164212
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101642
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033236, 2026113016302910
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: format detection, migrate and upgrade
+	- ID: 2026120310164346
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101643
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033188, 2026113016302819
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: C core and C CLI
+	- ID: 2026120310164479
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101644
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033212, 2026113016302866
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: Go binding and CLI
+	- ID: 2026120310164613
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101646
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033261, 2026113016302960
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: C++ interface
+	- ID: 2026120310164746
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101647
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033286, 2026113016303005
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 6: installers
+	- ID: 2026120310164880
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-101648
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Related IDs: 2026120214033311, 2026113016303047
+	- Problem description: one area of the sixth whole-tree review 2026112509394527. Pass 5 filed 3 Highs, fixed in round dec3c, so this is the first pass of a new pair. If this pass and pass 7 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec3c's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec3c's fixes where they reach this area: a save refuses a file whose stamp or mtime rules 3.0 out and that the upgrade would convert, naming the line (`unconverted_line`, `OldFormat`). A load with `migrate` gives `E031` on each value that reads 2 ways, and its save refuses. The C CLI exits 70 when its empty parse can't allocate.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -649,38 +774,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: fbd95c16 (dec2, 9ef upgrade refusal). Confirmed by reading.
 	- Sweep: the `upgrade` comment in shcl.hpp, and the `current` sentence on a beta1 `Format 3` file found to be 3.0-9ef or later in all 5 (shcl.hpp's `Upgrade`, shcl.h's `shcl_upgraded`, Rust, Go, Python), which reads as current where a `## SHCL format 3` copy of the file above, dated the same, is refused at exit 7.
-
-- The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
-	- ID: 2026120219561466
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-195614
-	- Opened by: me, in review pass 5 (2026120214033212)
-	- Related IDs: 2026120214033212, 2026113009070085
-	- Version and build: dec3 at a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line
-	- Steps to reproduce: build `private/claude_simple/tools/c-cli-oom/failmalloc.c` as `sweep.bash` beside it says, and the C CLI without a sanitizer. `printf 'a: 1\nb:\n\tc: x\n' > f.shcl; FAIL_AT=3 LD_PRELOAD=./failmalloc.so shcl get f.shcl b.c`. The same through `sweep.bash shcl get f.shcl b.c`, and `sweep.bash shcl set --write --remove=b.c f.shcl`.
-	- Incorrect behavior: with the 3rd to 7th allocation failing, `get`, `count` and `instances` end on SIGSEGV (exit 139) in `shcl_check_set_path`, called with a NULL document from `refuse_read_path`. `set --remove=PATH` does the same from its option check. Nothing has been read or written yet. The same sweep of `fmt`, `paths --json`, `check`, `tokens`, `set --write --set`, `fmt --write`, `upgrade --write`, `migrate`, `--layer`, `check --schema`, `explain` and `help` ends at exit 70 with `shcl: out of memory`, or runs clean.
-	- Expected behavior: exit 70 with `shcl: out of memory`, as the C CLI's other allocation failures do through `xdoc`.
-	- Reproduced: Yes, 20261203, a gcc -O1 build of main.c at a7f8ffc3. With `xdoc` around both `shcl_parse("", 0)` calls, both sweeps report none.
-	- Possible cause: `refuse_read_path` and the `--remove` arm of the option parser call `shcl_parse("", 0)` without `xdoc`, and `unusable_path` hands the NULL to `shcl_check_set_path`, which resets its scratch arena.
-	- Estimated effort: Low
-	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
-	- Note: Low. Only a failure in the first few allocations reaches it, before any file is read or written, and the process ends either way. What differs is the exit code and the message.
-	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
-	- Actual cause: `refuse_read_path` and the `--remove` arm of the option parser called `shcl_parse("", 0)` without `xdoc`, so a parse that couldn't allocate handed NULL to `unusable_path` and on to `shcl_check_set_path`.
-	- Actual fix: both calls go through `xdoc`, which ends at exit 70 with `shcl: out of memory`.
-	- Swept: every library call in main.c that can hand back NULL. All the other `shcl_parse`, `shcl_parse_with`, `shcl_parse_keep_lines` and `shcl_validate` calls already go through `xdoc`. main.c calls no `shcl_new`, `shcl_load_file*` or `shcl_load_and_validate*`. `shcl_format_diagnostic`, `shcl_to_canonical`, `shcl_generate`, `shcl_migrate`, `shcl_upgrade_dated` and `shcl_read_named_schema` go to `SHCL_OOM` themselves. A NULL from `shcl_resolve_target` or `shcl_widen` is handled where it's used. `do_children`'s path check calls `refuse_read_path` too, so the fix covers it. The Rust, Go and Python CLIs have no such path.
-	- Test case: `dg4mv` in `source/c/tests/oom_recover.c`, which builds main.c in, fails every library allocation from the Nth on for each N in a forked child, through `get`, `count`, `instances` and `set --remove`, and asserts each ends at exit 0 to 10 or 70, never on a signal. It runs wherever `dc114` does, and skips on windows.
-	- Verified: `dg4mv` fails on the unfixed main.c (25 runs end on SIGSEGV) and passes after, built with gcc and clang at -O0 to -O3 and -Os with the gate's warnings, and with gcc and clang under ASan and UBSan with leak detection on. The mingw build compiles. `sweep.bash` on a plain -O1 CLI reports none for `get`, `count`, `instances`, `children`, `set --remove` and `set --write --remove`. `cicd.bash --backlog-run-quick c cli`, `test-ids.py check` and `codeql-scan.bash` passed.
-	- Branch: `dec3c-2026120219561466`
-	- Acceptance signoff: Self-closed: mechanical fix, its test failed before and passes after.
-	- Closed reason: Done
-	- Closed: 20261203-092234
-	- Decisions: me, 20261203: the test goes in oom_recover.c, which every gate that runs `dc114` already builds and runs, rather than a new test program, which would need a cicd/ change before the cut. Only the library's allocations are on the budget, since CodeQL flagged a main.c function as unreachable when main.c's own allocations were too. The shim sweep covers those.
-	- Commit: `70790101`
-	- 20261203: JC set it to High (questions.md answer on the Check: entry), so it holds beta.2 and joins the fix round with 2026120215010501 and 2026120219214186.
 
 - set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
 	- ID: 2026120215102176
@@ -1737,6 +1830,122 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A load with migrate leaves a value that reads 2 ways as typed and reports nothing, and its save writes it under a 3.0 stamp, as `p: a,b` beside a `*` list in a 1.1 or 2.0 file, where upgrade refuses the file
+	- ID: 2026120219214186
+	- Type: Bug
+	- Status: Closed
+	- Needs local test suite run?: No
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-192141
+	- Opened by: me, in review pass 5 (2026120214033188)
+	- Related IDs: 2026120214033188, 2026120215010501, 2026112919212852, 2026111016205703
+	- Version and build: dec3 at 7798824c, whose library sources are dev 5c7cfa49's
+	- Steps to reproduce: `printf 'p: a,b\nk:\n\t* x\n' > f.shcl; touch -d '2026-08-10 12:00 UTC' f.shcl`, then in Python `d, st = Document.load_file_opts('f.shcl', Strictness.Standard, LoadOptions(migrate=True))`, `d.read_string_array('p')`, `d.save_file('f.shcl')`, and `shcl upgrade --from=1.1 f.shcl`. The same in C with `shcl_load_file_opts` and `shcl_save_file`, and at a 2.0-era mtime (`2026-09-01`). The v1.0.0, v1.1.0 and v2.0.0 CLIs read `p` as `[a, b]` with no error, and `find_format` gives 1.1.
+	- Incorrect behavior: before the save, `shcl upgrade f.shcl` refuses at exit 7, "1 value(s) read one way under 2.x and another under these rules". The load gives Clean, a lost count of 0 and no diagnostic, rewrites the `*` item, and reads `p` as the one string `a,b`. `save_file` writes `p: "a,b"`, `- x` and `## SHCL format 3.0` with no refusal, and from then on `upgrade --from=1.1` and `migrate --from=1.1` leave the file as it is, so `[a, b]` is gone. The 4 bindings load it the same way. The same for a backtick value and an escape mark in double quotes beside an error line, which the upgrade counts as reading 2 ways. With `from` the load reads every piece converted, but for a comma inside a backtick or paren pair, which reads as typed, as the upgrade refusal says nobody means the split.
+	- Expected behavior: the format versions doc says a line a step is not sure of stays as typed and is reported. So the load counts each value that reads 2 ways as lost, as it does for a raw block the 2 rule sets read apart (2026112919212852), and its save refuses until `upgrade --from` or a hand edit settles it.
+	- Reproduced: Yes, 20261202, the Python and C libraries at 7798824c, and the load through a driver for each of the 4 libraries, against the v1.0.0, v1.1.0 and v2.0.0 CLIs built from their tags.
+	- Possible cause: `load_file_any` and its twins add `Migration::lost` to the document and drop `ambiguous`, so the pieces `migrate_text` left as typed never reach the save gate. `upgrade_dated` returns on `ambiguous`, so the 2 calls part only here.
+	- Estimated effort: Low
+	- Note: High, by JC's 20261202 call on 2026120215010501: the save writes at success, clears the last error line, and leaves no way back to the meaning every format the mtime allows read. A clean file with the same line is the recorded rule that a clean 1.x or 2.0 file reads by these rules, and is 2026120215010501's 20261202 note.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal: the load counts each such piece lost, so the save refuses, rather than a new rewrite of the piece.
+	- Sweep: `load_file_any` and its 3 twins (Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`), the C++ `LoadOptions` load, `merge` of a layer loaded with `migrate`, and every other caller of `convert` that keeps `lost` and drops `ambiguous`. 2026120215010501's planned refusal covers a plain load, not one with `migrate`.
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_opts` with migrate on the 1.1-dated file gives Clean, a lost count of 0, no diagnostic and `p` as the one string `a,b`. `save_file` gives Ok and writes `p: "a,b"`, `- x` and the 3.0 stamp, and `upgrade_file` with `from` 1.1 or without then says current. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
+	- Actual cause: the load with `migrate` added the conversion's `lost` to the document and dropped its `ambiguous`, so a piece it kept as typed because it reads 2 ways was never said or counted. 2026120215010501's save refusal after such a load asked only for the lines the upgrade names in `errors_left`, and the upgrade refuses this file as ambiguous, with no line, so the save went through.
+	- Actual fix: a refusal, by the plan's rule for a repeat High. `migrate_text` and its twins note the line of each piece they count in `ambiguous`, and `upgrade_dated` hands them out through a private twin (`upgrade_at`, Go `upgradeAt`, Python `_upgrade_at`, C `s_upgrade_at`). A load with `migrate` whose conversion counts any runs the upgrade with the same `from`, and each line it names gets an `E031` error and counts in the lost count. The save refusal after such a load names the first of them when `errors_left` is empty, so every save and `to_text_keep_lines` refuse with the old-format kind, and the CLIs' explain tables have `E031`. In all 4 bindings, with spec.md's code table, its `LoadFileOpts` and older-format bullets, design.md, the format versions doc and the changelog. The C++ interface wraps C's load, so it needed nothing.
+	- Actual effort: Avg
+	- Decisions:
+		- me, 20261203: the lines come from the upgrade's own run with the same `from`, not the load's conversion, so the load says `E031` exactly where `upgrade_file` refuses as reading 2 ways. A clean 1.x or 2.0 file without `from` gets nothing, as the upgrade leaves it (the recorded rule on 2026120215010501). The upgrade runs only when the load's conversion counted a piece, so a load of any other file pays nothing more.
+		- me, 20261203: one `E031` per line, at the line holding the piece, or the line that opens a raw body or a run of lines the 2 rule sets read apart, and each line counts once in the lost count, as `lost` counts lines.
+		- me, 20261203: an error, not a hint, since the value reads otherwise than the file meant and a program that filters on Error would never hear of it. `E030` is about the call, at line 0, so the piece gets its own code. No API or C ABI change: the line goes out through the diagnostic and the existing old-format refusal.
+		- me, 20261203: 2 asserts got new values for the change this item asks for, a file dated 2.0 whose `"c\td"` reads 2 ways. `a_load_converts_from_a_1x_or_2x_format` (Rust `dfhe6`, Go `dfhes`, Python `dfhf2`, C `dfhfn`): at 2026-09-01 the lost count went from 0 to 1, and the kept text to the old-format refusal at line 3. `a_file_whose_stamp_mtime_and_content_disagree_loads_and_upgrades_by_its_read` (Rust `dfj9k`, Go `dfj9m`, Python `dfj9n`, C `dfj9p`): the row at 1790121599 went from no error to `E031@2`, and its kept text to the refusal at line 2. C's `text_kept` helper takes the old-format refusal where `shcl_old_format_line` names a line.
+	- Swept: `load_file_any` and its 3 twins, the only loads that convert. The C++ `LoadOptions` load wraps `s_load_file_any`, and `cxx-pass5-highs.cpp` now gives HadErrors, a lost count of 1 and a refused save on the item's file. `merge` adds a layer's lost count, so a merge of a layer loaded with `migrate` carries its `E031` lines into the lost-content gate. Every other caller of `convert` or `migrate_text` (`migrate`, `migrate_unstamped`, `upgrade_dated`, `unconverted_line`) already refuses or reports `ambiguous` itself.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python and C, and passes with the fix. The 4 conformance suites, the C suite under ASan and UBSan, the veneer smoke in both arms, `--backlog-run-quick rust go python c cli`, cli-regress (718 rows), crosscheck (24243 comparisons), analyze-c, codeql-scan, Miri's `format_version_caps_at_32_bits`, and `explain E031` byte-identical in the 4 CLIs. The man page's date, which check-docs `dcv66` failed on after this round's earlier man page edit, is its own commit.
+	- Verified: 20261203, round dec3c gate step: the 2M release fuzz of fuzz_smoke passed on cafc9755 (35 tests, 757 s), and the cppcheck line from LINT_EXTRA reported nothing on ab832825, which differs from cafc9755 only in the C CLI's allocation-failure path. The quick run over all 6 areas and analyze-c passed on ab832825.
+	- Test case: `a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses` (Rust `dg4kn`, Go `dg4kp`, Python `dg4kq`, C `dg4kr`).
+	- Branch: `dec3c-2026120219214186`
+	- Commit: `ef38d935`, `7e39cf57` (man page date)
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: tests cover the fix, each new test failed without it, and the named gates passed.
+	- Closed: 20261203-101635
+
+- A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
+	- ID: 2026120215010501
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-150105
+	- Opened by: me, in review pass 5 (2026120214033164)
+	- Related IDs: 2026120214033164, 2026120116172612
+	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl; shcl upgrade s.shcl; shcl set --write --set b=2 s.shcl; shcl upgrade s.shcl`. The same with no stamp and the mtime in the 2.0 era (`touch -d '2026-08-20 12:00 UTC'`), and with `fmt --write` in place of `set --write`.
+	- Incorrect behavior: before the save, `upgrade` writes `a: [x, y]`, as 2.0 read it. `set --write` and `fmt --write` write at exit 0 with `E026` on stderr, and `H007` where the file has the stamp, keep `a: x, y` as written, and put `## SHCL format 3.0` in place of the 2.0 stamp, or at the end of an unstamped file. From then on `upgrade` says nothing to upgrade, so `upgrade_file` on a program's start never converts it, and `a` reads NotFound with `E026` on every load. The Rust, C, Go and Python CLIs do the same. `upgrade --from=2.0` still converts it.
+	- Expected behavior: the format versions doc says the stamp names the newest format the file is compatible with. So a save of a document whose text was found to be an older format, and wasn't converted, keeps that format's stamp, or refuses and names `upgrade`, rather than stamping 3.0 over lines 3.0 reads differently.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
+	- Possible cause: the stamp step (`stamped` and `restamp_as`, each binding's spelling) in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format `find_format` gives the text. A plain load doesn't migrate, so the 2.0 lines go out unconverted under a 3.0 stamp.
+	- Estimated effort: Avg
+	- Note: High (JC, 20261202), from the Check: entry on this item's severity. A plain save leaves no way back to the 2.0 meaning when it also clears the last error line.
+	- Sweep: the stamp step in all 4 bindings and the C++ interface's save, `set_banner` (a `banner off` op on the same file writes the same 3.0 stamp), and `H007`'s wording, which would no longer hold once the stamp is gone.
+	- 20261202: the same for a pin's stamp. `printf '## SHCL format 3.0-a37\na: x, y\nb: 1\n' > p.shcl`, where `upgrade` writes `a: [x, y]`. `set --write --set b=2` writes `## SHCL format 3.0` over it at exit 0 with only `E026`, since a pin of this major gets no `H007`, and `upgrade` then leaves the file as it is.
+	- 20261202: with a line 3.0 reads clean beside the error line, the save leaves no way back. `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > pq.shcl`, where `upgrade` writes `p: [a, b]` and `q: [x, y]`. `set --write --set q=1` comments out line 3, writes the 3.0 stamp at exit 0 with no backup, and `check` is then clean. `upgrade --from=2.0` says nothing to upgrade and `migrate --from=2.0` says the file already names its format, so `p` reads `a,b` with no diagnostic in every path, the same in the 4 CLIs. Avg still, since the 20261120 call on 2026112007272912 leaves a clean 2.0-stamped file to these rules and has a load restamp it, but this is the case to weigh for High.
+	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
+	- Decisions:
+		- me, 20261202: per the plan's rule for a repeat High in the upgrade class, the fix is a refusal: a save of a document found to be an older format, not converted, refuses and names `upgrade`, rather than another change to the stamp step's conversion.
+		- me, 20261203: only a file whose stamp or mtime rules 3.0 out counts as an older format here, the first 2 of `find_format`'s steps. A file with no stamp and a recent mtime whose tells alone point older, as a comma list's do, saves as before. Such a file is most often one typed today with a slip, and the first build, on `find_format`'s whole answer, refused 16 corpus files at `fmt --write` and cost a tells scan on every save of an unstamped file. The case left open is an old unstamped file whose mtime a copy reset, which `upgrade_file` still converts when it runs first. A `Check:` entry asks about it.
+		- me, 20261203: the refusal is a new save kind in every binding, beside `TooNew`, with the line on it (in C and C++ through `shcl_old_format_line` and `old_format_line()`, since their save gives only a result code). It comes right after `TooNew` and nothing overrides it, `force` and `lossy` included, since no option converts the lines.
+		- me, 20261203: after a load with `migrate`, the document is converted, so only a line the upgrade with the same `from` names in `errors_left` refuses, as the 3.0-9ef `E001` line. A line the lost count holds alone, such as a selector holding a comma, still saves keeping its lines, as the upgrade writes it. The answer is worked out on the first save, not at the load, so a program that only reads pays nothing.
+		- me, 20261203: a document from a parse isn't refused, since it read no file to date. The CLI parses what it read, so it asks `unconverted_line` with FILE's mtime itself, and stdin is never refused.
+		- me, 20261203: cli-regress gained 4 rows, though cicd/ is otherwise held until the cut, since only cli-regress runs the 4 CLIs' writes against fixed answers. check-docs' list of Python-only names gained `SaveOldFormat`, which its `ddydt` check needed.
+		- me, 20261203: the line named is the first one the upgrade names, else the first one the load with `migrate` rewrites, skipping the stamp. For text that reads 2 ways, which 2026120219214186 covers for the load with `migrate`, it's the first line the conversion with the found format as `from` rewrites, else line 1.
+	- Needs local test suite run?: No
+	- Actual cause: the stamp step in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format the file was found to be, and no save asked whether the file still held lines an older format read otherwise. A plain load converts nothing, so those lines went out as typed under the 3.0 stamp, and the next upgrade found the file current.
+	- Actual fix: a refusal, by the plan's rule for a repeat High. `unconverted_line(text, mtime)` (Go `UnconvertedLine`, Python `unconverted_line`, C `shcl_unconverted_line`, C++ `unconverted_line`) gives the first line of a file whose stamp or mtime rules 3.0 out and that `upgrade_dated` without `from` would convert: a line it names in `errors_left`, else the first line the load with `migrate` rewrites. Every save of a document loaded from such a file, and `to_text_keep_lines`, refuses with a new kind that names the line and `upgrade`, right after `TooNew`, with no override: Rust `SaveError::OldFormat`, Go `*SaveOldFormat`, Python `SaveOldFormat`, C `SHCL_SAVE_OLD_FORMAT` with `shcl_old_format_line`, C++ `SaveResult::OldFormat` with `old_format_line()`. After a load with `migrate`, a line the upgrade with the same `from` names refuses. The 4 CLIs' `--write`, `fmt --check` and `set`'s print exit 7 naming the line and `shcl upgrade`. spec.md, design.md, the format versions doc, the style guide, the man page and the changelog say so.
+	- Actual effort: High
+	- Swept: the save in all 4 bindings and the C++ interface (`save_file_with` and `to_text_keep_lines`, which every save call and `set_banner`'s and the `banner` option's saves reach), each load that records the file (`load_file_any` and its 3 twins, merges keep the record), the 4 CLIs' `write_back`, `fmt --check` and `set`'s print, the C switches over `shcl_save_result` (`fs_property.c`), and check-docs' Python-only list. `H007`'s wording stays, since the refusal keeps the older stamp, so its pointer to `upgrade --from=FORMAT` still holds.
+	- Verified: the new tests fail with the refusal taken out (Rust, Go, Python, C, veneer) and pass with it. cli-regress `dg4hh`, `dg4hj` and `dg4hk` fail on the unfixed Rust CLI and pass in the 4 CLIs (`dg4hm` passes both ways, as a control). `--backlog-run-quick rust go python c cli`, crosscheck (24240 comparisons), cli-regress, perf-gate, analyze-c, codeql-scan, Miri's `format_version_caps_at_32_bits` build, clippy, rustfmt and gofmt passed. A save of an unstamped 40,000-line file costs the same CPU as before.
+	- Verified: 20261203, round dec3c gate step: the 2M release fuzz of fuzz_smoke passed on cafc9755 (35 tests, 757 s), and the cppcheck line from LINT_EXTRA reported nothing on ab832825, which differs from cafc9755 only in the C CLI's allocation-failure path. The quick run over all 6 areas and analyze-c passed on ab832825.
+	- Test case: `a_save_of_an_older_format_file_refuses_and_names_the_line` (Rust `dg4h2`, Go `dg4h3`, Python `dg4h4`, C `dg4h5`, veneer `dg4h6`), cli-regress `dg4hh`, `dg4hj`, `dg4hk`, `dg4hm`.
+	- Branch: `dec3c-2026120215010501`
+	- Commit: `3cec9dcc`, `78d4b287` (cli-regress rows), `ea3c72cd`
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: tests cover the fix, each new test failed without it, and the named gates passed.
+	- Closed: 20261203-101635
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_with` or `load_file_keep_lines` of the 2.0-stamped, the 2.0-dated and the 3.0-a37-stamped file, `set_int("b", 2)`, then `save_file` or `save_file_keep_lines` gives Ok and writes `## SHCL format 3.0` with `a: x, y` as typed. `upgrade_file` then says current, and `a` reads NotFound with 1 error. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
+	- 20261202: the same for a 3.0-9ef file, which 2026120118015517's refusal is for, and for a load with `migrate` and keep_lines (pass 5 C++, 2026120214033286). `printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl`, where `upgrade` refuses naming line 3. `set --write --set b=2` writes at exit 0 with `E001` on stderr, keeps line 3 and adds `## SHCL format 3.0`, and `upgrade` then says nothing to upgrade, so the `on` that 3.0-9ef read is gone. Through C++, `load_file_opts` with migrate and keep_lines counts the line lost, and `save_file_with` keep_lines still gives Ok, kept, and writes the same text, then `upgrade_file` says current. The canonical save is refused by the lost count. So the planned refusal covers a load with `migrate` too, where the lost count doesn't stop a keep-lines save.
+
+- The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
+	- ID: 2026120219561466
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-195614
+	- Opened by: me, in review pass 5 (2026120214033212)
+	- Related IDs: 2026120214033212, 2026113009070085
+	- Version and build: dec3 at a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line
+	- Steps to reproduce: build `private/claude_simple/tools/c-cli-oom/failmalloc.c` as `sweep.bash` beside it says, and the C CLI without a sanitizer. `printf 'a: 1\nb:\n\tc: x\n' > f.shcl; FAIL_AT=3 LD_PRELOAD=./failmalloc.so shcl get f.shcl b.c`. The same through `sweep.bash shcl get f.shcl b.c`, and `sweep.bash shcl set --write --remove=b.c f.shcl`.
+	- Incorrect behavior: with the 3rd to 7th allocation failing, `get`, `count` and `instances` end on SIGSEGV (exit 139) in `shcl_check_set_path`, called with a NULL document from `refuse_read_path`. `set --remove=PATH` does the same from its option check. Nothing has been read or written yet. The same sweep of `fmt`, `paths --json`, `check`, `tokens`, `set --write --set`, `fmt --write`, `upgrade --write`, `migrate`, `--layer`, `check --schema`, `explain` and `help` ends at exit 70 with `shcl: out of memory`, or runs clean.
+	- Expected behavior: exit 70 with `shcl: out of memory`, as the C CLI's other allocation failures do through `xdoc`.
+	- Reproduced: Yes, 20261203, a gcc -O1 build of main.c at a7f8ffc3. With `xdoc` around both `shcl_parse("", 0)` calls, both sweeps report none.
+	- Possible cause: `refuse_read_path` and the `--remove` arm of the option parser call `shcl_parse("", 0)` without `xdoc`, and `unusable_path` hands the NULL to `shcl_check_set_path`, which resets its scratch arena.
+	- Estimated effort: Low
+	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
+	- Note: High (JC, 20261203), from the Check: entry on this item's severity. Filed Low, since only a failure in the first few allocations reaches it, before any file is read or written.
+	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
+	- Actual cause: `refuse_read_path` and the `--remove` arm of the option parser called `shcl_parse("", 0)` without `xdoc`, so a parse that couldn't allocate handed NULL to `unusable_path` and on to `shcl_check_set_path`.
+	- Actual fix: both calls go through `xdoc`, which ends at exit 70 with `shcl: out of memory`.
+	- Swept: every library call in main.c that can hand back NULL. All the other `shcl_parse`, `shcl_parse_with`, `shcl_parse_keep_lines` and `shcl_validate` calls already go through `xdoc`. main.c calls no `shcl_new`, `shcl_load_file*` or `shcl_load_and_validate*`. `shcl_format_diagnostic`, `shcl_to_canonical`, `shcl_generate`, `shcl_migrate`, `shcl_upgrade_dated` and `shcl_read_named_schema` go to `SHCL_OOM` themselves. A NULL from `shcl_resolve_target` or `shcl_widen` is handled where it's used. `do_children`'s path check calls `refuse_read_path` too, so the fix covers it. The Rust, Go and Python CLIs have no such path.
+	- Test case: `dg4mv` in `source/c/tests/oom_recover.c`, which builds main.c in, fails every library allocation from the Nth on for each N in a forked child, through `get`, `count`, `instances` and `set --remove`, and asserts each ends at exit 0 to 10 or 70, never on a signal. It runs wherever `dc114` does, and skips on windows.
+	- Verified: `dg4mv` fails on the unfixed main.c (25 runs end on SIGSEGV) and passes after, built with gcc and clang at -O0 to -O3 and -Os with the gate's warnings, and with gcc and clang under ASan and UBSan with leak detection on. The mingw build compiles. `sweep.bash` on a plain -O1 CLI reports none for `get`, `count`, `instances`, `children`, `set --remove` and `set --write --remove`. `cicd.bash --backlog-run-quick c cli`, `test-ids.py check` and `codeql-scan.bash` passed.
+	- Branch: `dec3c-2026120219561466`
+	- Acceptance signoff: Self-closed: mechanical fix, its test failed before and passes after.
+	- Closed reason: Done
+	- Closed: 20261203-092234
+	- Decisions: me, 20261203: the test goes in oom_recover.c, which every gate that runs `dc114` already builds and runs, rather than a new test program, which would need a cicd/ change before the cut. Only the library's allocations are on the budget, since CodeQL flagged a main.c function as unreachable when main.c's own allocations were too. The shim sweep covers those.
+	- Commit: `70790101`
+	- 20261203: JC set it to High (questions.md answer on the Check: entry), so it holds beta.2 and joins the fix round with 2026120215010501 and 2026120219214186.
 
 - Whole-tree review pass 5: format detection, migrate and upgrade
 	- ID: 2026120214033188
