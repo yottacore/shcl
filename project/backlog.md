@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
+	- ID: 2026120219561466
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-195614
+	- Opened by: me, in review pass 5 (2026120214033212)
+	- Related IDs: 2026120214033212, 2026113009070085
+	- Version and build: dec3 at a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line
+	- Steps to reproduce: build `private/claude_simple/tools/c-cli-oom/failmalloc.c` as `sweep.bash` beside it says, and the C CLI without a sanitizer. `printf 'a: 1\nb:\n\tc: x\n' > f.shcl; FAIL_AT=3 LD_PRELOAD=./failmalloc.so shcl get f.shcl b.c`. The same through `sweep.bash shcl get f.shcl b.c`, and `sweep.bash shcl set --write --remove=b.c f.shcl`.
+	- Incorrect behavior: with the 3rd to 7th allocation failing, `get`, `count` and `instances` end on SIGSEGV (exit 139) in `shcl_check_set_path`, called with a NULL document from `refuse_read_path`. `set --remove=PATH` does the same from its option check. Nothing has been read or written yet. The same sweep of `fmt`, `paths --json`, `check`, `tokens`, `set --write --set`, `fmt --write`, `upgrade --write`, `migrate`, `--layer`, `check --schema`, `explain` and `help` ends at exit 70 with `shcl: out of memory`, or runs clean.
+	- Expected behavior: exit 70 with `shcl: out of memory`, as the C CLI's other allocation failures do through `xdoc`.
+	- Reproduced: Yes, 20261203, a gcc -O1 build of main.c at a7f8ffc3. With `xdoc` around both `shcl_parse("", 0)` calls, both sweeps report none.
+	- Possible cause: `refuse_read_path` and the `--remove` arm of the option parser call `shcl_parse("", 0)` without `xdoc`, and `unusable_path` hands the NULL to `shcl_check_set_path`, which resets its scratch arena.
+	- Estimated effort: Low
+	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
+	- Note: Low. Only a failure in the first few allocations reaches it, before any file is read or written, and the process ends either way. What differs is the exit code and the message.
+	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
+
 - A load with migrate leaves a value that reads 2 ways as typed and reports nothing, and its save writes it under a 3.0 stamp, as `p: a,b` beside a `*` list in a 1.1 or 2.0 file, where upgrade refuses the file
 	- ID: 2026120219214186
 	- Type: Bug
@@ -178,7 +198,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: C core and C CLI
 	- ID: 2026120214033212
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140332
@@ -198,6 +218,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at dec3 a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line, so p4b's and dec2's fixes are in. The C CLI built with clang 19's ASan and UBSan, recovery off, beside a release Rust CLI and the Go and Python CLIs of the same tree, and the mingw `-static` C CLI beside the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Methods no earlier pass used here: an allocation-failure sweep of the C CLI process itself, every allocation count of 21 commands through an `LD_PRELOAD` shim (`c-cli-oom/`, new); the load with migrate, C library against Python library, in every era and with every from (`c-load-migrate-diff.py`, new); a libFuzzer harness of upgrade and migrate with an mtime in every format's era and every from, with a fixpoint property (`c-upgrade-era-fuzz.c`, new); the allocation-failure sweep on 3.0-9ef inputs; b29w runs of p4b's and dec2's refusals by mtime; UBSan's implicit sign-change check; and this round's write tools with the ASan C CLI.
+		- Probed and found clean, the ASan C CLI with the Rust, Go and Python CLIs: `cli-print-write-diff.py` 4,200 documents (seeds 51800001 and 52300001), `cli-selwrite-fuzz.py` 1,500 plain and 5,500 with `LAYER=1`, `cli-layer-difffuzz.py` 2,000, `cli-selmerge-fuzz.py` 7,000 through C, Rust and Go (the 279 flags in the first 3,000 are codes its `SKIPCODES` leaves out by design, and the 4,000 run with them had none), and `format-migrate-mutdiff.py` 2,000 documents at seed 52200001 through the 4, whose 236 `check` flags are the tool's own, as in pass 4. `cli-save-reload.py` on the ASan C CLI: 12,000 at seeds 51700001 and 52400001, 10,619 writes read back. No disagreement and no sanitizer report.
+		- Probed and found clean: 14,364 hand cases of odd selector, fence, item and comma lines in 6 settings, a BOM with CRLF included, through `upgrade` and `migrate`, with and without `--write`, at every from and 5 eras. The ASan C CLI gives Rust's exit code, stdout and file in every case.
+		- Probed and found clean: `c-load-migrate-diff.py`, 13,000 mutated corpus documents at seeds 54100001 to 54300001, each dated in a random era, with no from or a random one, a bad name included. The C and Python libraries agree on status, lost count, diagnostics, fields with their lines, and canonical text, with no ASan or LeakSanitizer report. The first run's 27 flags were the tool printing a value with a NUL through `%.*s`, fixed in it.
+		- Fuzzed: `c-upgrade-era-fuzz.c` with `SHCL_ARENA_MALLOC`, ASan and UBSan, about 259,000 inputs in 15 minutes with 3 workers at seed 53000001, from the corpus inputs and the p4b and dec2 shapes in each era. No report, and the fixpoint property held. Watched to fail with `PLANT=1`.
+		- Allocation failure on dec2's code: `c-oom-upgrade.c` with a 3.0-9ef mtime and froms, on 5 inputs, 13,365 failure points with leaks off: none crashed. With LeakSanitizer, 4 leaks are `kept_by_9ef`'s list, noted on the open Low 2026113009070085, and the rest are its known kinds.
+		- UBSan's implicit-conversion, integer, nullability and bounds checks, recovery on, over the 225 corpus inputs through `fmt`, `paths --json`, `check`, `tokens`, `upgrade` with no from and with 3.0-9ef, `migrate` from 2.0 and 3.0-a37, `upgrade --write` dated 2026-10-20, a `set` that creates a path and removes a wildcard, `check --schema` and `init`: no conversion report, and only the FNV hash and the `k-- > 0` loops in `settle_kept_once` and `hang_deeper_pending` that pass 4 named.
+		- On b29w: `winbox-c-review/run-upgrade-refusals.ps1` (new), 42 cases. p4b's field through an index and fold onto a selector line, a field under a `*` item, and dec2's 3.0-9ef refusals with LF and CRLF, each dated by mtime, at a short path, past MAX_PATH and as `\\?\`, through the mingw C CLI and the windows Rust CLI. Every case agrees with Rust and with the Linux run: exit 7, the file unchanged and no backup, and a 3.0-a65 file left at exit 0.
+		- Read line by line, which no pass read: generate (`gen_selector_text`, `gen_path_text`, `g_expand_mounts`, `generate_in`, `shcl_generate`, `gen_release`), `migrate_line`, `opens_raw`, `raw_lines_step`, `bind_block`, `add_star_element`, `keep_among`, `diags_by_line`, the folds (`fold_node_into`, `fold_list_into_empty`, `fold_late_dups`, `fold_dups_from`), the emitter's level model (`emit_fence_line`, `emit_init`, `emit_tabs`, `emit_bound`, `emit_resolve`, `emit_take`, `emit_refused`, `emit_placed`), `stamped`, `canonical_stamped`, `restamp_as` and `restamp_text`. In `main.c`: `has_line_break`, `utf8_valid`, `xrealloc`, `xdoc`, `is_a_directory`, `refusal`, the `say_diag` family, `strict_gate_from`, the `layered_` helpers, `unusable_path`, `bracket_path`, `refuse_read_path`, `say_index_hints`, `do_init`, `list_miss`, `do_enum`, the option helpers, `known_option`, `option_hint`, `parse_opts`' unknown-option branch and `do_children`. Only `refuse_read_path` looked wrong, which the sweep then showed.
+		- Read line by line, p4b's and dec2's C changes: `fields_beside_items`, the held-line flag 8 in `v2_fold_scalars` and its count in `migrate`, `kept_by_9ef` and its branch in `upgrade_into`, and `s_convert`. They looked right but for the allocation-failure paths above.
+		- Found: 2026120219561466 (Low), and a note on 2026113009070085. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), the C conformance runner on b29w, and line by line, the emitter's `emit_line`, `emit_tree` and `emit_marked`, `keep_text`, and `migrate`'s body past p4b's lines.
+	- Progress log: 20261202: 1 Low filed, and a note on an open Low. No Critical or High in this area. The 4 CLIs agreed on every differential run, and the C and Python libraries on every load with migrate.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-200842
+	- Closed reason: Done
 
 - Whole-tree review pass 5: Go binding and CLI
 	- ID: 2026120214033261
@@ -856,6 +894,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the nested helpers arm recovery points of their own that end in `SHCL_OOM` rather than the caller's `panic`, and `shcl_upgrade_dated`'s handler doesn't free `up->errors_left`.
 	- Estimated effort: Avg
 	- Sweep: every `SHCL_OOM()` in `shcl.h` reached from inside a call that holds memory of its own, not only upgrade's. `c-oom-sweep.c` beside it ran with leaks off, so it saw none of these.
+	- 20261203: dec2's 3.0-9ef refusal in `upgrade_into` is a new site of the second kind. It hands `kept_by_9ef`'s line list to the result as `errors_left`, and when the copy of the text after it fails, the handler frees only its own copy. Reproduced with `c-oom-upgrade.c` edited to take the mtime 1792497600 (2026-10-20) and the froms none, 3.0-9ef, 3.0-a37 and 3.0-a65, on `srv:`, `- web`, `srv(0).tls: on`: 4 of 281 leaking counts have `kept_by_9ef` in the stack, and the rest are the kinds above. With leaks off, 5 inputs and 13,365 counts ran clean. By reading, `s_convert`'s 3.0-9ef branch calls `arena_panic(NULL)` while it holds `migration_as_is`'s text, the first kind (review pass 5, 2026120214033212).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
