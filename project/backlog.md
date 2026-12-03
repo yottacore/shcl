@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
+	- ID: 2026120215461960
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261202-154619
+	- Opened by: me, in review pass 5 (2026120214033236)
+	- Related IDs: 2026120214033236
+	- Version and build: dec2 at 05fb2d66
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import shcl; d = shcl.Document.parse("b: 1\n"); print(d.set_int_array_default("x", (v for v in [1, 2])), d.read_string("x").value)'`. The same with `iter([1, 2])`, with the float, bool, string and datetime array defaults, and over `a: x`, a value that does not read as the type.
+	- Incorrect behavior: it prints `SetStatus.Ok []`, and a save writes `x: []`. Over `a: x` the old line goes above as the replaced comment and `a: []` is written. `set_int_array` handed the same generator writes `[1, 2]`, and a list or tuple works in both.
+	- Expected behavior: the default setters write the elements, as the plain array setters have since 5d2fa8d9.
+	- Reproduced: Yes, 20261202, the Python library at 05fb2d66 under Python 3.13.
+	- Possible cause: each `set_*_array_default` calls `_want_all()` for the type check and drops the list it returns, so its lambda hands the iterator that check consumed to the plain setter. `_want_all`'s own comment names this hazard.
+	- Estimated effort: Low
+	- Origin: 5d2fa8d9 (2026-09-02) made the 5 plain array setters keep the list `_want_all` returns, and missed the 5 default twins, which date from d78cb8be. No earlier pass saw it. Confirmed.
+	- Sweep: the 5 `set_*_array_default` in `shcl.py`, and every other `_want_all` caller (`format_array` and the 5 plain array setters keep the list). Python only, since the other bindings take a slice or an array.
+	- Note: Avg rather than High. The signatures take a `list`, and conformance `dc425` says a typed array setter takes a list of its type, not any iterable, so only a caller outside the documented API reaches it, by the reading notes. It is still wrong data at Ok, with nothing said. `dc425` pins a generator through `set_int_array` only, so it is the place for the defaults' case.
+
 - set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
 	- ID: 2026120215102176
 	- Type: Bug
@@ -3928,7 +3948,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: Python binding and CLI
 	- ID: 2026120214033236
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140332
@@ -3948,6 +3968,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at dec2 05fb2d66, whose library and CLI sources are dev 201bbfdf's. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a line-by-line read against Rust of what pass 4's Not covered line named; schemas built from the schema vocabulary rather than mutated from the corpus, through `generate`, `validate` and `load_and_validate` on the library and `check --schema` and `init` through the 4 CLIs; the library under Python's dev mode with warnings as errors; and argument shapes only Python takes, such as a generator, `pathlib` paths and wrong types.
+		- Read against Rust line by line and found the same, from pass 4's Not covered line: `_emit_all`, `_emit_children` and `_emit_line` with `_Emit`'s `bound` and `placed`; the setters `remove`, `try_remove`, `set_comment`, `_push_comment`, `read_comments`, `try_clear_comments`, `set_banner`, `_swap_banner`, `set_empty`, `set_stacked`, `_set_default` and `_replace_default`; the validator's `validate`, `_v_check_from`, `_v_repeated`, `_v_node` and `_v_unknown`; `generate` up to its block layout. In main.py: `do_get`, `do_set`, `apply_op`, `load_layered_from`, `refusal`, `say_index_hints`, `do_enum`, `do_children`, `do_paths`, `list_miss`, `json_line`, `push_json` and `one_line`.
+		- p4b's fixes: `_fields_beside_items`, `_v2_fold_scalars` and both of their branches in `_migrate_text` match Rust, the byte offsets of the fold's rewrite included, which hand cases with non-ASCII quoted names through the 4 CLIs confirmed.
+		- Probed and found clean, a new method: `py-schema-gen-fuzz.py` (new), random schemas with dotted, quoted, wildcard, index and value-selector paths, every key with good and bad values, fragments, nested `meta` blocks, and documents from the same names. 267,000 on the library (seeds 61100001, 61200001, 61300001, 61600001): no exception but `LoadError`, every `generate` that didn't fault loaded clean and validated clean but for the documented repeat shortfall, and `load_and_validate` gave the parse's diagnostics then `validate`'s at Loose and Standard. 7,000 of them (61100001, 61600001; 766 generate) through the 4 CLIs' `check --schema` at each level, `init` and `check` of the schema: exit code, stdout and stderr agree. Watched to fail with the generated text broken. About a tenth of the schemas generate, so `generate`'s output was the thin part.
+		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 1,120,000 documents with 1,058,188 saves read back (seeds 56100001, 56200001, 56300001, 56600001, 56900001, 57700001). `cli-selwrite-fuzz.py` with the Python CLI first, so its properties ran on Python's output, 7,000 (57100001, 57300001) and 7,000 with layers (57200001, 57400001). `cli-print-write-diff.py` through the 4 CLIs, 8,000 (58100001, 58200001).
+		- Probed and found clean: the library's file calls (`py-file-calls-probe.py`) under `-X dev -W error -X tracemalloc`, where every warning came from the probe's own code. The conformance suite under the same flags ran clean through `dd29p`, 262 lines, and was stopped in a timing test that tracemalloc slows. Every CLI exits 141 on a closed pipe, 8 with the system's message on a full stdout, and agrees on a closed stdin, stdout or stderr. `init` writes a desc or default holding a CR, a line or paragraph separator, NEL, VT, FF or a BOM the same in all 4, 64 cases. Escaped surrogates and NUL through `get`, `paths --json` and `instances` agree in all 4. A self-merge leaves the document as it was. The file calls take `pathlib` paths.
+		- Found: 2026120215461960 (Avg, Python only): the 5 `set_*_array_default` setters handed a generator write `[]` at Ok, since the type check consumes it, which 5d2fa8d9 fixed in the plain array setters only.
+		- Decided against: a path of the wrong type, such as `None`, raises `AttributeError` rather than `TypeError` in the setters and reads. It is a programming error the type hints already rule out, and the value arguments, which the docs promise a `TypeError` for, give one. `backup_file_name` and `write_backup` refuse a `pathlib` path, which their `str` hints rule out.
+		- Not covered: Windows and the real boxes, as in pass 4. Not read line by line: `_build_schema`, `_expand_mounts`, `_v_contexts` and `generate`'s layout and self-check, which the new probe covers only where a schema generates; the CLI's option parsing and help, which `cli-argv-difffuzz.py` covered in pass 1.
+	- Progress log: 20261202: 1 Avg Bug filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261202-164700
+	- Closed reason: Done
 
 - Whole-tree review pass 5: Go binding and CLI
 	- ID: 2026120214033261
