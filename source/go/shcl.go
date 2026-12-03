@@ -4177,7 +4177,15 @@ func convert(text, from, format string, ok, told bool) Migration {
 	if s, found := stepOf(text, from, format, ok); found {
 		return migrateText(text, told, false, false, s, false, new([]int))
 	}
-	return Migration{Text: text, Current: true}
+	return Migration{Text: text, Current: true, Lost: len(keptBy9ef(text, format, ok))}
+}
+
+// keptBy9ef gives, in a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).
+func keptBy9ef(text, format string, ok bool) []int {
+	if ok && format == "3.0-9ef" {
+		return fieldsBesideItems(text)
+	}
+	return nil
 }
 
 // formatLineRead is ReadFormatVersion on text with the BOM already off.
@@ -5028,7 +5036,7 @@ type Upgraded struct {
 	// ErrorsLeft is, with from, the input's lines still in error once
 	// converted. With from or without, a line the old format refused, where
 	// these rules open or close a raw block on it and that format didn't, or
-	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`.
+	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
 	// Nonempty means nothing is written and Text is the input,
 	// since the next run with from would take the fresh text for that format
 	// again.
@@ -5074,7 +5082,7 @@ type Upgraded struct {
 // Without from, the file's format is FindFormat's, from the text alone, and
 // only a format whose steps to this one rewrite anything gets made over: one
 // from 3.0-9ef on is Current, its errors kept as typed, as a load with Migrate
-// keeps them. One from 3.0-1f8 to 3.0-a37 goes through that format's step
+// keeps them, but for an E001 line in one from 3.0-9ef, which ErrorsLeft names. One from 3.0-1f8 to 3.0-a37 goes through that format's step
 // rather than MigrateUnstamped, and is made over even when it loads clean,
 // since `"x\ty"` loads clean now and held a tab then. One from 1.0 to 2.0
 // goes through the 2.x rewrite with that format's reads of a quoted name and a
@@ -5111,6 +5119,11 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 	}
 	s, found := stepOf(text, from, format, ok)
 	if !found {
+		if kept := keptBy9ef(text, format, ok); len(kept) > 0 {
+			up.Current = false
+			up.Diagnostics = Parse(text).diags
+			up.ErrorsLeft = kept
+		}
 		return up
 	}
 	pin := s.kind == stepPin

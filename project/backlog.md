@@ -288,7 +288,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A 3.0-9ef file with `srv(0).tls: on` after a `- ` list reads `srv.tls` as NotFound now, where 3.0-9ef read `on`, and upgrade says nothing to upgrade
 	- ID: 2026120118015517
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261201-180155
@@ -301,6 +301,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so `migrate_text` never runs. From a65eceb8 on the line is `E001` by the standing call of 2026-10-24.
 	- Estimated effort: Low
 	- Note: Avg. Nothing is written and every load reports the `E001`.
+	- Reproduced: Yes, 20261202, against the CLI built at 9effd271, which reads `srv.tls` as `on`, and reads `x.c` and `x.d` with an `E001` for a field beside or under a `- ` item. 3.0-9ef gave a parent one `E001` and kept the field.
+	- Actual cause: the step out of 3.0-9ef is `Same`, so `upgrade_dated` returned the file as current and `convert` counted nothing lost. 3.0-9ef kept every field these rules give `E001`, and the current rules bind nothing there.
+	- Actual fix: in a file found to be 3.0-9ef, with `from` or without, every `E001` line is named in `errors_left`, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7, and a load with `migrate` counts each as lost. In all 4 (`kept_by_9ef`, Go `keptBy9ef`, Python `_kept_by_9ef`, C `kept_by_9ef`), with the `errors_left` and `upgrade` doc comments, spec.md's UpgradeFile bullet, design.md, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261202: a refusal that names the line, per private/backlog-plan.md for the upgrade class, not a spec.md note. It covers every `E001` line in a 3.0-9ef file, a field beside the item at its column included, since 3.0-9ef kept each one. That reverses the part of 2026113008502166 that left a `- ` item dated from 3.0-9ef on. A file from 3.0-a65 on is left, since those rules already bound nothing there.
+		- me, 20261202: `migrate` with `from` 3.0-9ef is left as it was, since the issue names the upgrade and the load, and `migrate_from` passes no format for a `Same` step.
+		- 20261202: assert values changed for this item: the 3.0-9ef rows of `dg0p9` to `dg0pc` (`x:`, `- a`, `c: 1`, `d: 2`) went from no lines and no loss to lines 3 and 4 and a loss, and of `dg2b2` to `dg2b5` (`x:`, `- a`, a field under it) from no lines to line 3. Each gained a 3.0-a65 row that names nothing.
+	- Swept: the `Same` branch of `upgrade_dated` and `convert` in all 4, which the load with `migrate` and `upgrade_file` reach. The C++ veneer calls C's. `migrate_from` passes no format there, as above. The CLI message still says "converted from 2.x", which is open 2026113008411127.
+	- Verified: the new rows failed on the unfixed library in all 4 runners and pass with the fix. The unfixed Rust CLI said nothing to upgrade at exit 0, and cli-regress `dg3pv` passes in all 4 CLIs (718 rows). The 4 conformance runners passed, and rustfmt and gofmt are clean.
+	- Test case: `upgrade_refuses_a_field_an_index_or_an_item_held` (Rust `dg2b2`, Go `dg2b3`, Python `dg2b4`, C `dg2b5`) and `upgrade_refuses_fields_beside_an_item_an_old_format_read` (`dg0p9` to `dg0pc`), cli-regress `dg3pv`.
+	- Branch: `dec2-2026120118015517`
+	- Commit: `8c996f9d`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the plan for the upgrade class.
+	- Closed: 20261202-170237
+	- Closed reason: Done
 
 - The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
 	- ID: 2026120113151711
