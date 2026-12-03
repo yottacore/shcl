@@ -108,7 +108,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -128,6 +128,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 5's 8 areas are closed. It filed 2 Highs, 2026120215010501 and 2026120219214186, so it isn't clean. Next is a fix round for those 2, then passes 6 and 7 as a new pair. This item stays open until then.
 	- 20261203: JC set 2026120219561466, from pass 5's C core area, to High. Prereq IDs now name the 3 Highs the fix round takes. Pass 6's 8 area children are filed once those close.
 	- 20261203: the 3 Highs closed in round dec3c. Pass 6's 8 areas are 2026120310163944 to 2026120310164880, with the 3 as Prereq IDs. Pass 6 finishes its areas even if it files a High, and a new High waits for the next fix round.
+	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 
 - Whole-tree review pass 6: Rust parse and read half
 	- ID: 2026120310163944
