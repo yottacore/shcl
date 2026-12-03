@@ -497,14 +497,15 @@ class _Seen:
 		self.older: int | None = None
 
 	def unconverted(self) -> int:
-		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed. 0 from a parse, which read no file (2026120215010501)."""
+		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186). 0 from a parse, which read no file (2026120215010501)."""
 		if self.read is None:
 			return 0
 		if self.older is None:
 			if self.migrated is None:
 				self.older = unconverted_line(self.read, self.mtime) or 0
 			else:
-				left = upgrade_dated(self.read, self.mtime, self.migrated[0], False).errors_left
+				apart: list[int] = []
+				left = _upgrade_at(self.read, self.mtime, self.migrated[0], False, apart).errors_left or apart
 				self.older = left[0] if left else 0
 		return self.older
 
@@ -3958,14 +3959,15 @@ def _v2_fold_scalars(text):
 	return ("\n".join(lines), wrote_at, sorted(held)) if wrote_at or held else None
 
 
-def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
+def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, ambiguous_at=None):
 	"""beta takes a file naming this format as 2.x too, which only upgrade()
 	asks for, once the caller has said so. step is the one the text's format
 	starts with, and says which rules it was written by: a pin's, for a file
 	found to be in one of those formats, whatever its Format line says, or
 	2.x's. SAME doesn't come here. split_at gets each line after which the old
 	rules and these read a raw block apart, in a file known to be old, where the
-	lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost."""
+	lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost. ambiguous_at gets the line of each piece counted in ambiguous, in order, each once: for a raw body or a run of lines read apart, the line that opens it."""
+	amb_at: list[int] = []
 	pin = step.pin if step.kind is _StepKind.PIN else None
 	v2 = step.v2 if step.kind is _StepKind.V2 else _V2Read.EITHER
 	whole = text
@@ -4029,8 +4031,11 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 			st.bracketed = False
 			st.either_way = False
 			st.refused_now = i + 1 in refused
+			ambiguous_before = st.ambiguous
 			migrated, fence = _migrate_line(rest, tok, fence, st)
 			st.lost = min(st.lost, lost_before + 1)
+			if st.ambiguous > ambiguous_before:
+				amb_at.append(i + 1)
 			if st.bracketed:
 				bracketed.append(i + 1)
 			if migrated != rest:
@@ -4042,6 +4047,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 		differs = (now.step(line_out) is None) != raw_then
 		if differs and not split and not st.from_v2:
 			st.ambiguous += 1
+			amb_at.append(max(i, 1))
 		# Known to be old, a line the old rules refused stays as typed, and
 		# where that opens or closes a block they didn't, the lines after it
 		# read as another value (2026112913584407). A 1.0 to 2.0 file found
@@ -4071,6 +4077,7 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 				and _v2_reads_body_otherwise(lines[i + 1:], fence[0], fence[1])
 			):
 				st.ambiguous += 1
+				amb_at.append(i + 1)
 	# A scalar written as an array to fold as it did is E028 too where it heads lines of its own.
 	if st.from_v2:
 		folded = _v2_fold_scalars("".join(out))
@@ -4114,6 +4121,8 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None):
 	if bracketed:
 		heads = set(bracketed)
 		st.lost += sum(1 for d in Document.parse("".join(out)).diagnostics() if d.code == "E028" and d.line in heads)
+	if ambiguous_at is not None:
+		ambiguous_at[:] = sorted(set(amb_at))
 	# Stamping a file whose ambiguous pieces were left alone would claim a
 	# migration that did not finish, and the next run would then skip it. A
 	# document that never closes its raw block has nowhere to put the line
@@ -4243,9 +4252,18 @@ def upgrade(text: str, from_: str | None, banner: bool) -> Upgrade:
 	return upgrade_dated(text, None, from_, banner)
 
 
+# E031's message, on a load with migrate.
+_READS_2_WAYS = "the line reads one way under the format the file was written in and another under these rules, so it was kept as typed; upgrade with --from, or an edit of the line, settles it"
+
+
 def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: bool) -> Upgrade:
 	"""upgrade(), with mtime for find_format(): the file's, in Unix seconds, or
 	None for text from no file. upgrade_file() passes the file's."""
+	return _upgrade_at(text, mtime, from_, banner, None)
+
+
+def _upgrade_at(text: str, mtime: float | None, from_: str | None, banner: bool, ambiguous_at: list[int] | None) -> Upgrade:
+	"""upgrade_dated(), and ambiguous_at gets the line of each piece its ambiguous counts, empty when that is 0."""
 	named = read_format_version(text)
 	version = named.value if named.status is Status.Good else None
 	up = Upgrade(text, True, version if version is not None else 2)
@@ -4292,7 +4310,7 @@ def upgrade_dated(text: str, mtime: float | None, from_: str | None, banner: boo
 				up.errors_left = split_at0
 		return up
 	split_at: list[int] = []
-	m = _migrate_text(text, told, False, True, step, False, split_at)
+	m = _migrate_text(text, told, False, True, step, False, split_at, ambiguous_at)
 	# A line the old rules refused, kept as typed, where these rules open or
 	# close a raw block on it and those didn't, or the other way, turns the
 	# lines after it into another value. Nothing is written, with or without
@@ -8475,6 +8493,14 @@ class Document:
 		# before the parse sees the text, so the funnel never meets them.
 		if mig is not None:
 			doc._lost += mig.lost
+		# A piece that reads 2 ways stays as typed, which the upgrade refuses over, so each line is lost and said (2026120219214186).
+		if mig is not None and migrate is not None and mig.ambiguous > 0:
+			apart: list[int] = []
+			_upgrade_at(text, mtime, migrate[0], False, apart)
+			doc._lost += len(apart)
+			for line in apart:
+				at = bisect.bisect_right([d.line for d in doc.diags], line)
+				doc.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
 		if bad_from is not None:
 			shown = _one_line_in(bad_from, "'", "'")
 			msg = f"no format has the name {shown} given as from, so the file was read as it is"

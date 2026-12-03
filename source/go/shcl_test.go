@@ -9350,6 +9350,95 @@ func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 	}
 }
 
+// A load with Migrate gives E031 on each line holding a piece that reads one way under the file's format and another under these rules, which it keeps as typed, and counts it lost, and the save refuses with *SaveOldFormat naming the first, whatever the options, until UpgradeFile with from settles it. A clean 1.x or 2.0 file without from reads by these rules, as the upgrade leaves it (2026120219214186). Same rows in every runner: text, mtime, from, and the lines given E031.
+func TestAMigrateLoadNamesAValueThatReads2WaysAndItsSaveRefuses(t *testing.T) {
+	defer testID(t, "dg4kp")
+	v11 := int64(1786363200) // 2026-08-10 12:00
+	v20 := int64(1788264000) // 2026-09-01 12:00
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		lines []int
+	}{
+		{"p: a,b\nk:\n\t* x\n", v11, "", []int{1}},
+		{"p: a,b\nk:\n\t* x\n", v20, "", []int{1}},
+		{"k:\n\t* x\np: a,b\nq: c,d\n", v20, "", []int{3, 4}},
+		{"a: `x`\nk:\n\t* x\n", v20, "", []int{1}},
+		{"q: 1\np: sma(close, 10)\n", v20, "2.0", []int{2}},
+		{"p: a,b\nq: 1\n", v20, "", nil},
+		{"p: a,b\nk:\n\t* x\n", v20, "2.0", nil},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	put := func(text string, mtime int64) {
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(mtime, 0), time.Unix(mtime, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range rows {
+		for _, keep := range []bool{false, true} {
+			at := fmt.Sprintf("%q at %d, from %q, keep %v", r.text, r.mtime, r.from, keep)
+			put(r.text, r.mtime)
+			opts := LoadOptions{KeepLines: keep, Migrate: true, From: r.from}
+			doc, st, err := LoadFileOpts(f, Standard, opts)
+			if err != nil {
+				t.Fatalf("%s: %v", at, err)
+			}
+			var named []int
+			for _, d := range doc.Diagnostics() {
+				if d.Code == "E031" && d.Severity == SeverityError {
+					named = append(named, d.Line)
+				}
+			}
+			if fmt.Sprint(named) != fmt.Sprint(r.lines) {
+				t.Errorf("%s: E031 on %v, want %v", at, named, r.lines)
+				continue
+			}
+			if len(r.lines) == 0 {
+				if _, err := doc.SaveFileWith(f, SaveOptions{KeepLines: keep, Force: true, Lossy: true}); err != nil {
+					t.Errorf("%s: save %v", at, err)
+				}
+				continue
+			}
+			if st != FileHadErrors || doc.LostCount() < len(r.lines) {
+				t.Errorf("%s: status %v, lost %d", at, st, doc.LostCount())
+			}
+			for _, how := range []SaveOptions{{}, {KeepLines: true}, {Lossy: true, Force: true}} {
+				var old *SaveOldFormat
+				if _, err := doc.SaveFileWith(f, how); !errors.As(err, &old) || old.Line != r.lines[0] || old.Path != f {
+					t.Errorf("%s, %+v: save %v", at, how, err)
+				}
+			}
+			var old *SaveOldFormat
+			if _, _, err := doc.ToTextKeepLines(); !errors.As(err, &old) || old.Line != r.lines[0] || old.Path != "" {
+				t.Errorf("%s: text call %v", at, err)
+			}
+			if b, _ := os.ReadFile(f); string(b) != r.text {
+				t.Errorf("%s: file now %q", at, b)
+			}
+			// A Strict load fails on it, as on any error.
+			if _, _, err := LoadFileOpts(f, Strict, opts); err == nil {
+				t.Errorf("%s: Strict load passed", at)
+			}
+		}
+	}
+	// The upgrade the refusal names settles it, and the load reads the 1.1 array.
+	put("p: a,b\nk:\n\t* x\n", v11)
+	if _, err := UpgradeFile(f, "1.1", false); err != nil {
+		t.Fatal(err)
+	}
+	doc, st, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true})
+	if got := doc.ReadStringArray("p").Value; st != FileClean || fmt.Sprint(got) != "[a b]" {
+		t.Errorf("after upgrade: %v %q", st, got)
+	}
+	if err := doc.SaveFile(f); err != nil {
+		t.Errorf("save after upgrade: %v", err)
+	}
+}
+
 // A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with *SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does ToTextKeepLines, and no save option overrides it. After a load with Migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 KeepLines, 2 Migrate, 3 Migrate and KeepLines), and the line named, 0 for none.
 func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 	defer testID(t, "dg4h3")
@@ -9666,7 +9755,7 @@ func TestALoadConvertsFromA1xOr2xFormat(t *testing.T) {
 		"x[\"a, b\"].h: 1\n"
 	mid := "\"c\\td\": 3\ns: q\n"
 	// 2.0 read `"c\td"` with a tab, which reads clean as text now, so the
-	// file could be a 3.0 one, and it stays.
+	// file could be a 3.0 one, and it stays, counted lost, and the save refuses (2026120219214186).
 	cases := []struct {
 		mtime      int64
 		head, tail string
@@ -9674,7 +9763,7 @@ func TestALoadConvertsFromA1xOr2xFormat(t *testing.T) {
 	}{
 		{jul20, "'a\\\"b': 1\n'a\"b': 2\n", "s[\"q\\\"r\"].h: 1\nx: [a, b]\nx[\"a, b\"].h: 1\n", 2},
 		{aug6, "'a\\\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx[\"a, b\"].h: 1\n", 1},
-		{sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 0},
+		{sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 1},
 	}
 	for _, c := range cases {
 		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
@@ -9691,6 +9780,10 @@ func TestALoadConvertsFromA1xOr2xFormat(t *testing.T) {
 		}
 		want := c.head + mid + c.tail
 		got, _, err := doc.ToTextKeepLines()
+		var old *SaveOldFormat
+		if c.mtime == sep1 && errors.As(err, &old) && old.Line == 3 {
+			got, err = withStamp(want), nil
+		}
 		if err != nil || got != withStamp(want) || doc.LostCount() != c.lost {
 			t.Errorf("at %d: gave %q, lost %d, %v; want %q, lost %d", c.mtime, got, doc.LostCount(), err, withStamp(want), c.lost)
 		}
@@ -9873,8 +9966,8 @@ func TestAFileWhoseStampMtimeAndContentDisagreeLoadsAndUpgradesByItsRead(t *test
 		errors   string
 	}{
 		// 2.0 by one second, so the escape reads 2 ways and upgrade
-		// refuses, and from 3.0-1f8 on, a pin's escape.
-		{ct, 1790121599, "", "a: [1, 2]\n" + tab + StampLine + "\n", ""},
+		// refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186).
+		{ct, 1790121599, "", "a: [1, 2]\n" + tab + StampLine + "\n", "E031@2"},
 		{ct, 1790121600, withStamp(made), withStamp(made), ""},
 		// A whole stamp beats the mtime and the tells.
 		{ct + "## SHCL format 2.0\n", nov20, withStamp(made), withStamp(made), ""},
@@ -9923,6 +10016,11 @@ func TestAFileWhoseStampMtimeAndContentDisagreeLoadsAndUpgradesByItsRead(t *test
 			}
 		}
 		got, _, err := doc.ToTextKeepLines()
+		// A line that reads 2 ways keeps the save from going.
+		var old *SaveOldFormat
+		if errors.As(err, &old) && c.errors == fmt.Sprintf("E031@%d", old.Line) {
+			got, err = c.loaded, nil
+		}
 		if err != nil || got != c.loaded || strings.Join(errs, " ") != c.errors {
 			t.Errorf("load of %q at %d: %q, %v, %v; want %q, %q", c.text, c.mtime, got, errs, err, c.loaded, c.errors)
 		}

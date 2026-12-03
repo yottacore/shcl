@@ -286,16 +286,17 @@ struct Seen {
 }
 
 impl Seen {
-	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed. None from a parse, which read no file (2026120215010501).
+	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186). None from a parse, which read no file (2026120215010501).
 	fn unconverted(&self) -> Option<usize> {
 		let read = self.read.as_deref()?;
 		let at = *self.older.get_or_init(|| {
 			match &self.migrated {
 				None => unconverted_line(read, self.mtime),
-				Some(from) => upgrade_dated(read, self.mtime, from.as_deref(), false)
-					.errors_left
-					.first()
-					.copied(),
+				Some(from) => {
+					let mut apart = Vec::new();
+					let up = upgrade_at(read, self.mtime, from.as_deref(), false, &mut apart);
+					up.errors_left.first().or(apart.first()).copied()
+				}
 			}
 			.unwrap_or(0)
 		});
@@ -3771,9 +3772,16 @@ fn step_of(text: &str, from: Option<&str>, format: Option<&str>) -> Option<Step>
 /// `from` is the caller's, for `step_of`.
 fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> Migration {
 	match step_of(text, from, format) {
-		Some(step @ (Step::V2(_) | Step::Pin(_))) => {
-			migrate_text(text, told, false, false, step, false, &mut Vec::new())
-		}
+		Some(step @ (Step::V2(_) | Step::Pin(_))) => migrate_text(
+			text,
+			told,
+			false,
+			false,
+			step,
+			false,
+			&mut Vec::new(),
+			&mut Vec::new(),
+		),
 		Some(Step::Same) | None => Migration {
 			text: text.to_string(),
 			current: true,
@@ -4238,6 +4246,7 @@ fn migrate_from(text: &str, from: Option<&str>, stamp: bool) -> Migration {
 		step,
 		true,
 		&mut Vec::new(),
+		&mut Vec::new(),
 	)
 }
 
@@ -4443,7 +4452,8 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>, Vec<usize>)> {
 /// when a comma inside a pair is left for a look in a file known to be old,
 /// for `migrate`, whose text a caller writes. `split` gets each line after
 /// which the old rules and these read a raw block apart, in a file known to be
-/// old, where the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost.
+/// old, where the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost. `ambiguous_at` gets the line of each piece counted in `ambiguous`, in order, each once: for a raw body or a run of lines read apart, the line that opens it.
+#[allow(clippy::too_many_arguments)]
 fn migrate_text(
 	text: &str,
 	from_v2: bool,
@@ -4452,6 +4462,7 @@ fn migrate_text(
 	step: Step,
 	keep_whole: bool,
 	split_at: &mut Vec<usize>,
+	ambiguous_at: &mut Vec<usize>,
 ) -> Migration {
 	let (pin, v2) = match step {
 		Step::Pin(p) => (Some(p), V2Read::Either),
@@ -4551,8 +4562,12 @@ fn migrate_text(
 			st.bracketed = false;
 			st.either_way = false;
 			st.refused_now = refused.binary_search(&(i + 1)).is_ok();
+			let ambiguous_before = st.ambiguous;
 			let migrated = migrate_line(rest, &mut tok, &mut fence, &mut st);
 			st.lost = lost_before + usize::from(st.lost > lost_before);
+			if st.ambiguous > ambiguous_before {
+				ambiguous_at.push(i + 1);
+			}
 			if st.bracketed {
 				bracketed.push(i + 1);
 			}
@@ -4567,6 +4582,7 @@ fn migrate_text(
 		let differs = now.step(&out[start..]).is_none() != raw_then;
 		if differs && !split && !st.from_v2 {
 			st.ambiguous += 1;
+			ambiguous_at.push(i.max(1));
 		}
 		// Known to be old, a line the old rules refused stays as typed, and
 		// where that opens or closes a block they didn't, the lines after it
@@ -4601,6 +4617,7 @@ fn migrate_text(
 				&& v2_reads_body_otherwise(&lines[i + 1..], ch, len)
 			{
 				st.ambiguous += 1;
+				ambiguous_at.push(i + 1);
 			}
 		}
 	}
@@ -4664,6 +4681,8 @@ fn migrate_text(
 			.filter(|d| d.code == "E028" && bracketed.binary_search(&d.line).is_ok())
 			.count();
 	}
+	ambiguous_at.sort_unstable();
+	ambiguous_at.dedup();
 	// Stamping a file whose ambiguous pieces were left alone would claim a
 	// migration that did not finish, and the next run would then skip it. A
 	// document that never closes its raw block has nowhere to put the line
@@ -4823,6 +4842,17 @@ pub fn upgrade(text: &str, from: Option<&str>, banner: bool) -> Upgrade {
 /// `upgrade`, with `mtime` for `find_format`: the file's, in Unix seconds, or
 /// None for text from no file. `upgrade_file` passes the file's.
 pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner: bool) -> Upgrade {
+	upgrade_at(text, mtime, from, banner, &mut Vec::new())
+}
+
+/// `upgrade_dated`, and `ambiguous_at` gets the line of each piece its `ambiguous` counts, empty when that is 0.
+fn upgrade_at(
+	text: &str,
+	mtime: Option<i64>,
+	from: Option<&str>,
+	banner: bool,
+	ambiguous_at: &mut Vec<usize>,
+) -> Upgrade {
 	let named = read_format_version(text);
 	let version = (named.status == Status::Good).then_some(named.value);
 	let mut up = Upgrade {
@@ -4884,7 +4914,16 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 		// line is named, as with `from` (2026112919212852).
 		if pin.is_none() && !told {
 			let mut split_at = Vec::new();
-			migrate_text(text, false, false, true, step, false, &mut split_at);
+			migrate_text(
+				text,
+				false,
+				false,
+				true,
+				step,
+				false,
+				&mut split_at,
+				&mut Vec::new(),
+			);
 			if !split_at.is_empty() {
 				up.current = false;
 				up.diagnostics = before.diags;
@@ -4894,7 +4933,16 @@ pub fn upgrade_dated(text: &str, mtime: Option<i64>, from: Option<&str>, banner:
 		return up;
 	}
 	let mut split_at = Vec::new();
-	let m = migrate_text(text, told, false, true, step, false, &mut split_at);
+	let m = migrate_text(
+		text,
+		told,
+		false,
+		true,
+		step,
+		false,
+		&mut split_at,
+		ambiguous_at,
+	);
 	// A line the old rules refused, kept as typed, where these rules open or
 	// close a raw block on it and those didn't, or the other way, turns the
 	// lines after it into another value. Nothing is written, with or without
@@ -4989,6 +5037,9 @@ fn upgrade_text(fresh: &Document, banner: bool) -> String {
 		_ => canonical,
 	}
 }
+
+/// E031's message, on a load with `migrate`.
+const READS_2_WAYS: &str = "the line reads one way under the format the file was written in and another under these rules, so it was kept as typed; upgrade with --from, or an edit of the line, settles it";
 
 /// The first line of `text`, read from a file with `mtime` in Unix seconds, that was written for an older format and reads differently in this one, so a save that stamps the file as this format without converting it would change what it says. Only a file whose stamp or mtime rules this format out counts as older here, as the first 2 of `find_format`'s steps do, so a file with no stamp and a recent mtime, whose tells alone point at an older format, has none. None too when `upgrade_dated` without `from` leaves the text as it is, or changes only its stamp, block or layout. That covers a file found to be 3.0-9ef or later with no line it names, and a 1.x or 2.0 file that loads clean. A line `errors_left` names is the answer, else the first line the load with `migrate` rewrites. A text that reads 2 ways names the first line the conversion with its format given as `from` rewrites, or line 1. A save of a document loaded from such a file refuses with `SaveError::OldFormat`, as `to_text_keep_lines` does, and `shcl` refuses its `--write` (2026120215010501).
 #[must_use]
@@ -8949,6 +9000,26 @@ impl Document {
 		// before the parse sees the text, so the funnel never meets them.
 		if let Some(mig) = &mig {
 			doc.lost += mig.lost;
+		}
+		// A piece that reads 2 ways stays as typed, which the upgrade refuses over, so each line is lost and said (2026120219214186).
+		if let (Some(mig), Some(from)) = (&mig, migrate)
+			&& mig.ambiguous > 0
+		{
+			let mut apart = Vec::new();
+			upgrade_at(&text, mtime, from, false, &mut apart);
+			doc.lost += apart.len();
+			for line in apart {
+				let at = doc.diags.partition_point(|d| d.line <= line);
+				doc.diags.insert(
+					at,
+					Diagnostic {
+						line,
+						severity: Severity::Error,
+						code: "E031",
+						message: READS_2_WAYS.to_string(),
+					},
+				);
+			}
 		}
 		if let Some(f) = bad_from {
 			doc.diags.insert(

@@ -518,6 +518,12 @@ E030|error|a from that names no format, on a load with migrate
   such as 1.2, or 2.0.0, a release number in place of a format. Nothing
   was converted, and the file was read as it is. Pass a name --from takes,
   such as 2.0 or 3.0-a37, or the major alone.
+E031|error|a value that reads 2 ways, on a load with migrate
+  A program loaded the file with migrate, and the line reads one way under
+  the format the file was written in and another under these rules, such
+  as p: a,b, an array in 2.x and one string now. It was kept as typed and
+  counts as lost, and a save refuses until it's settled. Run shcl upgrade
+  with --from naming the file's format, or edit the line.
 H001|hint|repeated bare leaf (an array written as repeated lines)
   Repeated leaves are legal, since that's how instances are written. But
   'tags: red' twice and 'tags: [red, blue]' look alike, so the parser says

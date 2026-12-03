@@ -141,13 +141,13 @@ static int nfail = 0;
 static void fail(const char *at, const char *msg) { fprintf(stderr, "FAIL %s: %s\n", at, msg); nfail++; }
 
 /* shcl_to_text_keep_lines: the text, or empty with *kept 0 for a document
-   from a newer format, whose text call refuses as its save does. Any other
-   answer fails. */
+   from a newer format, or one whose save refuses over a line an older format
+   wrote, whose text call refuses as its save does. Any other answer fails. */
 static shcl_str text_kept(shcl_doc *d, int *kept) {
 	shcl_str t = {"", 0};
 	int k = 0;
 	shcl_save_result r = shcl_to_text_keep_lines(d, &t, &k);
-	if (r != (shcl_newer_format(d) ? SHCL_SAVE_TOO_NEW : SHCL_SAVE_OK)) fail("keep_text", "the text call's answer");
+	if (r != (shcl_newer_format(d) ? SHCL_SAVE_TOO_NEW : shcl_old_format_line(d) ? SHCL_SAVE_OLD_FORMAT : SHCL_SAVE_OK)) fail("keep_text", "the text call's answer");
 	if (r != SHCL_SAVE_OK && (t.n || k)) fail("keep_text", "a refusal gave text");
 	if (kept) *kept = k;
 	return t;
@@ -9471,8 +9471,8 @@ int main(int argc, char **argv) {
 		   with its errors. */
 		const struct { const char *text; int64_t mtime; const char *upgraded, *loaded, *errors; } cases[] = {
 			/* 2.0 by one second, so the escape reads 2 ways and upgrade
-			   refuses, and from 3.0-1f8 on, a pin's escape. */
-			{DX_CT, 1790121599, NULL, "a: [1, 2]\n" DX_TAB DX_S, ""},
+			   refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186). */
+			{DX_CT, 1790121599, NULL, "a: [1, 2]\n" DX_TAB DX_S, "E031@2"},
 			{DX_CT, 1790121600, DX_MADE DX_S, DX_MADE DX_S, ""},
 			/* A whole stamp beats the mtime and the tells. */
 			{DX_CT "## SHCL format 2.0\n", nov20, DX_MADE DX_S, DX_MADE DX_S, ""},
@@ -9529,7 +9529,11 @@ int main(int argc, char **argv) {
 				en += (size_t)n;
 			}
 			shcl_str kt = doc ? text_kept(doc, NULL) : (shcl_str){"", 0};
-			if (!doc || kt.n != strlen(cases[i].loaded) || memcmp(kt.p, cases[i].loaded, kt.n) != 0 || strcmp(errs, cases[i].errors)) {
+			/* A line that reads 2 ways keeps the save from going. */
+			int apart = !strncmp(cases[i].errors, "E031@", 5);
+			const char *loaded = apart ? "" : cases[i].loaded;
+			if (apart && (!doc || shcl_old_format_line(doc) != (size_t)strtoul(cases[i].errors + 5, NULL, 10))) fail(at, "the line a save refuses at");
+			if (!doc || kt.n != strlen(loaded) || memcmp(kt.p, loaded, kt.n) != 0 || strcmp(errs, cases[i].errors)) {
 				fprintf(stderr, "load of %s at %lld: %.*s [%s]\n", text, (long long)cases[i].mtime, (int)kt.n, kt.p, errs);
 				fail(at, "load");
 			}
@@ -9690,11 +9694,11 @@ int main(int argc, char **argv) {
 		const char *text = "\"a\\\"b\": 1\n'a\"b': 2\n\"c\\td\": 3\ns: q\ns[\"q\\\"r\"].h: 1\nx: a, b\nx[\"a, b\"].h: 1\n";
 		const char *mid = "\"c\\td\": 3\ns: q\n";
 		/* 2.0 read `"c\td"` with a tab, which reads clean as text now, so the
-		   file could be a 3.0 one, and it stays. */
+		   file could be a 3.0 one, and it stays, counted lost, and the save refuses (2026120219214186). */
 		const struct { int64_t mtime; const char *head, *tail; size_t lost; } cases[] = {
 			{jul20, "'a\\\"b': 1\n'a\"b': 2\n", "s[\"q\\\"r\"].h: 1\nx: [a, b]\nx[\"a, b\"].h: 1\n", 2},
 			{aug6, "'a\\\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx[\"a, b\"].h: 1\n", 1},
-			{sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 0},
+			{sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 1},
 		};
 		char vdir[256], f[320], want[1024], want_v2[1024];
 		up_dir(vdir, sizeof vdir, "v1conv");
@@ -9708,6 +9712,10 @@ int main(int argc, char **argv) {
 			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
 			int k = 0;
 			shcl_str kt = text_kept(doc, &k);
+			if (cases[i].mtime == sep1) {
+				if (shcl_old_format_line(doc) != 3) fail(at, "the line a save refuses at");
+				want[0] = 0;
+			}
 			if (kt.n != strlen(want) || memcmp(kt.p, want, kt.n) != 0 || shcl_lost_count(doc) != cases[i].lost) {
 				fprintf(stderr, "at %lld: lost %zu\n%.*s\n", (long long)cases[i].mtime, shcl_lost_count(doc), (int)kt.n, kt.p);
 				fail(at, "kept text");
@@ -9716,7 +9724,7 @@ int main(int argc, char **argv) {
 			/* upgrade writes nothing over the name that reads 2 ways. */
 			shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &cases[i].mtime, NULL, 0);
 			int is2 = cases[i].mtime == sep1;
-			if (!up_is(&up, is2 ? text : want) || up.lost != cases[i].lost || up.ambiguous != (size_t)is2) {
+			if (!up_is(&up, is2 ? text : want) || up.lost != (is2 ? 0 : cases[i].lost) || up.ambiguous != (size_t)is2) {
 				fprintf(stderr, "upgrade at %lld: lost %zu ambiguous %zu\n%s\n", (long long)cases[i].mtime, up.lost, up.ambiguous, up.text ? up.text : "no text");
 				fail(at, "upgrade");
 			}
@@ -9940,6 +9948,88 @@ int main(int argc, char **argv) {
 		}
 		#undef DASH
 		#undef STAR
+	}
+	test_id("dg4kr", "a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses");
+	{
+		/* A load with migrate gives E031 on each line holding a piece that reads one way under the file's format and another under these rules, which it keeps as typed, and counts it lost, and the save refuses with SHCL_SAVE_OLD_FORMAT, shcl_old_format_line naming the first, whatever the options, until an upgrade with from settles it. A clean 1.x or 2.0 file without from reads by these rules, as the upgrade leaves it (2026120219214186). Same rows in every runner: text, mtime, from, and the lines given E031. */
+		const char *at = "reads 2 ways";
+		const int64_t v11 = 1786363200; /* 2026-08-10 12:00 */
+		const int64_t v20 = 1788264000; /* 2026-09-01 12:00 */
+		const struct { const char *text; int64_t mtime; const char *from; size_t lines[2]; } rows[] = {
+			{"p: a,b\nk:\n\t* x\n", v11, NULL, {1, 0}},
+			{"p: a,b\nk:\n\t* x\n", v20, NULL, {1, 0}},
+			{"k:\n\t* x\np: a,b\nq: c,d\n", v20, NULL, {3, 4}},
+			{"a: `x`\nk:\n\t* x\n", v20, NULL, {1, 0}},
+			{"q: 1\np: sma(close, 10)\n", v20, "2.0", {2, 0}},
+			{"p: a,b\nq: 1\n", v20, NULL, {0, 0}},
+			{"p: a,b\nk:\n\t* x\n", v20, "2.0", {0, 0}},
+		};
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "twoways");
+		snprintf(f, sizeof f, "%s/f.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			size_t want_n = rows[i].lines[1] ? 2 : rows[i].lines[0] ? 1 : 0;
+			for (int keep = 0; keep < 2; keep++) {
+				put_file(f, text);
+				pin_mtime(f, rows[i].mtime);
+				shcl_load_options opts = {0};
+				opts.keep_lines = keep;
+				opts.migrate = 1;
+				opts.from = rows[i].from;
+				shcl_file_status st;
+				shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, &st);
+				if (!doc) { fail(at, "load"); continue; }
+				size_t named = 0;
+				for (size_t k = 0; k < shcl_diag_count(doc); k++) {
+					if (strcmp(shcl_diag_code(doc, k), "E031") != 0) continue;
+					if (named >= 2 || shcl_diag_line(doc, k) != rows[i].lines[named] || shcl_diag_severity(doc, k) != SHCL_SEV_ERROR) fail(at, text);
+					named++;
+				}
+				if (named != want_n) fail(at, text);
+				int kept = 0;
+				shcl_str t;
+				if (!want_n) {
+					shcl_save_options go = {0};
+					go.keep_lines = keep; go.force = 1; go.lossy = 1;
+					if (shcl_save_file_with(doc, f, go, &kept, NULL) != SHCL_SAVE_OK) fail(at, text);
+					shcl_free(doc);
+					continue;
+				}
+				if (st != SHCL_FILE_HAD_ERRORS || shcl_lost_count(doc) < want_n) fail(at, text);
+				if (shcl_old_format_line(doc) != rows[i].lines[0]) fail(at, text);
+				shcl_save_options how[3] = {{0}, {0}, {0}};
+				how[1].keep_lines = 1;
+				how[2].lossy = 1; how[2].force = 1;
+				for (size_t k = 0; k < 3; k++)
+					if (shcl_save_file_with(doc, f, how[k], &kept, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, text);
+				if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OLD_FORMAT || t.n) fail(at, text);
+				if (!file_is(f, text)) fail(at, "a refused save wrote the file");
+				shcl_free(doc);
+				/* A Strict load fails on it, as on any error. */
+				doc = shcl_load_file_opts(f, SHCL_STRICT, opts, NULL);
+				if (!doc || !shcl_strict_failed(doc)) fail(at, "Strict load passed");
+				shcl_free(doc);
+			}
+		}
+		/* The upgrade the refusal names settles it, and the load reads the 1.1 array. */
+		put_file(f, "p: a,b\nk:\n\t* x\n");
+		pin_mtime(f, v11);
+		shcl_upgraded up;
+		if (shcl_upgrade_file(f, "1.1", 0, &up, NULL, NULL) != SHCL_UPGRADE_OK) fail(at, "upgrade");
+		shcl_upgraded_free(&up);
+		shcl_load_options mo = {0};
+		mo.migrate = 1;
+		shcl_file_status st;
+		shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, mo, &st);
+		if (!doc || st != SHCL_FILE_CLEAN) fail(at, "load after upgrade");
+		else {
+			shcl_read_str_arr r = shcl_read_string_array(doc, "p", 1);
+			if (r.n != 2 || r.values[0].n != 1 || r.values[0].p[0] != 'a' || r.values[1].p[0] != 'b') fail(at, "p after upgrade");
+			if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OK) fail(at, "save after upgrade");
+		}
+		shcl_free(doc);
+		dir_clear(fdir);
 	}
 	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");
 	{
