@@ -278,7 +278,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - codeql-scan fails de5ag on a path-injection finding in the C runner's put_file call at conformance.c line 1807, from p4b
 	- ID: 2026120214180317
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-141803
@@ -291,6 +291,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261202, one run. git blame dates the line to f2353954, before round dec2.
 	- Possible cause: the new rows' file path needs the same line suppression with its reason that the runner's other test paths have (20261110 decision on the C runner's path findings).
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261202: a line suppression with its reason, per the 20261110 call, since the path is the test's own scratch file under the temp root. The finding is reported at the call, not in `put_file`, so the comment goes above the call.
+	- Actual fix: `up_names`' `put_file` call has `codeql[cpp/path-injection]` with its reason.
+	- Swept: the other `put_file` calls on `up_dir` and `tmp_root` paths. The scan reports none of them, and a suppression over a line with no finding fails `de5am` as stale, so they get none.
+	- Verified: 20261202, codeql-scan.bash passed all its tests, `de5ag` and `de5am` included (433 s). `cicd.bash --backlog-run-quick c` passed, lint report clean.
+	- Test case: codeql-scan `de5ag`, which failed on dff2f43a and passes now, and `de5am`.
+	- Branch: `dec3-2026120214180317`
+	- Commit: `03fd050e`
+	- Acceptance signoff: Self-closed: mechanical, the scan failed before and passes after.
+	- Closed: 20261202-190714
+	- Closed reason: Done
 
 - install.ps1 stops at the drop-ins when TEMP has a letter such as U+0100 in it, since Windows' tar.exe can't open the path
 	- ID: 2026120117321288

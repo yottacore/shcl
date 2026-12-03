@@ -1804,6 +1804,7 @@ static void up_names(const char *at, const char *tag, const UpNamesRow *rows, si
 		if (want && (up.current || !up_is(&up, text))) named = 0;
 		if (!named) fail(at, text);
 		shcl_upgraded_free(&up);
+		// codeql[cpp/path-injection] the test's own scratch file, in its own folder under the temp root
 		put_file(f, text);
 		pin_mtime(f, rows[i].mtime);
 		shcl_load_options opts = {0};
