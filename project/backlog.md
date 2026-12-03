@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A load with migrate leaves a value that reads 2 ways as typed and reports nothing, and its save writes it under a 3.0 stamp, as `p: a,b` beside a `*` list in a 1.1 or 2.0 file, where upgrade refuses the file
+	- ID: 2026120219214186
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-192141
+	- Opened by: me, in review pass 5 (2026120214033188)
+	- Related IDs: 2026120214033188, 2026120215010501, 2026112919212852, 2026111016205703
+	- Version and build: dec3 at 7798824c, whose library sources are dev 5c7cfa49's
+	- Steps to reproduce: `printf 'p: a,b\nk:\n\t* x\n' > f.shcl; touch -d '2026-08-10 12:00 UTC' f.shcl`, then in Python `d, st = Document.load_file_opts('f.shcl', Strictness.Standard, LoadOptions(migrate=True))`, `d.read_string_array('p')`, `d.save_file('f.shcl')`, and `shcl upgrade --from=1.1 f.shcl`. The same in C with `shcl_load_file_opts` and `shcl_save_file`, and at a 2.0-era mtime (`2026-09-01`). The v1.0.0, v1.1.0 and v2.0.0 CLIs read `p` as `[a, b]` with no error, and `find_format` gives 1.1.
+	- Incorrect behavior: before the save, `shcl upgrade f.shcl` refuses at exit 7, "1 value(s) read one way under 2.x and another under these rules". The load gives Clean, a lost count of 0 and no diagnostic, rewrites the `*` item, and reads `p` as the one string `a,b`. `save_file` writes `p: "a,b"`, `- x` and `## SHCL format 3.0` with no refusal, and from then on `upgrade --from=1.1` and `migrate --from=1.1` leave the file as it is, so `[a, b]` is gone. The 4 bindings load it the same way. The same for a backtick value and an escape mark in double quotes beside an error line, which the upgrade counts as reading 2 ways. With `from` the load reads every piece converted, but for a comma inside a backtick or paren pair, which reads as typed, as the upgrade refusal says nobody means the split.
+	- Expected behavior: the format versions doc says a line a step is not sure of stays as typed and is reported. So the load counts each value that reads 2 ways as lost, as it does for a raw block the 2 rule sets read apart (2026112919212852), and its save refuses until `upgrade --from` or a hand edit settles it.
+	- Reproduced: Yes, 20261202, the Python and C libraries at 7798824c, and the load through a driver for each of the 4 libraries, against the v1.0.0, v1.1.0 and v2.0.0 CLIs built from their tags.
+	- Possible cause: `load_file_any` and its twins add `Migration::lost` to the document and drop `ambiguous`, so the pieces `migrate_text` left as typed never reach the save gate. `upgrade_dated` returns on `ambiguous`, so the 2 calls part only here.
+	- Estimated effort: Low
+	- Note: High, by JC's 20261202 call on 2026120215010501: the save writes at success, clears the last error line, and leaves no way back to the meaning every format the mtime allows read. A clean file with the same line is the recorded rule that a clean 1.x or 2.0 file reads by these rules, and is 2026120215010501's 20261202 note.
+	- Repeat High rule: the upgrade class had Highs this cycle, so the fix is a refusal: the load counts each such piece lost, so the save refuses, rather than a new rewrite of the piece.
+	- Sweep: `load_file_any` and its 3 twins (Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`), the C++ `LoadOptions` load, `merge` of a layer loaded with `migrate`, and every other caller of `convert` that keeps `lost` and drops `ambiguous`. 2026120215010501's planned refusal covers a plain load, not one with `migrate`.
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_opts` with migrate on the 1.1-dated file gives Clean, a lost count of 0, no diagnostic and `p` as the one string `a,b`. `save_file` gives Ok and writes `p: "a,b"`, `- x` and the 3.0 stamp, and `upgrade_file` with `from` 1.1 or without then says current. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
+
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
 	- Type: Bug
@@ -83,6 +104,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
 	- Decisions:
 		- me, 20261202: per the plan's rule for a repeat High in the upgrade class, the fix is a refusal: a save of a document found to be an older format, not converted, refuses and names `upgrade`, rather than another change to the stamp step's conversion.
+	- 20261202: the C++ interface reaches it the same way (pass 5 C++, 2026120214033286). `load_file_with` or `load_file_keep_lines` of the 2.0-stamped, the 2.0-dated and the 3.0-a37-stamped file, `set_int("b", 2)`, then `save_file` or `save_file_keep_lines` gives Ok and writes `## SHCL format 3.0` with `a: x, y` as typed. `upgrade_file` then says current, and `a` reads NotFound with 1 error. `private/claude_simple/tools/cxx-pass5-highs.cpp` shows it.
+	- 20261202: the same for a 3.0-9ef file, which 2026120118015517's refusal is for, and for a load with `migrate` and keep_lines (pass 5 C++, 2026120214033286). `printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl`, where `upgrade` refuses naming line 3. `set --write --set b=2` writes at exit 0 with `E001` on stderr, keeps line 3 and adds `## SHCL format 3.0`, and `upgrade` then says nothing to upgrade, so the `on` that 3.0-9ef read is gone. Through C++, `load_file_opts` with migrate and keep_lines counts the line lost, and `save_file_with` keep_lines still gives Ok, kept, and writes the same text, then `upgrade_file` says current. The canonical save is refused by the lost count. So the planned refusal covers a load with `migrate` too, where the lost count doesn't stop a keep-lines save.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -115,126 +138,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
 		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
-
-- Whole-tree review pass 5: format detection, migrate and upgrade
-	- ID: 2026120214033188
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140331
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
-	- Related IDs: 2026113016302819, 2026112908555130
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: C core and C CLI
-	- ID: 2026120214033212
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
-	- Related IDs: 2026113016302866, 2026112908555140
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: Go binding and CLI
-	- ID: 2026120214033261
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761
-	- Related IDs: 2026113016302960, 2026112908555160
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: C++ interface
-	- ID: 2026120214033286
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120113151711
-	- Related IDs: 2026113016303005, 2026112908555170
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: installers
-	- ID: 2026120214033311
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140333
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761
-	- Related IDs: 2026113016303047, 2026112908555180
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
+	- 20261203: pass 5's format area filed High 2026120219214186. The fix round takes it with 2026120215010501.
+	- 20261203: pass 5's 8 areas are closed. It filed 2 Highs, 2026120215010501 and 2026120219214186, so it isn't clean. Next is a fix round for those 2, then passes 6 and 7 as a new pair. This item stays open until then.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -274,23 +179,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg rather than High, since the upgrade reports a line or value lost and keeps the backup. The same change at exit 0 with nothing reported would be High, as 2026120111534761 was.
 	- Sweep: `v2_fold_scalars` and its 3 twins (Go `v2FoldScalars`, Python `_v2_fold_scalars`, C `v2_fold_scalars`), and any other rewrite in `migrate_text` that skips a line whose value it can't splice.
-
-- codeql-scan fails de5ag on a path-injection finding in the C runner's put_file call at conformance.c line 1807, from p4b
-	- ID: 2026120214180317
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-141803
-	- Opened by: me
-	- Version and build: dec2 at dff2f43a
-	- Problem description: `put_file(f, text)` in the upgrade refusal rows added by f2353954 (p4b) writes to a path built from TMPDIR. CodeQL reports it as `cpp/path-injection`, and it has none of the suppressions the C runner's other test paths have. So the full run's codeql-scan stage fails.
-	- Steps to reproduce: `cicd/utility/codeql-scan.bash`
-	- Incorrect behavior: `codeql: source/c/tests/conformance.c:1807: cpp/path-injection`, then `FAIL de5ag codeql-scan nothing found in the C and C++ code`.
-	- Expected behavior: de5ag passes.
-	- Reproduced: Yes, 20261202, one run. git blame dates the line to f2353954, before round dec2.
-	- Possible cause: the new rows' file path needs the same line suppression with its reason that the runner's other test paths have (20261110 decision on the C runner's path findings).
-	- Estimated effort: Low
 
 - install.ps1 stops at the drop-ins when TEMP has a letter such as U+0100 in it, since Windows' tar.exe can't open the path
 	- ID: 2026120117321288
@@ -335,6 +223,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
 	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
+	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
 
 - A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
 	- ID: 2026120116172612
@@ -354,6 +243,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
 	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
+	- 20261202: the same with beta1's `##    Format   3` or a pin's stamp, as `## SHCL format 3.0-a37`, in place of `## SHCL format 3.0` (review pass 5, 2026120214033188). `printf 'p: a, b\n##    Format   3\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`, which writes `p: [a, b]`, and a load with `migrate` and `from` `2.0`, which gives HadErrors, `E026` on line 1 and `p` NotFound in all 4 libraries.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -412,6 +302,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
 	- 20261129: the Rust CLI also exits 8 on `set --write` through a dangling link whose target is relative, 3 folders of 120 characters deep, with `The system cannot find the path specified. (os error 3)`, and writes nothing. An absolute target there and a relative one at a short path both create the file. `private/claude_simple/tools/winbox-py-review/run-dangle.ps1` runs the 3, and `winbox-c-review/run-long.ps1` case `long-dangling-set` is the first (2026112820090254).
 	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
+	- 20261202: the Go library does the same on a box with LongPathsEnabled off, for every save past MAX_PATH and not only an upgrade (review pass 5, 2026120214033261). On b29w, with the process's long-path bit cleared and Go's own `CanUseLongPaths` false, which is how a Go program starts with the key off, `SaveFile` over a file and `UpgradeFile` fail from a 249-character path, and a save to a new file and a create-only save from 256. Each says `The system cannot find the path specified.`, the save as `can't create a temporary file` and the upgrade at its backup, and leaves the file as it was. At 199 and 248 characters all 4 write. With the key on, as b29w runs, Go writes all 4 at 300 characters, and so does the Rust CLI's `set --write`. `private/claude_simple/tools/winbox-go-review/nolongpath/` runs both arms. Cause: the raw calls in `shcl_windows.go`, `syscall.CreateFile` in `windowsCreateTemp`, `syscall.MoveFile` in `windowsPublishNewFile`, `ReplaceFileW`, `GetFileSecurityW` and the attribute calls, take the name without the `\\?\` form the os package adds itself. Windows on a fresh install has the key off.
+		- Sweep: every raw windows call in `shcl_windows.go` that takes a path, and `restoreAttrs`, which fails quietly past MAX_PATH once the save gets through.
 
 - find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
 	- ID: 2026112914105323
@@ -447,6 +339,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, Python binding, against the v2.0.0 CLI. 21 of 1,473 generated documents that neither call refused differed, all in a raw body's shared indent in the 1.0 to 2.0 eras.
 	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
 	- Estimated effort: Low
+	- 20261202: the 2 calls part on the lost count too (review pass 5, 2026120214033188). `printf 'a:[x, y]\nb: 1\n' > c.shcl; touch -d '2026-09-01 12:00 UTC' c.shcl`: `shcl upgrade c.shcl` says nothing to upgrade, and a load with `migrate` gives Clean with a lost count of 1 in all 4 libraries, so its save is refused. v2.0.0 read line 1 with an error, so no value differs.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
@@ -620,6 +513,132 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- install.bash stops on raw tar, cp, chmod, mkdir, rm or ln lines, with no line of its own, when one of those steps fails, such as unpacking the drop-ins into a full TMPDIR
+	- ID: 2026120221241986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311, 2026113013205644
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases, TMPDIR on a small tmpfs in a user namespace
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: `unshare --user --map-user=1001 --map-group=1001 --mount --keep-caps`, mount a 48k tmpfs, and run install.bash with TMPDIR on it against a stand-in release with drop-ins. `installer-faults.bash DIR install.bash new upd fail` fails each command in turn.
+	- Incorrect behavior: at 28k to 48k it stops on tar's "Cannot write: No space left on device" lines and "tar: Exiting with failure status" at exit 2, and at 56k on 4 raw cp lines at exit 1. No install.bash line says what failed or that nothing was installed. Failing chmod, mkdir, tar or cp in the temp folder, or rm and ln after the renames, gives the same: the tool's line alone. The install was left whole and the temp folder removed each time, and a rerun recovered.
+	- Expected behavior: one install.bash line naming the step, and saying nothing was installed, or that the install is the new release and what to rerun, as fLayDown's own failures do.
+	- Reproduced: Yes, 20261203, on b23, the full TMPDIR for real and the rest by failing each command in turn.
+	- Possible cause: `set -e` ends the script on these commands, which have no `|| fDie` of their own: the chmod, mkdir, tar and cp that unpack the drop-ins, and the rm, rmdir and ln calls after fLayDown's renames.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. Each case fails closed, the old install stays whole or the new one is in place, and the tool's line names the cause. Only install.bash's own line is missing. The openssl line on a missing file is on 2026113013205644.
+	- Sweep: every command in install.bash after the downloads without its own `|| fDie`: the chmod, mkdir, tar and 3 cp before fLayDown, and fLayDown's removals, ln calls and fWidenModes. install.ps1 wraps each step in try and Exit-Install.
+
+- A FreeBSD system install cut off while it removes the old /opt/shcl leaves the drop-ins, man page and completions there, and neither a rerun nor the uninstall removes them
+	- ID: 2026120221241964
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: FreeBSD
+	- Test environment: shcl-cicd-ubuntu container as root, with uname reporting FreeBSD amd64, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: install to /opt/shcl with the system target, then run `install.bash --target=system --yes` as FreeBSD, and kill the process group at fRemoveLaidDown's rm in /opt/shcl. Then rerun, then `--target=system --uninstall --yes`. The tool `installer-faults-move.bash DIR install.bash` runs these in a container, with stand-ins for uname and the kill, and the uncut move as the control.
+	- Incorrect behavior: the cut-off run has already removed /opt/shcl/shcl, so /opt/shcl keeps code/ with 5 files, man/shcl.1 and completions/ with 2. The rerun says "updates the existing install" and doesn't mention /opt/shcl, and the uninstall names only /usr/local/shcl and says "removed", with /opt/shcl still full. Both look for the old install by /opt/shcl/shcl alone. Without the kill, the same move removes /opt/shcl.
+	- Expected behavior: a rerun or the uninstall finds what's left of the old install by any file it lays down, or the binary goes last, so a cut-off move can be finished.
+	- Reproduced: Yes, 20261203, in the container, with the uncut move as the control.
+	- Possible cause: fLayDown runs `rm -f "${olddest}/shcl"` before fRemoveLaidDown, and the uninstall loop does the same. The plan, the move and the uninstall all test `-e "${olddest}/shcl"`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. It takes a kill or a power cut in a one-command window, on the FreeBSD system target with an install from before 1.7.0. What's left is 8 files nothing uses, and the new install works.
+	- Sweep: the 4 tests of `${olddest}/shcl` (the plan's `from`, its "removes the install in" line, the move in fLayDown and the uninstall's `old`), and the 2 places that remove the binary before fRemoveLaidDown. A user or Linux dest is found by the folder, so a cut-off uninstall there finishes on a rerun.
+
+- install.bash's uninstall says it removed what it laid down, and blames files it didn't put there, when its own files won't go
+	- ID: 2026120221241943
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: with `installer-probe.bash`, install a release with drop-ins, run `chmod a-w ~/.local/share/shcl/code`, then `install.bash --uninstall --yes`.
+	- Incorrect behavior: it prints "removed what this installer laid down" and "left ~/.local/share/shcl in place, since it has files this installer didn't put there" at exit 0. Every file in the folder is one it laid down: the 5 drop-ins, none of which went. fRemoveLaidDown sends rm's errors to /dev/null and always exits 0, so the uninstall can't tell its own stuck files from someone else's.
+	- Expected behavior: the uninstall names the files that wouldn't go, says the uninstall isn't complete, and exits non-zero, as install.ps1's Remove-ShclFile does with its Stuck list.
+	- Reproduced: Yes, 20261203, on b23. With the folder writable again, a second uninstall removed them and said "removed". `installer-faults.bash DIR install.bash unin fail` gives the same for a failed rm inside fRemoveLaidDown.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. Nothing the user made is touched, the binary and links go, and a second run after fixing the folder finishes. Only the message is wrong. install.ps1 already reports this case, as its comment over Remove-ShclFile says a locked file used to be reported as someone else's.
+	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
+
+- After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
+	- ID: 2026120221233589
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212335
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: Linux, macOS, FreeBSD, Windows
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0, install.ps1 1.4.2
+	- Steps to reproduce: with `installer-probe.bash`, make releases 3.0.0 (full, with drop-ins) and 3.1.0-beta1 (pre, no drop-ins), and install stable. Run `chmod a-w ~/.local/share/shcl/code`, then `install.bash --release dev --yes`. Then `chmod u+w` the folder and run the same again. `installer-faults.bash DIR install.bash nodrop` gets the same from a Ctrl+C or a kill at each step between the binary's rename and the removals.
+	- Incorrect behavior: the first run renames the 3.1.0-beta1 binary into place, then stops on 5 raw "rm: cannot remove ... Permission denied" lines at exit 1. The rerun installs at exit 0, but code/ still has the 3.0.0 drop-ins, man/ the 3.0.0 man page with the man link to it, and completions/ the 3.0.0 files. Its note says "this release doesn't have a signed drop-in payload, so .../code was skipped". The rerun reads the installed version as 3.1.0-beta1, and the removal only runs when that differs from the release, on the rule that same-version drop-ins were put there by hand. A Ctrl+C or a kill in the same window, or a failed rm, gives the same. The real case is going back from 3.0.0-beta1 to 2.0.0, which has no drop-ins.
+	- Expected behavior: a rerun after a cut-off update ends in the same state as an update that ran through: the files the release doesn't include are gone, and the note says so.
+	- Reproduced: Yes, 20261203, on b23 with the read-only folder, and by a Ctrl+C, a kill and a failed rm at each of the 5 steps from the binary's rename to the man folder's rmdir. Every other step of an update, a new install and the uninstall recovered on a plain rerun.
+	- Possible cause: fLayDown removes what the release doesn't include only when `installed` differs from `version`, and `installed` is read from the binary, which the first run already replaced. install.ps1 has the same test before its drop-in removal (read only).
+	- Estimated effort: Low
+	- Sweep: fLayDown's 2 removal blocks and the plan's matching `elif` in install.bash. install.ps1's drop-in removal after Install-ShclFile and its plan line, which use the same test.
+	- Decisions:
+		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
+
+- The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
+	- ID: 2026120221025323
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-210253
+	- Opened by: me, in review pass 5 (2026120214033286)
+	- Related IDs: 2026120214033286, 2026120118015517
+	- Version and build: dec3 at 1b76473e, whose library sources are dev 5c7cfa49's
+	- Steps to reproduce: read the comment above `upgrade` in source/c/shcl.hpp, then `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > b.shcl; touch -d '2026-10-20 12:00 UTC' b.shcl` and call `shcl::upgrade_file("b.shcl", std::nullopt, true)`.
+	- Incorrect behavior: the comment says that without from a file from 3.0-9ef on is current, its errors kept as typed. upgrade_file gives ErrorsLeft naming line 3 and writes nothing, as `shcl upgrade` exits 7 naming it. The Rust, Go, Python and C comments at the same sentence add "but for an E001 line in one from 3.0-9ef, which errors_left names".
+	- Expected behavior: the C++ comment says what the other 4 say.
+	- Reproduced: Yes, 20261202, by reading the 5 comments, and through the C++ `upgrade_file` on the file above and on a `## SHCL format 3` copy of it dated the same, which give ErrorsLeft naming line 3 and line 4 (`private/claude_simple/tools/cxx-pass5-highs.cpp`), as the release Rust CLI's `upgrade` does at exit 7.
+	- Possible cause: 2026120118015517's fix updated the `upgrade` doc comment in the 4 bindings and missed the C++ copy, which repeats it.
+	- Estimated effort: Low
+	- Origin: fbd95c16 (dec2, 9ef upgrade refusal). Confirmed by reading.
+	- Sweep: the `upgrade` comment in shcl.hpp, and the `current` sentence on a beta1 `Format 3` file found to be 3.0-9ef or later in all 5 (shcl.hpp's `Upgrade`, shcl.h's `shcl_upgraded`, Rust, Go, Python), which reads as current where a `## SHCL format 3` copy of the file above, dated the same, is refused at exit 7.
+
+- The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
+	- ID: 2026120219561466
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-195614
+	- Opened by: me, in review pass 5 (2026120214033212)
+	- Related IDs: 2026120214033212, 2026113009070085
+	- Version and build: dec3 at a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line
+	- Steps to reproduce: build `private/claude_simple/tools/c-cli-oom/failmalloc.c` as `sweep.bash` beside it says, and the C CLI without a sanitizer. `printf 'a: 1\nb:\n\tc: x\n' > f.shcl; FAIL_AT=3 LD_PRELOAD=./failmalloc.so shcl get f.shcl b.c`. The same through `sweep.bash shcl get f.shcl b.c`, and `sweep.bash shcl set --write --remove=b.c f.shcl`.
+	- Incorrect behavior: with the 3rd to 7th allocation failing, `get`, `count` and `instances` end on SIGSEGV (exit 139) in `shcl_check_set_path`, called with a NULL document from `refuse_read_path`. `set --remove=PATH` does the same from its option check. Nothing has been read or written yet. The same sweep of `fmt`, `paths --json`, `check`, `tokens`, `set --write --set`, `fmt --write`, `upgrade --write`, `migrate`, `--layer`, `check --schema`, `explain` and `help` ends at exit 70 with `shcl: out of memory`, or runs clean.
+	- Expected behavior: exit 70 with `shcl: out of memory`, as the C CLI's other allocation failures do through `xdoc`.
+	- Reproduced: Yes, 20261203, a gcc -O1 build of main.c at a7f8ffc3. With `xdoc` around both `shcl_parse("", 0)` calls, both sweeps report none.
+	- Possible cause: `refuse_read_path` and the `--remove` arm of the option parser call `shcl_parse("", 0)` without `xdoc`, and `unusable_path` hands the NULL to `shcl_check_set_path`, which resets its scratch arena.
+	- Estimated effort: Low
+	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
+	- Note: Low. Only a failure in the first few allocations reaches it, before any file is read or written, and the process ends either way. What differs is the exit code and the message.
+	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
 
 - set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
 	- ID: 2026120215102176
@@ -807,6 +826,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the nested helpers arm recovery points of their own that end in `SHCL_OOM` rather than the caller's `panic`, and `shcl_upgrade_dated`'s handler doesn't free `up->errors_left`.
 	- Estimated effort: Avg
 	- Sweep: every `SHCL_OOM()` in `shcl.h` reached from inside a call that holds memory of its own, not only upgrade's. `c-oom-sweep.c` beside it ran with leaks off, so it saw none of these.
+	- 20261203: dec2's 3.0-9ef refusal in `upgrade_into` is a new site of the second kind. It hands `kept_by_9ef`'s line list to the result as `errors_left`, and when the copy of the text after it fails, the handler frees only its own copy. Reproduced with `c-oom-upgrade.c` edited to take the mtime 1792497600 (2026-10-20) and the froms none, 3.0-9ef, 3.0-a37 and 3.0-a65, on `srv:`, `- web`, `srv(0).tls: on`: 4 of 281 leaking counts have `kept_by_9ef` in the stack, and the rest are the kinds above. With leaks off, 5 inputs and 13,365 counts ran clean. By reading, `s_convert`'s 3.0-9ef branch calls `arena_panic(NULL)` while it holds `migration_as_is`'s text, the first kind (review pass 5, 2026120214033212).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
@@ -1057,6 +1077,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, in all 4 CLIs, against the v2.0.0 CLI.
 	- Possible cause: `upgrade_dated` returns current for a file that loads clean when the rewrite leaves the text as it was, before it reads `m.lost`.
 	- Estimated effort: Low
+	- 20261202: with a Format line naming an older format, the same return restamps the file and writes it (review pass 5, 2026120214033188). `printf 'a:[x,y]\nk: 1\n## SHCL format 2.0\n' > f.shcl; shcl upgrade --write --from=2.0 f.shcl` says upgraded at exit 0, keeps a backup, and writes `##    Format   3.0` with nothing said lost, where `migrate --from=2.0` and a load with `migrate` and `from` `2.0` count the line lost. v2.0.0 read the line with an error, so no value 2.0 read clean changes. Go's `FuzzUpgrade` (`private/claude_simple/tools/go-native-fuzz/`) found it in 90 s, and now skips it unless `FUZZ_RESTAMP` is set.
 
 - fmt moves a kept list item or field line away from the kept lines it sat among, so a reload gives it another error
 	- ID: 2026112911231065
@@ -1674,6 +1695,232 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 5: format detection, migrate and upgrade
+	- ID: 2026120214033188
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140331
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302819, 2026112908555130
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p5 at 7798824c (dec3), whose library sources are dev 5c7cfa49's. Release Rust CLIs built from the 11 format tags and pins, and a driver over each of the 4 libraries' load. New methods here: a differential of the load with `migrate` through the Rust, Go, C and Python libraries, which earlier passes ran only in Python and through the CLIs; that load and the upgrade against the old CLI of the format found, on files the old CLI reads clean; the C load under ASan and UBSan; and a line-by-line read of `migrate_line` in Go and Python and `swap_banner` in all 4, from pass 4's Not read line. The new tools are `format-load-4way/` and `format-load-vs-era.py` in private/claude_simple/tools/.
+		- Probed and found clean: the load with `migrate` through the 4 libraries on 4,500 generated and mutated corpus documents (`format-load-4way/`, seeds 5120301 and 5120302), each in 4 random eras without `from` and with a random format, pin or major, 36,000 loads. Status, lost count, each diagnostic's line and code, and the canonical text agree in every load. So do hand cases with non-ASCII names and selectors before a bracket body, bad `from` names, and newer stamps. The C driver under ASan and UBSan with leak checks, on 12,000 of the loads: no report.
+		- Probed: `format-load-vs-era.py` at seeds 6120301 to 6120305, about 4,600 documents and 27,000 loads and upgrades. At seeds 6120303 to 6120305, every upgrade that wrote at exit 0 with nothing said lost read each path the old CLI read clean the same. Every load that counted nothing lost and read such a path otherwise is a recorded rule (a clean 1.x or 2.0 file reads by these rules, a comma inside a backtick or paren pair reads as typed, a clean file stamped 3.0 stays under an older `from`), open 2026120116172612, or the new High below.
+		- Probed: Go's `FuzzUpgrade` at parallel 8. It found the restamp case of 2026112914053184 in 90 s, noted there. With that case skipped it ran 1,559,407 runs in 200 s and found nothing else.
+		- Read and found clean: `swap_banner` in Go, Python and C against Rust. `migrate_line` in Go and Python against Rust. The fold and beside branches at the end of `migrate_text` in all 4 after p4b. `kept_by_9ef` and `convert` in all 4, and the `Same` branch of `upgrade_dated` in Rust. `s_load_file_any`, `s_convert` and `migration_as_is` in C.
+		- Examined and left: in a 1.0 or 1.1 era file without `from`, a value that reads 2 ways counts as ambiguous, though the mtime rules out the 2.x builds that read it the current way. The upgrade refuses it, which writes nothing.
+		- Notes added to open items: 2026120116172612 (the same with beta1's `Format 3` and a pin's stamp), 2026112914090753 (a load with `migrate` counts a line lost on a clean 2.0 file the upgrade leaves), 2026112914053184 (the restamp with `from`).
+		- Not read or probed: the Windows paths, which need b29w, and the C++ veneer's load with `migrate` beyond the C library it wraps.
+		- Found: 2026120219214186 (High).
+	- Progress log: 20261202: 1 High Bug filed: a load with `migrate` reads a value that reads 2 ways as typed with nothing reported, and its save writes it under a 3.0 stamp, where the upgrade refuses the file. Pass 5 was already not clean, by 2026120215010501.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-193300
+	- Closed reason: Done
+
+- Whole-tree review pass 5: C core and C CLI
+	- ID: 2026120214033212
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302866, 2026112908555140
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p5 at dec3 a7f8ffc3, whose source/ is dev 5c7cfa49's but for one conformance.c line, so p4b's and dec2's fixes are in. The C CLI built with clang 19's ASan and UBSan, recovery off, beside a release Rust CLI and the Go and Python CLIs of the same tree, and the mingw `-static` C CLI beside the x86_64-pc-windows-gnu Rust CLI on b29w.
+		- Methods no earlier pass used here: an allocation-failure sweep of the C CLI process itself, every allocation count of 21 commands through an `LD_PRELOAD` shim (`c-cli-oom/`, new); the load with migrate, C library against Python library, in every era and with every from (`c-load-migrate-diff.py`, new); a libFuzzer harness of upgrade and migrate with an mtime in every format's era and every from, with a fixpoint property (`c-upgrade-era-fuzz.c`, new); the allocation-failure sweep on 3.0-9ef inputs; b29w runs of p4b's and dec2's refusals by mtime; UBSan's implicit sign-change check; and this round's write tools with the ASan C CLI.
+		- Probed and found clean, the ASan C CLI with the Rust, Go and Python CLIs: `cli-print-write-diff.py` 4,200 documents (seeds 51800001 and 52300001), `cli-selwrite-fuzz.py` 1,500 plain and 5,500 with `LAYER=1`, `cli-layer-difffuzz.py` 2,000, `cli-selmerge-fuzz.py` 7,000 through C, Rust and Go (the 279 flags in the first 3,000 are codes its `SKIPCODES` leaves out by design, and the 4,000 run with them had none), and `format-migrate-mutdiff.py` 2,000 documents at seed 52200001 through the 4, whose 236 `check` flags are the tool's own, as in pass 4. `cli-save-reload.py` on the ASan C CLI: 12,000 at seeds 51700001 and 52400001, 10,619 writes read back. No disagreement and no sanitizer report.
+		- Probed and found clean: 14,364 hand cases of odd selector, fence, item and comma lines in 6 settings, a BOM with CRLF included, through `upgrade` and `migrate`, with and without `--write`, at every from and 5 eras. The ASan C CLI gives Rust's exit code, stdout and file in every case.
+		- Probed and found clean: `c-load-migrate-diff.py`, 13,000 mutated corpus documents at seeds 54100001 to 54300001, each dated in a random era, with no from or a random one, a bad name included. The C and Python libraries agree on status, lost count, diagnostics, fields with their lines, and canonical text, with no ASan or LeakSanitizer report. The first run's 27 flags were the tool printing a value with a NUL through `%.*s`, fixed in it.
+		- Fuzzed: `c-upgrade-era-fuzz.c` with `SHCL_ARENA_MALLOC`, ASan and UBSan, about 259,000 inputs in 15 minutes with 3 workers at seed 53000001, from the corpus inputs and the p4b and dec2 shapes in each era. No report, and the fixpoint property held. Watched to fail with `PLANT=1`.
+		- Allocation failure on dec2's code: `c-oom-upgrade.c` with a 3.0-9ef mtime and froms, on 5 inputs, 13,365 failure points with leaks off: none crashed. With LeakSanitizer, 4 leaks are `kept_by_9ef`'s list, noted on the open Low 2026113009070085, and the rest are its known kinds.
+		- UBSan's implicit-conversion, integer, nullability and bounds checks, recovery on, over the 225 corpus inputs through `fmt`, `paths --json`, `check`, `tokens`, `upgrade` with no from and with 3.0-9ef, `migrate` from 2.0 and 3.0-a37, `upgrade --write` dated 2026-10-20, a `set` that creates a path and removes a wildcard, `check --schema` and `init`: no conversion report, and only the FNV hash and the `k-- > 0` loops in `settle_kept_once` and `hang_deeper_pending` that pass 4 named.
+		- On b29w: `winbox-c-review/run-upgrade-refusals.ps1` (new), 42 cases. p4b's field through an index and fold onto a selector line, a field under a `*` item, and dec2's 3.0-9ef refusals with LF and CRLF, each dated by mtime, at a short path, past MAX_PATH and as `\\?\`, through the mingw C CLI and the windows Rust CLI. Every case agrees with Rust and with the Linux run: exit 7, the file unchanged and no backup, and a 3.0-a65 file left at exit 0.
+		- Read line by line, which no pass read: generate (`gen_selector_text`, `gen_path_text`, `g_expand_mounts`, `generate_in`, `shcl_generate`, `gen_release`), `migrate_line`, `opens_raw`, `raw_lines_step`, `bind_block`, `add_star_element`, `keep_among`, `diags_by_line`, the folds (`fold_node_into`, `fold_list_into_empty`, `fold_late_dups`, `fold_dups_from`), the emitter's level model (`emit_fence_line`, `emit_init`, `emit_tabs`, `emit_bound`, `emit_resolve`, `emit_take`, `emit_refused`, `emit_placed`), `stamped`, `canonical_stamped`, `restamp_as` and `restamp_text`. In `main.c`: `has_line_break`, `utf8_valid`, `xrealloc`, `xdoc`, `is_a_directory`, `refusal`, the `say_diag` family, `strict_gate_from`, the `layered_` helpers, `unusable_path`, `bracket_path`, `refuse_read_path`, `say_index_hints`, `do_init`, `list_miss`, `do_enum`, the option helpers, `known_option`, `option_hint`, `parse_opts`' unknown-option branch and `do_children`. Only `refuse_read_path` looked wrong, which the sweep then showed.
+		- Read line by line, p4b's and dec2's C changes: `fields_beside_items`, the held-line flag 8 in `v2_fold_scalars` and its count in `migrate`, `kept_by_9ef` and its branch in `upgrade_into`, and `s_convert`. They looked right but for the allocation-failure paths above.
+		- Found: 2026120219561466 (Low), and a note on 2026113009070085. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), the C conformance runner on b29w, and line by line, the emitter's `emit_line`, `emit_tree` and `emit_marked`, `keep_text`, and `migrate`'s body past p4b's lines.
+	- Progress log: 20261202: 1 Low filed, and a note on an open Low. No Critical or High in this area. The 4 CLIs agreed on every differential run, and the C and Python libraries on every load with migrate.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-200842
+	- Closed reason: Done
+
+- Whole-tree review pass 5: Go binding and CLI
+	- ID: 2026120214033261
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302960, 2026112908555160
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p5 at dec3 bfde840c, whose `source/` is dev 5c7cfa49's but for one line of the C runner. Release Rust CLI, the Go CLI built with go 1.26.2 and with go 1.20.14, the C CLI and the Python CLI, from `git archive` in one run dir, and the Rust CLI and a Go probe cross-built for windows. Methods new to this area: the go 1.20 toolchain itself, from pass 4's Not run line; a go 1.20 build of the Go CLI against a go 1.26 build and Rust; a b29w run standing in for a box with LongPathsEnabled off, from the same line; a line-by-line read against Rust of pass 4's Not read line; and schemas built from the schema vocabulary through the Go CLI. The tools named below are in the private tools folder.
+		- Probed and found clean, a new method: go 1.20.14 in the `golang:1.20-bookworm` image, as a user without root. `go vet` on both modules, the CLI build, and `go test -count=1` of the library and the CLI module all passed.
+		- Probed and found clean, a new method: the go 1.20 CLI against the go 1.26 CLI and the Rust CLI, with no disagreement. `cli-unicode-difffuzz.py` on 1,500 documents (seed 70110001), `cli-mutdiff.py` on 2,500 (70120001) and `cli-write-difffuzz-allops.py` on 2,500 (70140001). `cli-save-reload.py` on the go 1.20 CLI, 6,000 documents with 5,345 writes at exit 0 read back (70150001). The library's one call that reads a Unicode table is `unicode.IsSpace`, whose set is the same from go 1.20's Unicode 13 to go 1.26's 15.
+		- Probed with a new method, which added a note to 2026112914530435: `winbox-go-review/nolongpath/` (new) on b29w, the Go library with the process's long-path bit cleared and `CanUseLongPaths` false, against the same probe with both left on and the Rust CLI. Every save and the upgrade return an error past MAX_PATH with the bit cleared, and leave the file as it was. With the bit on, all write at 300 characters. That is open Avg 2026112914530435's class, a file call past MAX_PATH without the long form, so it went there.
+		- Probed and found clean at new seeds: `go-native-fuzz/` `FuzzUpgrade` on dec2's `keptBy9ef` and p4b's refusals, which pass 4 ran before they were in: 8,297,393 runs in 15 minutes at 6 workers, then 15,740,001 in 12 minutes at 8 from its cache. `py-schema-gen-fuzz.py` with the Go, go 1.20, Rust, C and Python CLIs on 3,000 schemas (70130001), whose `check --schema` at each level and `init` agree.
+		- Read against Rust line by line and found the same: p4b's and dec2's Go changes, `keptBy9ef` in `convert` and `UpgradeDated`, the held lines of `v2FoldScalars` and both of its branches in `migrateText`, and `fieldsBesideItems` without `itemBeside`. From pass 4's Not read line: the parser's line loop (`parse` and `trimCountingNodeLines`), the load's settle (`settleBlock` and what it calls, `unstackJoined`, `keptHeadValue`, `foldListIntoEmpty`, `unstack`, `adoptHeir`, `settleFirstBlank`, `restepSetOff`), the validator (`Validate`, `vContexts`, `vCheckFrom`, `vRepeated`, `vNode` and the `type` key's read), and `Generate` with `genPathText`, `genSelectorText`, `selectorReadsBack` and `pathReadsBack`. In main.go: `doUpgrade`, `cutPairs`, `doMigrate` and `rewrittenLines`. An empty `--from=` is refused the same through the 4 CLIs in 5 commands.
+		- Read and found clean: on arm64 the Go compiler may fuse `x*y+z` into one rounding, which amd64 and Rust don't. The library's one such float expression, in `parseIntTextWide`, multiplies by 2, 8 or 16, which is exact, so the fused add rounds the same. Duration and size reads use integers.
+		- Not run: Go on arm64 beyond the full run's box step, and a box with LongPathsEnabled off itself, for which the probe above stood in. Not read line by line: the emitter, the setters and the merge beyond pass 4's list, `buildSchema` and `expandMounts`.
+		- Found: no Critical or High. One Avg finding, noted on 2026112914530435 by its class.
+	- Progress log: 20261202: no Bug filed and no Critical or High. One Avg finding went on open item 2026112914530435.
+	- Test case: n/a, a review. The finding is on 2026112914530435 with its probe.
+	- Acceptance signoff: Self-closed: review done, its finding noted.
+	- Actual effort: Avg
+	- Closed: 20261202-204700
+	- Closed reason: Done
+
+- Whole-tree review pass 5: C++ interface
+	- ID: 2026120214033286
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120113151711
+	- Related IDs: 2026113016303005, 2026112908555170
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: dec3 at 1b76473e, whose `source/` is dev 5c7cfa49's apart from one line in conformance.c. `shcl.hpp` is unchanged since pass 4's line-by-line read, and `shcl.h` changed for p4b's 2 upgrade refusals and dec2's 3.0-9ef refusal. g++ 14.2 unless named, and the tools named below are in the private tools folder. Methods new to this area: a differential of the write side against the release Rust CLI, NUL and control characters in the read differential, and the C++ interface's fmt over the corpus on b29w against Linux.
+		- Read line by line and found clean, what `shcl.h` changed since pass 4 that C++ reaches through `upgrade_file`, `upgrade` and `load_file_opts` with migrate: `fields_beside_items` counting every `E001` line, `v2_fold_scalars`' held line and its lost count in `migrate`, and `kept_by_9ef` in `upgrade_into`'s `Same` branch and in `s_convert`, with the owner of its malloc'd list and the panic on each path. The C++ wrapper hands `errors_left` to `UpgradeError::lines` as it is. The C++ `upgrade` comment wasn't updated with the other 4: 2026120221025323.
+		- Probed and found clean, the write differential (`cxx-write-diff.py`, new, with `cxx-cli-shim.cpp` now taking `set` with a write-ops script on stdin, `--layer=`, `--lossy` and Strict's load gate): `set FILE` printed through the shim and the release Rust CLI built at this commit, comparing exit code and stdout. Every op but the datetime ones, on listed paths, selectors on them, new paths and random names, with values from pools of quotes, comment marks, commas, brackets and blanks. 40,000 documents from seeds 52000000 to 52039999 (120,000 calls, 49,308 printed), 40,000 with `--lossy`, `--strictness=` and a second document as `--layer=` at random (seeds from 55000000, 120,000 calls, 42,300 printed), and 32,000 with NUL and other control characters in the text and the values (seeds from 58000000, 96,000 calls, 31,400 printed). 2,800 more through an ASan and UBSan build of the shim (8,400 calls). No difference. `FAULT=1`, which shuffles the shim's ops, went red on 17 of 200 documents.
+		- Probed, the read differential with NUL and control characters (`cxx-read-diff.py` with `EXTRA=1`): 8,000 documents from seeds 61000000 to 61007999, 168,738 calls. The only differences are check's exit 8 for a Schema line naming a missing file (102 documents), which the shim doesn't model, as in pass 3.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `cxx-filetier-hand.cpp` (67 cases), `cxx-upgrade-refusals.cpp`, `cxx-upgrade-p4highs.cpp` (each p4b shape gives ErrorsLeft naming its lines, with no backup) and `cxx-veneer-probe.cpp`'s single-thread cases, where the moved-from read is the documented unusable case. Under TSan, `cxx-upgrade-threads.cpp` and the probe's 3 thread cases. The only reports are glibc's `tzset` under `backup_file_name`, as in pass 2: none with TZ set, and none with libc's frames suppressed.
+		- libc++: clang 19 with libc++ 19 in a Debian trixie container builds the veneer smoke at C++17 under ASan and UBSan and at C++20 with -O2, with the pipeline's warning flags and -Werror, and both pass. So do the 67 File tier cases, and `cxx-pass5-highs.cpp` gives the answers it gives with libstdc++.
+		- On b29w: the veneer smoke built with msys2 mingw64 g++ 16.2 at the pipeline's -Werror flags passes under a short-name TEMP, `dfzq5`, `dekmk` and `dg0pd` included, and the shim's fmt of all 225 corpus inputs gives the Linux bytes, apart from the CRLF of its text-mode stdout (`winbox-cxx-review/run-pass5-mingw.ps1`).
+		- Lines added: 2026120215010501 (C++ reaches it, and a 3.0-9ef file and a load with migrate saved keeping its lines are in its class) and 2026120219214186 (C++ reaches it), both shown by `cxx-pass5-highs.cpp`.
+		- Found: 2026120221025323 (Low). No Critical or High of the C++ interface's own.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler and the build box no cross compiler. The write differential's datetime ops and escape marks. An unpatched MSVC build is the open item 2026113012554159.
+	- Progress log: 20261202: 1 Low Bug filed (2026120221025323), none Critical or High. Lines added on 2 open Highs.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261202-211113
+	- Closed reason: Done
+
+- Whole-tree review pass 5: installers
+	- ID: 2026120214033311
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140333
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016303047, 2026112908555180
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: dec3 at d20bdb78, `install.bash` 1.7.0 and `install.ps1` 1.4.2, the same text passes 2 to 4 read, since neither changed after cd1fa979. Method new to this area: every file-changing command install.bash runs (mkdir, cp, mv, ln, rm, rmdir, chmod, tar) failed in turn, and the run cut off at each one by a Ctrl+C to the process group and by a kill, then a plain rerun from what was left. Also a full TMPDIR for real, the FreeBSD move from /opt/shcl cut off in a container, and the macOS system target under umask 027. The tools are `installer-faults.bash` and `installer-faults-move.bash` (new), beside `installer-probe.bash`.
+		- Recovered in every case, a new install and an update from 2.9.0 to 3.0.0 with drop-ins, user target: 36 commands each, failed, cut off and killed, 216 runs. Every run before the renames left the old install byte for byte, every run after them left the new release in place, all of it or partly, and every rerun gave the same tree as an uncut update. No user file beside the install was touched. A Ctrl+C removed the temp folder unless it came during that removal.
+		- Run clean, the uninstall, cut off or killed at each of its 6 commands: a rerun finished it. A failed rm inside fRemoveLaidDown is 2026120221241943.
+		- Filed: an update to a release without drop-ins, cut off or failed between the binary's rename and the removals, keeps the older files on every rerun (2026120221233589). A full TMPDIR, and failed commands with no fDie of their own, stop on the tool's raw lines (2026120221241986). The FreeBSD move cut off after /opt/shcl/shcl goes leaves the rest of /opt/shcl for good (2026120221241964).
+		- Pass 4's Not covered lines: the macOS system target under umask 027 ran clean on vmKt6m as `collierjr` against the real v3.0.0-beta1: every dir and file 755 or 644, `nobody` ran it and read shcl.h, `man -w` found the page, and the uninstall took both links, which came out 750 (a line on 2026120117321263). install.ps1 on a localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM weren't reached.
+		- Read and found clean, install.ps1: Install-ShclFile's staging and its 2 failure lines, Remove-ShclFile's Stuck list and the uninstall's refusal on it, and the `finally` that removes the temp folder. Its drop-in removal has the same version test as install.bash (in 2026120221233589's Sweep).
+		- Read and left alone: a failed `rm -rf` in fRmTmp turns a finished install's exit 0 into 1, which only a fault in the temp folder's own removal reaches. A stand-in tarball owned by uid 1001 can't be unpacked by root in a user namespace that doesn't map it, but the release tarball is made with `--owner=0 --numeric-owner`.
+		- p4b's fixes don't reach this area. The installers run only `shcl --version`, and copy the drop-in files as they come.
+		- Not covered: the same fault run for install.ps1 on b29w, the system target under faults on Linux, and the FreeBSD move on vmFreeBSD itself rather than with a uname stand-in.
+	- Progress log:
+		- 20261203: 4 Low Bugs filed, 2026120221233589, 2026120221241943, 2026120221241964 and 2026120221241986. No Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-212527
+	- Closed reason: Done
+
+- codeql-scan fails de5ag on a path-injection finding in the C runner's put_file call at conformance.c line 1807, from p4b
+	- ID: 2026120214180317
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-141803
+	- Opened by: me
+	- Version and build: dec2 at dff2f43a
+	- Problem description: `put_file(f, text)` in the upgrade refusal rows added by f2353954 (p4b) writes to a path built from TMPDIR. CodeQL reports it as `cpp/path-injection`, and it has none of the suppressions the C runner's other test paths have. So the full run's codeql-scan stage fails.
+	- Steps to reproduce: `cicd/utility/codeql-scan.bash`
+	- Incorrect behavior: `codeql: source/c/tests/conformance.c:1807: cpp/path-injection`, then `FAIL de5ag codeql-scan nothing found in the C and C++ code`.
+	- Expected behavior: de5ag passes.
+	- Reproduced: Yes, 20261202, one run. git blame dates the line to f2353954, before round dec2.
+	- Possible cause: the new rows' file path needs the same line suppression with its reason that the runner's other test paths have (20261110 decision on the C runner's path findings).
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261202: a line suppression with its reason, per the 20261110 call, since the path is the test's own scratch file under the temp root. The finding is reported at the call, not in `put_file`, so the comment goes above the call.
+	- Actual fix: `up_names`' `put_file` call has `codeql[cpp/path-injection]` with its reason.
+	- Swept: the other `put_file` calls on `up_dir` and `tmp_root` paths. The scan reports none of them, and a suppression over a line with no finding fails `de5am` as stale, so they get none.
+	- Verified: 20261202, codeql-scan.bash passed all its tests, `de5ag` and `de5am` included (433 s). `cicd.bash --backlog-run-quick c` passed, lint report clean.
+	- Test case: codeql-scan `de5ag`, which failed on dff2f43a and passes now, and `de5am`.
+	- Branch: `dec3-2026120214180317`
+	- Commit: `03fd050e`
+	- Acceptance signoff: Self-closed: mechanical, the scan failed before and passes after.
+	- Closed: 20261202-190714
+	- Closed reason: Done
 
 - Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
 	- ID: 2026120116035062
@@ -19083,7 +19330,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20260926-202552
 	- Opened by: Code review 20260926 item 3
 	- Steps to reproduce: `shcl_parse` of `a:\n\tb: 1\n c: 2\n\td: 3\n`, then `shcl_compact` with one allocation failing at each position.
-	- Incorrect behavior: at the 8th and 9th allocation the hook is called, which exits 70 by default.
+	- Incorrect behavior: at allocations 8 and 9 the hook is called, which exits 70 by default.
 	- Expected behavior: the header says an allocation failure leaves the document as it was.
 	- Reproduced: 20260926, a scratch harness with a failing allocator.
 	- Origin: `51197bc` (2026-09-24) runs `settle_kept` after the swap, outside the recovery point. `oom_hook.c`'s documents don't have any kept line. It's a regression of 20260918b item 22's contract, and it's confirmed.
