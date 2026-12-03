@@ -240,7 +240,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: Go binding and CLI
 	- ID: 2026120214033261
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140332
@@ -260,6 +260,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p5 at dec3 bfde840c, whose `source/` is dev 5c7cfa49's but for one line of the C runner. Release Rust CLI, the Go CLI built with go 1.26.2 and with go 1.20.14, the C CLI and the Python CLI, from `git archive` in one run dir, and the Rust CLI and a Go probe cross-built for windows. Methods new to this area: the go 1.20 toolchain itself, from pass 4's Not run line; a go 1.20 build of the Go CLI against a go 1.26 build and Rust; a b29w run standing in for a box with LongPathsEnabled off, from the same line; a line-by-line read against Rust of pass 4's Not read line; and schemas built from the schema vocabulary through the Go CLI. The tools named below are in the private tools folder.
+		- Probed and found clean, a new method: go 1.20.14 in the `golang:1.20-bookworm` image, as a user without root. `go vet` on both modules, the CLI build, and `go test -count=1` of the library and the CLI module all passed.
+		- Probed and found clean, a new method: the go 1.20 CLI against the go 1.26 CLI and the Rust CLI, with no disagreement. `cli-unicode-difffuzz.py` on 1,500 documents (seed 70110001), `cli-mutdiff.py` on 2,500 (70120001) and `cli-write-difffuzz-allops.py` on 2,500 (70140001). `cli-save-reload.py` on the go 1.20 CLI, 6,000 documents with 5,345 writes at exit 0 read back (70150001). The library's one call that reads a Unicode table is `unicode.IsSpace`, whose set is the same from go 1.20's Unicode 13 to go 1.26's 15.
+		- Probed with a new method, which added a note to 2026112914530435: `winbox-go-review/nolongpath/` (new) on b29w, the Go library with the process's long-path bit cleared and `CanUseLongPaths` false, against the same probe with both left on and the Rust CLI. Every save and the upgrade return an error past MAX_PATH with the bit cleared, and leave the file as it was. With the bit on, all write at 300 characters. That is open Avg 2026112914530435's class, a file call past MAX_PATH without the long form, so it went there.
+		- Probed and found clean at new seeds: `go-native-fuzz/` `FuzzUpgrade` on dec2's `keptBy9ef` and p4b's refusals, which pass 4 ran before they were in: 8,297,393 runs in 15 minutes at 6 workers, then 15,740,001 in 12 minutes at 8 from its cache. `py-schema-gen-fuzz.py` with the Go, go 1.20, Rust, C and Python CLIs on 3,000 schemas (70130001), whose `check --schema` at each level and `init` agree.
+		- Read against Rust line by line and found the same: p4b's and dec2's Go changes, `keptBy9ef` in `convert` and `UpgradeDated`, the held lines of `v2FoldScalars` and both of its branches in `migrateText`, and `fieldsBesideItems` without `itemBeside`. From pass 4's Not read line: the parser's line loop (`parse` and `trimCountingNodeLines`), the load's settle (`settleBlock` and what it calls, `unstackJoined`, `keptHeadValue`, `foldListIntoEmpty`, `unstack`, `adoptHeir`, `settleFirstBlank`, `restepSetOff`), the validator (`Validate`, `vContexts`, `vCheckFrom`, `vRepeated`, `vNode` and the `type` key's read), and `Generate` with `genPathText`, `genSelectorText`, `selectorReadsBack` and `pathReadsBack`. In main.go: `doUpgrade`, `cutPairs`, `doMigrate` and `rewrittenLines`. An empty `--from=` is refused the same through the 4 CLIs in 5 commands.
+		- Read and found clean: on arm64 the Go compiler may fuse `x*y+z` into one rounding, which amd64 and Rust don't. The library's one such float expression, in `parseIntTextWide`, multiplies by 2, 8 or 16, which is exact, so the fused add rounds the same. Duration and size reads use integers.
+		- Not run: Go on arm64 beyond the full run's box step, and a box with LongPathsEnabled off itself, for which the probe above stood in. Not read line by line: the emitter, the setters and the merge beyond pass 4's list, `buildSchema` and `expandMounts`.
+		- Found: no Critical or High. One Avg finding, noted on 2026112914530435 by its class.
+	- Progress log: 20261202: no Bug filed and no Critical or High. One Avg finding went on open item 2026112914530435.
+	- Test case: n/a, a review. The finding is on 2026112914530435 with its probe.
+	- Acceptance signoff: Self-closed: review done, its finding noted.
+	- Actual effort: Avg
+	- Closed: 20261202-204700
+	- Closed reason: Done
 
 - Whole-tree review pass 5: C++ interface
 	- ID: 2026120214033286
@@ -498,6 +513,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `migrate --write --from=2.0` there fails the same way in both, Rust at the backup and C at the read (`run-long.ps1` case `long-migrate`, 20261129). Go and Python's `upgrade_file` and migrate weren't run past MAX_PATH.
 	- 20261129: the Rust CLI also exits 8 on `set --write` through a dangling link whose target is relative, 3 folders of 120 characters deep, with `The system cannot find the path specified. (os error 3)`, and writes nothing. An absolute target there and a relative one at a short path both create the file. `private/claude_simple/tools/winbox-py-review/run-dangle.ps1` runs the 3, and `winbox-c-review/run-long.ps1` case `long-dangling-set` is the first (2026112820090254).
 	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
+	- 20261202: the Go library does the same on a box with LongPathsEnabled off, for every save past MAX_PATH and not only an upgrade (review pass 5, 2026120214033261). On b29w, with the process's long-path bit cleared and Go's own `CanUseLongPaths` false, which is how a Go program starts with the key off, `SaveFile` over a file and `UpgradeFile` fail from a 249-character path, and a save to a new file and a create-only save from 256. Each says `The system cannot find the path specified.`, the save as `can't create a temporary file` and the upgrade at its backup, and leaves the file as it was. At 199 and 248 characters all 4 write. With the key on, as b29w runs, Go writes all 4 at 300 characters, and so does the Rust CLI's `set --write`. `private/claude_simple/tools/winbox-go-review/nolongpath/` runs both arms. Cause: the raw calls in `shcl_windows.go`, `syscall.CreateFile` in `windowsCreateTemp`, `syscall.MoveFile` in `windowsPublishNewFile`, `ReplaceFileW`, `GetFileSecurityW` and the attribute calls, take the name without the `\\?\` form the os package adds itself. Windows on a fresh install has the key off.
+		- Sweep: every raw windows call in `shcl_windows.go` that takes a path, and `restoreAttrs`, which fails quietly past MAX_PATH once the save gets through.
 
 - find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
 	- ID: 2026112914105323
