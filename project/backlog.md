@@ -35,6 +35,93 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash stops on raw tar, cp, chmod, mkdir, rm or ln lines, with no line of its own, when one of those steps fails, such as unpacking the drop-ins into a full TMPDIR
+	- ID: 2026120221241986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311, 2026113013205644
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases, TMPDIR on a small tmpfs in a user namespace
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: `unshare --user --map-user=1001 --map-group=1001 --mount --keep-caps`, mount a 48k tmpfs, and run install.bash with TMPDIR on it against a stand-in release with drop-ins. `installer-faults.bash DIR install.bash new upd fail` fails each command in turn.
+	- Incorrect behavior: at 28k to 48k it stops on tar's "Cannot write: No space left on device" lines and "tar: Exiting with failure status" at exit 2, and at 56k on 4 raw cp lines at exit 1. No install.bash line says what failed or that nothing was installed. Failing chmod, mkdir, tar or cp in the temp folder, or rm and ln after the renames, gives the same: the tool's line alone. The install was left whole and the temp folder removed each time, and a rerun recovered.
+	- Expected behavior: one install.bash line naming the step, and saying nothing was installed, or that the install is the new release and what to rerun, as fLayDown's own failures do.
+	- Reproduced: Yes, 20261203, on b23, the full TMPDIR for real and the rest by failing each command in turn.
+	- Possible cause: `set -e` ends the script on these commands, which have no `|| fDie` of their own: the chmod, mkdir, tar and cp that unpack the drop-ins, and the rm, rmdir and ln calls after fLayDown's renames.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. Each case fails closed, the old install stays whole or the new one is in place, and the tool's line names the cause. Only install.bash's own line is missing. The openssl line on a missing file is on 2026113013205644.
+	- Sweep: every command in install.bash after the downloads without its own `|| fDie`: the chmod, mkdir, tar and 3 cp before fLayDown, and fLayDown's removals, ln calls and fWidenModes. install.ps1 wraps each step in try and Exit-Install.
+
+- A FreeBSD system install cut off while it removes the old /opt/shcl leaves the drop-ins, man page and completions there, and neither a rerun nor the uninstall removes them
+	- ID: 2026120221241964
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: FreeBSD
+	- Test environment: shcl-cicd-ubuntu container as root, with uname reporting FreeBSD amd64, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: install to /opt/shcl with the system target, then run `install.bash --target=system --yes` as FreeBSD, and kill the process group at fRemoveLaidDown's rm in /opt/shcl. Then rerun, then `--target=system --uninstall --yes`. The tool `installer-faults-move.bash DIR install.bash` runs these in a container, with stand-ins for uname and the kill, and the uncut move as the control.
+	- Incorrect behavior: the cut-off run has already removed /opt/shcl/shcl, so /opt/shcl keeps code/ with 5 files, man/shcl.1 and completions/ with 2. The rerun says "updates the existing install" and doesn't mention /opt/shcl, and the uninstall names only /usr/local/shcl and says "removed", with /opt/shcl still full. Both look for the old install by /opt/shcl/shcl alone. Without the kill, the same move removes /opt/shcl.
+	- Expected behavior: a rerun or the uninstall finds what's left of the old install by any file it lays down, or the binary goes last, so a cut-off move can be finished.
+	- Reproduced: Yes, 20261203, in the container, with the uncut move as the control.
+	- Possible cause: fLayDown runs `rm -f "${olddest}/shcl"` before fRemoveLaidDown, and the uninstall loop does the same. The plan, the move and the uninstall all test `-e "${olddest}/shcl"`.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. It takes a kill or a power cut in a one-command window, on the FreeBSD system target with an install from before 1.7.0. What's left is 8 files nothing uses, and the new install works.
+	- Sweep: the 4 tests of `${olddest}/shcl` (the plan's `from`, its "removes the install in" line, the move in fLayDown and the uninstall's `old`), and the 2 places that remove the binary before fRemoveLaidDown. A user or Linux dest is found by the folder, so a cut-off uninstall there finishes on a rerun.
+
+- install.bash's uninstall says it removed what it laid down, and blames files it didn't put there, when its own files won't go
+	- ID: 2026120221241943
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212419
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
+	- Steps to reproduce: with `installer-probe.bash`, install a release with drop-ins, run `chmod a-w ~/.local/share/shcl/code`, then `install.bash --uninstall --yes`.
+	- Incorrect behavior: it prints "removed what this installer laid down" and "left ~/.local/share/shcl in place, since it has files this installer didn't put there" at exit 0. Every file in the folder is one it laid down: the 5 drop-ins, none of which went. fRemoveLaidDown sends rm's errors to /dev/null and always exits 0, so the uninstall can't tell its own stuck files from someone else's.
+	- Expected behavior: the uninstall names the files that wouldn't go, says the uninstall isn't complete, and exits non-zero, as install.ps1's Remove-ShclFile does with its Stuck list.
+	- Reproduced: Yes, 20261203, on b23. With the folder writable again, a second uninstall removed them and said "removed". `installer-faults.bash DIR install.bash unin fail` gives the same for a failed rm inside fRemoveLaidDown.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261203: Low. Nothing the user made is touched, the binary and links go, and a second run after fixing the folder finishes. Only the message is wrong. install.ps1 already reports this case, as its comment over Remove-ShclFile says a locked file used to be reported as someone else's.
+	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
+
+- After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
+	- ID: 2026120221233589
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-212335
+	- Opened by: me, whole-tree review pass 5 2026120214033311
+	- Related IDs: 2026120214033311
+	- Target OS: Linux, macOS, FreeBSD, Windows
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec3 at d20bdb78, install.bash 1.7.0, install.ps1 1.4.2
+	- Steps to reproduce: with `installer-probe.bash`, make releases 3.0.0 (full, with drop-ins) and 3.1.0-beta1 (pre, no drop-ins), and install stable. Run `chmod a-w ~/.local/share/shcl/code`, then `install.bash --release dev --yes`. Then `chmod u+w` the folder and run the same again. `installer-faults.bash DIR install.bash nodrop` gets the same from a Ctrl+C or a kill at each step between the binary's rename and the removals.
+	- Incorrect behavior: the first run renames the 3.1.0-beta1 binary into place, then stops on 5 raw "rm: cannot remove ... Permission denied" lines at exit 1. The rerun installs at exit 0, but code/ still has the 3.0.0 drop-ins, man/ the 3.0.0 man page with the man link to it, and completions/ the 3.0.0 files. Its note says "this release doesn't have a signed drop-in payload, so .../code was skipped". The rerun reads the installed version as 3.1.0-beta1, and the removal only runs when that differs from the release, on the rule that same-version drop-ins were put there by hand. A Ctrl+C or a kill in the same window, or a failed rm, gives the same. The real case is going back from 3.0.0-beta1 to 2.0.0, which has no drop-ins.
+	- Expected behavior: a rerun after a cut-off update ends in the same state as an update that ran through: the files the release doesn't include are gone, and the note says so.
+	- Reproduced: Yes, 20261203, on b23 with the read-only folder, and by a Ctrl+C, a kill and a failed rm at each of the 5 steps from the binary's rename to the man folder's rmdir. Every other step of an update, a new install and the uninstall recovered on a plain rerun.
+	- Possible cause: fLayDown removes what the release doesn't include only when `installed` differs from `version`, and `installed` is read from the binary, which the first run already replaced. install.ps1 has the same test before its drop-in removal (read only).
+	- Estimated effort: Low
+	- Sweep: fLayDown's 2 removal blocks and the plan's matching `elif` in install.bash. install.ps1's drop-in removal after Install-ShclFile and its plan line, which use the same test.
+	- Decisions:
+		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
+
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
 	- Type: Bug
@@ -340,7 +427,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 5: installers
 	- ID: 2026120214033311
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-140333
@@ -360,6 +447,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Don't fix findings here. Each Bug joins the queue.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: dec3 at d20bdb78, `install.bash` 1.7.0 and `install.ps1` 1.4.2, the same text passes 2 to 4 read, since neither changed after cd1fa979. Method new to this area: every file-changing command install.bash runs (mkdir, cp, mv, ln, rm, rmdir, chmod, tar) failed in turn, and the run cut off at each one by a Ctrl+C to the process group and by a kill, then a plain rerun from what was left. Also a full TMPDIR for real, the FreeBSD move from /opt/shcl cut off in a container, and the macOS system target under umask 027. The tools are `installer-faults.bash` and `installer-faults-move.bash` (new), beside `installer-probe.bash`.
+		- Recovered in every case, a new install and an update from 2.9.0 to 3.0.0 with drop-ins, user target: 36 commands each, failed, cut off and killed, 216 runs. Every run before the renames left the old install byte for byte, every run after them left the new release in place, all of it or partly, and every rerun gave the same tree as an uncut update. No user file beside the install was touched. A Ctrl+C removed the temp folder unless it came during that removal.
+		- Run clean, the uninstall, cut off or killed at each of its 6 commands: a rerun finished it. A failed rm inside fRemoveLaidDown is 2026120221241943.
+		- Found by it: an update to a release without drop-ins, cut off or failed between the binary's rename and the removals, keeps the older files on every rerun (2026120221233589). A full TMPDIR, and failed commands with no fDie of their own, stop on the tool's raw lines (2026120221241986). The FreeBSD move cut off after /opt/shcl/shcl goes leaves the rest of /opt/shcl for good (2026120221241964).
+		- Pass 4's Not covered lines: the macOS system target under umask 027 ran clean on vmKt6m as `collierjr` against the real v3.0.0-beta1: every dir and file 755 or 644, `nobody` ran it and read shcl.h, `man -w` found the page, and the uninstall took both links, which came out 750 (a line on 2026120117321263). install.ps1 on a localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM weren't reached.
+		- Read and found clean, install.ps1: Install-ShclFile's staging and its 2 failure lines, Remove-ShclFile's Stuck list and the uninstall's refusal on it, and the `finally` that removes the temp folder. Its drop-in removal has the same version test as install.bash (in 2026120221233589's Sweep).
+		- Read and left alone: a failed `rm -rf` in fRmTmp turns a finished install's exit 0 into 1, which only a fault in the temp folder's own removal reaches. A stand-in tarball owned by uid 1001 can't be unpacked by root in a user namespace that doesn't map it, but the release tarball is made with `--owner=0 --numeric-owner`.
+		- p4b's fixes don't reach this area. The installers run only `shcl --version`, and copy the drop-in files as they come.
+		- Not covered: the same fault run for install.ps1 on b29w, the system target under faults on Linux, and the FreeBSD move on vmFreeBSD itself rather than with a uname stand-in.
+	- Progress log:
+		- 20261203: 4 Low Bugs filed, 2026120221233589, 2026120221241943, 2026120221241964 and 2026120221241986. No Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261202-212527
+	- Closed reason: Done
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -472,6 +574,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
 	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
+	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
 
 - A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
 	- ID: 2026120116172612
