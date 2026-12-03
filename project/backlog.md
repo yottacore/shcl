@@ -122,7 +122,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -140,6 +140,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
 	- 20261203: pass 5's format area filed High 2026120219214186. The fix round takes it with 2026120215010501.
 	- 20261203: pass 5's 8 areas are closed. It filed 2 Highs, 2026120215010501 and 2026120219214186, so it isn't clean. Next is a fix round for those 2, then passes 6 and 7 as a new pair. This item stays open until then.
+	- 20261203: JC set 2026120219561466, from pass 5's C core area, to High. Prereq IDs now name the 3 Highs the fix round takes. Pass 6's 8 area children are filed once those close.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -624,8 +625,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026120219561466
 	- Type: Bug
 	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
+	- Severity: High
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-195614
 	- Opened by: me, in review pass 5 (2026120214033212)
 	- Related IDs: 2026120214033212, 2026113009070085
@@ -639,6 +640,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
 	- Note: Low. Only a failure in the first few allocations reaches it, before any file is read or written, and the process ends either way. What differs is the exit code and the message.
 	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
+	- 20261203: JC set it to High (questions.md answer on the Check: entry), so it holds beta.2 and joins the fix round with 2026120215010501 and 2026120219214186.
 
 - set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
 	- ID: 2026120215102176
