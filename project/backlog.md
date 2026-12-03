@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python's to_text_keep_lines on a loaded document stores the save gate's answer on it, where spec.md says a Python read changes nothing but the lookup index
+	- ID: 2026120314315014
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-143150
+	- Opened by: me, in review pass 6 (2026120310164212)
+	- Related IDs: 2026120310164212, 2026120215010501, 2026113016302910
+	- Version and build: p6 at d620d71c, whose source/ is dev 11643997's, the dec3c merge
+	- Steps to reproduce: `printf 'a: 1\n' > n.shcl`, then in Python `d, st = Document.load_file('n.shcl')`, `d._index = None`, `a = pickle.dumps(d)`, `d.to_text_keep_lines()`, `d._index = None`, and `pickle.dumps(d) == a`. The same with `## SHCL format 2.0` and `a: x, y`, where the call raises `SaveOldFormat`.
+	- Incorrect behavior: the 2 pickles differ, since `_Seen.unconverted` sets `_file.older` on the first call, for any document a load read from a file. spec.md's Python line under threads says a read changes nothing on the document but the lookup index, and `private/claude_simple/tools/py-read-mutation-probe.py` counts `to_text_keep_lines` as one, but only runs parsed documents, which return before the cache.
+	- Expected behavior: spec.md's line names the save gate's stored answer beside the lookup index, since the Rust (`OnceLock`) and Go (`sync.Once`) twins store it too, or `to_text_keep_lines` works the answer out without storing it.
+	- Reproduced: Yes, 20261203, the Python library at d620d71c.
+	- Possible cause: `_Seen.unconverted` caches its answer in `older` with a plain assignment, from dec3c's save gate (2026120215010501).
+	- Estimated effort: Low
+	- Note: Low. Every thread works out the same number, and one assignment can't tear, so no read gives a wrong answer. Only the spec's sentence and the probe's reach are off.
+
 - spec.md's E027 row has the typo 'wiht'
 	- ID: 2026120313532147
 	- Type: Bug
@@ -214,7 +232,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: Python binding and CLI
 	- ID: 2026120310164212
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101642
@@ -235,6 +253,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at d620d71c, whose `source/` is dev 11643997's, the dec3c merge. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a differential of the library's save gate, Python against Rust, after a load plain, keeping lines, with `migrate`, and with both; a property that a save after a load with `migrate` reads as the upgrade with the same `from`, run on the Python library; dec3c's code under Python 3.9.25 in a container and under dev mode with warnings as errors; and a line-by-line read against Rust of what pass 5's Not covered line named.
+		- Probed and found clean, a new method: `py-rs-savegate-diff/` (new). 8,000 documents from `format-load-4way/gen.py`, each in 4 mtime eras with and without a random `from`, 64,000 files (seed 6120401). Per file, `unconverted_line`, then 4 loads, each with its status, lost count and what `to_text_keep_lines` gives: the old-format line, `TooNew`, or the whole text. Python and Rust agree on all 64,000, over 131,918 refusals, 123,826 texts and 256 `TooNew`. Watched to fail with `FAULT=1`, which moves Python's line by one.
+		- Probed and found clean, a new method: `py-migrate-save-meaning.py` (new) on the same 64,000 files. Where the gate let a load with `migrate` through at a lost count of 0, and the upgrade with the same `from` converts with no line left in error and nothing read 2 ways, the canonical text read as the upgrade's, field by field, 14,028 times. 24,197 were refused, and no file the gate let through at a lost count of 0 is one the upgrade refuses. The 4,036 files stamped with major 3 and given a `from` were skipped, since they're 2026120116172612. Watched to fail with `FAULT=1`.
+		- Probed and found clean: `cli-oldsave-meaning.py` with the Python CLI first, 2,000 documents through the 4 CLIs (seed 6130001). The 4 agree on every exit code and written bytes. Its 47 finds are each undated by `_dated_formats`, the tells-alone case left to the recorded rule, mostly a major-only `3` stamp. Hand cases through the 4 CLIs: 10 files (2.0 and pin stamps, a 2.0-era mtime, BOM, CRLF, a clean 2.0 file, a 9ef file, the 1.1 `E031` shape, a 3.1 stamp) by `set` print, `fmt --check`, `fmt`, `set --write` with and without `--lossy`, `fmt --write` and `upgrade`, and stdin. Exit code, stdout, stderr and the bytes left agree in all 4.
+		- Probed and found clean: the library's refusal through `save_file`, `save_file_lossy`, `save_file_keep_lines`, `save_file_with` with `force`, `create`, and `banner`, `lossy` and `keep_lines` together, a path ending in a separator, a `pathlib` path, a save-as, and `to_text_keep_lines`. Each refuses with the same line, writes nothing, and comes before `IsDirectory` and `SaveExists`. `unconverted_line` on 3,000 mutated texts with odd stamps, NUL, lone surrogates, a BOM and mtimes from -2^62 to 1e18 raised nothing, and every line it named was in the text.
+		- Probed and found clean: Python 3.9.25 (pyproject.toml's floor) runs the conformance suite (225 cases), and the save-gate driver's output on 800 files is byte for byte the Rust driver's. Under `-X dev -W error`, the driver on 1,600 files gives the same output with nothing on stderr. The conformance suite under 3.13 passes. `py-merge-reload-fuzz.py` at new seeds, 600,000 documents with 566,775 saves read back (seeds 68200001 to 68500001). `cli-argv-difffuzz.py` through the 4 CLIs, 3,000 command lines (6140001, 6150001), where pass 1 ran Python against Rust alone. Non-UTF-8 bytes in a value, a path, an option value, a `--set` and a help topic are refused the same in all 4.
+		- Read against Rust line by line and found the same, from pass 5's Not covered line: `_build_schema`, `_parse_field`, `_expand_mounts`, `_v_contexts`, `generate`'s layout from `why_unwritable` through the block sort and the not-generated list, its self-check with `_v007_sanctioned`, and `GEN_BANNER`. In main.py: `parse_opts`, `_set_value_opt`, `asked_for`, `help_topic`, `option_hint`, `suggest`, `edit_distance`, `allowed_opts`, `load_layered_from` and `run`.
+		- dec3c's fixes: read against Rust line by line and found the same: `SaveOldFormat`, `_Seen.unconverted` and its fields, `_dated_formats` and `_pick_format`, `unconverted_line`, `_first_line_apart` against Rust's `lines_of`, `_upgrade_at` and `ambiguous_at` through `_migrate_text`, the `E031` insert and the mtime read in `_load_file_any`, both refusals in `save_file_with` and `to_text_keep_lines`, and in main.py `older_line` with its calls in `write_back`, `do_fmt`'s `--check` and `do_set`'s print, and `E031`'s explain entry. The C CLI's exit 70 is in C, outside this area.
+		- Found: 2026120314315014 (Low): `to_text_keep_lines` on a loaded document stores the gate's answer on it, where spec.md's Python thread line says a read changes nothing but the lookup index. No wrong answer comes of it.
+		- Looked at and left alone: a setter's edit of the line the gate names doesn't lift the refusal, since the answer comes from the bytes the load read, the same in Rust and Go. spec.md's "an edit of the line" reads as a hand edit and a reload. `SaveOldFormat.path` keeps a `pathlib` path as given, as `SaveTooNew` does. A negative `mode` raises `ValueError` before the gate, which is Python's own check. `fmt` prints an old file at 0, by design. A merge keeps the base's answer, as the Rust write area left it.
+		- Not covered: Windows and the real boxes. The refusal runs before any path call, and `_file_mtime` is `os.stat`, so only the mtime read differs there.
+	- Progress log: 20261203: 1 Low Bug filed. No Critical or High in this area. The Python library and CLI agreed with Rust on every save-gate probe.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261203-144000
+	- Closed reason: Done
 
 - Whole-tree review pass 6: format detection, migrate and upgrade
 	- ID: 2026120310164346
