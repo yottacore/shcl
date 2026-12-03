@@ -121,7 +121,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: Rust parse and read half
 	- ID: 2026120310163944
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101639
@@ -142,6 +142,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at 42eec965, whose source/ is dev 949d1299's, after dec3c's merge. Release builds of the 4 CLIs.
+		- New method, hand cases from spec.md's code tables (`private/claude_simple/tools/spec-code-cases/`, new): 78 cases, one or more per `E`, `H` and `V` row a CLI can reach, through `check`, `fmt`, `fmt --write` and reads in the 4 CLIs, then the same commands at Loose and Strict (376 more). Each answer was read against its row: the code and its line, whether the line is kept or lost, what loads under it, and the read on the field. The 4 agree in every case, stderr included, and each answer matches its row. Also 18 cases from the Schema-driven generation section: annotations, default spellings, wildcard and value-selector lines, a fragment cycle, `V092` and `V097`. Each starter that generates validates clean against its schema in all 4.
+		- New method, a differential of `tokens`, the public `tokenize`, which no pass ran (`private/claude_simple/tools/cli-tokens-difffuzz.py`, new). Random lines built from names, selectors, quotes, escapes, brackets, commas, colons, `#`, backticks, fences, items, tabs, CR, a BOM and non-ASCII, through `tokens` and `check` in the 4 CLIs: 3,400 files at seeds 7100001 and 7200001. With `FMT=1` it compares `fmt`, `paths` and Loose `fmt` too, on 2,500 more files at seed 7800001. No disagreement. Watched to fail with a CLI wrapper that changes one span, and one that changes fmt's output.
+		- New method, the reload property on those documents (`private/claude_simple/tools/cli-fmt-reload-fuzz.py`, new): after `fmt --write --lossy`, fmt is a fixpoint, and `paths`, each path's `instances` and its `get --array --slots` read the same. Rust 9,300 documents at seeds 7400001 to 7600001, C and Go 3,000 each, Python 400. Nothing broke. Watched to fail with `FAULT=1`.
+		- dec3c's fixes: read the Rust diff line by line: `Seen::unconverted` and its `OnceLock`, `unconverted_line`, `dated_formats`, `first_line_apart`, `upgrade_at`, the `E031` insertion in `load_file_any`, and the CLI's `older_line` checks. `format-load-4way` at seed 7700001 gave 6,400 loads with `migrate` through the 4 libraries, 1,231 of them with `E031`, and 12 hand files of `E031` shapes at 4 `from` values (CRLF, a BOM, 3 such lines, a backtick value, an escape mark, a raw block beside it, a stamp). The 4 agree on status, lost count, diagnostics and canonical text. The insertion assumes the load's diagnostics are in line order, and 1,500 random documents through `check` kept that order. The C CLI's exit 70 is in main.c, outside this area.
+		- Read line by line, which no pass named: `scan_value`, `scan_array`, `lex_value`, `glued_comment`, `loose_comma`, `name_stop`, `blank_len`, `resolve_marks`, `invisible_at`, `selector_base`, `index_shape`, `no_instance`, `index_not_value`, `in_word`, `loose_colon`, `value_side_fault`, `opens_as_written`, `kept_for_place`, `indexed_path`, `is_item`, `locate_in`, `Parser::diag`, `hint_glued`, `value_hash`, `disp_hash_text`, `read_count`, `read_lines`, `read_kind`, `read_instances`, `instance_walk`, `read_raw`, `read_raw_info`, the `get_*` and `get_*_or` tiers, `strip_currency`, `name_unit`, `decimal_at`, `scaled`, `parse_duration_text`, `parse_size_text`, `unit_clash`, `coerced` and `elements_of`. Nothing looked wrong. A Loose currency sign followed by a Unicode blank reads the same in the 4.
+		- Miri: `sanitize-rust.bash --miri --only=` on dec3c's 2 Rust tests ran neither, since both are `#[cfg_attr(miri, ignore)]` for their mtimes.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: spec.md's `E027` row has the typo "wiht". Under `E001`, `E004`, `E008` and `E013` the lines written beneath "go with it", which means lost as `E018`, so `fmt --write` refuses, as the `E018` row says. A bare name that breaks the spelling rule binds with a plain value (`Straße: x`) and not with a fence, which keeps the block with the line. `x-s`, `x-min`, `x-m` and `x-b` give no `H005`, since spec.md leaves those endings out. `## Format 2` isn't a Format line, since only the info block's spacing is. A required `srv` with a default beside a required `"srv(b)"` with another makes `init` give `V097`, since both write the `srv` line.
+		- Not covered: Windows, since this area has no path code, and the save side of dec3c's refusal and the upgrade steps, which are the Rust write and format areas'.
+	- Progress log: 20261203: nothing filed. No Critical or High in this area.
+	- Test case: n/a, a review. It filed no Bug.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261203-135229
+	- Closed reason: Done
 
 - Whole-tree review pass 6: Rust write half and CLI
 	- ID: 2026120310164079
