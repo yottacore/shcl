@@ -173,6 +173,12 @@ pub enum SaveError {
 	/// Nothing written, and no option overrides it. From
 	/// `to_text_keep_lines` the path is empty.
 	TooNew { path: String },
+	/// The file the document was loaded from is an older format, and `line`
+	/// reads differently in this one, so a save would put this format's
+	/// stamp over lines it never converted (see `unconverted_line`).
+	/// `upgrade_file` converts it. Nothing written, and no option overrides
+	/// it. From `to_text_keep_lines` the path is empty.
+	OldFormat { path: String, line: usize },
 }
 
 impl std::fmt::Display for SaveError {
@@ -202,6 +208,16 @@ impl std::fmt::Display for SaveError {
 				f,
 				"{}: refusing to save: the document has lines from a newer format than this reader's; nothing written",
 				path
+			),
+			SaveError::OldFormat { path, line } if path.is_empty() => write!(
+				f,
+				"refusing to save: line {} was written for an older format and reads differently in this one, so the file needs upgrade first; nothing written",
+				line
+			),
+			SaveError::OldFormat { path, line } => write!(
+				f,
+				"{}: refusing to save: line {} was written for an older format and reads differently in this one, so the file needs upgrade first; nothing written",
+				path, line
 			),
 		}
 	}
@@ -261,9 +277,31 @@ struct Seen {
 	/// None when the load found nothing there, or no load read a file.
 	read: Option<String>,
 	saved: Option<String>,
+	/// The mtime of the file `read` came from, for `find_format`.
+	mtime: Option<i64>,
+	/// A load with `migrate` read `read`, with this `from`.
+	migrated: Option<Option<String>>,
+	/// What `unconverted` gives, 0 for None, worked out on the first save.
+	older: std::sync::OnceLock<usize>,
 }
 
 impl Seen {
+	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed. None from a parse, which read no file (2026120215010501).
+	fn unconverted(&self) -> Option<usize> {
+		let read = self.read.as_deref()?;
+		let at = *self.older.get_or_init(|| {
+			match &self.migrated {
+				None => unconverted_line(read, self.mtime),
+				Some(from) => upgrade_dated(read, self.mtime, from.as_deref(), false)
+					.errors_left
+					.first()
+					.copied(),
+			}
+			.unwrap_or(0)
+		});
+		(at != 0).then_some(at)
+	}
+
 	/// PATH, as given and read now, holds nothing, or what the load read or
 	/// the last save wrote. Nothing there means no bytes to lose, so a save-as
 	/// to a new name and a file removed since the load are written, as an
@@ -3381,6 +3419,16 @@ fn from_format(text: &str, mtime: Option<i64>, from: Option<&str>) -> Option<Opt
 /// find_format's last 3 steps over the formats `by_stamp` leaves, every one
 /// when it's 0.
 fn pick_format(text: &str, mtime: Option<i64>, by_stamp: u32) -> &'static str {
+	let mut left = dated_formats(mtime, by_stamp);
+	if left & (left - 1) != 0 {
+		left = most_legal(text.strip_prefix('\u{feff}').unwrap_or(text), left);
+	}
+	let newest = 31 - left.leading_zeros();
+	FORMAT_DAYS[newest as usize].0
+}
+
+/// The formats of `FORMAT_DAYS` the stamp's `by_stamp` and `mtime` leave, as bits, before the tells: the first 2 of `find_format`'s steps.
+fn dated_formats(mtime: Option<i64>, by_stamp: u32) -> u32 {
 	let mut left: u32 = (1 << FORMAT_DAYS.len()) - 1;
 	if by_stamp != 0 {
 		left = by_stamp;
@@ -3396,11 +3444,7 @@ fn pick_format(text: &str, mtime: Option<i64>, by_stamp: u32) -> &'static str {
 			left &= by_mtime;
 		}
 	}
-	if left & (left - 1) != 0 {
-		left = most_legal(text.strip_prefix('\u{feff}').unwrap_or(text), left);
-	}
-	let newest = 31 - left.leading_zeros();
-	FORMAT_DAYS[newest as usize].0
+	left
 }
 
 /// The runs of `FORMAT_DAYS` the design doc's Tells table counts each tell
@@ -4943,6 +4987,58 @@ fn upgrade_text(fresh: &Document, banner: bool) -> String {
 			kept
 		}
 		_ => canonical,
+	}
+}
+
+/// The first line of `text`, read from a file with `mtime` in Unix seconds, that was written for an older format and reads differently in this one, so a save that stamps the file as this format without converting it would change what it says. Only a file whose stamp or mtime rules this format out counts as older here, as the first 2 of `find_format`'s steps do, so a file with no stamp and a recent mtime, whose tells alone point at an older format, has none. None too when `upgrade_dated` without `from` leaves the text as it is, or changes only its stamp, block or layout. That covers a file found to be 3.0-9ef or later with no line it names, and a 1.x or 2.0 file that loads clean. A line `errors_left` names is the answer, else the first line the load with `migrate` rewrites. A text that reads 2 ways names the first line the conversion with its format given as `from` rewrites, or line 1. A save of a document loaded from such a file refuses with `SaveError::OldFormat`, as `to_text_keep_lines` does, and `shcl` refuses its `--write` (2026120215010501).
+#[must_use]
+pub fn unconverted_line(text: &str, mtime: Option<i64>) -> Option<usize> {
+	// The tells alone don't make a file older: one typed today with a slip is this format's.
+	let stamp = read_format_version(text);
+	let by_stamp = if stamp.status == Status::Good {
+		named_formats(stamp.raw.as_deref().unwrap_or_default())
+	} else {
+		0
+	};
+	if names_newer(&stamp) || dated_formats(mtime, by_stamp) >> (FORMAT_DAYS.len() - 1) != 0 {
+		return None;
+	}
+	let up = upgrade_dated(text, mtime, None, false);
+	if up.current || up.bad_from {
+		return None;
+	}
+	if let Some(&at) = up.errors_left.first() {
+		return Some(at);
+	}
+	let format = find_format(text, mtime);
+	if let Some(at) = first_line_apart(text, &convert(text, None, format, false).text) {
+		return Some(at);
+	}
+	if up.ambiguous == 0 {
+		return None;
+	}
+	Some(first_line_apart(text, &convert(text, format, format, true).text).unwrap_or(1))
+}
+
+/// The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway.
+fn first_line_apart(a: &str, b: &str) -> Option<usize> {
+	let stamp = |l: &str| {
+		let l = l.trim_start_matches([' ', '\t']);
+		l.starts_with(FORMAT_WORD) || l.starts_with(STAMP_WORD)
+	};
+	let mut a_lines = lines_of(a.strip_prefix('\u{feff}').unwrap_or(a));
+	let mut b_lines = lines_of(b.strip_prefix('\u{feff}').unwrap_or(b));
+	let mut n = 0;
+	loop {
+		n += 1;
+		match (a_lines.next(), b_lines.next()) {
+			(None, None) => return None,
+			(Some(x), Some(y)) if x.trim_end_matches('\r') == y.trim_end_matches('\r') => {}
+			(Some(x), Some(y)) if stamp(x) && stamp(y) => {}
+			(Some(x), None) | (None, Some(x))
+				if x.trim_end_matches('\r').is_empty() || stamp(x) => {}
+			_ => return Some(n),
+		}
 	}
 }
 
@@ -8841,8 +8937,8 @@ impl Document {
 		let bad_from = migrate.flatten().filter(|f| !known_format(f));
 		let migrate = migrate.filter(|_| bad_from.is_none());
 		// `from` names the format, whatever the stamp and the mtime say.
+		let mtime = file_mtime(path);
 		let mig = migrate.map(|from| {
-			let mtime = file_mtime(path);
 			let told = from_format(&text, mtime, from);
 			let format = told.unwrap_or_else(|| find_format(&text, mtime));
 			convert(&text, from, format, told.is_some())
@@ -8878,6 +8974,8 @@ impl Document {
 		}
 		// The file's own bytes, so a save over it is no change.
 		doc.seen.read = Some(text);
+		doc.seen.mtime = mtime;
+		doc.seen.migrated = migrate.map(|from| from.map(str::to_string));
 		(doc, st)
 	}
 
@@ -8919,6 +9017,13 @@ impl Document {
 		if self.newer {
 			return Err(SaveError::TooNew {
 				path: path.to_string(),
+			});
+		}
+		// Then the stamp this save writes would say lines an older format wrote were this one's.
+		if let Some(line) = self.seen.unconverted() {
+			return Err(SaveError::OldFormat {
+				path: path.to_string(),
+				line,
 			});
 		}
 		// The document keeps the block whether or not the write goes, so the
@@ -9044,6 +9149,12 @@ impl Document {
 		if self.newer {
 			return Err(SaveError::TooNew {
 				path: String::new(),
+			});
+		}
+		if let Some(line) = self.seen.unconverted() {
+			return Err(SaveError::OldFormat {
+				path: String::new(),
+				line,
 			});
 		}
 		Ok(self.keep_lines_stamped())

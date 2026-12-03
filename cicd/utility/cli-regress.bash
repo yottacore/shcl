@@ -2851,6 +2851,10 @@ fSaveSetup() {
 		upgrade-index-held) printf 'srv:\n\t* web\nsrv[0].tls: on\n' > f.shcl; touch -d 2026-08-20T12:00:00 f.shcl; cp f.shcl ../indexheld.shcl ;;
 		upgrade-9ef-index-held) printf 'srv:\n\t- web\nsrv(0).tls: on\n' > f.shcl; touch -d 2026-10-20T12:00:00 f.shcl; cp f.shcl ../indexheld9ef.shcl ;;
 		upgrade-fold-selector) printf 'servers:\n\t* web\nservers[web].port: 80\n' > f.shcl; touch -d 2026-10-05T12:00:00 f.shcl; cp f.shcl ../foldsel.shcl ;;
+		set-old-format) printf '## SHCL format 2.0\na: x, y\nb: 1\n' > f.shcl; cp f.shcl ../oldfmt.shcl ;;
+		fmt-old-format-dated) printf 'a: x, y\nb: 1\n' > f.shcl; touch -d 2026-08-20T12:00:00 f.shcl; cp f.shcl ../oldfmtdated.shcl ;;
+		set-9ef-old-format) printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > f.shcl; touch -d 2026-10-20T12:00:00 f.shcl; cp f.shcl ../oldfmt9ef.shcl ;;
+		set-old-format-clean) printf '## SHCL format 2.0\na: x\nb: 1\n' > f.shcl ;;
 		upgrade-from-2x-left) printf '"k\xe2\x97\x89Q\xe2\x97\x89": 1\n\x27C:\\\x27: ~~~\n\tx\n\t~~~\nport: 8\xe3\x80\x80080\n' > f.shcl; cp f.shcl ../left.shcl ;;
 	esac
 }
@@ -2950,6 +2954,11 @@ saveCases=(
 	'dg2bd|upgrade-index-held|upgrade --write f.shcl|7|cmp -s f.shcl ../indexheld.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	## 3.0-9ef kept a field reached through an index after `- ` items, with an E001 for its parent, and it binds nothing now, so a file dated in that era is left as it is and the line named (2026120118015517).
 	'dg3pv|upgrade-9ef-index-held|upgrade --write f.shcl|7|cmp -s f.shcl ../indexheld9ef.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
+	## A save of a file found to be an older format, which upgrade would convert, refuses and names the line, rather than stamp this format over lines it never converted. The print answers the same. One that loads clean is restamped as before (2026120215010501).
+	'dg4hh|set-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && ! "${cli}" set --set b=2 f.shcl > ../print.out 2>/dev/null && [[ ! -s ../print.out ]]'
+	'dg4hj|fmt-old-format-dated|fmt --write f.shcl|7|cmp -s f.shcl ../oldfmtdated.shcl && grep -qxF "f.shcl: refusing to rewrite: line 1 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && { "${cli}" fmt --check f.shcl 2>/dev/null; [[ $? == 7 ]]; }'
+	'dg4hk|set-9ef-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt9ef.shcl && grep -qxF "f.shcl: refusing to rewrite: line 3 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err"'
+	'dg4hm|set-old-format-clean|set --write --set b=2 f.shcl|0|cmp -s f.shcl <(printf "## SHCL format 3.0\na: x\nb: 2\n")'
 	'dg2be|upgrade-fold-selector|upgrade --write f.shcl|7|cmp -s f.shcl ../foldsel.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed -e "s/^port: \(.*\)\$/port: \"\1\"/" -e "2s/\\\\/&&/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	## The Format line after the block of a refused line led by a tilde is

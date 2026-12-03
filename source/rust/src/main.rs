@@ -9,7 +9,7 @@ use shcl::{
 	SaveOptions, SchemaStatus, Severity, SizeUnit, Status, Strictness, Tokens, UpgradeError,
 	format_diagnostic, format_float, format_version, generate, known_format, migrate,
 	parse_datetime, read_named_schema, suppress_declared_reopens, suppress_declared_repeats,
-	tokenize, upgrade_dated, upgrade_file, write_backup, write_file_atomic,
+	tokenize, unconverted_line, upgrade_dated, upgrade_file, write_backup, write_file_atomic,
 };
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -1982,6 +1982,14 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 		);
 		return 7;
 	}
+	if let Some(line) = read.and_then(|t| older_line(file, t)) {
+		errln!(
+			"{}: refusing to rewrite: line {} was written for an older format and reads differently in this one; shcl upgrade converts the file first",
+			file,
+			line
+		);
+		return 7;
+	}
 	// `read` is the bytes FILE held when the command read it, and None when
 	// this write is creating FILE. A file removed since the read is written as
 	// a new one, as the library's save and an editor write it (2026110914412379).
@@ -2285,6 +2293,14 @@ fn read_input(file: &str) -> Result<String, String> {
 		}
 		std::fs::read_to_string(file).map_err(|e| format!("{}: {}", file, e))
 	}
+}
+
+/// The line a save of FILE, which held `text`, would put this format's stamp over unconverted, as the library's save refuses it. None for stdin, which no format is found for by a date (2026120215010501).
+fn older_line(file: &str, text: &str) -> Option<usize> {
+	if file == "-" {
+		return None;
+	}
+	unconverted_line(text, file_mtime(file))
 }
 
 /// FILE's mtime in Unix seconds, as the library's upgrade_file reads it. None
@@ -2665,6 +2681,14 @@ fn do_fmt(o: &Opts) -> u8 {
 			errln!(
 				"{}: fmt --write would refuse: the document has lines from a newer format than this reader's (see H006)",
 				file
+			);
+			return 7;
+		}
+		if let Some(line) = older_line(file, &read) {
+			errln!(
+				"{}: fmt --write would refuse: line {} was written for an older format and reads differently in this one; shcl upgrade converts the file first",
+				file,
+				line
 			);
 			return 7;
 		}
@@ -3591,6 +3615,14 @@ fn do_set(o: &Opts) -> u8 {
 		errln!(
 			"{}: refusing to print: the document has lines from a newer format than this reader's (see H006)",
 			file
+		);
+		return 7;
+	}
+	if let Some(line) = older_line(file, &read) {
+		errln!(
+			"{}: refusing to print: line {} was written for an older format and reads differently in this one; shcl upgrade converts the file first",
+			file,
+			line
 		);
 		return 7;
 	}

@@ -244,6 +244,13 @@ size_t shcl_lost_count(const shcl_doc *d);
 // and so do edits, but every save refuses with SHCL_SAVE_TOO_NEW, since it
 // would write the lines by these rules.
 int shcl_newer_format(const shcl_doc *d);
+// The line a save of a document loaded from a file refuses at with
+// SHCL_SAVE_OLD_FORMAT, as shcl_to_text_keep_lines does, or 0 when none does:
+// shcl_unconverted_line of the bytes the load read, at the file's mtime. After
+// a load with migrate, which converted it, the first line the upgrade with the
+// same from names in errors_left, since that load keeps such a line as typed.
+// 0 for a document from a parse, which read no file (2026120215010501).
+size_t shcl_old_format_line(shcl_doc *d);
 // How many error-severity diagnostics the document has - the "did this
 // file have errors?" predicate, so recover-and-continue can't read as success
 // by accident. Counts whatever the shcl_diag_* accessors hold (after
@@ -354,14 +361,17 @@ typedef enum {
    their "PATH: refusing to save: a file is already there, but create asks
    for a new one; nothing written", and TOO_NEW their "PATH: refusing to
    save: the document has lines from a newer format than this reader's;
-   nothing written". */
+   nothing written". OLD_FORMAT is their "PATH: refusing to save: line N was
+   written for an older format and reads differently in this one, so the file
+   needs upgrade first; nothing written", with N from shcl_old_format_line. */
 typedef enum {
 	SHCL_SAVE_OK,      /* written */
 	SHCL_SAVE_REFUSED, /* the lost-content gate fired; lossy overrides */
 	SHCL_SAVE_FAILED,  /* the write itself failed; *why and errno say why */
 	SHCL_SAVE_CHANGED, /* the bytes at the path are neither what the load read nor what the last save wrote; nothing written, force overrides */
 	SHCL_SAVE_EXISTS,  /* create found a file there, or another save made it first; nothing written */
-	SHCL_SAVE_TOO_NEW  /* the document is from a newer format (shcl_newer_format); nothing written, and nothing overrides it */
+	SHCL_SAVE_TOO_NEW, /* the document is from a newer format (shcl_newer_format); nothing written, and nothing overrides it */
+	SHCL_SAVE_OLD_FORMAT /* the file the document was loaded from is an older format, and the line shcl_old_format_line gives reads differently in this one; nothing written, nothing overrides it, and shcl_upgrade_file converts it */
 } shcl_save_result;
 #ifndef SHCL_NO_FILE_IO
 /* How shcl_save_file_with saves. All zero, as {0} gives, is shcl_save_file. */
@@ -1044,6 +1054,22 @@ shcl_upgraded shcl_upgrade_dated(const char *text, size_t len, const int64_t *mt
 // Frees what an shcl_upgraded holds and zeroes it, so a second call is
 // harmless.
 void shcl_upgraded_free(shcl_upgraded *up);
+// The first line of text, read from a file with mtime in Unix seconds, that
+// was written for an older format and reads differently in this one, so a save
+// that stamps the file as this format without converting it would change what
+// it says. Only a file whose stamp or mtime rules this format out counts as
+// older here, as the first 2 of shcl_find_format's steps do, so a file with no
+// stamp and a recent mtime, whose tells alone point at an older format, has
+// none. 0 too when shcl_upgrade_dated without from leaves the text as it is, or
+// changes only its stamp, block or layout. That covers a file found to be
+// 3.0-9ef or later with no line it names, and a 1.x or 2.0 file that loads
+// clean. A line errors_left names is the answer, else the first line the load
+// with migrate rewrites. A text that reads 2 ways names the first line the
+// conversion with its format given as from rewrites, or line 1. A save of a
+// document loaded from such a file refuses with SHCL_SAVE_OLD_FORMAT, as
+// shcl_to_text_keep_lines does, and `shcl` refuses its --write
+// (2026120215010501).
+size_t shcl_unconverted_line(const char *text, size_t len, const int64_t *mtime);
 // The name a config file's backup gets:
 // `NAME_backup_YYYYmmDD-HHMMSS_format-vN.EXT`, in local time, with N the
 // format the file was written for. The tag goes before the last dot of the
@@ -1941,6 +1967,12 @@ struct shcl_doc {
 	/* The text named a newer format than this one (H006), so its lines may
 	   read differently there, and a save refuses. A merge takes a layer's. */
 	int newer;
+	/* The mtime of the file read_text came from, when has_mtime, for
+	   shcl_find_format, and shcl_old_format_line's answer plus 1, 0 until it
+	   is worked out. A load with migrate works it out as it loads. */
+	int has_mtime;
+	int64_t read_mtime;
+	size_t older;
 };
 
 /* Point every allocation a document can make at one recovery point, or back at
@@ -5325,6 +5357,59 @@ void shcl_upgraded_free(shcl_upgraded *up) {
 	memset(up, 0, sizeof *up);
 }
 
+/* The text, written in format, as the current format reads it, one step per
+   format in order, in memory. NULL, a newer format's, comes back as it is.
+   told says a caller named the format, so every rewrite is made. from is the
+   caller's, for s_step_of. The text is malloc'd, and the caller frees it. */
+static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
+	ShclStep step = s_step_of(text, len, from, format);
+	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL);
+	shcl_migration m = migration_as_is(text, len);
+	if (format && strcmp(format, "3.0-9ef") == 0) {
+		shcl_doc *d = shcl_parse(text, len);
+		if (!d) arena_panic(NULL);
+		size_t *lines = NULL;
+		m.lost = kept_by_9ef(format, d, &lines, NULL);
+		free(lines);
+		shcl_free(d);
+	}
+	return m;
+}
+
+/* The first line, counted from 1, where 2 texts with the same lines in the
+   same places differ, line ends aside, or 0. A Format line or stamp in either
+   is skipped, since a save rewrites it anyway. */
+static int s_stamp_line(ShclStr l) {
+	while (l.n && (*l.p == ' ' || *l.p == '\t')) { l.p++; l.n--; }
+	return s_starts(l, SHCL_FORMAT_WORD) || s_starts(l, SHCL_STAMP_WORD);
+}
+/* The next line of *rest, its line end off, into *line; 0 when there is none. */
+static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
+	if (!*more) return 0;
+	const char *nl = rest->n ? (const char *)memchr(rest->p, '\n', rest->n) : NULL;
+	line->p = rest->p;
+	line->n = nl ? (size_t)(nl - rest->p) : rest->n;
+	if (nl) { rest->p = nl + 1; rest->n -= line->n + 1; } else *more = 0;
+	while (line->n && line->p[line->n - 1] == '\r') line->n--;
+	return 1;
+}
+static size_t s_first_line_apart(const char *a, size_t an, const char *b, size_t bn) {
+	if (an >= 3 && memcmp(a, "\xEF\xBB\xBF", 3) == 0) { a += 3; an -= 3; }
+	if (bn >= 3 && memcmp(b, "\xEF\xBB\xBF", 3) == 0) { b += 3; bn -= 3; }
+	ShclStr x = {a, an}, y = {b, bn}, lx = {a, 0}, ly = {b, 0};
+	int x_more = 1, y_more = 1;
+	for (size_t n = 1;; n++) {
+		int hx = s_next_line(&x, &x_more, &lx), hy = s_next_line(&y, &y_more, &ly);
+		if (!hx && !hy) return 0;
+		if (hx && hy) {
+			if (!s_eq(lx, ly) && !(s_stamp_line(lx) && s_stamp_line(ly))) return n;
+		} else {
+			ShclStr l = hx ? lx : ly;
+			if (l.n && !s_stamp_line(l)) return n;
+		}
+	}
+}
+
 int64_t shcl_format_version(const char *text, size_t len) {
 	shcl_read_i64 r = shcl_read_format_version(text, len);
 	return r.status == SHCL_GOOD ? r.value : -1;
@@ -5711,7 +5796,9 @@ static int from_format(const char *text, size_t len, const int64_t *mtime, const
 
 /* shcl_find_format's last 3 steps over the formats by_stamp leaves, every
    one when it's 0. */
-static const char *pick_format(const char *text, size_t len, const int64_t *mtime, uint32_t by_stamp) {
+/* The formats of shcl_format_days the stamp's by_stamp and mtime leave, as
+   bits, before the tells: the first 2 of shcl_find_format's steps. */
+static uint32_t dated_formats(const int64_t *mtime, uint32_t by_stamp) {
 	size_t count = sizeof shcl_format_days / sizeof shcl_format_days[0];
 	uint32_t left = ((uint32_t)1 << count) - 1;
 	if (by_stamp) left = by_stamp;
@@ -5722,6 +5809,12 @@ static const char *pick_format(const char *text, size_t len, const int64_t *mtim
 		}
 		if (left & by_mtime) left &= by_mtime;
 	}
+	return left;
+}
+
+static const char *pick_format(const char *text, size_t len, const int64_t *mtime, uint32_t by_stamp) {
+	size_t count = sizeof shcl_format_days / sizeof shcl_format_days[0];
+	uint32_t left = dated_formats(mtime, by_stamp);
 	if (left & (left - 1)) {
 		ShclStr in; in.p = text ? text : ""; in.n = len;
 		left = most_legal(in, left);
@@ -5729,6 +5822,42 @@ static const char *pick_format(const char *text, size_t len, const int64_t *mtim
 	size_t newest = 0;
 	for (size_t k = 0; k < count; k++) if (left & ((uint32_t)1 << k)) newest = k;
 	return shcl_format_days[newest].name;
+}
+
+size_t shcl_unconverted_line(const char *text, size_t len, const int64_t *mtime) {
+	if (!text) { text = ""; len = 0; }
+	/* The tells alone don't make a file older: one typed today with a slip is
+	   this format's. */
+	ShclStamp st = stamp_of(text, len);
+	size_t count = sizeof shcl_format_days / sizeof shcl_format_days[0];
+	if (names_newer(st) || dated_formats(mtime, st.status == SHCL_GOOD ? named_formats(st.digits) : 0) >> (count - 1)) return 0;
+	shcl_upgraded up = shcl_upgrade_dated(text, len, mtime, NULL, 0);
+	size_t at = 0;
+	int ambiguous = up.ambiguous != 0;
+	if (up.current || up.bad_from) {
+		shcl_upgraded_free(&up);
+		return 0;
+	}
+	if (up.errors_left_n) at = up.errors_left[0];
+	shcl_upgraded_free(&up);
+	if (at) return at;
+	const char *format = shcl_find_format(text, len, mtime);
+	shcl_migration m = s_convert(text, len, NULL, format, 0);
+	if (!m.text) { SHCL_OOM(); abort(); }
+	at = s_first_line_apart(text, len, m.text, m.len);
+	free(m.text);
+	if (at || !ambiguous) return at;
+	m = s_convert(text, len, format, format, 1);
+	if (!m.text) { SHCL_OOM(); abort(); }
+	at = s_first_line_apart(text, len, m.text, m.len);
+	free(m.text);
+	return at ? at : 1;
+}
+
+size_t shcl_old_format_line(shcl_doc *d) {
+	if (!d->read_text) return 0;
+	if (!d->older) d->older = shcl_unconverted_line(d->read_text, d->read_len, d->has_mtime ? &d->read_mtime : NULL) + 1;
+	return d->older - 1;
 }
 
 /* The Schema line's reference: SHCL_GOOD with it in *out, SHCL_EMPTY for a
@@ -14368,6 +14497,10 @@ shcl_save_result shcl_to_text_keep_lines(shcl_doc *d, shcl_str *text, int *kept)
 		*text = s_empty();
 		return SHCL_SAVE_TOO_NEW;
 	}
+	if (shcl_old_format_line(d)) {
+		*text = s_empty();
+		return SHCL_SAVE_OLD_FORMAT;
+	}
 	ShclStr t;
 	int k = keep_text_stamped(d, &t);
 	if (kept) *kept = k;
@@ -14770,6 +14903,7 @@ void shcl_compact(shcl_doc *d) {
 	// file's record moves with it, past the last step that can fail, since the
 	// recovery above frees the copy.
 	n->read_text = d->read_text; n->read_len = d->read_len; n->saved_text = d->saved_text; n->saved_len = d->saved_len;
+	n->read_mtime = d->read_mtime; n->has_mtime = d->has_mtime; n->older = d->older;
 	shcl_doc old = *d;
 	*d = *n;
 	free(n);
@@ -17562,25 +17696,6 @@ static int s_something_at(const char *path) {
 #endif
 }
 
-/* The text, written in format, as the current format reads it, one step per
-   format in order, in memory. NULL, a newer format's, comes back as it is.
-   told says a caller named the format, so every rewrite is made. from is the
-   caller's, for s_step_of. The text is malloc'd, and the caller frees it. */
-static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
-	ShclStep step = s_step_of(text, len, from, format);
-	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL);
-	shcl_migration m = migration_as_is(text, len);
-	if (format && strcmp(format, "3.0-9ef") == 0) {
-		shcl_doc *d = shcl_parse(text, len);
-		if (!d) arena_panic(NULL);
-		size_t *lines = NULL;
-		m.lost = kept_by_9ef(format, d, &lines, NULL);
-		free(lines);
-		shcl_free(d);
-	}
-	return m;
-}
-
 /* 1 with path's mtime in Unix seconds in *out, or 0 when it can't be read or
    is before 1970, which shcl_find_format would ignore anyway. */
 static int s_file_mtime(const char *path, int64_t *out) {
@@ -17613,10 +17728,10 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 	// A name no format has converts nothing, and the load says so, as a
 	// schema that doesn't load is a V099 at line 0.
 	int bad_from = migrate && from && !shcl_known_format(from);
+	int64_t mtime = 0;
+	const int64_t *mt = buf && s_file_mtime(path, &mtime) ? &mtime : NULL;
 	if (buf && migrate && !bad_from) {
 		// from names the format, whatever the stamp and the mtime say.
-		int64_t mtime = 0;
-		const int64_t *mt = s_file_mtime(path, &mtime) ? &mtime : NULL;
 		const char *format = NULL;
 		int told = from_format(buf, len, mt, from, &format);
 		if (!told) format = shcl_find_format(buf, len, mt);
@@ -17641,7 +17756,17 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 		d->diags.data[0] = first;
 	}
 	// The file's own bytes, so a save over it is no change.
-	if (d && buf) { d->read_text = buf; d->read_len = len; buf = NULL; }
+	if (d && buf) {
+		d->read_text = buf; d->read_len = len;
+		if (mt) { d->read_mtime = mtime; d->has_mtime = 1; }
+		// The migrated document is converted, so only a line the upgrade with the same from refuses holds a save back.
+		if (migrate && !bad_from) {
+			shcl_upgraded up = shcl_upgrade_dated(buf, len, mt, from, 0);
+			d->older = (up.errors_left_n ? up.errors_left[0] : 0) + 1;
+			shcl_upgraded_free(&up);
+		}
+		buf = NULL;
+	}
 	free(buf);
 	if (!d || st != SHCL_FILE_CLEAN || !status) return d;
 	for (size_t i = 0; i < d->diags.len; i++)
@@ -17754,6 +17879,8 @@ shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_op
 	// First, and no option overrides it: whatever else is true, the save
 	// would write a newer format's lines by these rules.
 	if (d->newer) return SHCL_SAVE_TOO_NEW;
+	// Then the stamp this save writes would say lines an older format wrote were this one's.
+	if (shcl_old_format_line(d)) return SHCL_SAVE_OLD_FORMAT;
 	// The document keeps the block whether or not the write goes, so the next
 	// save, with the option or not, writes it again.
 	if (opts.banner) shcl_set_banner(d, 1);

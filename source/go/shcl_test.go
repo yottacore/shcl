@@ -9350,6 +9350,115 @@ func TestUpgradeRefusesFieldsBesideAnItemAnOldFormatRead(t *testing.T) {
 	}
 }
 
+// A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with *SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does ToTextKeepLines, and no save option overrides it. After a load with Migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 KeepLines, 2 Migrate, 3 Migrate and KeepLines), and the line named, 0 for none.
+func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
+	defer testID(t, "dg4h3")
+	v20 := int64(1787227200)  // 2026-08-20 12:00
+	a37 := int64(1791201600)  // 2026-10-05 12:00
+	e9ef := int64(1792497600) // 2026-10-20 12:00
+	a65 := int64(1793534400)  // 2026-11-01 12:00
+	dec1 := int64(1796126400) // 2026-12-01 12:00
+	idx := "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n"
+	rows := []struct {
+		text  string
+		mtime int64
+		load  int
+		line  int
+	}{
+		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+		{"a: x, y\nb: 1\n", v20, 0, 1},
+		{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+		{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+		{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+		{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
+		{idx, e9ef, 0, 3},
+		{idx, e9ef, 2, 3},
+		{idx, e9ef, 3, 3},
+		{idx, a65, 1, 0},
+		{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+		{"p: a\nb: 1\n", v20, 0, 0},
+		{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
+		{"a: x, y\nb: 1\n", dec1, 0, 0},
+		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", dec1, 0, 0},
+		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
+		{"a: x, y\nb: 1\n", v20, 2, 0},
+		{"a: x, y\nb: 1\n", v20, 3, 0},
+		{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+	}
+	f := filepath.Join(t.TempDir(), "f.shcl")
+	put := func(text string, mtime int64) {
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(mtime, 0), time.Unix(mtime, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range rows {
+		at := fmt.Sprintf("%q at %d, load %d", r.text, r.mtime, r.load)
+		if r.load < 2 {
+			mtime := r.mtime
+			if line, ok := UnconvertedLine(r.text, &mtime); line != r.line || ok != (r.line != 0) {
+				t.Errorf("%s: UnconvertedLine %d %v, want %d", at, line, ok, r.line)
+			}
+		}
+		put(r.text, r.mtime)
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{KeepLines: r.load%2 == 1, Migrate: r.load >= 2})
+		if st := doc.SetInt("b", 2); st != SetOk {
+			t.Fatalf("%s: set %v", at, st)
+		}
+		if r.line == 0 {
+			if _, _, err := doc.ToTextKeepLines(); err != nil {
+				t.Errorf("%s: text call %v", at, err)
+			}
+			if _, err := doc.SaveFileKeepLines(f); err != nil {
+				t.Errorf("%s: save %v", at, err)
+			}
+			if b, _ := os.ReadFile(f); !strings.Contains(string(b), "b: 2") {
+				t.Errorf("%s: wrote %q", at, b)
+			}
+			continue
+		}
+		var old *SaveOldFormat
+		if _, _, err := doc.ToTextKeepLines(); !errors.As(err, &old) || old.Line != r.line || old.Path != "" {
+			t.Errorf("%s: text call %v", at, err)
+		}
+		for _, how := range []SaveOptions{{}, {KeepLines: true}, {Lossy: true, Force: true}, {Banner: true}} {
+			old = nil
+			if _, err := doc.SaveFileWith(f, how); !errors.As(err, &old) || old.Line != r.line || old.Path != f {
+				t.Errorf("%s, %+v: save %v", at, how, err)
+			}
+		}
+		doc.SetBanner(false)
+		old = nil
+		if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != r.line {
+			t.Errorf("%s: save after banner off %v", at, err)
+		}
+		if b, _ := os.ReadFile(f); string(b) != r.text {
+			t.Errorf("%s: file now %q", at, b)
+		}
+		// The text holds no file, so its save is the caller's.
+		pd, _ := ParseKeepLines(r.text, Loose)
+		if _, _, err := pd.ToTextKeepLines(); err != nil {
+			t.Errorf("%s: parse's text call %v", at, err)
+		}
+	}
+	// The upgrade the message names converts it, and the save then goes.
+	put("## SHCL format 2.0\na: x, y\nb: 1\n", dec1)
+	if _, err := UpgradeFile(f, "", false); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, _ := LoadFileKeepLines(f, Standard)
+	doc.SetInt("b", 2)
+	if kept, err := doc.SaveFileKeepLines(f); !kept || err != nil {
+		t.Fatalf("save after upgrade: %v %v", kept, err)
+	}
+	if b, _ := os.ReadFile(f); !strings.Contains(string(b), "\na: [x, y]\nb: 2\n") {
+		t.Errorf("after upgrade: %q", b)
+	}
+}
+
 // upgradeNames checks each row's text upgraded at its mtime and from names the lines given and writes nothing, and a load with Migrate loses a value exactly when a line is named.
 func upgradeNames(t *testing.T, rows []upgradeNamesRow) {
 	t.Helper()

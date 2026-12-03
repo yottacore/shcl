@@ -77,6 +77,7 @@ __all__ = [
 	"SaveOptions",
 	"SaveRefused",
 	"SaveTooNew",
+	"SaveOldFormat",
 	"SchemaStatus",
 	"SegTok",
 	"SetStatus",
@@ -120,6 +121,7 @@ __all__ = [
 	"suppress_declared_repeats",
 	"tokenize",
 	"tokenize_value",
+	"unconverted_line",
 	"upgrade",
 	"upgrade_dated",
 	"upgrade_file",
@@ -412,6 +414,22 @@ class SaveTooNew(SaveError):
 		super().__init__(f"{head}refusing to save: the document has lines from a newer format than this reader's; nothing written")
 
 
+class SaveOldFormat(SaveError):
+	"""The file the document was loaded from is an older format, and line
+	reads differently in this one, so a save would put this format's stamp
+	over lines it never converted (see unconverted_line). upgrade_file
+	converts it. Nothing was written, and no option overrides it. From
+	to_text_keep_lines the path is empty."""
+	path: str | os.PathLike[str]
+	line: int
+
+	def __init__(self, path: str | os.PathLike[str], line: int):
+		self.path = path
+		self.line = line
+		head = f"{path}: " if str(path) else ""
+		super().__init__(f"{head}refusing to save: line {line} was written for an older format and reads differently in this one, so the file needs upgrade first; nothing written")
+
+
 class SaveOptions:
 	"""How save_file_with saves. The default is save_file. lossy writes even
 	when the save deletes content from the file, as save_file_lossy does.
@@ -465,12 +483,30 @@ class _Seen:
 	and what this document's last save wrote. No path is kept, since a path
 	taken at the load names another file by the save once a folder or a link
 	on it changes, and every spelling of one file reads the same bytes."""
-	__slots__ = ("read", "saved")
+	__slots__ = ("read", "saved", "mtime", "migrated", "older")
 
 	def __init__(self) -> None:
 		# None when the load found nothing there, or no load read a file.
 		self.read: str | None = None
 		self.saved: str | None = None
+		# The mtime of the file read came from, for find_format.
+		self.mtime: float | None = None
+		# A load with migrate read it: (from_,), else None.
+		self.migrated: tuple[str | None] | None = None
+		# What unconverted gives, worked out on the first save.
+		self.older: int | None = None
+
+	def unconverted(self) -> int:
+		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed. 0 from a parse, which read no file (2026120215010501)."""
+		if self.read is None:
+			return 0
+		if self.older is None:
+			if self.migrated is None:
+				self.older = unconverted_line(self.read, self.mtime) or 0
+			else:
+				left = upgrade_dated(self.read, self.mtime, self.migrated[0], False).errors_left
+				self.older = left[0] if left else 0
+		return self.older
 
 	def holds(self, path: str | os.PathLike[str]) -> bool:
 		"""path, as given and read now, holds nothing, or what the load read
@@ -3136,6 +3172,14 @@ def _from_format(text: str, mtime: float | None, from_: str | None) -> tuple[boo
 def _pick_format(text: str, mtime: float | None, by_stamp: int) -> str:
 	"""find_format()'s last 3 steps over the formats by_stamp leaves, every
 	one when it's 0."""
+	left = _dated_formats(mtime, by_stamp)
+	if left & (left - 1):
+		left = _most_legal(text[1:] if text.startswith("\ufeff") else text, left)
+	return _FORMAT_DAYS[left.bit_length() - 1][0]
+
+
+def _dated_formats(mtime: float | None, by_stamp: int) -> int:
+	"""The formats of _FORMAT_DAYS the stamp's by_stamp and mtime leave, as bits, before the tells: the first 2 of find_format()'s steps."""
 	left = (1 << len(_FORMAT_DAYS)) - 1
 	if by_stamp:
 		left = by_stamp
@@ -3146,9 +3190,7 @@ def _pick_format(text: str, mtime: float | None, by_stamp: int) -> str:
 				by_mtime |= 1 << i
 		if left & by_mtime:
 			left &= by_mtime
-	if left & (left - 1):
-		left = _most_legal(text[1:] if text.startswith("\ufeff") else text, left)
-	return _FORMAT_DAYS[left.bit_length() - 1][0]
+	return left
 
 
 # The runs of _FORMAT_DAYS the design doc's Tells table counts each tell
@@ -4324,6 +4366,44 @@ def _upgrade_text(fresh: Document, banner: bool) -> str:
 	if ok and Document.parse(kept).error_count() <= Document.parse(canonical).error_count():
 		return kept
 	return canonical
+
+
+def unconverted_line(text: str, mtime: float | None = None) -> int | None:
+	"""The first line of text, read from a file with mtime in Unix seconds, that was written for an older format and reads differently in this one, so a save that stamps the file as this format without converting it would change what it says. Only a file whose stamp or mtime rules this format out counts as older here, as the first 2 of find_format()'s steps do, so a file with no stamp and a recent mtime, whose tells alone point at an older format, has none. None too when upgrade_dated without from_ leaves the text as it is, or changes only its stamp, block or layout. That covers a file found to be 3.0-9ef or later with no line it names, and a 1.x or 2.0 file that loads clean. A line errors_left names is the answer, else the first line the load with migrate rewrites. A text that reads 2 ways names the first line the conversion with its format given as from_ rewrites, or line 1. A save of a document loaded from such a file raises SaveOldFormat, as to_text_keep_lines does, and `shcl` refuses its --write (2026120215010501)."""
+	# The tells alone don't make a file older: one typed today with a slip is this format's.
+	stamp = read_format_version(text)
+	by_stamp = _named_formats(stamp.raw or "") if stamp.status is Status.Good else 0
+	if _names_newer(stamp) or _dated_formats(mtime, by_stamp) >> (len(_FORMAT_DAYS) - 1):
+		return None
+	up = upgrade_dated(text, mtime, None, False)
+	if up.current or up.bad_from:
+		return None
+	if up.errors_left:
+		return up.errors_left[0]
+	fmt = find_format(text, mtime)
+	at = _first_line_apart(text, _convert(text, None, fmt, False).text)
+	if at or not up.ambiguous:
+		return at
+	return _first_line_apart(text, _convert(text, fmt, fmt, True).text) or 1
+
+
+def _first_line_apart(a: str, b: str) -> int | None:
+	"""The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway."""
+	def stamp(line: str) -> bool:
+		line = line.lstrip(" \t")
+		return line.startswith(_FORMAT_WORD) or line.startswith(_STAMP_WORD)
+	al = a.removeprefix("\ufeff").split("\n")
+	bl = b.removeprefix("\ufeff").split("\n")
+	for i in range(max(len(al), len(bl))):
+		if i < len(al) and i < len(bl):
+			x, y = al[i].rstrip("\r"), bl[i].rstrip("\r")
+			if x != y and not (stamp(x) and stamp(y)):
+				return i + 1
+		else:
+			x = (al[i] if i < len(al) else bl[i]).rstrip("\r")
+			if x and not stamp(x):
+				return i + 1
+	return None
 
 
 def _error_lines(diags: list[Diagnostic]) -> list[int]:
@@ -8382,9 +8462,9 @@ class Document:
 		bad_from = migrate[0] if migrate is not None and migrate[0] is not None and not known_format(migrate[0]) else None
 		if bad_from is not None:
 			migrate = None
+		mtime = _file_mtime(path)
 		if migrate is not None:
 			# from_ names the format, whatever the stamp and the mtime say.
-			mtime = _file_mtime(path)
 			told, fmt = _from_format(text, mtime, migrate[0])
 			if not told:
 				fmt = find_format(text, mtime)
@@ -8403,6 +8483,8 @@ class Document:
 			doc._keep_source(parsed)
 		# The file's own bytes, so a save over it is no change.
 		doc._file.read = text
+		doc._file.mtime = mtime
+		doc._file.migrated = migrate
 		if doc.error_count() > 0:
 			return doc, FileStatus.HadErrors
 		return doc, FileStatus.Clean
@@ -8439,6 +8521,10 @@ class Document:
 		# would write a newer format's lines by these rules.
 		if self._newer:
 			raise SaveTooNew(path)
+		# Then the stamp this save writes would say lines an older format wrote were this one's.
+		line = self._file.unconverted()
+		if line:
+			raise SaveOldFormat(path, line)
 		# The document keeps the block whether or not the write goes, so the
 		# next save, with the option or not, writes it again.
 		if opts.banner:
@@ -8635,6 +8721,9 @@ class Document:
 		text would write its lines by these rules."""
 		if self._newer:
 			raise SaveTooNew("")
+		line = self._file.unconverted()
+		if line:
+			raise SaveOldFormat("", line)
 		return self._keep_lines_stamped()
 
 	def _keep_lines_stamped(self) -> tuple[str, bool]:

@@ -2024,6 +2024,13 @@ func writeBack(doc *shcl.Document, file string, o *opts, read *string, keep bool
 			"than this reader's (see H006)\n", file)
 		return 7
 	}
+	if read != nil {
+		if line := olderLine(file, *read); line != 0 {
+			fmt.Fprintf(os.Stderr, "%s: refusing to rewrite: line %d was written for an older format and reads "+
+				"differently in this one; shcl upgrade converts the file first\n", file, line)
+			return 7
+		}
+	}
 	// A file removed since the read is written as a new one, as the library's
 	// save and an editor write it (2026110914412379).
 	if read != nil && goneSinceRead(file) {
@@ -2534,6 +2541,11 @@ func doFmt(o *opts) int {
 				"than this reader's (see H006)\n", file)
 			return 7
 		}
+		if line := olderLine(file, read); line != 0 {
+			fmt.Fprintf(os.Stderr, "%s: fmt --write would refuse: line %d was written for an older format and reads "+
+				"differently in this one; shcl upgrade converts the file first\n", file, line)
+			return 7
+		}
 		if !o.lossy && doc.LostCount() != 0 {
 			fmt.Fprintf(os.Stderr, "%s: fmt --write would refuse: it would delete %d line(s) or value(s) "+
 				"from the file (--lossy overrides)\n", file, doc.LostCount())
@@ -2772,6 +2784,15 @@ func migrateWouldRefuse(file string, doc *shcl.Document, misplaced int, o *opts)
 		return 7
 	}
 	return 0
+}
+
+// olderLine is the line a save of file, which held text, would put this format's stamp over unconverted, as the library's save refuses it, or 0. 0 for stdin, which no format is found for by a date (2026120215010501).
+func olderLine(file, text string) int {
+	if file == "-" {
+		return 0
+	}
+	line, _ := shcl.UnconvertedLine(text, fileMtime(file))
+	return line
 }
 
 // fileMtime is file's mtime in Unix seconds, as the library's UpgradeFile
@@ -3644,6 +3665,11 @@ func doSet(o *opts) int {
 	if doc.NewerFormat() {
 		fmt.Fprintf(os.Stderr, "%s: refusing to print: the document has lines from a newer format "+
 			"than this reader's (see H006)\n", file)
+		return 7
+	}
+	if line := olderLine(file, read); line != 0 {
+		fmt.Fprintf(os.Stderr, "%s: refusing to print: line %d was written for an older format and reads "+
+			"differently in this one; shcl upgrade converts the file first\n", file, line)
 		return 7
 	}
 	text, kept, err := doc.ToTextKeepLines()

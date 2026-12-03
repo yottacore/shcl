@@ -9941,6 +9941,96 @@ int main(int argc, char **argv) {
 		#undef DASH
 		#undef STAR
 	}
+	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");
+	{
+		/* A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with SHCL_SAVE_OLD_FORMAT and shcl_old_format_line names the line, rather than putting this format's stamp over lines it never converted. So does shcl_to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none. */
+		const char *at = "old format save";
+		const int64_t v20 = 1787227200; /* 2026-08-20 12:00 */
+		const int64_t a37 = 1791201600; /* 2026-10-05 12:00 */
+		const int64_t e9ef = 1792497600; /* 2026-10-20 12:00 */
+		const int64_t a65 = 1793534400; /* 2026-11-01 12:00 */
+		const int64_t dec1 = 1796126400; /* 2026-12-01 12:00 */
+		#define IDX "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n"
+		const struct { const char *text; int64_t mtime; int load; size_t line; } rows[] = {
+			{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+			{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+			{"a: x, y\nb: 1\n", v20, 0, 1},
+			{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+			{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+			{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+			{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
+			{IDX, e9ef, 0, 3},
+			{IDX, e9ef, 2, 3},
+			{IDX, e9ef, 3, 3},
+			{IDX, a65, 1, 0},
+			{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+			{"p: a\nb: 1\n", v20, 0, 0},
+			{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
+			{"a: x, y\nb: 1\n", dec1, 0, 0},
+			{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", dec1, 0, 0},
+			{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
+			{"a: x, y\nb: 1\n", v20, 2, 0},
+			{"a: x, y\nb: 1\n", v20, 3, 0},
+			{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+		};
+		#undef IDX
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "oldsave");
+		snprintf(f, sizeof f, "%s/f.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			size_t line = rows[i].line;
+			if (rows[i].load < 2 && shcl_unconverted_line(text, strlen(text), &rows[i].mtime) != line) fail(at, text);
+			put_file(f, text);
+			pin_mtime(f, rows[i].mtime);
+			shcl_load_options opts = {0};
+			opts.keep_lines = rows[i].load % 2;
+			opts.migrate = rows[i].load >= 2;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc) { fail(at, "load"); continue; }
+			if (shcl_set_int(doc, "b", 1, 2) != SHCL_SET_OK) fail(at, text);
+			if (shcl_old_format_line(doc) != line) fail(at, text);
+			shcl_str t;
+			int kept = 0;
+			if (!line) {
+				if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OK) fail(at, text);
+				if (shcl_save_file_keep_lines(doc, f, &kept, NULL) != SHCL_SAVE_OK) fail(at, text);
+				size_t n = 0; shcl_file_status st;
+				char *got = shcl_read_file(f, 0, &n, &st);
+				if (!got || n < 4 || !memchr(got, '2', n)) fail(at, "the save didn't write the edit");
+				free(got);
+				shcl_free(doc);
+				continue;
+			}
+			if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OLD_FORMAT || t.n) fail(at, text);
+			shcl_save_options how[4] = {{0}, {0}, {0}, {0}};
+			how[1].keep_lines = 1;
+			how[2].lossy = 1; how[2].force = 1;
+			how[3].banner = 1;
+			for (size_t k = 0; k < 4; k++)
+				if (shcl_save_file_with(doc, f, how[k], &kept, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, text);
+			shcl_set_banner(doc, 0);
+			if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, text);
+			if (!file_is(f, text)) fail(at, "a refused save wrote the file");
+			shcl_free(doc);
+			/* The text holds no file, so its save is the caller's. */
+			shcl_doc *pd = shcl_parse_keep_lines(text, strlen(text), SHCL_LOOSE);
+			if (!pd || shcl_old_format_line(pd) || shcl_to_text_keep_lines(pd, &t, &kept) != SHCL_SAVE_OK) fail(at, "a parse refused");
+			shcl_free(pd);
+		}
+		/* The upgrade the message names converts it, and the save then goes. */
+		put_file(f, "## SHCL format 2.0\na: x, y\nb: 1\n");
+		pin_mtime(f, dec1);
+		shcl_upgraded up;
+		if (shcl_upgrade_file(f, NULL, 0, &up, NULL, NULL) != SHCL_UPGRADE_OK) fail(at, "upgrade");
+		shcl_upgraded_free(&up);
+		shcl_doc *doc = shcl_load_file_keep_lines(f, SHCL_STANDARD, NULL);
+		int kept = 0;
+		if (!doc || shcl_set_int(doc, "b", 1, 2) != SHCL_SET_OK || shcl_save_file_keep_lines(doc, f, &kept, NULL) != SHCL_SAVE_OK || !kept) fail(at, "save after upgrade");
+		if (!file_is(f, "## SHCL format 3.0\na: [x, y]\nb: 2\n")) fail(at, "text after upgrade");
+		shcl_free(doc);
+		dir_clear(fdir);
+	}
 	test_id("dg2b5", "upgrade_refuses_a_field_an_index_or_an_item_held");
 	{
 		/* A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner. */
