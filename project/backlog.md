@@ -35,6 +35,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- spec.md's E027 row has the typo 'wiht'
+	- ID: 2026120313532147
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-135321
+	- Opened by:
+	- Problem description: spec.md's `E027` row says 'wiht' for 'with'. Found by pass 6's Rust read review, 2026120310163944.
+	- Estimated effort: Low
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
