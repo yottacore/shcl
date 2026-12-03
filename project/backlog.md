@@ -172,7 +172,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: Rust write half and CLI
 	- ID: 2026120310164079
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101640
@@ -193,6 +193,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at 593a928a, whose `source/` is dev 11643997's, the dec3c merge. Release builds of the 4 CLIs, `rust-reload-fuzz` and `rust-migrate-save-probe` from `git archive` of that tree in one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: the Rust suite under ASan and LSan, from pass 5's Not covered line. A library probe of a load with `migrate`, or a plain load, then a save, judged against `upgrade_dated` on the same text, mtime and `from`. The old meaning across a plain save through the 4 CLIs, an `upgrade` print against `fmt --write` and `set --write`, at random stamps and mtime eras.
+		- Found: a High shape in the class of open 2026120116172612, put on that item and raised to High. A load with `migrate` and a `from` naming 1.x or 2.0, of a file stamped with major 3 that holds a line the conversion fixes, reads `p: a,b` as the one string with no diagnostic on its line, where `upgrade_dated` with the same `from` gives `[a, b]`. dec3c's save gate asks that upgrade, so the save writes `p: "a,b"` at Ok and the `from` meaning is gone. Rust, Python, C and Go. An Avg shape went on 2026112914090753: a clean `## SHCL format 2.0` file reads `p: a,b` as `[a, b]` on a load with `migrate`, where `upgrade` leaves it, with nothing lost.
+		- Probed, a new method: `rust-migrate-save-probe` (new) on 33,000 mutated corpus documents with old tells, random stamps, mtime eras and `from` (seeds 65100001, 66100001), 21,592 saves and 11,291 `OldFormat` refusals. Every save after a plain load of a file whose stamp or mtime rules 3.0 out read as the upgrade's text, or the upgrade left the file. The 252 plain-load finds each have a stamp and mtime that leave 3.0, the tells-alone case dec3c's 20261203 call on 2026120215010501 saves as before, such as a stamp inside a raw body or beta1's `Format 3` beside an mtime before every 3.x format. The 314 `migrate` finds are each a major-3 stamp with a `from`, the class above.
+		- Probed and found clean, a new method: `cli-oldsave-meaning.py` (new) on 6,000 documents through the 4 CLIs (seed 64200001). The 4 agreed on every exit code and written bytes. Its 108 finds, a write at 0 reading apart from the upgrade, are each undated by `_dated_formats`, the same tells-alone case.
+		- Probed and found clean, a new method: `cicd/utility/sanitize-rust.bash --asan`, the whole Rust suite under ASan and LSan, dec3c's save tests included. Nothing reported.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 62500000 to 63100000, in mode pairs no earlier pass ran: 150,000 documents and 838,523 edits with the kept-line check at Loose after a merge with 8 mutations and 20 edits, 100,000 with the fixpoint and comment count checks at Strict after a merge on the fence files, 100,000 kept-line checks with 40 edits on the files holding a dash item, 150,000 random-string readbacks at Strict after a merge, 150,000 loss checks at Loose after a merge with 8 mutations, and 150,000 merge override checks at Strict with 8 mutations. Every reload read as the edited document. The finds: 3 comment-count finds, each the tool's fence tracking opening a block on a comment or kept line holding `: ~~~`, where the lines were a raw body's, 3 kept-line finds, 2 a same-named kept line written as a comment, as design.md's Kept lines table says, and one blank line added before a block, and the loss check's 4, the known BOM misread.
+		- Probed and found clean: `cli-save-reload.py` on the Rust CLI, 6,000 documents with 5,351 writes at exit 0 read back (66500001). `cli-print-write-diff.py` through the 4 CLIs, 1,600 documents (66600001 to 66601600), print and write agreeing.
+		- Read line by line: dec3c's Rust changes. `SaveError::OldFormat`, `Seen::unconverted` and its `OnceLock`, `dated_formats` and `pick_format`, `unconverted_line`, `first_line_apart`, `upgrade_at` and `ambiguous_at` through `migrate_text`, the `E031` insert in `load_file_any`, both refusals in `save_file_with` and `to_text_keep_lines`, and in main.rs `older_line` with its 3 calls in `write_back`, `do_fmt` and `do_set`, and the `E031` explain row. Nothing looked wrong but the shape above.
+		- Looked at and left alone: an older-format layer merges by these rules, and `fmt --layer` prints it under the 3.0 stamp at 0 with `H007`. That's a print, and a library save of the base writes the reading the program saw. A `from` naming 2.0 on a clean file stamped 3.0-a37 reads it by these rules in both the load and the upgrade, as spec.md's rule for a file with a Format line says, so `p: a,b` is one string there too.
+		- Not covered: Miri, since dec3c's 2 save tests are `cfg_attr(miri, ignore)` for their mtimes. The Windows save code and a real box. The `OldFormat` refusal runs before any path call, so it's the same on every platform.
+	- Progress log: 20261203: no new Bug. A High shape went on 2026120116172612, raised to High for beta.2, so pass 6 isn't clean. An Avg shape went on 2026112914090753.
+	- Test case: n/a, a review. Each finding names its own reproduction on the item it went on.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261203-141900
+	- Closed reason: Done
 
 - Whole-tree review pass 6: Python binding and CLI
 	- ID: 2026120310164212
@@ -432,8 +448,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026120116172612
 	- Type: Bug
 	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
+	- Severity: High
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-161726
 	- Opened by: me, in review pass 4 (2026113016302960)
 	- Related IDs: 2026113016302960, 2026112914090753
@@ -447,6 +463,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
 	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
 	- 20261202: the same with beta1's `##    Format   3` or a pin's stamp, as `## SHCL format 3.0-a37`, in place of `## SHCL format 3.0` (review pass 5, 2026120214033188). `printf 'p: a, b\n##    Format   3\n' > m.shcl`, then `shcl upgrade --from=2.0 m.shcl`, which writes `p: [a, b]`, and a load with `migrate` and `from` `2.0`, which gives HadErrors, `E026` on line 1 and `p` NotFound in all 4 libraries.
+	- 20261203: a worse effect since dec3c's save gate (review pass 6, 2026120310164079). A value 3.0 reads clean reads as typed with no diagnostic, and the save writes it at Ok. `printf '## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n' > m.shcl`, then a load with `migrate` and `from` `2.0`, a read of `p` and `save_file`. `upgrade --from=2.0` writes `p: [a, b]` and `k(x).n: 1`. The load gives HadErrors with only `E029` on line 3, and `p` reads the one string `a,b`. The save returns Ok and writes `p: "a,b"` under `## SHCL format 3.0`, after which `upgrade --from=2.0` keeps `p: "a,b"` and `upgrade` without `from` says current, so `[a, b]` is gone. The same with `##    Format   3`, `## SHCL format 3.0` and `## SHCL format 3.0-a37` in place of the 9ef stamp, and with `from` `1.1`. Reproduced in the Rust, Python, C and Go libraries at p6 593a928a. Found by `private/claude_simple/tools/rust-migrate-save-probe/` (seed 65102816), and `hand` beside it runs one text.
+	- 20261203: the save gate after a load with `migrate` (`Seen::unconverted` and its twins) asks the upgrade with the same `from` for `errors_left` and the `E031` lines. It assumes the load converted what that upgrade converts, as dec3c's 20261203 call on 2026120215010501 says, and on a file stamped with major 3 the load converted nothing.
+	- 20261203: raised to High and beta.2 (me), by JC's 20261202 call on 2026120215010501 and the reading note that wrong data is High. The load reads `p` wrong with no diagnostic on its line, and the save writes it at Ok with no way back to the meaning `from` names. The Avg above rested on each unread line having a diagnostic, which `p` doesn't.
+	- 20261203: the sweep takes in the `migrated` arm of the save gate in all 4 bindings (Rust `Seen::unconverted`) and the C++ save that wraps C's.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -543,6 +563,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: `upgrade_dated` returns before the rewrite for a 2.x file that loads clean, while `convert` in the load runs the 2.x step, whose body rewrite turns on the format found rather than on `from`.
 	- Estimated effort: Low
 	- 20261202: the 2 calls part on the lost count too (review pass 5, 2026120214033188). `printf 'a:[x, y]\nb: 1\n' > c.shcl; touch -d '2026-09-01 12:00 UTC' c.shcl`: `shcl upgrade c.shcl` says nothing to upgrade, and a load with `migrate` gives Clean with a lost count of 1 in all 4 libraries, so its save is refused. v2.0.0 read line 1 with an error, so no value differs.
+	- 20261203: the 2 calls part on a stamped file's comma list too (review pass 6, 2026120310164079). `printf '## SHCL format 2.0\np: a,b\nq: x\n' > s.shcl`: `upgrade` without `from` says current, so a plain load after it reads `p` as the one string `a,b`, and a load with `migrate` and no `from` reads `[a, b]` with only `H007`. spec.md's LoadFileOpts bullet says such a clean 1.x or 2.0 file reads by these rules. The save after either load writes what it read, so nothing is lost. Rust, at p6 593a928a, with `private/claude_simple/tools/rust-migrate-save-probe/src/bin/hand.rs`.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
