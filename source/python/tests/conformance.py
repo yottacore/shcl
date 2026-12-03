@@ -7275,6 +7275,159 @@ def main():
 				if (un_doc.lost_count() > 0) != bool(un_lines):
 					raise SystemExit(f"load of {un_text!r} at {un_mtime} from {un_from}: lost {un_doc.lost_count()}")
 
+	test_id("dg4kq", "a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses")
+	# A load with migrate gives E031 on each line holding a piece that reads one way under the file's format and another under these rules, which it keeps as typed, and counts it lost, and the save raises SaveOldFormat naming the first, whatever the options, until upgrade with from_ settles it. A clean 1.x or 2.0 file without from_ reads by these rules, as the upgrade leaves it (2026120219214186). Same rows in every runner: text, mtime, from_, and the lines given E031.
+	tw_v11 = 1786363200  # 2026-08-10 12:00
+	tw_v20 = 1788264000  # 2026-09-01 12:00
+	tw_rows = [
+		("p: a,b\nk:\n\t* x\n", tw_v11, None, [1]),
+		("p: a,b\nk:\n\t* x\n", tw_v20, None, [1]),
+		("k:\n\t* x\np: a,b\nq: c,d\n", tw_v20, None, [3, 4]),
+		("a: `x`\nk:\n\t* x\n", tw_v20, None, [1]),
+		("q: 1\np: sma(close, 10)\n", tw_v20, "2.0", [2]),
+		("p: a,b\nq: 1\n", tw_v20, None, []),
+		("p: a,b\nk:\n\t* x\n", tw_v20, "2.0", []),
+	]
+	with tempfile.TemporaryDirectory() as tw_dir:
+		tw_f = os.path.join(tw_dir, "f.shcl")
+
+		def tw_put(text, mtime):
+			with open(tw_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(text)
+			os.utime(tw_f, (mtime, mtime))
+
+		for tw_text, tw_mtime, tw_from, tw_lines in tw_rows:
+			for tw_keep in (False, True):
+				tw_at = f"{tw_text!r} at {tw_mtime}, from {tw_from}, keep_lines {tw_keep}"
+				tw_put(tw_text, tw_mtime)
+				tw_opts = shcl.LoadOptions(keep_lines=tw_keep, migrate=True, from_=tw_from)
+				tw_doc, tw_st = shcl.Document.load_file_opts(tw_f, shcl.Strictness.Standard, tw_opts)
+				tw_named = [d.line for d in tw_doc.diagnostics() if d.code == "E031" and d.severity is shcl.Severity.Error]
+				if tw_named != tw_lines:
+					raise SystemExit(f"{tw_at}: E031 on {tw_named}, want {tw_lines}")
+				if not tw_lines:
+					tw_doc.save_file_with(tw_f, shcl.SaveOptions(keep_lines=tw_keep, force=True, lossy=True))
+					continue
+				if tw_st is not shcl.FileStatus.HadErrors or tw_doc.lost_count() < len(tw_lines):
+					raise SystemExit(f"{tw_at}: status {tw_st}, lost {tw_doc.lost_count()}")
+				for tw_how in (shcl.SaveOptions(), shcl.SaveOptions(keep_lines=True), shcl.SaveOptions(lossy=True, force=True)):
+					try:
+						tw_doc.save_file_with(tw_f, tw_how)
+						raise SystemExit(f"{tw_at}: save wrote")
+					except shcl.SaveOldFormat as e:
+						if e.line != tw_lines[0] or e.path != tw_f:
+							raise SystemExit(f"{tw_at}: save {e}") from e
+				try:
+					tw_doc.to_text_keep_lines()
+					raise SystemExit(f"{tw_at}: text call gave text")
+				except shcl.SaveOldFormat as e:
+					if e.line != tw_lines[0] or str(e.path):
+						raise SystemExit(f"{tw_at}: text call {e}") from e
+				with open(tw_f, encoding="utf-8", newline="") as fh:
+					if fh.read() != tw_text:
+						raise SystemExit(f"{tw_at}: file changed")
+				# A Strict load fails on it, as on any error.
+				try:
+					shcl.Document.load_file_opts(tw_f, shcl.Strictness.Strict, tw_opts)
+					raise SystemExit(f"{tw_at}: Strict load passed")
+				except shcl.LoadError:
+					pass
+		# The upgrade the refusal names settles it, and the load reads the 1.1 array.
+		tw_put("p: a,b\nk:\n\t* x\n", tw_v11)
+		shcl.upgrade_file(tw_f, "1.1", False)
+		tw_doc, tw_st = shcl.Document.load_file_opts(tw_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True))
+		if tw_st is not shcl.FileStatus.Clean or tw_doc.read_string_array("p").value != ["a", "b"]:
+			raise SystemExit(f"after upgrade: {tw_st}, {tw_doc.read_string_array('p').value}")
+		tw_doc.save_file(tw_f)
+
+	test_id("dg4h4", "a_save_of_an_older_format_file_refuses_and_names_the_line")
+	# A save of a document loaded from a file found to be an older format, one the upgrade without from_ would convert, raises SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from_ names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
+	os_v20 = 1787227200  # 2026-08-20 12:00
+	os_a37 = 1791201600  # 2026-10-05 12:00
+	os_9ef = 1792497600  # 2026-10-20 12:00
+	os_a65 = 1793534400  # 2026-11-01 12:00
+	os_dec1 = 1796126400  # 2026-12-01 12:00
+	os_idx = "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n"
+	os_rows = [
+		("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 0, 2),
+		("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 1, 2),
+		("a: x, y\nb: 1\n", os_v20, 0, 1),
+		("## SHCL format 3.0-a37\na: x, y\nb: 1\n", os_dec1, 1, 2),
+		("## SHCL format 2.0\np: a,b\nq: x, y\n", os_dec1, 0, 2),
+		("##    Format   2\nb: 1\na: x, y\n", os_dec1, 1, 3),
+		("b: 1\na: \"x\\ty\"\n", os_a37, 0, 2),
+		(os_idx, os_9ef, 0, 3),
+		(os_idx, os_9ef, 2, 3),
+		(os_idx, os_9ef, 3, 3),
+		(os_idx, os_a65, 1, 0),
+		("## SHCL format 2.0\np: a\nb: 1\n", os_dec1, 1, 0),
+		("p: a\nb: 1\n", os_v20, 0, 0),
+		("a: x, y\nb: 1\n## SHCL format 3.0\n", os_v20, 1, 0),
+		("a: x, y\nb: 1\n", os_dec1, 0, 0),
+		("##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", os_dec1, 0, 0),
+		("##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", os_9ef, 1, 4),
+		("a: x, y\nb: 1\n", os_v20, 2, 0),
+		("a: x, y\nb: 1\n", os_v20, 3, 0),
+		("## SHCL format 2.0\np: a,b\nb: 1\n", os_dec1, 3, 0),
+	]
+	with tempfile.TemporaryDirectory() as os_dir:
+		os_f = os.path.join(os_dir, "f.shcl")
+
+		def os_put(text, mtime):
+			with open(os_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(text)
+			os.utime(os_f, (mtime, mtime))
+
+		def os_file():
+			with open(os_f, encoding="utf-8", newline="") as fh:
+				return fh.read()
+
+		for os_text, os_mtime, os_load, os_line in os_rows:
+			os_at = f"{os_text!r} at {os_mtime}, load {os_load}"
+			if os_load < 2 and shcl.unconverted_line(os_text, os_mtime) != (os_line or None):
+				raise SystemExit(f"{os_at}: unconverted_line {shcl.unconverted_line(os_text, os_mtime)}, want {os_line}")
+			os_put(os_text, os_mtime)
+			os_doc, _ = shcl.Document.load_file_opts(os_f, shcl.Strictness.Standard, shcl.LoadOptions(keep_lines=os_load % 2 == 1, migrate=os_load >= 2))
+			if os_doc.set_int("b", 2) != shcl.SetStatus.Ok:
+				raise SystemExit(f"{os_at}: set refused")
+			if not os_line:
+				os_doc.to_text_keep_lines()
+				os_doc.save_file_keep_lines(os_f)
+				if "b: 2" not in os_file():
+					raise SystemExit(f"{os_at}: wrote {os_file()!r}")
+				continue
+			try:
+				os_doc.to_text_keep_lines()
+				raise SystemExit(f"{os_at}: text call gave text")
+			except shcl.SaveOldFormat as e:
+				if e.line != os_line or str(e.path):
+					raise SystemExit(f"{os_at}: text call {e}") from e
+			for os_how in (shcl.SaveOptions(), shcl.SaveOptions(keep_lines=True), shcl.SaveOptions(lossy=True, force=True), shcl.SaveOptions(banner=True)):
+				try:
+					os_doc.save_file_with(os_f, os_how)
+					raise SystemExit(f"{os_at}: save wrote")
+				except shcl.SaveOldFormat as e:
+					if e.line != os_line or e.path != os_f:
+						raise SystemExit(f"{os_at}: save {e}") from e
+			os_doc.set_banner(False)
+			try:
+				os_doc.save_file(os_f)
+				raise SystemExit(f"{os_at}: save after banner off wrote")
+			except shcl.SaveOldFormat as e:
+				if e.line != os_line:
+					raise SystemExit(f"{os_at}: save after banner off {e}") from e
+			if os_file() != os_text:
+				raise SystemExit(f"{os_at}: file now {os_file()!r}")
+			# The text holds no file, so its save is the caller's.
+			shcl.Document.parse_keep_lines(os_text, shcl.Strictness.Loose).to_text_keep_lines()
+		# The upgrade the message names converts it, and the save then goes.
+		os_put("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1)
+		shcl.upgrade_file(os_f, None, False)
+		os_doc, _ = shcl.Document.load_file_keep_lines(os_f, shcl.Strictness.Standard)
+		os_doc.set_int("b", 2)
+		if not os_doc.save_file_keep_lines(os_f) or "\na: [x, y]\nb: 2\n" not in os_file():
+			raise SystemExit(f"after upgrade: {os_file()!r}")
+
 	test_id("dg2b4", "upgrade_refuses_a_field_an_index_or_an_item_held")
 	# A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner.
 	un_v10 = 1784548800  # 2026-07-20 12:00
@@ -7409,20 +7562,25 @@ def main():
 		vtext = '"a\\"b": 1\n' "'a\"b': 2\n" '"c\\td": 3\n' "s: q\n" 's["q\\"r"].h: 1\n' "x: a, b\n" 'x["a, b"].h: 1\n'
 		vmid = '"c\\td": 3\ns: q\n'
 		# 2.0 read `"c\td"` with a tab, which reads clean as text now, so the
-		# file could be a 3.0 one, and it stays.
+		# file could be a 3.0 one, and it stays, counted lost, and the save refuses (2026120219214186).
 		for vmtime, vhead, vtail, vlost in (
 			(jul20, "'a\\\"b': 1\n'a\"b': 2\n", 's["q\\"r"].h: 1\nx: [a, b]\nx["a, b"].h: 1\n', 2),
 			(aug6, "'a\\\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx[\"a, b\"].h: 1\n", 1),
-			(sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 0),
+			(sep1, "'a\"b': 1\n'a\"b': 2\n", "s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n", 1),
 		):
 			with open(vf, "w", encoding="utf-8", newline="") as fh:
 				fh.write(vtext)
 			os.utime(vf, (vmtime, vmtime))
 			vdoc, _ = shcl.Document.load_file_opts(vf, shcl.Strictness.Standard, shcl.LoadOptions(keep_lines=True, migrate=True, from_=None))
 			vwant = vhead + vmid + vtail
-			vgot = (vdoc.to_text_keep_lines()[0], vdoc.lost_count())
-			if vgot != (with_stamp(vwant), vlost):
-				raise SystemExit(f"at {vmtime}: {vgot!r}, want {(with_stamp(vwant), vlost)!r}")
+			try:
+				vsaved = vdoc.to_text_keep_lines()[0]
+			except shcl.SaveOldFormat as e:
+				vsaved = f"OldFormat@{e.line}"
+			vgot = (vsaved, vdoc.lost_count())
+			vexp = ("OldFormat@3" if vmtime == sep1 else with_stamp(vwant), vlost)
+			if vgot != vexp:
+				raise SystemExit(f"at {vmtime}: {vgot!r}, want {vexp!r}")
 			# upgrade writes nothing over the name that reads 2 ways.
 			up = shcl.upgrade_dated(vtext, vmtime, None, False)
 			vmade = (with_stamp(vwant), vlost, 0) if vmtime != sep1 else (vtext, 0, 1)
@@ -7543,8 +7701,8 @@ def main():
 		# errors.
 		for xi, (xtext, xmtime, xupgraded, xloaded, xerrors) in enumerate((
 			# 2.0 by one second, so the escape reads 2 ways and upgrade
-			# refuses, and from 3.0-1f8 on, a pin's escape.
-			(xct, 1790121599, None, "a: [1, 2]\n" + xtab + shcl.STAMP_LINE + "\n", ""),
+			# refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186).
+			(xct, 1790121599, None, "a: [1, 2]\n" + xtab + shcl.STAMP_LINE + "\n", "E031@2"),
 			(xct, 1790121600, with_stamp(xmade), with_stamp(xmade), ""),
 			# A whole stamp beats the mtime and the tells.
 			(xct + "## SHCL format 2.0\n", xnov20, with_stamp(xmade), with_stamp(xmade), ""),
@@ -7576,7 +7734,11 @@ def main():
 			os.utime(xf, (xmtime, xmtime))
 			xdoc, _ = shcl.Document.load_file_opts(xf, shcl.Strictness.Standard, xopts)
 			xerrs = " ".join(f"{d.code}@{d.line}" for d in xdoc.diagnostics() if d.severity == shcl.Severity.Error)
-			xgot = xdoc.to_text_keep_lines()[0]
+			# A line that reads 2 ways keeps the save from going.
+			try:
+				xgot = xdoc.to_text_keep_lines()[0]
+			except shcl.SaveOldFormat as e:
+				xgot = xloaded if xerrors == f"E031@{e.line}" else str(e)
 			if (xgot, xerrs) != (xloaded, xerrors):
 				raise SystemExit(f"load of {xtext!r} at {xmtime}: {(xgot, xerrs)!r}, want {(xloaded, xerrors)!r}")
 			# A text that reads 2 ways is refused, and the file stays.

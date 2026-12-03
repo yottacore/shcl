@@ -550,6 +550,12 @@ static const char *CODES =
 	"  such as 1.2, or 2.0.0, a release number in place of a format. Nothing\n"
 	"  was converted, and the file was read as it is. Pass a name --from takes,\n"
 	"  such as 2.0 or 3.0-a37, or the major alone.\n"
+	"E031|error|a value that reads 2 ways, on a load with migrate\n"
+	"  A program loaded the file with migrate, and the line reads one way under\n"
+	"  the format the file was written in and another under these rules, such\n"
+	"  as p: a,b, an array in 2.x and one string now. It was kept as typed and\n"
+	"  counts as lost, and a save refuses until it's settled. Run shcl upgrade\n"
+	"  with --from naming the file's format, or edit the line.\n"
 	"H001|hint|repeated bare leaf (an array written as repeated lines)\n"
 	"  Repeated leaves are legal, since that's how instances are written. But\n"
 	"  'tags: red' twice and 'tags: [red, blue]' look alike, so the parser says\n"
@@ -1007,7 +1013,7 @@ static const char *bad_path(const char *path, size_t plen) {
 // The library's _or reads give their default for it, so `get --default`
 // would print the default at exit 0 and a 2.x script would never hear about it.
 static int refuse_read_path(const char *path, size_t plen) {
-	shcl_doc *empty = shcl_parse("", 0);
+	shcl_doc *empty = xdoc(shcl_parse("", 0));
 	int unusable = unusable_path(empty, path, plen);
 	shcl_free(empty);
 	if (!unusable) return 0;
@@ -1459,11 +1465,18 @@ static int gone_since_read(const char *file) {
 
 // read is the bytes FILE held when the command read it, and NULL when this
 // write is creating FILE.
+static size_t older_line(const char *file, const char *text, size_t len);
+
 static int write_back(shcl_doc *d, const char *file, Opts *o, const char *read, size_t read_len, int keep) {
 	// A newer format's lines would go back by these rules whatever the bytes
 	// say, so this refusal comes first, as in the library's save.
 	if (shcl_newer_format(d)) {
 		fprintf(stderr, "%s: refusing to rewrite: the document has lines from a newer format than this reader's (see H006)\n", file);
+		return 7;
+	}
+	size_t line = read ? older_line(file, read, read_len) : 0;
+	if (line) {
+		fprintf(stderr, "%s: refusing to rewrite: line %zu was written for an older format and reads differently in this one; shcl upgrade converts the file first\n", file, line);
 		return 7;
 	}
 	// A file removed since the read is written as a new one, as the library's
@@ -1538,11 +1551,15 @@ static int do_fmt(Opts *o) {
 	// --check is migrate --check's sibling, and the spelling every other
 	// formatter has: print nothing, and say by the exit code whether a rewrite
 	// would change the file. It was `shcl fmt f | cmp -s - f` before.
+	size_t line = 0;
 	if (o->check) {
 		// The save gate --write goes through is asked first, so 6 never
 		// promises a rewrite the same command would refuse to make.
 		if (shcl_newer_format(L.doc)) {
 			fprintf(stderr, "%s: fmt --write would refuse: the document has lines from a newer format than this reader's (see H006)\n", file);
+			rc = 7;
+		} else if ((line = older_line(file, L.texts[L.ntexts - 1], L.base_len)) != 0) {
+			fprintf(stderr, "%s: fmt --write would refuse: line %zu was written for an older format and reads differently in this one; shcl upgrade converts the file first\n", file, line);
 			rc = 7;
 		} else if (!o->lossy && shcl_lost_count(L.doc) != 0) {
 			fprintf(stderr, "%s: fmt --write would refuse: it would delete %zu line(s) or value(s) from the file (--lossy overrides)\n", file, shcl_lost_count(L.doc));
@@ -1746,6 +1763,17 @@ static int do_migrate(const Opts *o) {
 	}
 	shcl_free(d); free(m.text); free(text);
 	return rc;
+}
+
+static int file_mtime(const char *file, int64_t *out);
+
+// The line a save of file, which held text, would put this format's stamp over
+// unconverted, as the library's save refuses it, or 0. 0 for stdin, which no
+// format is found for by a date (2026120215010501).
+static size_t older_line(const char *file, const char *text, size_t len) {
+	if (strcmp(file, "-") == 0) return 0;
+	int64_t at = 0;
+	return shcl_unconverted_line(text, len, file_mtime(file, &at) ? &at : NULL);
 }
 
 // 1 with file's mtime in Unix seconds in *out, as the library's
@@ -2283,8 +2311,12 @@ static int do_set(Opts *o) {
 			// layers tried to keep them (2026100717500003).
 			int kept = 0;
 			shcl_str c;
+			size_t line = 0;
 			if (shcl_to_text_keep_lines(d, &c, &kept) == SHCL_SAVE_TOO_NEW) {
 				fprintf(stderr, "%s: refusing to print: the document has lines from a newer format than this reader's (see H006)\n", file);
+				rc = 7;
+			} else if ((line = older_line(file, L.texts[L.ntexts - 1], L.base_len)) != 0) {
+				fprintf(stderr, "%s: refusing to print: line %zu was written for an older format and reads differently in this one; shcl upgrade converts the file first\n", file, line);
 				rc = 7;
 			} else if (!kept && !o->lossy && shcl_lost_count(d) > 0) {
 				fprintf(stderr, "%s: refusing to print: this result would delete %zu line(s) or value(s) from the file (--lossy overrides)\n", file, shcl_lost_count(d));
@@ -2573,7 +2605,7 @@ static int set_value_opt(Opts *o, const char *name, const char *v) {
 		opt_push(&o->layers, &o->nlayers, v); opt_seen(o, "--layer");
 	} else if (!strcmp(name, "--remove")) {
 		if (!*v) { fprintf(stderr, "bad --remove value (want PATH) (see --help)\n"); return 1; }
-		shcl_doc *empty = shcl_parse("", 0);
+		shcl_doc *empty = xdoc(shcl_parse("", 0));
 		int unusable = unusable_path(empty, v, strlen(v));
 		shcl_free(empty);
 		if (unusable) { fprintf(stderr, "bad --remove value (%s): %s (see --help)\n", bad_path(v, strlen(v)), v); return 1; }

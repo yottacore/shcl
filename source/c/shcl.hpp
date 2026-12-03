@@ -289,6 +289,13 @@ Read<std::uint32_t> read_format_version(std::string_view text);
 // format than this reader's. shcl_find_format has the rules. Text from no file
 // passes no mtime.
 std::optional<std::string_view> find_format(std::string_view text, std::optional<std::int64_t> mtime);
+// The first line of text, read from a file with mtime in Unix seconds, that
+// was written for an older format and reads differently in this one, so a save
+// that stamps it as this format without converting it would change what it
+// says. None when upgrade_dated without from leaves the text, or changes only
+// its stamp, block or layout. shcl_unconverted_line has the rules. A save of a
+// document loaded from such a file is SaveResult::OldFormat.
+std::optional<std::size_t> unconverted_line(std::string_view text, std::optional<std::int64_t> mtime);
 // Whether from takes name: a name in FORMAT_NAMES, or the major of one alone.
 // Every call that takes from refuses any other name and converts nothing.
 bool known_format(std::string_view name);
@@ -386,8 +393,10 @@ enum class FileStatus { Clean, HadErrors, NotFound, Unreadable };
 // save-as to a new name is written. Exists is a file SaveOptions::create found
 // there, or another save made first; nothing was written. TooNew is a document
 // from a newer format (newer_format); nothing was written, and nothing
-// overrides it.
-enum class SaveResult { Ok, Refused, Failed, Changed, Exists, TooNew };
+// overrides it. OldFormat is a document loaded from a file found to be an
+// older format, whose line old_format_line reads differently in this one;
+// nothing was written, nothing overrides it, and upgrade_file converts it.
+enum class SaveResult { Ok, Refused, Failed, Changed, Exists, TooNew, OldFormat };
 #ifndef SHCL_NO_FILE_IO
 // How save_file_with saves. The default is save_file.
 struct SaveOptions {
@@ -584,6 +593,12 @@ public:
 	// at, or a merged layer's did. Reads and edits work, but every save is
 	// SaveResult::TooNew.
 	bool newer_format() const;
+	// The line every save of a document loaded from a file refuses at with
+	// SaveResult::OldFormat, as to_text_keep_lines does, or 0 when none does:
+	// unconverted_line of the bytes the load read, at the file's mtime. After
+	// a load with migrate, the first line the upgrade with the same from names
+	// in errors_left. 0 for a parse, which read no file (2026120215010501).
+	std::size_t old_format_line() const;
 
 	// Schema validation (spec.md "Schema validation"): empty result = conforms.
 	// A schema with a load error of its own gives a lone V099 and checks
@@ -890,7 +905,8 @@ static_assert(static_cast<int>(FileStatus::Clean) == SHCL_FILE_CLEAN && static_c
 	&& static_cast<int>(FileStatus::NotFound) == SHCL_FILE_NOT_FOUND && static_cast<int>(FileStatus::Unreadable) == SHCL_FILE_UNREADABLE, "FileStatus drifted from shcl_file_status");
 static_assert(static_cast<int>(SaveResult::Ok) == SHCL_SAVE_OK && static_cast<int>(SaveResult::Refused) == SHCL_SAVE_REFUSED
 	&& static_cast<int>(SaveResult::Failed) == SHCL_SAVE_FAILED && static_cast<int>(SaveResult::Changed) == SHCL_SAVE_CHANGED
-	&& static_cast<int>(SaveResult::Exists) == SHCL_SAVE_EXISTS && static_cast<int>(SaveResult::TooNew) == SHCL_SAVE_TOO_NEW,
+	&& static_cast<int>(SaveResult::Exists) == SHCL_SAVE_EXISTS && static_cast<int>(SaveResult::TooNew) == SHCL_SAVE_TOO_NEW
+	&& static_cast<int>(SaveResult::OldFormat) == SHCL_SAVE_OLD_FORMAT,
 	"SaveResult drifted from shcl_save_result");
 static_assert(static_cast<int>(WriteStatus::Ok) == SHCL_WRITE_OK && static_cast<int>(WriteStatus::NotFound) == SHCL_WRITE_NOT_FOUND
 	&& static_cast<int>(WriteStatus::Unreadable) == SHCL_WRITE_UNREADABLE && static_cast<int>(WriteStatus::PermissionDenied) == SHCL_WRITE_PERMISSION_DENIED
@@ -1203,6 +1219,12 @@ std::optional<std::string_view> find_format(std::string_view text, std::optional
 	return std::string_view(f);
 }
 
+std::optional<std::size_t> unconverted_line(std::string_view text, std::optional<std::int64_t> mtime) {
+	std::size_t at = shcl_unconverted_line(text.data(), text.size(), mtime ? &*mtime : nullptr);
+	if (!at) return std::nullopt;
+	return at;
+}
+
 std::optional<DurationUnit> duration_unit_from_spelling(std::string_view s) {
 	shcl_duration_unit u = shcl_duration_unit_from_spelling(s.data(), s.size());
 	if (u == SHCL_DURATION_NONE) return std::nullopt;
@@ -1482,6 +1504,7 @@ std::vector<Diagnostic> Document::diagnostics() const {
 std::size_t Document::error_count() const { return shcl_error_count(detail::held(*this)); }
 std::size_t Document::lost_count() const { return shcl_lost_count(detail::held(*this)); }
 bool Document::newer_format() const { return shcl_newer_format(detail::held(*this)) != 0; }
+std::size_t Document::old_format_line() const { return shcl_old_format_line(detail::held(*this)); }
 
 std::vector<Diagnostic> Document::validate(const Document &schema) const {
 	std::vector<Diagnostic> v;

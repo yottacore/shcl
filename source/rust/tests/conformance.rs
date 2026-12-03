@@ -7751,12 +7751,12 @@ fn a_load_converts_from_a_1x_or_2x_format() {
 			1,
 		),
 		// 2.0 read `"c\td"` with a tab, which reads clean as text now, so the
-		// file could be a 3.0 one, and it stays.
+		// file could be a 3.0 one, and it stays, counted lost, and the save refuses (2026120219214186).
 		(
 			sep1,
 			"'a\"b': 1\n'a\"b': 2\n",
 			"s('q\"r').h: 1\nx: [a, b]\nx(\"a, b\").h: 1\n",
-			0,
+			1,
 		),
 	];
 	for (mtime, head, tail, lost) in cases {
@@ -7772,9 +7772,17 @@ fn a_load_converts_from_a_1x_or_2x_format() {
 		};
 		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
 		let want = format!("{head}{mid}{tail}");
+		let saved = if mtime == sep1 {
+			Err(shcl::SaveError::OldFormat {
+				path: String::new(),
+				line: 3,
+			})
+		} else {
+			Ok(with_stamp(&want))
+		};
 		assert_eq!(
 			(doc.to_text_keep_lines().map(|t| t.0), doc.lost_count()),
-			(Ok(with_stamp(&want)), lost),
+			(saved, lost),
 			"at {mtime}"
 		);
 		// upgrade writes nothing over the name that reads 2 ways.
@@ -8186,6 +8194,264 @@ fn upgrade_refuses_fields_beside_an_item_an_old_format_read() {
 	assert_eq!(shcl::migrate(star, Some("2.0")).lost, 2);
 }
 
+/// A load with `migrate` gives `E031` on each line holding a piece that reads one way under the file's format and another under these rules, which it keeps as typed, and counts it lost, and the save refuses with `OldFormat` naming the first, whatever the options, until `upgrade` with `from` settles it. A clean 1.x or 2.0 file without `from` reads by these rules, as the upgrade leaves it (2026120219214186). Same rows in every runner: text, mtime, `from`, and the lines given `E031`.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses() {
+	let _id = test_id("dg4kn");
+	use shcl::{LoadOptions, SaveError, SaveOptions, Severity, upgrade_file};
+	use std::time::{Duration, UNIX_EPOCH};
+	let v11 = 1786363200; // 2026-08-10 12:00
+	let v20 = 1788264000; // 2026-09-01 12:00
+	let rows: [(&str, i64, Option<&str>, &[usize]); 7] = [
+		("p: a,b\nk:\n\t* x\n", v11, None, &[1]),
+		("p: a,b\nk:\n\t* x\n", v20, None, &[1]),
+		("k:\n\t* x\np: a,b\nq: c,d\n", v20, None, &[3, 4]),
+		("a: `x`\nk:\n\t* x\n", v20, None, &[1]),
+		("q: 1\np: sma(close, 10)\n", v20, Some("2.0"), &[2]),
+		("p: a,b\nq: 1\n", v20, None, &[]),
+		("p: a,b\nk:\n\t* x\n", v20, Some("2.0"), &[]),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-twoways-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	let put = |text: &str, mtime: i64| {
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+	};
+	for (text, mtime, from, lines) in rows {
+		let at = format!("{text:?} at {mtime}, from {from:?}");
+		for keep_lines in [false, true] {
+			put(text, mtime);
+			let opts = LoadOptions {
+				keep_lines,
+				migrate: true,
+				from,
+			};
+			let (mut doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+			let named: Vec<usize> = doc
+				.diagnostics()
+				.iter()
+				.filter(|d| d.code == "E031")
+				.inspect(|d| assert_eq!(d.severity, Severity::Error, "{at}"))
+				.map(|d| d.line)
+				.collect();
+			assert_eq!(named, lines, "{at}");
+			if lines.is_empty() {
+				assert!(
+					doc.save_file_with(
+						&f,
+						&SaveOptions {
+							keep_lines,
+							force: true,
+							lossy: true,
+							..SaveOptions::default()
+						}
+					)
+					.is_ok(),
+					"{at}"
+				);
+				continue;
+			}
+			assert_eq!(st, shcl::FileStatus::HadErrors, "{at}");
+			assert!(doc.lost_count() >= lines.len(), "{at}");
+			let refused = Err(SaveError::OldFormat {
+				path: f.clone(),
+				line: lines[0],
+			});
+			for how in [
+				SaveOptions::default(),
+				SaveOptions {
+					keep_lines: true,
+					..SaveOptions::default()
+				},
+				SaveOptions {
+					lossy: true,
+					force: true,
+					..SaveOptions::default()
+				},
+			] {
+				assert_eq!(
+					doc.save_file_with(&f, &how).map(|_| ()),
+					refused,
+					"{at}, {how:?}"
+				);
+			}
+			assert_eq!(
+				doc.to_text_keep_lines(),
+				Err(SaveError::OldFormat {
+					path: String::new(),
+					line: lines[0]
+				}),
+				"{at}"
+			);
+			assert_eq!(std::fs::read_to_string(&f).unwrap(), text, "{at}");
+			// A Strict load fails on it, as on any error.
+			assert!(
+				Document::load_file_opts(&f, Strictness::Strict, &opts).is_err(),
+				"{at}"
+			);
+		}
+	}
+	// The upgrade the refusal names settles it, and the load reads the 1.1 array.
+	put("p: a,b\nk:\n\t* x\n", v11);
+	assert!(upgrade_file(&f, Some("1.1"), false).is_ok());
+	let opts = LoadOptions {
+		keep_lines: false,
+		migrate: true,
+		from: None,
+	};
+	let (mut doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+	assert_eq!(st, shcl::FileStatus::Clean);
+	assert_eq!(doc.read_string_array("p").value, vec!["a", "b"]);
+	assert!(doc.save_file(&f).is_ok());
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save of a document loaded from a file found to be an older format, one the upgrade without `from` would convert, refuses with `OldFormat` and names the line, rather than putting this format's stamp over lines it never converted. So does `to_text_keep_lines`, and no save option overrides it. After a load with `migrate`, only a line the upgrade with the same `from` names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_save_of_an_older_format_file_refuses_and_names_the_line() {
+	let _id = test_id("dg4h2");
+	use shcl::{LoadOptions, SaveError, SaveOptions, unconverted_line, upgrade_file};
+	use std::time::{Duration, UNIX_EPOCH};
+	let v20 = 1787227200; // 2026-08-20 12:00
+	let a37 = 1791201600; // 2026-10-05 12:00
+	let e9ef = 1792497600; // 2026-10-20 12:00
+	let a65 = 1793534400; // 2026-11-01 12:00
+	let dec1 = 1796126400; // 2026-12-01 12:00
+	let idx = "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n";
+	let rows: [(&str, i64, u8, usize); 20] = [
+		("## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2),
+		("## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2),
+		("a: x, y\nb: 1\n", v20, 0, 1),
+		("## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2),
+		("## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2),
+		("##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3),
+		("b: 1\na: \"x\\ty\"\n", a37, 0, 2),
+		(idx, e9ef, 0, 3),
+		(idx, e9ef, 2, 3),
+		(idx, e9ef, 3, 3),
+		(idx, a65, 1, 0),
+		("## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0),
+		("p: a\nb: 1\n", v20, 0, 0),
+		("a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0),
+		("a: x, y\nb: 1\n", dec1, 0, 0),
+		(
+			"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n",
+			dec1,
+			0,
+			0,
+		),
+		(
+			"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n",
+			e9ef,
+			1,
+			4,
+		),
+		("a: x, y\nb: 1\n", v20, 2, 0),
+		("a: x, y\nb: 1\n", v20, 3, 0),
+		("## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-oldsave-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("f.shcl").to_str().unwrap().to_string();
+	let put = |text: &str, mtime: i64| {
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+	};
+	for (text, mtime, load, line) in rows {
+		let at = format!("{text:?} at {mtime}, load {load}");
+		if load == 0 || load == 1 {
+			assert_eq!(
+				unconverted_line(text, Some(mtime)),
+				(line != 0).then_some(line),
+				"{at}"
+			);
+		}
+		let opts = LoadOptions {
+			keep_lines: load % 2 == 1,
+			migrate: load >= 2,
+			from: None,
+		};
+		put(text, mtime);
+		let (mut doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(doc.set_int("b", 2), shcl::SetStatus::Ok, "{at}");
+		if line == 0 {
+			assert!(doc.to_text_keep_lines().is_ok(), "{at}");
+			assert!(doc.save_file_keep_lines(&f).is_ok(), "{at}");
+			assert!(
+				std::fs::read_to_string(&f).unwrap().contains("b: 2"),
+				"{at}"
+			);
+			continue;
+		}
+		assert_eq!(
+			doc.to_text_keep_lines(),
+			Err(SaveError::OldFormat {
+				path: String::new(),
+				line
+			}),
+			"{at}"
+		);
+		let refused = Err(SaveError::OldFormat {
+			path: f.clone(),
+			line,
+		});
+		for how in [
+			SaveOptions::default(),
+			SaveOptions {
+				keep_lines: true,
+				..SaveOptions::default()
+			},
+			SaveOptions {
+				lossy: true,
+				force: true,
+				..SaveOptions::default()
+			},
+			SaveOptions {
+				banner: true,
+				..SaveOptions::default()
+			},
+		] {
+			assert_eq!(
+				doc.save_file_with(&f, &how).map(|_| ()),
+				refused,
+				"{at}, {how:?}"
+			);
+		}
+		doc.set_banner(false);
+		assert_eq!(doc.save_file(&f), refused, "{at}");
+		assert_eq!(std::fs::read_to_string(&f).unwrap(), text, "{at}");
+		// The text holds no file, so its save is the caller's.
+		assert!(
+			Document::parse_keep_lines(text, Strictness::Loose)
+				.unwrap()
+				.to_text_keep_lines()
+				.is_ok(),
+			"{at}"
+		);
+	}
+	// The upgrade the message names converts it, and the save then goes.
+	put("## SHCL format 2.0\na: x, y\nb: 1\n", dec1);
+	assert!(upgrade_file(&f, None, false).is_ok());
+	let (mut doc, _) = Document::load_file_keep_lines(&f, Strictness::Standard).unwrap();
+	assert_eq!(doc.set_int("b", 2), shcl::SetStatus::Ok);
+	assert_eq!(doc.save_file_keep_lines(&f), Ok(true));
+	assert!(
+		std::fs::read_to_string(&f)
+			.unwrap()
+			.contains("\na: [x, y]\nb: 2\n")
+	);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Each row's text upgraded at its mtime and `from` names the lines given and writes nothing, and a load with `migrate` loses a value exactly when a line is named.
 fn assert_upgrade_names(tag: &str, rows: &[(&str, i64, Option<&str>, Vec<usize>)]) {
 	use shcl::LoadOptions;
@@ -8544,13 +8810,13 @@ fn a_file_whose_stamp_mtime_and_content_disagree_loads_and_upgrades_by_its_read(
 	// current, and what the load keeps, with its errors.
 	let cases: [(String, u64, Option<String>, String, &str); 15] = [
 		// 2.0 by one second, so the escape reads 2 ways and upgrade
-		// refuses, and from 3.0-1f8 on, a pin's escape.
+		// refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186).
 		(
 			ct.into(),
 			1790121599,
 			None,
 			format!("a: [1, 2]\n{tab}{STAMP_LINE}\n"),
-			"",
+			"E031@2",
 		),
 		(
 			ct.into(),
@@ -8678,9 +8944,17 @@ fn a_file_whose_stamp_mtime_and_content_disagree_loads_and_upgrades_by_its_read(
 			.filter(|d| d.severity == shcl::Severity::Error)
 			.map(|d| format!("{}@{}", d.code, d.line))
 			.collect();
+		// A line that reads 2 ways keeps the save from going.
+		let saved = match errors.strip_prefix("E031@") {
+			Some(line) => Err(shcl::SaveError::OldFormat {
+				path: String::new(),
+				line: line.parse().unwrap(),
+			}),
+			None => Ok(loaded.clone()),
+		};
 		assert_eq!(
 			(doc.to_text_keep_lines().map(|t| t.0), got.join(" ")),
-			(Ok(loaded.clone()), errors.to_string()),
+			(saved, errors.to_string()),
 			"load of {text:?} at {mtime}"
 		);
 		// A text that reads 2 ways is refused, and the file stays.

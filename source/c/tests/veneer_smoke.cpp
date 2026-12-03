@@ -993,6 +993,89 @@ static int a_newer_format_document_saves_nowhere() {
 	return test_id_end(fails);
 }
 
+// A save of a document loaded from a file found to be an older format, one the
+// upgrade without from would convert, is OldFormat and old_format_line names
+// the line, as to_text_keep_lines is, whatever the options. After a load with
+// migrate, only a line the upgrade with the same from names refuses. A file
+// the upgrade leaves, or only restamps, saves, and so does a parse
+// (2026120215010501). The C runner's rows, through the veneer.
+static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
+	test_id("dg4h6", "a_save_of_an_older_format_file_refuses_and_names_the_line");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-oldsave-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	using R = shcl::SaveResult;
+	const std::int64_t v20 = 1787227200, a37 = 1791201600, e9ef = 1792497600, a65 = 1793534400, dec1 = 1796126400;
+	const std::string idx = "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n";
+	struct Row { std::string text; std::int64_t mtime; int load; std::size_t line; };
+	const Row rows[] = {
+		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+		{"a: x, y\nb: 1\n", v20, 0, 1},
+		{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+		{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+		{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+		{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
+		{idx, e9ef, 0, 3},
+		{idx, e9ef, 2, 3},
+		{idx, e9ef, 3, 3},
+		{idx, a65, 1, 0},
+		{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+		{"p: a\nb: 1\n", v20, 0, 0},
+		{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
+		{"a: x, y\nb: 1\n", dec1, 0, 0},
+		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", dec1, 0, 0},
+		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
+		{"a: x, y\nb: 1\n", v20, 2, 0},
+		{"a: x, y\nb: 1\n", v20, 3, 0},
+		{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+	};
+	const std::string f = dir + "/f.shcl";
+	for (const Row &r : rows) {
+		if (r.load < 2) CHECK(shcl::unconverted_line(r.text, r.mtime).value_or(0) == r.line);
+		CHECK(shcl::write_file_atomic(f, r.text) == shcl::WriteStatus::Ok);
+		vn_mtime(f, r.mtime);
+		shcl::LoadOptions opts;
+		opts.keep_lines = r.load == 1 || r.load == 3;
+		opts.migrate = r.load >= 2;
+		auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
+		auto &doc = loaded.first;
+		CHECK(doc.set_int("b", 2) == shcl::SetStatus::Ok);
+		CHECK(doc.old_format_line() == r.line);
+		if (!r.line) {
+			CHECK(std::get<0>(doc.to_text_keep_lines()) == R::Ok);
+			CHECK(doc.save_file_keep_lines(f).first == R::Ok);
+			continue;
+		}
+		CHECK(doc.to_text_keep_lines() == std::make_tuple(R::OldFormat, std::string(), false));
+		CHECK(doc.save_file(f) == R::OldFormat);
+		CHECK(doc.save_file_keep_lines(f) == std::make_pair(R::OldFormat, false));
+		shcl::SaveOptions all;
+		all.lossy = all.keep_lines = all.force = all.banner = true;
+		CHECK(doc.save_file_with(f, all).first == R::OldFormat);
+		CHECK(shcl::read_file(f) == std::make_pair(r.text, shcl::FileStatus::Clean));
+		auto parsed = shcl::Document::parse_keep_lines(r.text, shcl::Strictness::Loose);
+		CHECK(parsed.old_format_line() == 0 && std::get<0>(parsed.to_text_keep_lines()) == R::Ok);
+	}
+	// The upgrade the result names converts it, and the save then goes.
+	CHECK(shcl::write_file_atomic(f, "## SHCL format 2.0\na: x, y\nb: 1\n") == shcl::WriteStatus::Ok);
+	vn_mtime(f, dec1);
+	CHECK(!shcl::upgrade_file(f, std::nullopt, false).second);
+	auto up = shcl::Document::load_file_keep_lines(f, shcl::Strictness::Standard);
+	CHECK(up.first.set_int("b", 2) == shcl::SetStatus::Ok);
+	CHECK(up.first.save_file_keep_lines(f) == std::make_pair(R::Ok, true));
+	CHECK(shcl::read_file(f).first == "## SHCL format 3.0\na: [x, y]\nb: 2\n");
+	std::remove(f.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
 // A save adds the info block only when its options ask, and the document keeps
 // it, so the next save writes it too. Without, the file gets only the stamp
 // (2026111016205705). The C runner's fixture, through the veneer.
@@ -2019,6 +2102,8 @@ int main() {
 	fails = 0;
 	const int newer = a_newer_format_document_saves_nowhere();
 	fails = 0;
+	const int old_saves = a_save_of_an_older_format_file_refuses_and_names_the_line();
+	fails = 0;
 	const int migrating = a_load_that_migrates_saves_through_the_guards();
 	fails = 0;
 	const int with_banner = a_save_can_add_the_info_block();
@@ -2027,7 +2112,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

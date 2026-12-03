@@ -507,6 +507,12 @@ E030|error|a from that names no format, on a load with migrate
   such as 1.2, or 2.0.0, a release number in place of a format. Nothing
   was converted, and the file was read as it is. Pass a name --from takes,
   such as 2.0 or 3.0-a37, or the major alone.
+E031|error|a value that reads 2 ways, on a load with migrate
+  A program loaded the file with migrate, and the line reads one way under
+  the format the file was written in and another under these rules, such
+  as p: a,b, an array in 2.x and one string now. It was kept as typed and
+  counts as lost, and a save refuses until it's settled. Run shcl upgrade
+  with --from naming the file's format, or edit the line.
 H001|hint|repeated bare leaf (an array written as repeated lines)
   Repeated leaves are legal, since that's how instances are written. But
   'tags: red' twice and 'tags: [red, blue]' look alike, so the parser says
@@ -1260,6 +1266,10 @@ def write_back(doc, file, o, read=None, keep=False):
 	if doc.newer_format():
 		sys.stderr.write(f"{file}: refusing to rewrite: the document has lines from a newer format than this reader's (see H006)\n")
 		return 7
+	line = older_line(file, read) if read is not None else 0
+	if line:
+		sys.stderr.write(f"{file}: refusing to rewrite: line {line} was written for an older format and reads differently in this one; shcl upgrade converts the file first\n")
+		return 7
 	# A file removed since the read is written as a new one, as the library's
 	# save and an editor write it (2026110914412379).
 	if read is not None and gone_since_read(file):
@@ -1877,6 +1887,10 @@ def do_fmt(o):
 		if doc.newer_format():
 			sys.stderr.write(f"{file}: fmt --write would refuse: the document has lines from a newer format than this reader's (see H006)\n")
 			return 7
+		line = older_line(file, read)
+		if line:
+			sys.stderr.write(f"{file}: fmt --write would refuse: line {line} was written for an older format and reads differently in this one; shcl upgrade converts the file first\n")
+			return 7
 		if not o.lossy and doc.lost_count() != 0:
 			sys.stderr.write(f"{file}: fmt --write would refuse: it would delete {doc.lost_count()} line(s) or value(s) from the file (--lossy overrides)\n")
 			return 7
@@ -2055,6 +2069,15 @@ def migrate_would_refuse(file, doc, misplaced, o):
 		sys.stderr.write(f"{file}: migrate --write would refuse: the migrated text leaves {misplaced} line(s) unread at an indent no open level matches (--lossy overrides)\n")
 		return 7
 	return 0
+
+
+def older_line(file, text):
+	# The line a save of file, which held text, would put this format's stamp
+	# over unconverted, as the library's save refuses it, or 0. 0 for stdin,
+	# which no format is found for by a date (2026120215010501).
+	if file == "-":
+		return 0
+	return shcl.unconverted_line(text, file_mtime(file)) or 0
 
 
 def file_mtime(file):
@@ -2634,6 +2657,10 @@ def do_set(o):
 	# them (2026100717500003).
 	if doc.newer_format():
 		sys.stderr.write(f"{file}: refusing to print: the document has lines from a newer format than this reader's (see H006)\n")
+		return 7
+	line = older_line(file, read)
+	if line:
+		sys.stderr.write(f"{file}: refusing to print: line {line} was written for an older format and reads differently in this one; shcl upgrade converts the file first\n")
 		return 7
 	try:
 		text, kept = doc.to_text_keep_lines()

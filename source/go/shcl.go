@@ -3660,6 +3660,15 @@ func fromFormat(text string, mtime *int64, from string) (format string, ok, told
 // pickFormat is FindFormat's last 3 steps over the formats byStamp leaves,
 // every one when it's 0.
 func pickFormat(text string, mtime *int64, byStamp uint32) string {
+	left := datedFormats(mtime, byStamp)
+	if left&(left-1) != 0 {
+		left = mostLegal(strings.TrimPrefix(text, "\ufeff"), left)
+	}
+	return formatDays[bits.Len32(left)-1].name
+}
+
+// datedFormats is the formats of formatDays the stamp's byStamp and mtime leave, as bits, before the tells: the first 2 of FindFormat's steps.
+func datedFormats(mtime *int64, byStamp uint32) uint32 {
 	left := uint32(1)<<len(formatDays) - 1
 	if byStamp != 0 {
 		left = byStamp
@@ -3675,10 +3684,7 @@ func pickFormat(text string, mtime *int64, byStamp uint32) string {
 			left &= byMtime
 		}
 	}
-	if left&(left-1) != 0 {
-		left = mostLegal(strings.TrimPrefix(text, "\ufeff"), left)
-	}
-	return formatDays[bits.Len32(left)-1].name
+	return left
 }
 
 // tellRuns are the runs of formatDays the design doc's Tells table counts
@@ -4175,7 +4181,7 @@ func stepOf(text, from, format string, ok bool) (step, bool) {
 // from is the caller's, for stepOf.
 func convert(text, from, format string, ok, told bool) Migration {
 	if s, found := stepOf(text, from, format, ok); found {
-		return migrateText(text, told, false, false, s, false, new([]int))
+		return migrateText(text, told, false, false, s, false, new([]int), new([]int))
 	}
 	return Migration{Text: text, Current: true, Lost: len(keptBy9ef(text, format, ok))}
 }
@@ -4490,7 +4496,7 @@ func migrateFrom(text, from string, stamp bool) Migration {
 	if s.kind == stepPin && namesThis(ReadFormatVersion(text)) {
 		return convert(text, "", "", false, true)
 	}
-	return migrateText(text, told, stamp, false, s, true, new([]int))
+	return migrateText(text, told, stamp, false, s, true, new([]int), new([]int))
 }
 
 // majorityEol is the line ending most of the text's lines end with. A tie
@@ -4720,8 +4726,8 @@ func v2FoldScalars(text string) (string, []int, []int, bool) {
 // file found to be in one of those formats, whatever its Format line says, or
 // 2.x's. stepSame doesn't come here. splitAt gets each line after which the
 // old rules and these read a raw block apart, in a file known to be old, where
-// the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost.
-func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, splitAt *[]int) Migration {
+// the lines that follow count as lost, and in a 1.0 to 2.0 file nothing named old, each scalar the rewrite gives a list of it alone, which then counts as lost. ambiguousAt gets the line of each piece counted in ambiguous, in order, each once: for a raw body or a run of lines read apart, the line that opens it.
+func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, splitAt, ambiguousAt *[]int) Migration {
 	pin := s.kind == stepPin
 	whole := text
 	bom := ""
@@ -4810,9 +4816,13 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			st.bracketed = false
 			st.eitherWay = false
 			st.refusedNow = sortedHas(refused, i+1)
+			ambiguousBefore := st.ambiguous
 			migrated := migrateLine(rest, &tok, &fence, &st)
 			if st.lost > lostBefore {
 				st.lost = lostBefore + 1
+			}
+			if st.ambiguous > ambiguousBefore {
+				*ambiguousAt = append(*ambiguousAt, i+1)
 			}
 			if st.bracketed {
 				bracketed = append(bracketed, i+1)
@@ -4831,6 +4841,11 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 		differs := !outside != rawThen
 		if differs && !split && !st.fromV2 {
 			st.ambiguous++
+			if i == 0 {
+				*ambiguousAt = append(*ambiguousAt, 1)
+			} else {
+				*ambiguousAt = append(*ambiguousAt, i)
+			}
 		}
 		// Known to be old, a line the old rules refused stays as typed, and
 		// where that opens or closes a block they didn't, the lines after it
@@ -4859,6 +4874,7 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			// 2.0 read otherwise reads two ways.
 			if st.v2 == v2Either && !st.fromV2 && v2ReadsBodyOtherwise(lines[i+1:], fence.ch, fence.length) {
 				st.ambiguous++
+				*ambiguousAt = append(*ambiguousAt, i+1)
 			}
 		}
 	}
@@ -4943,6 +4959,8 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 			}
 		}
 	}
+	sort.Ints(*ambiguousAt)
+	*ambiguousAt = uniqueSorted(*ambiguousAt)
 	// Stamping a file whose ambiguous pieces were left alone would claim a
 	// migration that did not finish, and the next run would then skip it. A
 	// document that never closes its raw block has nowhere to put the line
@@ -5094,9 +5112,28 @@ func Upgrade(text, from string, banner bool) Upgraded {
 	return UpgradeDated(text, nil, from, banner)
 }
 
+// reads2Ways is E031's message, on a load with migrate.
+const reads2Ways = "the line reads one way under the format the file was written in and another under these rules, so it was kept as typed; upgrade with --from, or an edit of the line, settles it"
+
+// uniqueSorted drops the repeats from a sorted list.
+func uniqueSorted(list []int) []int {
+	out := list[:0]
+	for _, n := range list {
+		if len(out) == 0 || n != out[len(out)-1] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // UpgradeDated is Upgrade, with mtime for FindFormat: the file's, in Unix
 // seconds, or nil for text from no file. UpgradeFile passes the file's.
 func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded {
+	return upgradeAt(text, mtime, from, banner, new([]int))
+}
+
+// upgradeAt is UpgradeDated, and ambiguousAt gets the line of each piece its Ambiguous counts, empty when that is 0.
+func upgradeAt(text string, mtime *int64, from string, banner bool, ambiguousAt *[]int) Upgraded {
 	named := ReadFormatVersion(text)
 	version, hasVersion := named.Value, named.Status == Good
 	up := Upgraded{Text: text, Current: true, Format: 2}
@@ -5142,7 +5179,7 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 		// line is named, as with from (2026112919212852).
 		if !pin && !told {
 			var splitAt []int
-			migrateText(text, false, false, true, s, false, &splitAt)
+			migrateText(text, false, false, true, s, false, &splitAt, new([]int))
 			if len(splitAt) != 0 {
 				up.Current = false
 				up.Diagnostics = before.diags
@@ -5152,7 +5189,7 @@ func UpgradeDated(text string, mtime *int64, from string, banner bool) Upgraded 
 		return up
 	}
 	var splitAt []int
-	m := migrateText(text, told, false, true, s, false, &splitAt)
+	m := migrateText(text, told, false, true, s, false, &splitAt, ambiguousAt)
 	// A line the old rules refused, kept as typed, where these rules open or
 	// close a raw block on it and those didn't, or the other way, turns the
 	// lines after it into another value. Nothing is written, with or without
@@ -5237,6 +5274,65 @@ func upgradeText(fresh *Document, banner bool) string {
 		return kept
 	}
 	return canonical
+}
+
+// UnconvertedLine is the first line of text, read from a file with mtime in Unix seconds, that was written for an older format and reads differently in this one, so a save that stamps the file as this format without converting it would change what it says, and true. Only a file whose stamp or mtime rules this format out counts as older here, as the first 2 of FindFormat's steps do, so a file with no stamp and a recent mtime, whose tells alone point at an older format, has none. 0 and false too when UpgradeDated without from leaves the text as it is, or changes only its stamp, block or layout. That covers a file found to be 3.0-9ef or later with no line it names, and a 1.x or 2.0 file that loads clean. A line ErrorsLeft names is the answer, else the first line the load with migrate rewrites. A text that reads 2 ways names the first line the conversion with its format given as from rewrites, or line 1. A save of a document loaded from such a file refuses with *SaveOldFormat, as ToTextKeepLines does, and `shcl` refuses its --write (2026120215010501).
+func UnconvertedLine(text string, mtime *int64) (int, bool) {
+	// The tells alone don't make a file older: one typed today with a slip is this format's.
+	stamp := ReadFormatVersion(text)
+	byStamp := uint32(0)
+	if stamp.Status == Good && stamp.Raw != nil {
+		byStamp = namedFormats(*stamp.Raw)
+	}
+	if namesNewer(stamp) || datedFormats(mtime, byStamp)>>(len(formatDays)-1) != 0 {
+		return 0, false
+	}
+	up := UpgradeDated(text, mtime, "", false)
+	if up.Current || up.BadFrom {
+		return 0, false
+	}
+	if len(up.ErrorsLeft) > 0 {
+		return up.ErrorsLeft[0], true
+	}
+	format, ok := FindFormat(text, mtime)
+	if at := firstLineApart(text, convert(text, "", format, ok, false).Text); at != 0 {
+		return at, true
+	}
+	if up.Ambiguous == 0 {
+		return 0, false
+	}
+	if at := firstLineApart(text, convert(text, format, format, ok, true).Text); at != 0 {
+		return at, true
+	}
+	return 1, true
+}
+
+// firstLineApart is the first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside, or 0. A Format line or stamp in either is skipped, since a save rewrites it anyway.
+func firstLineApart(a, b string) int {
+	stamp := func(l string) bool {
+		l = strings.TrimLeft(l, " \t")
+		return strings.HasPrefix(l, formatWord) || strings.HasPrefix(l, stampWord)
+	}
+	al := strings.Split(strings.TrimPrefix(a, "\uFEFF"), "\n")
+	bl := strings.Split(strings.TrimPrefix(b, "\uFEFF"), "\n")
+	for i := 0; i < len(al) || i < len(bl); i++ {
+		switch {
+		case i < len(al) && i < len(bl):
+			x, y := strings.TrimRight(al[i], "\r"), strings.TrimRight(bl[i], "\r")
+			if x != y && !(stamp(x) && stamp(y)) {
+				return i + 1
+			}
+		case i < len(al):
+			if x := strings.TrimRight(al[i], "\r"); x != "" && !stamp(x) {
+				return i + 1
+			}
+		default:
+			if y := strings.TrimRight(bl[i], "\r"); y != "" && !stamp(y) {
+				return i + 1
+			}
+		}
+	}
+	return 0
 }
 
 // errorLines is the lines with an error on them, in order, each once.
@@ -9189,6 +9285,9 @@ func (d *Document) ToTextKeepLines() (string, bool, error) {
 	if d.newer {
 		return "", false, &SaveTooNew{}
 	}
+	if line := d.file.unconverted(); line != 0 {
+		return "", false, &SaveOldFormat{Line: line}
+	}
 	t, kept := d.keepLinesStamped()
 	return t, kept, nil
 }
@@ -12580,12 +12679,12 @@ func loadFileAny(path string, level Strictness, keep, migrate bool, from string)
 		return doc, st
 	}
 	parsed, mig := text, Migration{}
+	mtime := fileMtime(path)
 	// A name no format has converts nothing, and the load says so, as a
 	// schema that doesn't load is a V099 at line 0.
 	badFrom := migrate && from != "" && !KnownFormat(from)
 	if migrate && !badFrom {
 		// from names the format, whatever the stamp and the mtime say.
-		mtime := fileMtime(path)
 		format, ok, told := fromFormat(text, mtime, from)
 		if !told {
 			format, ok = FindFormat(text, mtime)
@@ -12597,6 +12696,18 @@ func loadFileAny(path string, level Strictness, keep, migrate bool, from string)
 	// migrate's count, summed as a merge sums a layer's. Its lines are gone
 	// before the parse sees the text, so the funnel never meets them.
 	doc.lost += mig.Lost
+	// A piece that reads 2 ways stays as typed, which the upgrade refuses over, so each line is lost and said (2026120219214186).
+	if migrate && !badFrom && mig.Ambiguous > 0 {
+		var apart []int
+		upgradeAt(text, mtime, from, false, &apart)
+		doc.lost += len(apart)
+		for _, line := range apart {
+			at := sort.Search(len(doc.diags), func(k int) bool { return doc.diags[k].Line > line })
+			doc.diags = append(doc.diags, Diagnostic{})
+			copy(doc.diags[at+1:], doc.diags[at:])
+			doc.diags[at] = Diagnostic{Line: line, Severity: SeverityError, Message: reads2Ways, Code: "E031"}
+		}
+	}
 	if badFrom {
 		msg := "no format has the name " + oneLineIn(from, "'", "'") + " given as from, so the file was read as it is"
 		doc.diags = append([]Diagnostic{{Line: 0, Severity: SeverityError, Message: msg, Code: "E030"}}, doc.diags...)
@@ -12605,7 +12716,7 @@ func loadFileAny(path string, level Strictness, keep, migrate bool, from string)
 		doc.keepSource(parsed)
 	}
 	// The file's own bytes, so a save over it is no change.
-	doc.file = &seenBytes{read: &text}
+	doc.file = &seenBytes{read: &text, mtime: mtime, migrated: migrate && !badFrom, migrateFrom: from}
 	if doc.ErrorCount() > 0 {
 		return doc, FileHadErrors
 	}
@@ -12671,6 +12782,26 @@ func (e *SaveTooNew) Error() string {
 	return head + "refusing to save: the document has lines from a newer format than this reader's; nothing written"
 }
 
+// SaveOldFormat is the error every save returns for a document loaded from a
+// file found to be an older format, whose Line reads differently in this one,
+// so a save would put this format's stamp over lines it never converted (see
+// UnconvertedLine). UpgradeFile converts it. Nothing is written, and no option
+// overrides it.
+type SaveOldFormat struct {
+	Path string
+	Line int
+}
+
+// Error names the file, the line and the way out. A text call refuses with no
+// path, since it writes nothing itself.
+func (e *SaveOldFormat) Error() string {
+	head := ""
+	if e.Path != "" {
+		head = e.Path + ": "
+	}
+	return fmt.Sprintf("%srefusing to save: line %d was written for an older format and reads differently in this one, so the file needs upgrade first; nothing written", head, e.Line)
+}
+
 // SaveOptions is how SaveFileWith saves. The zero value is SaveFile.
 type SaveOptions struct {
 	// Lossy writes even when the save deletes content from the file, as
@@ -12702,6 +12833,34 @@ type SaveOptions struct {
 type seenBytes struct {
 	read  *string
 	saved *string
+	// The mtime of the file read came from, for FindFormat.
+	mtime *int64
+	// A load with migrate read read, with migrateFrom as its from.
+	migrated    bool
+	migrateFrom string
+	// What unconverted gives, worked out once, on the first save.
+	olderOnce sync.Once
+	older     int
+}
+
+// unconverted is the line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as UnconvertedLine gives it. After a load with migrate, which converted it, the first line the upgrade with the same from names in ErrorsLeft, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186). 0 from a parse, which read no file (2026120215010501).
+func (s *seenBytes) unconverted() int {
+	if s == nil || s.read == nil {
+		return 0
+	}
+	s.olderOnce.Do(func() {
+		if !s.migrated {
+			s.older, _ = UnconvertedLine(*s.read, s.mtime)
+		} else {
+			var apart []int
+			if left := upgradeAt(*s.read, s.mtime, s.migrateFrom, false, &apart).ErrorsLeft; len(left) > 0 {
+				s.older = left[0]
+			} else if len(apart) > 0 {
+				s.older = apart[0]
+			}
+		}
+	})
+	return s.older
 }
 
 // holds is true when path, as given and read now, holds nothing, or what the
@@ -12783,6 +12942,10 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	// write a newer format's lines by these rules.
 	if d.newer {
 		return false, &SaveTooNew{Path: path}
+	}
+	// Then the stamp this save writes would say lines an older format wrote were this one's.
+	if line := d.file.unconverted(); line != 0 {
+		return false, &SaveOldFormat{Path: path, Line: line}
 	}
 	// The document keeps the block whether or not the write goes, so the next
 	// save, with the option or not, writes it again.

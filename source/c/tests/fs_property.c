@@ -461,6 +461,7 @@ static fs_outcome fs_classify(shcl_save_result res, shcl_write_status why) {
 		return FS_IO;
 	case SHCL_SAVE_REFUSED:
 	case SHCL_SAVE_TOO_NEW:
+	case SHCL_SAVE_OLD_FORMAT:
 		break;
 	}
 	fs_fatal("a save this test never asks for: %d", (int)res);
