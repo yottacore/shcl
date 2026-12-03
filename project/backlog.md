@@ -333,7 +333,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: C core and C CLI
 	- ID: 2026120310164479
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101644
@@ -354,6 +354,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at d785820d, whose source/ is dev 11643997's, the dec3c merge. The C CLI and the library harnesses built with clang 19's ASan and UBSan, recovery off, beside the release Rust CLI and the Go and Python CLIs of the same tree, and the mingw `-static` C runner on b29w.
+		- Methods no earlier pass used here: an allocation-failure sweep of the file tier, a load with and without `migrate`, `shcl_old_format_line`, `shcl_to_text_keep_lines` and 2 saves on files dated in older eras, failing the Nth allocation alone and the Nth and every later one, with LeakSanitizer in each child (`c-oom-loadsave.c`, new); the save gate's line compared between the C and Python libraries after plain loads and loads with `migrate` (`c-load-migrate-diff.py` with `SAVEGATE=1`, new); and the C conformance runner on b29w, which pass 5 left out.
+		- Read line by line, dec3c's C changes: `shcl_unconverted_line`, `dated_formats`, `s_first_line_apart`, `s_next_line`, `s_stamp_line`, `shcl_old_format_line` and its cache through `shcl_compact`, the `E031` lines and the lost count in `s_load_file_any`, `s_upgrade_at`, the `apart` list in `migrate_text` and `migrate`, the 2 new save gates, and in `main.c` `older_line`, its 3 callers and both `xdoc` fixes. They looked right. The CLI checks FILE's own text, which is the last of the layered texts, and refuses before the bytes-equal shortcut, as the Rust CLI does.
+		- Read line by line, pass 5's not-covered lines: `emit_line`, `emit_tree`, `emit_children`, `emit_marked`, `keep_text`, `keep_text_stamped`, and `migrate`'s body past p4b's lines. Nothing looked wrong.
+		- Allocation failure: `c-oom-loadsave.c` on 11 files: `E031` in a 1.1 and a 2.0 era, with from and beside a raw block; plain loads of a 2.0 stamp, a 2.0-era file with a BOM and CRLF, a backtick and an escape, a 3.0-a37 pin, 3.0-9ef `E001` lines, a 9ef stamp with from 2.0, and 2 clean 3.0 files. About 5,100 failure points in each mode: none crashed, none gave an answer apart from the clean run's before or without the hook, and no temp file was left. A save that can't allocate returns Failed with `Other` and ENOMEM, and a load whose read buffer can't allocate gives Unreadable. Watched to fail with a planted swallowed failure in `shcl_unconverted_line`. With LeakSanitizer: a note on 2026113009070085.
+		- The CLI process: `c-cli-oom/sweep.bash` over `set --write`, `fmt --check`, `set` printing and `fmt --write` on a 2.0-stamped and a 2.0-dated file, each refused at exit 7: no bad count.
+		- Probed and found clean: `c-load-migrate-diff.py` with `SAVEGATE=1`, 7,500 documents at seeds 64110001 to 64310001 under ASan, and 2,000 at seed 64800001 under UBSan's implicit-conversion, nullability and bounds checks. No disagreement and no report. Watched to fail: a planted answer gave 78 flags in 400 documents.
+		- Probed and found clean through the 4 CLIs with the ASan C CLI: `cli-oldsave-meaning.py` 1,500 documents at seed 64500001, which agree on exit codes and bytes, and whose 35 flags are all undated, the case the 20261203 call on 2026120215010501 leaves to the tells. `format-migrate-mutdiff.py` 3,000 cases at seed 64900001, which agree, and whose 156 `check` flags are the tool's own. `cli-save-reload.py` on the ASan C CLI, 5,000 documents at seeds 64710001 and 64720001, 4,416 writes read back.
+		- UBSan's implicit-conversion, nullability and bounds checks over the 225 corpus inputs dated in 2.0's era, through `fmt --check`, `set` printing and `set --write`: no report.
+		- On b29w: the C conformance runner, mingw `-static`, with TEMP on its 8.3 short name: 225 cases and every runner test pass, exit 0.
+		- Examined and left alone: a stamp naming no format, such as `## SHCL format 1.2` or `2.1`, counts as no stamp, by the 20261119 call in the format versions doc. So with a recent mtime a plain save writes the 3.0 stamp over a file that `upgrade` converts by its tells alone, the same in the 4 CLIs. That's the undated case the 20261203 call on 2026120215010501 left as built.
+		- Found: no Bug, and a note on 2026113009070085. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), and line by line, `keep_lines`, `units_of` and the settle.
+	- Progress log: 20261203: no Bug filed, and a note on the open Low 2026113009070085. No Critical or High in this area. The 4 CLIs agreed on every differential run, and the C and Python libraries on every load and save gate answer.
+	- Test case: n/a, a review. The note it added names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261203-154306
+	- Closed reason: Done
 
 - Whole-tree review pass 6: Go binding and CLI
 	- ID: 2026120310164613
@@ -1102,6 +1120,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Sweep: every `SHCL_OOM()` in `shcl.h` reached from inside a call that holds memory of its own, not only upgrade's. `c-oom-sweep.c` beside it ran with leaks off, so it saw none of these.
 	- 20261203: dec2's 3.0-9ef refusal in `upgrade_into` is a new site of the second kind. It hands `kept_by_9ef`'s line list to the result as `errors_left`, and when the copy of the text after it fails, the handler frees only its own copy. Reproduced with `c-oom-upgrade.c` edited to take the mtime 1792497600 (2026-10-20) and the froms none, 3.0-9ef, 3.0-a37 and 3.0-a65, on `srv:`, `- web`, `srv(0).tls: on`: 4 of 281 leaking counts have `kept_by_9ef` in the stack, and the rest are the kinds above. With leaks off, 5 inputs and 13,365 counts ran clean. By reading, `s_convert`'s 3.0-9ef branch calls `arena_panic(NULL)` while it holds `migration_as_is`'s text, the first kind (review pass 5, 2026120214033212).
+	- 20261203: dec3c's load with `migrate` is a new site of the first kind, and the largest. `s_load_file_any` holds the whole document, with its read buffer, while `s_upgrade_at` and `push_diag` run, and both end in `SHCL_OOM`. `c-oom-loadsave.c` with `SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on `p: a,b`, `k:` and a tab-indented `* x` dated 2026-08-10 (case `e031-11`): 211 of 450 failure points leak the document, 170 the read buffer before the document holds it, through the conversion, and 42 `s_upgrade_at`'s own struct. The save gate's `shcl_unconverted_line` reaches that struct too, 14 of 508 on a 2.0-stamped file (`old20-plain`). With leaks off, nothing crashed (review pass 6, 2026120310164479).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
