@@ -19329,7 +19329,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20260926-202552
 	- Opened by: Code review 20260926 item 3
 	- Steps to reproduce: `shcl_parse` of `a:\n\tb: 1\n c: 2\n\td: 3\n`, then `shcl_compact` with one allocation failing at each position.
-	- Incorrect behavior: at the 8th and 9th allocation the hook is called, which exits 70 by default.
+	- Incorrect behavior: at allocations 8 and 9 the hook is called, which exits 70 by default.
 	- Expected behavior: the header says an allocation failure leaves the document as it was.
 	- Reproduced: 20260926, a scratch harness with a failing allocator.
 	- Origin: `51197bc` (2026-09-24) runs `settle_kept` after the swap, outside the recovery point. `oom_hook.c`'s documents don't have any kept line. It's a regression of 20260918b item 22's contract, and it's confirmed.
