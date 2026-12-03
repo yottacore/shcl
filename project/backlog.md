@@ -653,7 +653,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The C CLI ends on a segfault, not exit 70, when an allocation fails in the path check of get, count or instances, or of --remove
 	- ID: 2026120219561466
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261202-195614
@@ -669,6 +669,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: abe9c719 (2026-10-08, `refuse_read_path`) and 9684b5b7 (2026-09-25, the `--remove` check). No earlier pass saw it, since their allocation-failure sweeps ran the library, not the CLI process. Confirmed.
 	- Note: Low. Only a failure in the first few allocations reaches it, before any file is read or written, and the process ends either way. What differs is the exit code and the message.
 	- Sweep: every library call in main.c whose NULL the CLI then uses, such as `shcl_parse`, `shcl_load_file_with` and `shcl_validate`. A grep for `shcl_parse(` without `xdoc` gives these 2. The Rust, Go and Python CLIs have no such path.
+	- Actual cause: `refuse_read_path` and the `--remove` arm of the option parser called `shcl_parse("", 0)` without `xdoc`, so a parse that couldn't allocate handed NULL to `unusable_path` and on to `shcl_check_set_path`.
+	- Actual fix: both calls go through `xdoc`, which ends at exit 70 with `shcl: out of memory`.
+	- Swept: every library call in main.c that can hand back NULL. All the other `shcl_parse`, `shcl_parse_with`, `shcl_parse_keep_lines` and `shcl_validate` calls already go through `xdoc`. main.c calls no `shcl_new`, `shcl_load_file*` or `shcl_load_and_validate*`. `shcl_format_diagnostic`, `shcl_to_canonical`, `shcl_generate`, `shcl_migrate`, `shcl_upgrade_dated` and `shcl_read_named_schema` go to `SHCL_OOM` themselves. A NULL from `shcl_resolve_target` or `shcl_widen` is handled where it's used. `do_children`'s path check calls `refuse_read_path` too, so the fix covers it. The Rust, Go and Python CLIs have no such path.
+	- Test case: `dg4mv` in `source/c/tests/oom_recover.c`, which builds main.c in, fails every library allocation from the Nth on for each N in a forked child, through `get`, `count`, `instances` and `set --remove`, and asserts each ends at exit 0 to 10 or 70, never on a signal. It runs wherever `dc114` does, and skips on windows.
+	- Verified: `dg4mv` fails on the unfixed main.c (25 runs end on SIGSEGV) and passes after, built with gcc and clang at -O0 to -O3 and -Os with the gate's warnings, and with gcc and clang under ASan and UBSan with leak detection on. The mingw build compiles. `sweep.bash` on a plain -O1 CLI reports none for `get`, `count`, `instances`, `children`, `set --remove` and `set --write --remove`. `cicd.bash --backlog-run-quick c cli`, `test-ids.py check` and `codeql-scan.bash` passed.
+	- Branch: `dec3c-2026120219561466`
+	- Acceptance signoff: Self-closed: mechanical fix, its test failed before and passes after.
+	- Closed reason: Done
+	- Closed: 20261203-092234
+	- Decisions: me, 20261203: the test goes in oom_recover.c, which every gate that runs `dc114` already builds and runs, rather than a new test program, which would need a cicd/ change before the cut. Only the library's allocations are on the budget, since CodeQL flagged a main.c function as unreachable when main.c's own allocations were too. The shim sweep covers those.
+	- Commit: `70790101`
 	- 20261203: JC set it to High (questions.md answer on the Check: entry), so it holds beta.2 and joins the fix round with 2026120215010501 and 2026120219214186.
 
 - set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE

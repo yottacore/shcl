@@ -1013,7 +1013,7 @@ static const char *bad_path(const char *path, size_t plen) {
 // The library's _or reads give their default for it, so `get --default`
 // would print the default at exit 0 and a 2.x script would never hear about it.
 static int refuse_read_path(const char *path, size_t plen) {
-	shcl_doc *empty = shcl_parse("", 0);
+	shcl_doc *empty = xdoc(shcl_parse("", 0));
 	int unusable = unusable_path(empty, path, plen);
 	shcl_free(empty);
 	if (!unusable) return 0;
@@ -2605,7 +2605,7 @@ static int set_value_opt(Opts *o, const char *name, const char *v) {
 		opt_push(&o->layers, &o->nlayers, v); opt_seen(o, "--layer");
 	} else if (!strcmp(name, "--remove")) {
 		if (!*v) { fprintf(stderr, "bad --remove value (want PATH) (see --help)\n"); return 1; }
-		shcl_doc *empty = shcl_parse("", 0);
+		shcl_doc *empty = xdoc(shcl_parse("", 0));
 		int unusable = unusable_path(empty, v, strlen(v));
 		shcl_free(empty);
 		if (unusable) { fprintf(stderr, "bad --remove value (%s): %s (see --help)\n", bad_path(v, strlen(v)), v); return 1; }

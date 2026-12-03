@@ -8,9 +8,24 @@
 // oom_hook.c has one.
 
 #define _POSIX_C_SOURCE 200809L
+#ifndef _WIN32
+	// The CLI's own feature request, since main.c is built in below.
+	#define _XOPEN_SOURCE 700
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+	#include <locale.h>
+	#include <errno.h>
+	#include <math.h>
+	#include <fcntl.h>
+	#include <stdarg.h>
+	#include <assert.h>
+	#include <unistd.h>
+	#include <sys/stat.h>
+	#include <sys/wait.h>
+#endif
 
 static long budget = 1L << 30;
 static void *failing_malloc(size_t n) { if (--budget < 0) return NULL; return malloc(n); }
@@ -92,6 +107,10 @@ static int test_id_end(int failed) {
 	fflush(stdout);
 	return failed ? 1 : 0;
 }
+
+#ifndef _WIN32
+static int cli_sweep(void);
+#endif
 
 int main(void) {
 	test_id("dc114", "oom_recover");
@@ -243,5 +262,60 @@ int main(void) {
 
 	free(text);
 	if (failures == 0) printf("oom_recover: ok\n");
-	return test_id_end(failures);
+	int rc = test_id_end(failures);
+#ifndef _WIN32
+	rc |= cli_sweep();
+#endif
+	return rc;
 }
+
+#ifndef _WIN32
+// The CLI is the caller that turns a parse's NULL into exit 70. Built in here so the library it calls runs on the same budget, with its main renamed and run in a forked child per budget. Its own allocations stay off the budget, since CodeQL reads main.c's functions twice and calls one unreachable when the two bodies differ.
+#define main shcl_cli_main
+// codeql[cpp/include-non-header] the CLI built into this test, so it calls the budgeted library
+#include "../cmd/shcl/main.c"
+#undef main
+
+// Runs the CLI with every library allocation from the Nth on failing, for each N until a run gets through. Each must end at an exit code the CLI gives, 70 for out of memory, and never on a signal (2026120219561466: the path checks of get, count, instances and --remove handed a NULL document on).
+static int cli_sweep(void) {
+	test_id("dg4mv", "the C CLI exits 70, not on a signal, when an early allocation fails");
+	const char *dir = getenv("TMPDIR");
+	char file[4096];
+	snprintf(file, sizeof file, "%s/shcl-oom-XXXXXX", dir && *dir ? dir : "/tmp");
+	int fd = mkstemp(file);
+	if (fd < 0) { fprintf(stderr, "FAIL oom_recover: cannot make the CLI sweep's input file\n"); return test_id_end(1); }
+	const char *doc = "a: 1\nb:\n\tc: x\n";
+	int bad = write(fd, doc, strlen(doc)) != (ssize_t)strlen(doc);
+	if (bad) fprintf(stderr, "FAIL oom_recover: cannot write the CLI sweep's input file\n");
+	close(fd);
+	const char *cmds[][4] = { { "get", file, "b.c", NULL }, { "count", file, "b.c", NULL }, { "instances", file, "b.c", NULL }, { "set", "--remove=b.c", file, NULL } };
+	for (size_t k = 0; k < sizeof cmds / sizeof cmds[0]; k++) {
+		char *argv[5] = { (char *)"shcl", NULL, NULL, NULL, NULL };
+		for (int i = 0; i < 3; i++) argv[i + 1] = (char *)cmds[k][i];
+		int sawOom = 0, sawDone = 0;
+		for (long b = 0; b < 5000 && !sawDone; b++) {
+			fflush(stdout); fflush(stderr);
+			pid_t pid = fork();
+			if (pid < 0) { fprintf(stderr, "FAIL oom_recover: fork\n"); bad = 1; break; }
+			if (pid == 0) {
+				int nul = open("/dev/null", O_WRONLY);
+				if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+				budget = b;
+				_exit(shcl_cli_main(4, argv));
+			}
+			int st = 0;
+			if (waitpid(pid, &st, 0) != pid) { fprintf(stderr, "FAIL oom_recover: waitpid\n"); bad = 1; break; }
+			int code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+			if (code == 70) sawOom = 1;
+			else if (code == 0) sawDone = 1;
+			else if (code < 0 || code > 10) {
+				fprintf(stderr, "FAIL oom_recover: shcl %s %s %s with allocation %ld on failing: %s %d\n", argv[1], argv[2], argv[3], b + 1, WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : code);
+				bad = 1;
+			}
+		}
+		if (!sawOom || !sawDone) { fprintf(stderr, "FAIL oom_recover: the sweep of shcl %s did not reach both an out of memory exit and a finished run\n", argv[1]); bad = 1; }
+	}
+	unlink(file);
+	return test_id_end(bad);
+}
+#endif
