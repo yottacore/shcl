@@ -60,6 +60,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
 	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
 
+- A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
+	- ID: 2026120215010501
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-150105
+	- Opened by: me, in review pass 5 (2026120214033164)
+	- Related IDs: 2026120214033164, 2026120116172612
+	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl; shcl upgrade s.shcl; shcl set --write --set b=2 s.shcl; shcl upgrade s.shcl`. The same with no stamp and the mtime in the 2.0 era (`touch -d '2026-08-20 12:00 UTC'`), and with `fmt --write` in place of `set --write`.
+	- Incorrect behavior: before the save, `upgrade` writes `a: [x, y]`, as 2.0 read it. `set --write` and `fmt --write` write at exit 0 with `E026` on stderr, and `H007` where the file has the stamp, keep `a: x, y` as written, and put `## SHCL format 3.0` in place of the 2.0 stamp, or at the end of an unstamped file. From then on `upgrade` says nothing to upgrade, so `upgrade_file` on a program's start never converts it, and `a` reads NotFound with `E026` on every load. The Rust, C, Go and Python CLIs do the same. `upgrade --from=2.0` still converts it.
+	- Expected behavior: the format versions doc says the stamp names the newest format the file is compatible with. So a save of a document whose text was found to be an older format, and wasn't converted, keeps that format's stamp, or refuses and names `upgrade`, rather than stamping 3.0 over lines 3.0 reads differently.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
+	- Possible cause: the stamp step (`stamped` and `restamp_as`, each binding's spelling) in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format `find_format` gives the text. A plain load doesn't migrate, so the 2.0 lines go out unconverted under a 3.0 stamp.
+	- Estimated effort: Avg
+	- Note: High (JC, 20261202), from the Check: entry on this item's severity. A plain save leaves no way back to the 2.0 meaning when it also clears the last error line.
+	- Sweep: the stamp step in all 4 bindings and the C++ interface's save, `set_banner` (a `banner off` op on the same file writes the same 3.0 stamp), and `H007`'s wording, which would no longer hold once the stamp is gone.
+	- 20261202: the same for a pin's stamp. `printf '## SHCL format 3.0-a37\na: x, y\nb: 1\n' > p.shcl`, where `upgrade` writes `a: [x, y]`. `set --write --set b=2` writes `## SHCL format 3.0` over it at exit 0 with only `E026`, since a pin of this major gets no `H007`, and `upgrade` then leaves the file as it is.
+	- 20261202: with a line 3.0 reads clean beside the error line, the save leaves no way back. `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > pq.shcl`, where `upgrade` writes `p: [a, b]` and `q: [x, y]`. `set --write --set q=1` comments out line 3, writes the 3.0 stamp at exit 0 with no backup, and `check` is then clean. `upgrade --from=2.0` says nothing to upgrade and `migrate --from=2.0` says the file already names its format, so `p` reads `a,b` with no diagnostic in every path, the same in the 4 CLIs. Avg still, since the 20261120 call on 2026112007272912 leaves a clean 2.0-stamped file to these rules and has a load restamp it, but this is the case to weigh for High.
+	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
+	- Decisions:
+		- me, 20261202: per the plan's rule for a repeat High in the upgrade class, the fix is a refusal: a save of a document found to be an older format, not converted, refuses and names `upgrade`, rather than another change to the stamp step's conversion.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -85,6 +109,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
 	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
 	- 20261202: Pass 4 filed 2 Highs, fixed in p4b, so pass 5 starts a new pair. Its 8 areas are 2026120214033140 to 2026120214033311. The C core, C++ and format areas wait on this round's fixes in their Prereq IDs.
+	- 20261202: JC set 2026120215010501, from pass 5's Rust write area, to High. So pass 5 isn't clean. It still finishes its other 5 areas, then a fix round takes the Highs, and pass 6 starts a new pair.
 	- Decisions:
 		- me, 20261129: the 11 round A items stay in beta.2. Each change stays inside an area pass 2 hasn't reviewed, so the review reads the code that goes out. JC allowed Low and Avg items in beta.2 where the timing matters.
 		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
@@ -230,28 +255,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 5d2fa8d9 (2026-09-02) made the 5 plain array setters keep the list `_want_all` returns, and missed the 5 default twins, which date from d78cb8be. No earlier pass saw it. Confirmed.
 	- Sweep: the 5 `set_*_array_default` in `shcl.py`, and every other `_want_all` caller (`format_array` and the 5 plain array setters keep the list). Python only, since the other bindings take a slice or an array.
 	- Note: Avg rather than High. The signatures take a `list`, and conformance `dc425` says a typed array setter takes a list of its type, not any iterable, so only a caller outside the documented API reaches it, by the reading notes. It is still wrong data at Ok, with nothing said. `dc425` pins a generator through `set_int_array` only, so it is the place for the defaults' case.
-
-- A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
-	- ID: 2026120215010501
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261202-150105
-	- Opened by: me, in review pass 5 (2026120214033164)
-	- Related IDs: 2026120214033164, 2026120116172612
-	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
-	- Steps to reproduce: `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl; shcl upgrade s.shcl; shcl set --write --set b=2 s.shcl; shcl upgrade s.shcl`. The same with no stamp and the mtime in the 2.0 era (`touch -d '2026-08-20 12:00 UTC'`), and with `fmt --write` in place of `set --write`.
-	- Incorrect behavior: before the save, `upgrade` writes `a: [x, y]`, as 2.0 read it. `set --write` and `fmt --write` write at exit 0 with `E026` on stderr, and `H007` where the file has the stamp, keep `a: x, y` as written, and put `## SHCL format 3.0` in place of the 2.0 stamp, or at the end of an unstamped file. From then on `upgrade` says nothing to upgrade, so `upgrade_file` on a program's start never converts it, and `a` reads NotFound with `E026` on every load. The Rust, C, Go and Python CLIs do the same. `upgrade --from=2.0` still converts it.
-	- Expected behavior: the format versions doc says the stamp names the newest format the file is compatible with. So a save of a document whose text was found to be an older format, and wasn't converted, keeps that format's stamp, or refuses and names `upgrade`, rather than stamping 3.0 over lines 3.0 reads differently.
-	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
-	- Possible cause: the stamp step (`stamped` and `restamp_as`, each binding's spelling) in `to_canonical` and `to_text_keep_lines` writes this format's stamp whatever format `find_format` gives the text. A plain load doesn't migrate, so the 2.0 lines go out unconverted under a 3.0 stamp.
-	- Estimated effort: Avg
-	- Note: Avg. Every line stays in the file, each load reports `E026` on it, and `upgrade --from=2.0`, which `H007` names, still converts it. The 20261120 decision on 2026112007272912's rows covers a file that loads clean, where the load restamps and nothing reads differently.
-	- Sweep: the stamp step in all 4 bindings and the C++ interface's save, `set_banner` (a `banner off` op on the same file writes the same 3.0 stamp), and `H007`'s wording, which would no longer hold once the stamp is gone.
-	- 20261202: the same for a pin's stamp. `printf '## SHCL format 3.0-a37\na: x, y\nb: 1\n' > p.shcl`, where `upgrade` writes `a: [x, y]`. `set --write --set b=2` writes `## SHCL format 3.0` over it at exit 0 with only `E026`, since a pin of this major gets no `H007`, and `upgrade` then leaves the file as it is.
-	- 20261202: with a line 3.0 reads clean beside the error line, the save leaves no way back. `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > pq.shcl`, where `upgrade` writes `p: [a, b]` and `q: [x, y]`. `set --write --set q=1` comments out line 3, writes the 3.0 stamp at exit 0 with no backup, and `check` is then clean. `upgrade --from=2.0` says nothing to upgrade and `migrate --from=2.0` says the file already names its format, so `p` reads `a,b` with no diagnostic in every path, the same in the 4 CLIs. Avg still, since the 20261120 call on 2026112007272912 leaves a clean 2.0-stamped file to these rules and has a load restamp it, but this is the case to weigh for High.
-	- Against: me, 20261120 on 2026112007272912: `upgrade` leaves a file that loads clean alone, stamp and all, even when its stamp names 2.0 or a pin, and the load restamps it.
 
 - upgrade with from writes a selector line with nothing after its colon as a second instance beside the list it picked, as `servers[web]:` after `* web`, which 2.0 read as one
 	- ID: 2026120214444524
