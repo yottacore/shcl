@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C's load with migrate runs the whole upgrade at every load, where the other bindings run it on the first save, so a program that only reads pays for it
+	- ID: 2026120314592305
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-145923
+	- Opened by: me, in review pass 6 (2026120310164346)
+	- Related IDs: 2026120310164346, 2026120215010501, 2026120219214186
+	- Version and build: p6 at a5873980, whose source/ is dev 11643997's, the dec3c merge
+	- Steps to reproduce: build `private/claude_simple/tools/c-migrate-load-cost.c` as its header says, then `./cost 0` (a load with `migrate`), `./cost 1` (a plain load) and `./cost 2` (`shcl_upgrade_dated` alone), on the 60,000-line file dated in 2.0's era it writes.
+	- Incorrect behavior: the load with `migrate` takes 0.8 to 1.3 s of CPU, of which 0.5 to 1.0 s is the upgrade, run to work out `shcl_old_format_line`'s answer before anything asks for it. Rust, Go and Python run that upgrade on the first save, or at the load only when the conversion counted a piece that reads 2 ways, for its `E031` lines.
+	- Expected behavior: per the 20261203 call on 2026120215010501, the answer is worked out on the first save, so a program that only reads pays nothing, as in the other 3 bindings. The upgrade runs at the load only when the conversion's `ambiguous` count isn't 0.
+	- Reproduced: Yes, 20261203, a gcc -O2 build at a5873980, at a load of 23 on 32 cores (user plus system time).
+	- Possible cause: `s_load_file_any` calls `s_upgrade_at` for every load with `migrate` and sets `d->older`, where Rust's `Seen::unconverted` and its Go and Python twins work it out in a `OnceLock` or its twin on the first save. The struct comment on `older` says so.
+	- Estimated effort: Low
+	- Note: Low: slow only. The answers are the same as the other bindings' on 56,000 files (`format-savegate-5way`). The public comments on `shcl_old_format_line` and C++ `old_format_line` also leave out the first `E031` line, which the code and Rust's `Seen::unconverted` give when `errors_left` is empty.
+	- Sweep: `s_load_file_any` and `shcl_old_format_line` in shcl.h, and the 2 comments above. The C++ interface wraps C's.
+
 - Python's to_text_keep_lines on a loaded document stores the save gate's answer on it, where spec.md says a Python read changes nothing but the lookup index
 	- ID: 2026120314315014
 	- Type: Bug
@@ -274,7 +293,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: format detection, migrate and upgrade
 	- ID: 2026120310164346
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101643
@@ -295,6 +314,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at a5873980, whose `source/` is dev 11643997's, the dec3c merge. The tools named below are in the private tools folder. Methods new to this area: the save gate after each kind of load through all 5 libraries, the C++ interface's included, which pass 5 had left to the C library it wraps; that C++ driver under ASan and UBSan; dec3c's refusal on b29w, from pass 5's Windows line; a libFuzzer harness over the gate under ASan and UBSan; hand cases from spec.md's UpgradeFile bullet; and a line-by-line read of the Go, Python and C twins of dec3c's code and of what passes 2 to 5 only probed in Go.
+		- Probed and found clean, a new method: `format-savegate-5way/` (new). 7,000 documents from `format-load-4way/gen.py` at seeds 7310001 and 7320001, each in 4 eras with and without a random `from`, 56,000 files. Per file, `unconverted_line` at its mtime, then a load plain, keeping lines, with `migrate`, and both, each with its status, lost count, diagnostics, the canonical text after the `migrate` load, and what `to_text_keep_lines` gives. Rust, Go, C, Python and C++ agree on all 56,000, over 116,202 old-format refusals, 107,478 texts and 320 `TooNew`. Watched to fail with `FAULT=1`, which moves the C++ line by one.
+		- Probed and found clean: the same drivers on hand files. 875 with 25 `from` names (each format, majors, `1.2`, `2.0.0`, `3.1`, `3.0-A37`, `3.0.0`, padded, fullwidth, `v2.0`) over 7 shapes in 5 eras: `E030` exactly where `KnownFormat` refuses the name, the same in all 5. 3,600 with odd mtimes (before 1970, 0, 1, 2100, 2^40, and a fraction either side of 2.0's first second): all 5 agree, and each binding's mtime reader takes a time before 1970 as none.
+		- Probed and found clean, a new method: the C++ driver built with ASan, UBSan and leak checks, on 2,000 of the files: no report, and its output is Rust's. `c-oldformat-fuzz.c` (new), a libFuzzer harness with ASan and UBSan over `shcl_unconverted_line`, the plain load's `shcl_old_format_line`, and the load with `migrate` and its `E031` lines and `to_text_keep_lines` answer, at each era and `from`, seeded from the corpus and 600 generated files: 80,861 runs in 211 s on 6 workers, with no property failure or report. Watched to fail with `PLANT=1`.
+		- Probed, a new method: `winbox-c-review/run-oldsave.ps1` (new) on b29w. 7 files (a 2.0 stamp, a 2.0-era mtime with LF and CRLF, a recent unstamped comma list, a 3.0-a37 stamp, the 1.1-era 2-ways shape, a clean 2.0 file) through `set --write`, `fmt --write` and `upgrade --write` in the Rust, C and Go CLIs at a short path, past MAX_PATH and as `\\?\`: 189 runs. Every `set` and `fmt` gives the Linux answer: exit 7 with the bytes kept and no backup for the 5 older files, exit 0 for the recent and clean 2.0 ones, so the mtime is read through every path kind. Every `upgrade --write` writes with one backup, but the Rust CLI's past MAX_PATH, which is open 2026112914530435 (noted there).
+		- Probed and found clean: 21 hand cases from spec.md's UpgradeFile bullet through the 4 CLIs on Linux: a clean 2.0 file with `--from=2.0` and its stamp with CRLF, an indent, a BOM, in the middle or twice; a 2.x `#` block at the top or the end; a 3.0 block at the top naming `Format 3` or 2.0; an error left with `--from`; a missing colon; a taken backup name; a newer stamp with `--from`; `--from=1` and `--from=2`; and `migrate --check` and `--write`. The 4 agree on exit code, stderr and every file left, and each matches the bullet.
+		- Read line by line and found clean, against Rust's `unconverted_line`, `first_line_apart`, `dated_formats`, `Seen::unconverted`, `upgrade_at`, `step_of`, `load_file_any` and `upgrade_file`: Go `UnconvertedLine`, `firstLineApart`, `datedFormats`, `FindFormat`, `namedFormats`, `KnownFormat`, `fromFormat`, `pickFormat`, `stepOf`, `upgradeAt`, `UpgradeFile`, `seenBytes.unconverted`, `fileMtime` and `loadFileAny`'s `E031` insertion; Python `unconverted_line`, `_first_line_apart`, `_dated_formats`, `_pick_format`, `_Seen.unconverted`, `_load_file_any`, `_file_mtime` and `upgrade_file`; C `shcl_unconverted_line`, `shcl_old_format_line`, `s_file_mtime` and `s_load_file_any`; C++ `load_file_opts`. The one departure is the new Low below.
+		- Examined and left: the upgrade's restamp writes `##    Format   3.0` over a `## SHCL format 2.0` line, indent, line end and BOM kept, where a save keeps the line's own head. The UpgradeFile bullet keeps only the indent and line end, so it's as documented. Go reads a `from` of "" as none, where the other 4 give `E030` for an empty name, as Go's `LoadOptions` says. After a plain load of the 1.1-era 2-ways shape, the refusal names line 3, the `*` item the load with `migrate` rewrites, not line 1's `p: a,b`, as `unconverted_line`'s doc says.
+		- Not read or probed: the Python CLI and libraries on b29w, Miri, and a merge of a layer loaded with `migrate` beyond reading that `merge` sums the layer's lost count.
+		- Found: 2026120314592305 (Low). No Critical or High. Pass 6 is already not clean, by 2026120116172612, raised in its Rust write area.
+	- Progress log: 20261203: 1 Low Bug filed: C's load with `migrate` runs the whole upgrade at every load, where the other 3 bindings wait for the first save. A note went on open 2026112914530435 (the Rust CLI's upgrade past MAX_PATH on b29w). No new Critical or High here.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261203-150639
+	- Closed reason: Done
 
 - Whole-tree review pass 6: C core and C CLI
 	- ID: 2026120310164479
@@ -563,6 +597,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261129: Python's `upgrade --write`, `migrate --write --from=2.0` and `upgrade_file` past MAX_PATH write the upgrade and its backup on b29w, so Python isn't in this item (2026112820090254).
 	- 20261202: the Go library does the same on a box with LongPathsEnabled off, for every save past MAX_PATH and not only an upgrade (review pass 5, 2026120214033261). On b29w, with the process's long-path bit cleared and Go's own `CanUseLongPaths` false, which is how a Go program starts with the key off, `SaveFile` over a file and `UpgradeFile` fail from a 249-character path, and a save to a new file and a create-only save from 256. Each says `The system cannot find the path specified.`, the save as `can't create a temporary file` and the upgrade at its backup, and leaves the file as it was. At 199 and 248 characters all 4 write. With the key on, as b29w runs, Go writes all 4 at 300 characters, and so does the Rust CLI's `set --write`. `private/claude_simple/tools/winbox-go-review/nolongpath/` runs both arms. Cause: the raw calls in `shcl_windows.go`, `syscall.CreateFile` in `windowsCreateTemp`, `syscall.MoveFile` in `windowsPublishNewFile`, `ReplaceFileW`, `GetFileSecurityW` and the attribute calls, take the name without the `\\?\` form the os package adds itself. Windows on a fresh install has the key off.
 		- Sweep: every raw windows call in `shcl_windows.go` that takes a path, and `restoreAttrs`, which fails quietly past MAX_PATH once the save gets through.
+	- 20261203: at p6 a5873980 on b29w (review pass 6, 2026120310164346), the Rust CLI's `upgrade --write` 3 folders of 120 characters deep still exits 8 and leaves the file with no backup, on each of 5 files it converts at a short path: a 2.0 or pin stamp, a 2.0-era mtime with LF or CRLF, and a recent unstamped comma list. The mingw C CLI and the Go CLI now write the upgrade and one backup there, as at a short path and on the `\\?\` spelling. `private/claude_simple/tools/winbox-c-review/run-oldsave.ps1` runs it.
 
 - find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
 	- ID: 2026112914105323
