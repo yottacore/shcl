@@ -35,6 +35,182 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
+	- ID: 2026113012554159
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-rc.1
+	- Opened: 20261130-125541
+	- Opened by: me, whole-tree review pass 3 (2026112908555170)
+	- Related IDs: 2026112908555170
+	- Target OS: Windows, with MSVC
+	- Version and build: p3b at ae14c4b5 (source/ as dev 80958f84), MSVC 14.44 from Build Tools 2022 on b29w
+	- Steps to reproduce: on b29w, build a .cpp holding `#define SHCL_IMPLEMENTATION`, `#include "shcl.hpp"` and a parse with `cl /std:c++17 /EHsc` from a vcvars64 shell, and again with `/std:c++20` and `/std:c++latest`. `private/claude_simple/tools/winbox-cxx-review/run-msvc.ps1` builds `cxx-win-device.cpp` beside it this way through `winbox-c-review/drive.bash`. The veneer smoke stops earlier there, at its own `unistd.h`.
+	- Incorrect behavior: the build stops at 10 lines of shcl.h, each an `adopt(d, (ShclHeir){.kind = ..., .node = ...}, ...)` call (lines 9913, 9920, 10457, 10460, 10477, 10478, 10551, 10561, 10854 and 13323). MSVC gives C4576, a parenthesized type followed by an initializer list, at every standard, and C7555, designated initializers, below C++20. The same .cpp against v3.0.0-beta1's shcl.h and shcl.hpp builds at C++17 and C++20 and runs. A C program built with `cl /std:c11` or `/std:c17` against today's shcl.h builds and runs.
+	- Expected behavior: the C++ interface builds with MSVC, as it did in beta1, or the docs say which compilers it needs.
+	- Reproduced: Yes, 20261130, on b29w.
+	- Possible cause: compound literals and designated initializers are C. g++ and clang take them in C++ as an extension, and MSVC doesn't.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261130: Avg. The build stops with the compiler's error, so nothing runs wrong, and no doc names MSVC: install.md says a C compiler, and the windows CI job builds with gcc. It is a regression from the released beta1 for a C++ program built with the default windows compiler, which could be read as a broken install, so questions.md has a `Check:` line on it.
+	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
+	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
+	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
+	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
+	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
+
+- Review the whole code base for Critical and High bugs before each release
+	- ID: 2026112509394527
+	- Type: Task
+	- Status: Queued
+	- Priority: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261125-093945
+	- Opened by: JC, 2026-11-25
+	- Related IDs: 2026110217340701, 2026110217340702, 2026110217340703, 2026111016205702
+	- Problem description: no release, betas included, goes out with an open Critical or High bug anywhere in the code base, old code included, by the severity rule in the template notes (JC, 2026-11-25).
+	- Requirements:
+		- Review the whole tree, not only what changed: the 4 bindings, the 4 CLIs, the C++ interface and both installers.
+		- File every Critical or High finding, fix it, then review the whole tree again.
+		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
+		- Run it after the other beta.2 items close, so it reviews the code that goes out.
+	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
+	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
+	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
+	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
+	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
+	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
+	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
+	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
+	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
+	- 20261202: Pass 4 filed 2 Highs, fixed in p4b, so pass 5 starts a new pair. Its 8 areas are 2026120214033140 to 2026120214033311. The C core, C++ and format areas wait on this round's fixes in their Prereq IDs.
+	- Decisions:
+		- me, 20261129: the 11 round A items stay in beta.2. Each change stays inside an area pass 2 hasn't reviewed, so the review reads the code that goes out. JC allowed Low and Avg items in beta.2 where the timing matters.
+		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
+		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
+		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
+
+- Whole-tree review pass 5: format detection, migrate and upgrade
+	- ID: 2026120214033188
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140331
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302819, 2026112908555130
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: C core and C CLI
+	- ID: 2026120214033212
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
+	- Related IDs: 2026113016302866, 2026112908555140
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: Go binding and CLI
+	- ID: 2026120214033261
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016302960, 2026112908555160
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: C++ interface
+	- ID: 2026120214033286
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140332
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120113151711
+	- Related IDs: 2026113016303005, 2026112908555170
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 5: installers
+	- ID: 2026120214033311
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261202-140333
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120110525687, 2026120111534761
+	- Related IDs: 2026113016303047, 2026112908555180
+	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
 	- Type: Bug
@@ -54,25 +230,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 5d2fa8d9 (2026-09-02) made the 5 plain array setters keep the list `_want_all` returns, and missed the 5 default twins, which date from d78cb8be. No earlier pass saw it. Confirmed.
 	- Sweep: the 5 `set_*_array_default` in `shcl.py`, and every other `_want_all` caller (`format_array` and the 5 plain array setters keep the list). Python only, since the other bindings take a slice or an array.
 	- Note: Avg rather than High. The signatures take a `list`, and conformance `dc425` says a typed array setter takes a list of its type, not any iterable, so only a caller outside the documented API reaches it, by the reading notes. It is still wrong data at Ok, with nothing said. `dc425` pins a generator through `set_int_array` only, so it is the place for the defaults' case.
-
-- set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
-	- ID: 2026120215102176
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261202-151021
-	- Opened by: me, in review pass 5 (2026120214033164)
-	- Related IDs: 2026120214033164
-	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
-	- Steps to reproduce: `printf 'a: 1\n\xef\xbb\xbfx: 2\n' > lb.shcl; printf 'b: 2\n' > lf.shcl; shcl set --set=b=3 --layer=lb.shcl lf.shcl; shcl fmt --layer=lb.shcl lf.shcl`.
-	- Incorrect behavior: `set` exits 7 with `lf.shcl: refusing to print: this result would delete 1 line(s) or value(s) from the file (--lossy overrides)`, though the lost line is lb.shcl's line 2 and lf.shcl loses nothing. `fmt` prints the same merge at exit 0. A layer stamped with a newer format does the same through `set`'s newer-format refusal, which names FILE too. The Rust, C, Go and Python CLIs agree.
-	- Expected behavior: the refusal names the layer the line came from, or `set` with `--layer` prints as `fmt` does. The print refuses because it stands for what `--write` would write, and `--write` refuses `--layer`.
-	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
-	- Possible cause: `do_set` checks the merged document's `lost_count` and `newer_format`, which a merge adds up from every layer, and words the refusal for FILE.
-	- Estimated effort: Low
-	- Note: Low. Nothing is written or lost, and `--lossy` gets the print.
-	- Sweep: `do_set` in the 4 CLIs (Rust `do_set`, Go `doSet`, Python `do_set`, C `do_set`).
 
 - A plain save of a file found to be an older format, such as 2.0 or a pin, rewrites its stamp to 3.0 without converting it, so a later upgrade without from leaves its old lines as errors
 	- ID: 2026120215010501
@@ -131,96 +288,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261202, one run. git blame dates the line to f2353954, before round dec2.
 	- Possible cause: the new rows' file path needs the same line suppression with its reason that the runner's other test paths have (20261110 decision on the C runner's path findings).
 	- Estimated effort: Low
-
-- Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
-	- ID: 2026120116035062
-	- Type: Bug
-	- Status: Closed
-	- Needs external testing: No. Passed on 20261202, hosted run 46980764504.
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261201-160350
-	- Opened by: me
-	- Related IDs: 2026120114180013
-	- Target OS: hosted ubuntu-24.04 runner
-	- Version and build: hosted run 46744239874 attempt 2 (p4 029941fe); last green 46461890171 (dev 2ddbec94)
-	- Problem description: on the rerun of 46744239874's failed jobs the install step took 1 minute, so 2026120114180013's slow fetch didn't happen. The gate got 72 minutes and stopped itself at 4353 s, exit 124, inside sanitize-rust's Miri run, with every test before it passing. The steps ran about 1.4 times slower than on green run 46461890171: the Tests stage reached sanitize-rust after 47 minutes against 32, and Miri ran 21 minutes without finishing against 15 for all of it. On the green run the gate used about 60 of its 70 minutes, so it has little room for a slower runner.
-	- Steps to reproduce: hosted ci.yml runs; it shows on a runner that is slower than usual.
-	- Incorrect behavior: ci (tests) fails with no code at fault when the runner is about a sixth slower than usual.
-	- Expected behavior: the tests job finishes on a runner somewhat slower than usual, such as by moving the Miri suite or another long step to a job of its own, or giving the job more time.
-	- Estimated effort: Low
-	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
-	- Actual cause: the tests part's gate has grown to about 59 minutes on a normal runner, against the 70 to 72 its 80-minute job leaves it after the install and the 5-minute stop. A runner 1.4 times slower needs about 83.
-	- Actual fix: the tests part's `minutes` went from 80 to 100, so its gate gets about 91 minutes, 1.5 times the green run's 59.
-	- Decisions:
-		- me: more time rather than a job of its own for sanitize-rust. The split needs check-pins to accept a skip that another job runs, a shell-regress row for that, and a job with its own nightly install and cargo cache, which is more tooling change under the freeze than a red gate calls for. Filed as 2026120118134482, which would also take about 25 minutes off every hosted run.
-		- me: only the tests part moves. On 46461890171 lint used 46 of its 80 minutes and release 20.
-		- Against: 2026112311213741's "keep each part at 80 minutes". That call was for lint, with a cold cppcheck and about 30 minutes to spare, while the tests part had 10.
-	- Test case: check-pins `dfpxm` (the gate's limit and the job's timeout come from the one `minutes` key). No test bounds the hosted time itself.
-	- Verified: 20261201. check-pins, shell-regress and `--backlog-run-quick cicd` pass on the new ci.yml.
-	- Verified: 20261202. Hosted ci.yml run 46980764504 on dev 201bbfdf, every job green. ci (tests) printed gate time limit: 92 minutes and finished in 64 of its 100, with PASS de2pc (Miri) at 53 minutes.
-	- Swept: the 3 ci parts' `minutes`. The other jobs run no cicd.bash and finished well inside their own limits on both runs.
-	- Branch: `p4b-2026120116035062`
-	- Commit: `f67428fa`
-	- Acceptance signoff: Self-closed: the hosted run passed inside the new limit.
-	- Closed: 20261202-153609
-	- Closed reason: Done
-
-- The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
-	- ID: 2026113012554159
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-rc.1
-	- Opened: 20261130-125541
-	- Opened by: me, whole-tree review pass 3 (2026112908555170)
-	- Related IDs: 2026112908555170
-	- Target OS: Windows, with MSVC
-	- Version and build: p3b at ae14c4b5 (source/ as dev 80958f84), MSVC 14.44 from Build Tools 2022 on b29w
-	- Steps to reproduce: on b29w, build a .cpp holding `#define SHCL_IMPLEMENTATION`, `#include "shcl.hpp"` and a parse with `cl /std:c++17 /EHsc` from a vcvars64 shell, and again with `/std:c++20` and `/std:c++latest`. `private/claude_simple/tools/winbox-cxx-review/run-msvc.ps1` builds `cxx-win-device.cpp` beside it this way through `winbox-c-review/drive.bash`. The veneer smoke stops earlier there, at its own `unistd.h`.
-	- Incorrect behavior: the build stops at 10 lines of shcl.h, each an `adopt(d, (ShclHeir){.kind = ..., .node = ...}, ...)` call (lines 9913, 9920, 10457, 10460, 10477, 10478, 10551, 10561, 10854 and 13323). MSVC gives C4576, a parenthesized type followed by an initializer list, at every standard, and C7555, designated initializers, below C++20. The same .cpp against v3.0.0-beta1's shcl.h and shcl.hpp builds at C++17 and C++20 and runs. A C program built with `cl /std:c11` or `/std:c17` against today's shcl.h builds and runs.
-	- Expected behavior: the C++ interface builds with MSVC, as it did in beta1, or the docs say which compilers it needs.
-	- Reproduced: Yes, 20261130, on b29w.
-	- Possible cause: compound literals and designated initializers are C. g++ and clang take them in C++ as an extension, and MSVC doesn't.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261130: Avg. The build stops with the compiler's error, so nothing runs wrong, and no doc names MSVC: install.md says a C compiler, and the windows CI job builds with gcc. It is a regression from the released beta1 for a C++ program built with the default windows compiler, which could be read as a broken install, so questions.md has a `Check:` line on it.
-	- Origin: fbab0831 (2026-11-17) added the `ShclHeir` compound literals. Nothing builds the C++ interface with MSVC, so no gate saw it. Confirmed.
-	- Sweep: every compound literal and designated initializer in the SHCL_IMPLEMENTATION half of shcl.h that a C++ build compiles. MSVC named these 10 and no other error.
-	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
-	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
-	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
-
-- Review the whole code base for Critical and High bugs before each release
-	- ID: 2026112509394527
-	- Type: Task
-	- Status: Queued
-	- Priority: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261125-093945
-	- Opened by: JC, 2026-11-25
-	- Related IDs: 2026110217340701, 2026110217340702, 2026110217340703, 2026111016205702
-	- Problem description: no release, betas included, goes out with an open Critical or High bug anywhere in the code base, old code included, by the severity rule in the template notes (JC, 2026-11-25).
-	- Requirements:
-		- Review the whole tree, not only what changed: the 4 bindings, the 4 CLIs, the C++ interface and both installers.
-		- File every Critical or High finding, fix it, then review the whole tree again.
-		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
-		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026112811091721, 2026112811591806, 2026112811591760, 2026112811591850, 2026112818302349, 2026112818310409, 2026112812433082, 2026112812091131, 2026112812091225, 2026112812091178, 2026110215285717
-	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
-	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
-	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
-	- 20261128: Split into 7 area children, one per binding core, the C++ interface and the installers, so each fits one worker.
-	- 20261128: Pass 1's 7 areas are closed and filed 3 Highs. Prereq IDs now name the 2 open ones, since pass 2 reviews the tree after they're fixed.
-	- 20261128: Pass 2 split into 7 area children, 2026112820090183 to 2026112820090327, the same areas as pass 1.
-	- 20261129: Pass 2 gets an 8th area, 2026112908555001, for format detection, migrate and upgrade, which neither pass probed. Pass 3's 8 areas are filed as 2026112908555110 to 2026112908555180.
-	- 20261129: Prereq IDs now name the 10 Bugs fixed before pass 2 reviews their areas. Until the cut, released code changes only for those and for a Critical or High fix, and no corpus input changes, so the passes and the 2M fuzz read the code that goes out.
-	- 20261202: Pass 4 filed 2 Highs, fixed in p4b, so pass 5 starts a new pair. Its 8 areas are 2026120214033140 to 2026120214033311. The C core, C++ and format areas wait on this round's fixes in their Prereq IDs.
-	- Decisions:
-		- me, 20261129: the 11 round A items stay in beta.2. Each change stays inside an area pass 2 hasn't reviewed, so the review reads the code that goes out. JC allowed Low and Avg items in beta.2 where the timing matters.
-		- me, 20261129: a second High in a class that already had one in this cycle is fixed by a refusal with an Error naming the line, not another fix to the same code. Beside error lines, a setter refuses an edit inside a block that has an `E028` line. In upgrade, the upgrade refuses that construct, as it does for hard cases from 2.x. Every line stays as written, so "an error never throws out good lines" holds, and the High is the bug the 3.0 freeze asks for behind the change.
-		- me, 20261129: a High found under wine only counts as High until a b29w run in the same round shows otherwise.
-		- Decided against: asking JC when a class repeats, since the standing rules let me make the call, and a third fix to the same settle code, since each fix there needs a new pair of passes.
 
 - install.ps1 stops at the drop-ins when TEMP has a letter such as U+0100 in it, since Windows' tar.exe can't open the path
 	- ID: 2026120117321288
@@ -284,68 +351,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg. Nothing is written, and the load reports each line it didn't read, so no value changes without a diagnostic.
 	- Sweep: `convert` in all 4 bindings, and any other caller of `migrate_text` that takes a `from` with `beta` false: `migrate` with `from`, which says nothing to migrate on such a file, by design or not.
-
-- A 3.0-9ef file with `srv(0).tls: on` after a `- ` list reads `srv.tls` as NotFound now, where 3.0-9ef read `on`, and upgrade says nothing to upgrade
-	- ID: 2026120118015517
-	- Type: Bug
-	- Status: Closed
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261201-180155
-	- Opened by: me, split from 2026120110525687
-	- Parent ID: 2026120110525687
-	- Related IDs: 2026113016302819, 2026111908443663
-	- Steps to reproduce: `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error.
-	- Incorrect behavior: all 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. A load with `migrate` reads it the same way.
-	- Expected behavior: the upgrade names the line and writes nothing, as for the same line in an older format, or spec.md says why a 3.0-9ef file keeps it in error.
-	- Possible cause: the step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so `migrate_text` never runs. From a65eceb8 on the line is `E001` by the standing call of 2026-10-24.
-	- Estimated effort: Low
-	- Note: Avg. Nothing is written and every load reports the `E001`.
-	- Reproduced: Yes, 20261202, against the CLI built at 9effd271, which reads `srv.tls` as `on`, and reads `x.c` and `x.d` with an `E001` for a field beside or under a `- ` item. 3.0-9ef gave a parent one `E001` and kept the field.
-	- Actual cause: the step out of 3.0-9ef is `Same`, so `upgrade_dated` returned the file as current and `convert` counted nothing lost. 3.0-9ef kept every field these rules give `E001`, and the current rules bind nothing there.
-	- Actual fix: in a file found to be 3.0-9ef, with `from` or without, every `E001` line is named in `errors_left`, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7, and a load with `migrate` counts each as lost. In all 4 (`kept_by_9ef`, Go `keptBy9ef`, Python `_kept_by_9ef`, C `kept_by_9ef`), with the `errors_left` and `upgrade` doc comments, spec.md's UpgradeFile bullet, design.md, the format versions doc and the changelog.
-	- Decisions:
-		- me, 20261202: a refusal that names the line, per private/backlog-plan.md for the upgrade class, not a spec.md note. It covers every `E001` line in a 3.0-9ef file, a field beside the item at its column included, since 3.0-9ef kept each one. That reverses the part of 2026113008502166 that left a `- ` item dated from 3.0-9ef on. A file from 3.0-a65 on is left, since those rules already bound nothing there.
-		- me, 20261202: `migrate` with `from` 3.0-9ef is left as it was, since the issue names the upgrade and the load, and `migrate_from` passes no format for a `Same` step.
-		- 20261202: assert values changed for this item: the 3.0-9ef rows of `dg0p9` to `dg0pc` (`x:`, `- a`, `c: 1`, `d: 2`) went from no lines and no loss to lines 3 and 4 and a loss, and of `dg2b2` to `dg2b5` (`x:`, `- a`, a field under it) from no lines to line 3. Each gained a 3.0-a65 row that names nothing.
-	- Swept: the `Same` branch of `upgrade_dated` and `convert` in all 4, which the load with `migrate` and `upgrade_file` reach. The C++ veneer calls C's. `migrate_from` passes no format there, as above. The CLI message still says "converted from 2.x", which is open 2026113008411127.
-	- Verified: the new rows failed on the unfixed library in all 4 runners and pass with the fix. The unfixed Rust CLI said nothing to upgrade at exit 0, and cli-regress `dg3pv` passes in all 4 CLIs (718 rows). The 4 conformance runners passed, and rustfmt and gofmt are clean.
-	- Test case: `upgrade_refuses_a_field_an_index_or_an_item_held` (Rust `dg2b2`, Go `dg2b3`, Python `dg2b4`, C `dg2b5`) and `upgrade_refuses_fields_beside_an_item_an_old_format_read` (`dg0p9` to `dg0pc`), cli-regress `dg3pv`.
-	- Branch: `dec2-2026120118015517`
-	- Commit: `8c996f9d`
-	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the plan for the upgrade class.
-	- Closed: 20261202-170237
-	- Closed reason: Done
-
-- The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
-	- ID: 2026120113151711
-	- Type: Bug
-	- Status: Closed
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261201-131517
-	- Opened by: me
-	- Related IDs: 2026113008502166, 2026120110293451
-	- Target OS: Windows
-	- Version and build: p4 029941fe, b29w with msys2 mingw64 g++ (msvcrt), Pacific time
-	- Problem description: `upgrade_file_refuses_fields_beside_an_item` (dg0pd, from 2026113008502166) sets the file's mtime to 2026-08-20 through SetFileTime, then checks it with `stat`. msvcrt's `stat` goes through local time, so in winter it reads a summer mtime an hour early. The library is right, since shcl.h reads the mtime through GetFileTime for that reason. Only the test's own read is wrong. dg0pd never ran on Windows before p4, since the veneer smoke didn't build there (2026120110293451).
-	- Steps to reproduce: build source/c/tests/veneer_smoke.cpp with msys2 mingw64 g++ on b29w, as win-runners does, and run it while the box isn't on daylight time.
-	- Incorrect behavior: `veneer FAIL: stat(f.c_str(), &sb) == 0 && sb.st_mtime == 1787227200 (line 681)`, twice, then `FAIL dg0pd`, so the veneer smoke exits 1 and win-runners dfwd8 fails on b29w. The hosted runner runs in UTC and has no daylight time, so it can pass there.
-	- Expected behavior: dg0pd reads the file's own mtime and passes on Windows in any season.
-	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
-	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
-	- Estimated effort: Low
-	- Actual cause: dg0pd checked the mtime it set through the C runtime's `stat`, which in msys2 mingw64's msvcrt goes through local time, so in winter it read a summer mtime an hour early. The library reads it through GetFileTime and was right.
-	- Actual fix: the veneer smoke reads the mtime through `vn_file_mtime`, beside `vn_mtime`, which uses GetFileAttributesExW on Windows and `stat` elsewhere. Test code only.
-	- Test case: dg0pd itself, run before and after on b29w.
-	- Verified: 20261202, on b29w in Pacific standard time with a short-name TEMP, the veneer smoke built with C:\msys64\mingw64\bin\g++.exe at -Wall -Wextra -Werror, as dfwd8 does: before the fix dg0pd failed at line 681 twice and the smoke exited 1, after it dg0pd passed and the smoke exited 0 (`winbox-savetests/run-2026120113151711.ps1`). On Linux the quick run's c area passed, the veneer smoke included.
-	- Swept: no other `st_mtime`, `_stat64` or `_wstat` read in source/c/tests (grep). The C runner pins with SetFileTime.
-	- Branch: `dec2-2026120113151711`
-	- Acceptance signoff: Self-closed: test-only fix, failed before and passed after on b29w.
-	- Closed: 20261202-141038
-	- Closed reason: Done
-	- Commit: `321baff1`
-	- 20261202 control: built with MSVC 14.44 and its UCRT, dg0pd passed on b29w in winter time, so the wrong mtime comes from the mingw C runtime's stat rather than from Windows (2026113016303005).
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -612,6 +617,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- set with --layer refuses to print over a line a layer lost, and says the line would be deleted from FILE
+	- ID: 2026120215102176
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261202-151021
+	- Opened by: me, in review pass 5 (2026120214033164)
+	- Related IDs: 2026120214033164
+	- Version and build: dec2 at 02f14788, whose library and CLI sources are dev 201bbfdf's
+	- Steps to reproduce: `printf 'a: 1\n\xef\xbb\xbfx: 2\n' > lb.shcl; printf 'b: 2\n' > lf.shcl; shcl set --set=b=3 --layer=lb.shcl lf.shcl; shcl fmt --layer=lb.shcl lf.shcl`.
+	- Incorrect behavior: `set` exits 7 with `lf.shcl: refusing to print: this result would delete 1 line(s) or value(s) from the file (--lossy overrides)`, though the lost line is lb.shcl's line 2 and lf.shcl loses nothing. `fmt` prints the same merge at exit 0. A layer stamped with a newer format does the same through `set`'s newer-format refusal, which names FILE too. The Rust, C, Go and Python CLIs agree.
+	- Expected behavior: the refusal names the layer the line came from, or `set` with `--layer` prints as `fmt` does. The print refuses because it stands for what `--write` would write, and `--write` refuses `--layer`.
+	- Reproduced: Yes, 20261202, release builds of the 4 CLIs at 02f14788.
+	- Possible cause: `do_set` checks the merged document's `lost_count` and `newer_format`, which a merge adds up from every layer, and words the refusal for FILE.
+	- Estimated effort: Low
+	- Note: Low. Nothing is written or lost, and `--lossy` gets the print.
+	- Sweep: `do_set` in the 4 CLIs (Rust `do_set`, Go `doSet`, Python `do_set`, C `do_set`).
 
 - On macOS and FreeBSD a plain install.bash run plans 2.0.0, which has no binary for them, and stops after the prompt on a hint that doesn't name --release dev
 	- ID: 2026120117321338
@@ -1647,6 +1671,102 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Hosted ci (tests): the gate needs about 60 of its 70 to 72 minutes on a normal runner, so a slower runner runs it out of time with no test failed
+	- ID: 2026120116035062
+	- Type: Bug
+	- Status: Closed
+	- Needs external testing: No. Passed on 20261202, hosted run 46980764504.
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-160350
+	- Opened by: me
+	- Related IDs: 2026120114180013
+	- Target OS: hosted ubuntu-24.04 runner
+	- Version and build: hosted run 46744239874 attempt 2 (p4 029941fe); last green 46461890171 (dev 2ddbec94)
+	- Problem description: on the rerun of 46744239874's failed jobs the install step took 1 minute, so 2026120114180013's slow fetch didn't happen. The gate got 72 minutes and stopped itself at 4353 s, exit 124, inside sanitize-rust's Miri run, with every test before it passing. The steps ran about 1.4 times slower than on green run 46461890171: the Tests stage reached sanitize-rust after 47 minutes against 32, and Miri ran 21 minutes without finishing against 15 for all of it. On the green run the gate used about 60 of its 70 minutes, so it has little room for a slower runner.
+	- Steps to reproduce: hosted ci.yml runs; it shows on a runner that is slower than usual.
+	- Incorrect behavior: ci (tests) fails with no code at fault when the runner is about a sixth slower than usual.
+	- Expected behavior: the tests job finishes on a runner somewhat slower than usual, such as by moving the Miri suite or another long step to a job of its own, or giving the job more time.
+	- Estimated effort: Low
+	- Severity reason: Avg, CI tooling. It targets beta.2 since it turns the hosted run red, a required release gate (me, 20261201).
+	- Actual cause: the tests part's gate has grown to about 59 minutes on a normal runner, against the 70 to 72 its 80-minute job leaves it after the install and the 5-minute stop. A runner 1.4 times slower needs about 83.
+	- Actual fix: the tests part's `minutes` went from 80 to 100, so its gate gets about 91 minutes, 1.5 times the green run's 59.
+	- Decisions:
+		- me: more time rather than a job of its own for sanitize-rust. The split needs check-pins to accept a skip that another job runs, a shell-regress row for that, and a job with its own nightly install and cargo cache, which is more tooling change under the freeze than a red gate calls for. Filed as 2026120118134482, which would also take about 25 minutes off every hosted run.
+		- me: only the tests part moves. On 46461890171 lint used 46 of its 80 minutes and release 20.
+		- Against: 2026112311213741's "keep each part at 80 minutes". That call was for lint, with a cold cppcheck and about 30 minutes to spare, while the tests part had 10.
+	- Test case: check-pins `dfpxm` (the gate's limit and the job's timeout come from the one `minutes` key). No test bounds the hosted time itself.
+	- Verified: 20261201. check-pins, shell-regress and `--backlog-run-quick cicd` pass on the new ci.yml.
+	- Verified: 20261202. Hosted ci.yml run 46980764504 on dev 201bbfdf, every job green. ci (tests) printed gate time limit: 92 minutes and finished in 64 of its 100, with PASS de2pc (Miri) at 53 minutes.
+	- Swept: the 3 ci parts' `minutes`. The other jobs run no cicd.bash and finished well inside their own limits on both runs.
+	- Branch: `p4b-2026120116035062`
+	- Commit: `f67428fa`
+	- Acceptance signoff: Self-closed: the hosted run passed inside the new limit.
+	- Closed: 20261202-153609
+	- Closed reason: Done
+
+- A 3.0-9ef file with `srv(0).tls: on` after a `- ` list reads `srv.tls` as NotFound now, where 3.0-9ef read `on`, and upgrade says nothing to upgrade
+	- ID: 2026120118015517
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261201-180155
+	- Opened by: me, split from 2026120110525687
+	- Parent ID: 2026120110525687
+	- Related IDs: 2026113016302819, 2026111908443663
+	- Steps to reproduce: `printf 'srv:\n\t- web\nsrv(0).tls: on\n' > n.shcl; touch -d '2026-10-20 12:00 UTC' n.shcl; shcl upgrade --write n.shcl; shcl get n.shcl srv.tls`. The 9effd271 and ea0998fa CLIs read `srv.tls` as `on` with no error.
+	- Incorrect behavior: all 4 CLIs print the `E001` and say nothing to upgrade at exit 0, with and without `--from=3.0-9ef`, and `srv.tls` reads NotFound. A load with `migrate` reads it the same way.
+	- Expected behavior: the upgrade names the line and writes nothing, as for the same line in an older format, or spec.md says why a 3.0-9ef file keeps it in error.
+	- Possible cause: the step out of 3.0-9ef is `Same`, by 2026111908443663's call that it changes nothing, so `migrate_text` never runs. From a65eceb8 on the line is `E001` by the standing call of 2026-10-24.
+	- Estimated effort: Low
+	- Note: Avg. Nothing is written and every load reports the `E001`.
+	- Reproduced: Yes, 20261202, against the CLI built at 9effd271, which reads `srv.tls` as `on`, and reads `x.c` and `x.d` with an `E001` for a field beside or under a `- ` item. 3.0-9ef gave a parent one `E001` and kept the field.
+	- Actual cause: the step out of 3.0-9ef is `Same`, so `upgrade_dated` returned the file as current and `convert` counted nothing lost. 3.0-9ef kept every field these rules give `E001`, and the current rules bind nothing there.
+	- Actual fix: in a file found to be 3.0-9ef, with `from` or without, every `E001` line is named in `errors_left`, so `upgrade_dated` writes nothing, `upgrade_file` gives `ErrorsLeft` and `shcl upgrade` exits 7, and a load with `migrate` counts each as lost. In all 4 (`kept_by_9ef`, Go `keptBy9ef`, Python `_kept_by_9ef`, C `kept_by_9ef`), with the `errors_left` and `upgrade` doc comments, spec.md's UpgradeFile bullet, design.md, the format versions doc and the changelog.
+	- Decisions:
+		- me, 20261202: a refusal that names the line, per private/backlog-plan.md for the upgrade class, not a spec.md note. It covers every `E001` line in a 3.0-9ef file, a field beside the item at its column included, since 3.0-9ef kept each one. That reverses the part of 2026113008502166 that left a `- ` item dated from 3.0-9ef on. A file from 3.0-a65 on is left, since those rules already bound nothing there.
+		- me, 20261202: `migrate` with `from` 3.0-9ef is left as it was, since the issue names the upgrade and the load, and `migrate_from` passes no format for a `Same` step.
+		- 20261202: assert values changed for this item: the 3.0-9ef rows of `dg0p9` to `dg0pc` (`x:`, `- a`, `c: 1`, `d: 2`) went from no lines and no loss to lines 3 and 4 and a loss, and of `dg2b2` to `dg2b5` (`x:`, `- a`, a field under it) from no lines to line 3. Each gained a 3.0-a65 row that names nothing.
+	- Swept: the `Same` branch of `upgrade_dated` and `convert` in all 4, which the load with `migrate` and `upgrade_file` reach. The C++ veneer calls C's. `migrate_from` passes no format there, as above. The CLI message still says "converted from 2.x", which is open 2026113008411127.
+	- Verified: the new rows failed on the unfixed library in all 4 runners and pass with the fix. The unfixed Rust CLI said nothing to upgrade at exit 0, and cli-regress `dg3pv` passes in all 4 CLIs (718 rows). The 4 conformance runners passed, and rustfmt and gofmt are clean.
+	- Test case: `upgrade_refuses_a_field_an_index_or_an_item_held` (Rust `dg2b2`, Go `dg2b3`, Python `dg2b4`, C `dg2b5`) and `upgrade_refuses_fields_beside_an_item_an_old_format_read` (`dg0p9` to `dg0pc`), cli-regress `dg3pv`.
+	- Branch: `dec2-2026120118015517`
+	- Commit: `8c996f9d`
+	- Acceptance signoff: Self-closed: the tests were seen to fail on the old code, and the refusal follows the plan for the upgrade class.
+	- Closed: 20261202-170237
+	- Closed reason: Done
+
+- The veneer smoke's dg0pd reads an mtime through msvcrt's stat, which on Windows in winter gives a summer date an hour early, so it fails on b29w
+	- ID: 2026120113151711
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261201-131517
+	- Opened by: me
+	- Related IDs: 2026113008502166, 2026120110293451
+	- Target OS: Windows
+	- Version and build: p4 029941fe, b29w with msys2 mingw64 g++ (msvcrt), Pacific time
+	- Problem description: `upgrade_file_refuses_fields_beside_an_item` (dg0pd, from 2026113008502166) sets the file's mtime to 2026-08-20 through SetFileTime, then checks it with `stat`. msvcrt's `stat` goes through local time, so in winter it reads a summer mtime an hour early. The library is right, since shcl.h reads the mtime through GetFileTime for that reason. Only the test's own read is wrong. dg0pd never ran on Windows before p4, since the veneer smoke didn't build there (2026120110293451).
+	- Steps to reproduce: build source/c/tests/veneer_smoke.cpp with msys2 mingw64 g++ on b29w, as win-runners does, and run it while the box isn't on daylight time.
+	- Incorrect behavior: `veneer FAIL: stat(f.c_str(), &sb) == 0 && sb.st_mtime == 1787227200 (line 681)`, twice, then `FAIL dg0pd`, so the veneer smoke exits 1 and win-runners dfwd8 fails on b29w. The hosted runner runs in UTC and has no daylight time, so it can pass there.
+	- Expected behavior: dg0pd reads the file's own mtime and passes on Windows in any season.
+	- Reproduced: Yes, 20261201, on b29w, 3 runs of 3. A probe built with the same g++ set 1787227200 through SetFileTime and read 1787223600 through `stat` and `_stat64`, and 1787227200 through GetFileAttributesEx. A winter date read the same through all 3.
+	- Possible cause: line 681 of veneer_smoke.cpp reads the mtime with `stat`. It's the only `st_mtime` read in source/c/tests. A read through GetFileAttributesExW on Windows, beside `vn_mtime`, would match what the library reads.
+	- Estimated effort: Low
+	- Actual cause: dg0pd checked the mtime it set through the C runtime's `stat`, which in msys2 mingw64's msvcrt goes through local time, so in winter it read a summer mtime an hour early. The library reads it through GetFileTime and was right.
+	- Actual fix: the veneer smoke reads the mtime through `vn_file_mtime`, beside `vn_mtime`, which uses GetFileAttributesExW on Windows and `stat` elsewhere. Test code only.
+	- Test case: dg0pd itself, run before and after on b29w.
+	- Verified: 20261202, on b29w in Pacific standard time with a short-name TEMP, the veneer smoke built with C:\msys64\mingw64\bin\g++.exe at -Wall -Wextra -Werror, as dfwd8 does: before the fix dg0pd failed at line 681 twice and the smoke exited 1, after it dg0pd passed and the smoke exited 0 (`winbox-savetests/run-2026120113151711.ps1`). On Linux the quick run's c area passed, the veneer smoke included.
+	- Swept: no other `st_mtime`, `_stat64` or `_wstat` read in source/c/tests (grep). The C runner pins with SetFileTime.
+	- Branch: `dec2-2026120113151711`
+	- Acceptance signoff: Self-closed: test-only fix, failed before and passed after on b29w.
+	- Closed: 20261202-141038
+	- Closed reason: Done
+	- Commit: `321baff1`
+	- 20261202 control: built with MSVC 14.44 and its UCRT, dg0pd passed on b29w in winter time, so the wrong mtime comes from the mingw C runtime's stat rather than from Windows (2026113016303005).
 
 - Hosted macos job wasn't given a runner on 46744239874, in either attempt
 	- ID: 2026120116040114
@@ -3912,54 +4032,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261202-153235
 	- Closed reason: Done
 
-- Whole-tree review pass 5: format detection, migrate and upgrade
-	- ID: 2026120214033188
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140331
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
-	- Related IDs: 2026113016302819, 2026112908555130
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: C core and C CLI
-	- ID: 2026120214033212
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120118015517
-	- Related IDs: 2026113016302866, 2026112908555140
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
 - Whole-tree review pass 5: Python binding and CLI
 	- ID: 2026120214033236
 	- Type: Task
@@ -3998,78 +4070,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261202-164700
 	- Closed reason: Done
-
-- Whole-tree review pass 5: Go binding and CLI
-	- ID: 2026120214033261
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761
-	- Related IDs: 2026113016302960, 2026112908555160
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: C++ interface
-	- ID: 2026120214033286
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140332
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761, 2026120113151711
-	- Related IDs: 2026113016303005, 2026112908555170
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 5: installers
-	- ID: 2026120214033311
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261202-140333
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120110525687, 2026120111534761
-	- Related IDs: 2026113016303047, 2026112908555180
-	- Problem description: one area of the fifth whole-tree review 2026112509394527. Pass 4 filed 2 Highs, fixed in round p4b, so this is the first pass of a new pair. If this pass and pass 6 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round p4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read p4b's fixes where they reach this area: the upgrade refuses every `E001` line in the fresh text, and the fold refuses a scalar whose line holds one of its children, both naming the line.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
