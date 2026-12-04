@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The to_text_keep_lines comments in the 4 bindings and the C++ interface name TooNew as its only refusal, where since dec3c it also answers OldFormat with no text
+	- ID: 2026120320331987
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-203319
+	- Opened by: me, in review pass 6 (2026120310164746)
+	- Related IDs: 2026120310164746, 2026120215010501, 2026120314592305
+	- Version and build: dec4 at 63fb9915, whose source/ is dev 6250287d's
+	- Steps to reproduce: read the comment above `to_text_keep_lines` in source/c/shcl.hpp, then `printf '## SHCL format 2.0\na: x, y\nb: 1\n' > s.shcl` and call `shcl::Document::load_file("s.shcl").first.to_text_keep_lines()`. The same comment in shcl.h (`shcl_to_text_keep_lines`), lib.rs, shcl.go and shcl.py.
+	- Incorrect behavior: the C++ comment says the answer is SaveResult::Ok, and that a document from a newer format is TooNew with no text. The call gives OldFormat, an empty text and false. The C comment says the answer is SHCL_SAVE_OK, and the Rust, Go and Python ones name only the newer-format error. spec.md's older-format bullet says `ToTextKeepLines` refuses such a document.
+	- Expected behavior: each comment names the old-format refusal beside the newer-format one, as spec.md does, so a program that writes this text itself knows to check for it.
+	- Reproduced: Yes, 20261203, by reading the 5 comments, and through the C++ interface on the file above (`private/claude_simple/tools/cxx-pass6-oldformat.cpp`, case `stamp20 to_text_keep_lines`).
+	- Possible cause: 2026120215010501's fix added the refusal to the 5 `to_text_keep_lines` bodies and to spec.md, and left their doc comments as they were.
+	- Estimated effort: Low
+	- Origin: c832f429 (dec3c, old format save refusal). Confirmed by reading and by the probe.
+	- Note: Low: docs only. The call refuses as spec.md says, and the result kind names it.
+	- Sweep: the `to_text_keep_lines` comment in shcl.hpp, shcl.h, lib.rs, shcl.go and shcl.py. The `old_format_line` comments' missing `E031` line is on 2026120314592305.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -106,6 +126,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: raised to High and beta.2 (me), by JC's 20261202 call on 2026120215010501 and the reading note that wrong data is High. The load reads `p` wrong with no diagnostic on its line, and the save writes it at Ok with no way back to the meaning `from` names. The Avg above rested on each unread line having a diagnostic, which `p` doesn't.
 	- 20261203: the sweep takes in the `migrated` arm of the save gate in all 4 bindings (Rust `Seen::unconverted`) and the C++ save that wraps C's.
 	- 20261203: JC confirmed High for beta.2. It's a repeat High in the upgrade class, so the fix is a refusal that names the line, by the plan's rule.
+	- 20261203: the C++ interface reaches the load half (review pass 6 C++, 2026120310164746). `load_file_opts` with migrate and from `2.0` on `p: a, b` above `## SHCL format 3.0` gives HadErrors, `E026` on line 1, a lost count of 0, `old_format_line()` 0 and `p` NotFound, where `upgrade` with the same from writes `p: [a, b]`, as the Python binding gives. `private/claude_simple/tools/cxx-pass6-oldformat.cpp`, case `m30`.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -147,7 +168,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: C++ interface
 	- ID: 2026120310164746
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101647
@@ -168,6 +189,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: dec4 at 63fb9915, whose `source/` is dev 6250287d's, after dec3c. `shcl.hpp` changed since pass 5 only for c832f429 (`unconverted_line`, `old_format_line`, `SaveResult::OldFormat`). g++ 14.2, and the 4 CLIs built from this tree. The tools named below are in the private tools folder. Methods new to this area: a write differential through all 4 CLIs, with `set --write` and dated and stamped files so the old-format gate answers, the write differential's datetime ops and escape marks, and a save-gate property in the reload fuzz.
+		- Read line by line and found clean, what dec3c added that C++ reaches: the 3 wrappers and their comments, the `SaveResult` static_assert, `old_format_line` under the document's lock (its answer is worked out lazily in `older`, a write inside a const call, which the lock covers), `unconverted_line`'s NULL text, `shcl_save_file_with`'s and `shcl_to_text_keep_lines`' order (TooNew, then OldFormat, before the banner and every check), `s_load_file_any`'s `older` and `E031` insert, and `compact` carrying `older`. A NUL path is Failed before the gate, as the 20261104 call on the NUL refusal says for TooNew, and nothing is written either way. The `to_text_keep_lines` comments: 2026120320331987.
+		- Probed and found clean, `cxx-pass6-oldformat.cpp` (new) under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: a 2.0 stamp, a 2.0-era mtime and a 3.0-a37 pin each give `old_format_line()` and `unconverted_line` 2, OldFormat from `save_file`, `save_file_lossy`, `save_file_keep_lines`, all 32 `SaveOptions` sets, a save-as (no file made) and `to_text_keep_lines` (no text), with the file's bytes and mtime as they were, and the same after `compact`, a move, an edit of the line, a keep-lines load and a merge onto it. A clean 2.0 file, a parse, a default document, a missing file and an undated comma list give none. A load with migrate of the 1.1-dated `p: a,b` file gives `E031` on line 1, lost 1, line 1 and OldFormat, and of a 2.0 file converts and saves `a: [x, y]`. The merge, NUL-in-text and migrate answers match the Python binding. Its `threads` case under TSan: 200 rounds of 4 threads asking a fresh document's lazy answer through `old_format_line` and `to_text_keep_lines`, with no report.
+		- Probed and found clean, the write differential through the 4 CLIs (`cxx-write-diff.py` with `MTIME=1`, `WRITE=1`, `DTESC=1` and `REFS=`, new, and `cxx-cli-shim.cpp` now taking the datetime ops, escape marks through main.rs's `op_text`, and `set --write` through `save_file_with`). Each document gets a stamp from 1.0 to 3.1 or none, sometimes a line 2.x and 3.0 read apart, and an mtime from before 1.0 to now. 10,000 documents with `--write` on a copy per CLI, comparing exit code and the bytes left (seeds 71000000 to 71009999, 30,000 op sets, 120,000 comparisons, 23,060 refusals at exit 7), 5,000 printed with `--layer=` at random (seeds 72000000 to 72004999, 60,000 comparisons), 10,000 against Rust with NUL and control characters (seeds 73000000 to 73009999), and 400 through an ASan and UBSan shim against Rust and C. No difference. The shim first read a layer's file record where the CLIs check FILE's text, which gave 6 differences, all the shim's. `FAULT=1` went red on 5 of 100 documents, and a shim that writes on OldFormat on 33 of 100.
+		- Probed and found clean, the reload property at new seeds with a save-gate check (`cxx-reload-fuzz.cpp` with `MIGRATE` and `GATE=1`, new): a save that doesn't write leaves the file's bytes, a nonzero `old_format_line()` means OldFormat from the save and `to_text_keep_lines`, and a save that writes is a find where `upgrade_dated` without from on the same bytes and mtime would refuse. 75,000 documents (seeds 75100000 to 75174999, 52,952 saves read back) and 3,000 under ASan and UBSan (seeds from 75200000, 2,112). The 3 finds were the tool's: a merged layer naming a newer format gives TooNew first. `GATEFAULT=1` went red on 13 of 300.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke at the pipeline's `-Werror` flags, `cxx-filetier-hand.cpp` (67 cases), `cxx-upgrade-refusals.cpp` and `cxx-upgrade-p4highs.cpp`. `cxx-pass5-highs.cpp` shows dec3c's fixes: each pass 5 High shape saves OldFormat with the file as it was. `check-veneer.bash` passes.
+		- Lines added: 2026120116172612 (C++ reaches the load half). 2026120316044622 and 2026120314592305 already name the C++ save and comment.
+		- Found: 2026120320331987 (Low). No Critical or High of the C++ interface's own.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler. b29w and MSVC weren't run this pass, since `shcl.hpp`'s change is platform-free and the old-format gate's mtime comes from C's `s_file_mtime`, which pass 5 ran there. An unpatched MSVC build is the open item 2026113012554159.
+	- Progress log: 20261203: 1 Low Bug filed (2026120320331987), none Critical or High. A line added on open High 2026120116172612.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261203-204203
+	- Closed reason: Done
 
 - Whole-tree review pass 6: installers
 	- ID: 2026120310164880
