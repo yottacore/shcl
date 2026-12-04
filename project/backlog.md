@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- spec.md's Migrating from 2.x section says migrate converts `don't, stop` to 2 elements, where 2.0 and migrate read one
+	- ID: 2026120408233406
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-082334
+	- Opened by: me, in review pass 7 (2026120323063022)
+	- Related IDs: 2026112008173388, 2026102620591100
+	- Version and build: p7 at c5128245, whose source/ is dev 7fbb5668's
+	- Steps to reproduce: `printf "p: don't, stop\n" > f.shcl`, then `shcl migrate --from=2.0 f.shcl`, and the v1.1.0 and v2.0.0 CLIs' `shcl get --array f.shcl p`.
+	- Incorrect behavior: spec.md's Migrating from 2.x section says "A quote that never closes there is text, so `don't, stop` is 2 elements." migrate in the 4 CLIs prints `p: "don't, stop"`, one string, and the 1.1 and 2.0 CLIs read one element, `don't, stop`.
+	- Expected behavior: the sentence says what 2026112008173388 built: a quote in a 2.x piece that never closes takes the rest of the line into the piece, so `don't, stop` is one element. The format versions doc already says so.
+	- Reproduced: Yes, 20261204, through the 4 CLIs against release builds of v1.1.0 and v2.0.0.
+	- Possible cause: the sentence is from 2026102620591100's call, which kept the pinned build's 2 elements. 2026112008173388 changed the scan to 2.0's reading and corpus 210's golden, but not spec.md.
+	- Estimated effort: Low
+
 - A line-keeping save of an edit elsewhere drops the blank line above a bare fence indented under a leaf with a value
 	- ID: 2026120407221921
 	- Type: Bug
@@ -285,7 +302,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: format detection, migrate and upgrade
 	- ID: 2026120323063022
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230630
@@ -306,6 +323,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7 at c5128245, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. Release builds of the 4 CLIs from `git archive` of that tree, and release Rust CLIs of every format tag and pin. The tools named below are in the private tools folder.
+		- Methods new to this area: hand cases from spec.md's Migrating from 2.x section, which no pass ran, through the 4 CLIs and against the 1.0, 1.1 and 2.0 CLIs; Go's native fuzzer over the save gate with a 1.x or 2.x `from` on a file stamped major 3, which earlier runs skipped; the C and C++ drivers under ASan and UBSan on dec4's files; and a line-by-line read of dec4's Go and C code, and of C's format detection, which earlier passes only probed.
+		- Pass 6's Not covered line: the merge of a layer loaded with `migrate` is under Looked at below. The Python library on b29w and Miri over dec4's Rust save test are on this pass's Python and Rust write areas.
+		- Read line by line against Rust and found the same: Go `keptByStamp`, `linesApart`, `firstLineApart`, `kept2Ways`, the 2 `E031` insertions in `loadFileAny` and the new arm of `seenBytes.unconverted`; C `s_kept_by_stamp`, `s_lines_apart`, `s_first_line_apart`, `s_kept_2_ways` and the `older` line beside them in `s_load_file_any`; C `shcl_find_format`, `named_formats`, `stamp_format`, `names_newer`, `from_format`, `s_step_of`, `migrate_from` and `most_legal`. `kept_by_stamp` and its twins test for an error and call `migrate_text` as `upgrade_at`'s told branch does, so the load's `E031` lines and the upgrade's rewrite come from the same text.
+		- Probed and found clean, a new method: Go's `FuzzSaveGate` (`go-native-fuzz/`) with `FUZZ_STAMPED2=1` (new), which skips only a 3.x `from` on a file stamped major 3: 108,484 runs in 201 s at parallel 8, no find. Watched to fail on dev 11643997's Go source, before dec4, on a corpus seed (`from` 1.0 over a 3.0 stamp).
+		- Probed and found clean: `format-savegate-5way/` at seed 7710001, 6,000 documents in 4 eras with and without a random `from`, 48,000 files. Rust, Go, C, Python and C++ agree on all of them, over 99,734 old-format refusals, 91,882 texts and 384 `TooNew`. A new method: the 1,368 of those stamped major 3 with a 1.x or 2.x `from`, through the C and C++ drivers built with ASan, UBSan and leak checks. No report, and both print Rust's output byte for byte, 4,908 `E031` lines among it.
+		- Probed and found clean: `c-oldformat-fuzz.c` under ASan and UBSan on dec4's tree, seeded with 400 of those files at a 1.x or 2.x `from`: about 76,000 runs in 201 s on 6 workers, no property failure or report. Its `E031` checks (in the text, counted lost, in line order, the save refused) now reach `s_kept_by_stamp`. Watched to fail with `PLANT=1`.
+		- Probed, a new method: 39 hand cases from spec.md's Migrating from 2.x section through `migrate`, `migrate --write` and `upgrade` in the 4 CLIs at a 2.0-era mtime, with and without `--from=2.0`: comma lists, an empty element, `s,`, backslash pairs and escapes, a quote inside a piece, lone bare values, `*` items, selectors in brackets, a dash name, a real `◉`, a no-break space and a vertical tab at an edge, bracket text, a selector with a comma, a comma list with lines under it, a quoted name with a backslash pair, a scalar beside its list, 2.0, 3.0, beta1 and raw-body stamps, a fence label with `#`, `--check`, a raw body's shared indent, a raw block left open, and indents. The 4 agree on exit code, stdout, stderr, the bytes left and the backups, and each answer matches the section, but for its `don't, stop` sentence, the new Low below. The 6 cases the wording left open were checked against the 1.1 and 2.0 CLIs.
+		- Probed and found clean: 30 stamp spellings under each of the 2 heads, such as `3.01`, `03.1`, `3.1.0`, `3.1-`, `3.0-A37`, a trailing blank or CR, a leading no-break space, `+3.1`, Arabic-Indic digits and `3.4294967296`, over 2 bodies at a 3.0-a37-era mtime, through `check`, `upgrade`, `upgrade --from=2.0`, `fmt --check` and `set`: 2,400 runs, the same in the 4 CLIs, with `H006` exactly on the newer names.
+		- Probed and found clean: `format-load-vs-era.py` at seeds 8820001 and 8830001, 2,100 documents and about 12,600 loads and upgrades against the CLI of the format found. No upgrade that wrote at exit 0 read a path apart from the old CLI. The 13 loads that did are each a recorded rule: a clean 1.x or 2.0 file without `from` reads by these rules, and a clean file stamped with major 3 stays under an older `from`.
+		- Looked at and left alone: a layer loaded plain from an older-format file, whose own save refuses with OldFormat, merged into a base: the base's save writes the layer's lines as these rules read them, under the 3.0 stamp, at Ok, the same in the 4 libraries. `merge` carries the newer-format flag and the lost count, not the old-format line. Pass 6's Rust write area made the same call: the layer's file stays as it was, and the save writes the reading the program saw, with `H007` on the layer. A layer loaded with `migrate` merges converted, and its `E031` lines carry through the lost count, so the base's save refuses unless lossy.
+		- Looked at and left alone: the section's third edge case, a tab then a space and a tab, or 2 spaces, that bound under 2.x and is `E012` now. 5 such shapes read the same in the 1.0, 2.0 and current CLIs, and `migrate --write` refuses an `E012` line at exit 7, as the section says.
+		- Not covered: Windows, and Miri over dec4's code beyond the Rust write area's 3 tests.
+		- Found: 2026120408233406 (Low). No Critical or High.
+	- Progress log: 20261204: 1 Low Bug filed: spec.md's Migrating from 2.x section says `don't, stop` converts to 2 elements, where 2.0 and `migrate` read one. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261204-084200
+	- Closed reason: Done
 
 - Whole-tree review pass 7: C core and C CLI
 	- ID: 2026120323063078
