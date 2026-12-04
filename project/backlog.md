@@ -1934,8 +1934,9 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Branch: dec4b-2026120409422346
 	- Commit: 5e546f83
 	- Acceptance signoff: me, 20261204: closed with the call as built. The merge is spec.md's rule and the 3.0 freeze keeps it, the docs now match it, and the 4 pins pass. JC's Check entry in questions.md can reopen it.
+	- Acceptance signoff: me, 20261204, from JC's go-ahead to use my judgement: as built. The merge of same name and value lines is an advertised rule, and Lines stays index-matched with Count and Instances. A typed single read gives Multiple, so no read hands back a silent wrong value. A, B, A gets H002 on line 4, and the A, B, A, B gap is Low 2026120409422382. A read of every merged line is v3.1.0 Enhancement 2026120411562386.
 	- Closed: 20261204-121516
-	- Closed reason: Done
+	- Closed reason: Works as designed
 
 - A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
 	- ID: 2026120321351036
