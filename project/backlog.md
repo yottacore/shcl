@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
+	- ID: 2026120414400080
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-144000
+	- Opened by: me, in review pass 8 (2026120414001429)
+	- Related IDs: 2026120321351036, 2026120414001429
+	- Version and build: p8 at 5a719f1b, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf 'x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n' > n.shcl; shcl migrate --write --from=3.0-1f8 n.shcl`. The same with `## SHCL format 3.1` or `##    Format   4` as the stamp, with `--from=3.0-a37` or `--from=3`, and without `--write`. In a library, `migrate` of the same text with that `from`, and a load of n.shcl with `migrate` and that `from`, then a read of `x`.
+	- Incorrect behavior: `migrate --write` takes the file as the pin's, writes `x: [a, b]` and `t: "a◉TAB◉b"` under a `##    Format   3.0` line at exit 0, and keeps the original as a `format-v4` backup. The file then reads as a 3.0 file, with no `H006`. The print and `migrate --check` do the same, in the Rust, C, Go and Python CLIs. The library's `migrate` gives that text with `current` false. A load with `migrate` and the pin's `from` reads `x` as `[a, b]`, Clean with only `H006`, so a Strict load passes, though every save after it refuses with `TooNew`. `migrate` with `--from=2.0` or none says the file already names its format, `upgrade --from=3.0-1f8` says nothing to upgrade, and a plain load reads `x` as `E026`.
+	- Expected behavior: spec.md's UpgradeFile bullet says a stamp naming a newer format leaves the file alone whatever `from` says, its LoadFileOpts bullet says such a file is parsed as it is, and its File tier says no save writes it. So `migrate` leaves the file as it is, as with `--from=2.0`, and the load reads `x` as `E026`.
+	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at p8 5a719f1b, and the Rust, Python and Go libraries there. The Rust library before dec4b's fix (b4d664db's parent) gives the same load. Not run in the C or C++ libraries. Found by `private/claude_simple/tools/rust-migrate-save-probe/` with `CURRENT=1`: 18 of 105,000 documents (seeds 85100001 to 85715000), each with an `H006` stamp.
+	- Possible cause: `migrate_text` leaves a file whose stamp names a newer major only for a 2.x step (`pin.is_none()`), and neither `migrate_from` nor `convert` checks for a newer stamp before a pin's step. `upgrade_at` returns on `names_newer` before any step. The same skip as 2026120321351036.
+	- Estimated effort: Low
+	- Origin: older than this round, since the library before dec4b gives the same load. Not bisected. Confirmed.
+	- Note: High, since `migrate --write` changes values and the stamp at exit 0, which the reading notes count as wrong data. The backup keeps the original. The load alone would be Avg, since it gives `H006` and every save after it refuses.
+	- Sweep: `migrate_from` and `convert` with a pin's step, in Rust, Go, Python and C, and the C++ `migrate` and `load_file_opts` over them.
+
 - A single-value read of a wildcard path that matches one node or none says Multiple, where spec.md says Multiple is more than one and a path that matches nothing is NotFound
 	- ID: 2026120414124207
 	- Type: Bug
@@ -201,7 +221,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: Rust write half and CLI
 	- ID: 2026120414001429
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140014
@@ -222,6 +242,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at 5a719f1b, whose `source/` and `project/conformance/` are dev 41efd69a's, the dec4b merge. Release builds of the 4 CLIs, `rust-reload-fuzz` and `rust-migrate-save-probe` from `git archive` of that tree in one run dir, and the probe again on the library before dec4b's fix (b4d664db's parent). The tools named below are in the private tools folder.
+		- Methods new to this area: a new property in `rust-migrate-save-probe`, `CURRENT=1`, which draws `from` from every pin and spelling and, where `upgrade_dated` says current, holds the load with `migrate` and its save to a plain load's reading. Hand cases from dec4b's text in spec.md's LoadFileOpts bullet. The reload property in 8 mode pairs no earlier pass ran. A line-by-line read of CLI functions no pass here named.
+		- Found: High 2026120414400080. `migrate` with a pin's `from` rewrites a file whose stamp names a newer format, such as `4.0` or `3.1`, by the pin's rules and restamps it `3.0` at exit 0, in the 4 CLIs, and a load with `migrate` and that `from` reads it converted, where spec.md says the stamp leaves it alone. It's older than this round. So pass 8 isn't clean.
+		- Probed, a new method: `rust-migrate-save-probe` with `CURRENT=1 MEMORY=1` at seeds 85100001 to 85715000, 105,000 documents, 58,961 saves and 45,686 `OldFormat` refusals. Watched to fail: on the library before dec4b's fix, 15,000 documents at 85100001 give 15 finds where a pin's `from` saves apart from a plain load, the High 2026120321351036, and at 5a719f1b none. The 18 finds with a `from` are each an `H006` stamp, the High above. The 130 without one are each a clean file found to be 1.0 to 2.0, the class of open Avg 2026112914090753. The 757 plain-load finds are each undated by `_dated_formats` (`classify-finds.py`), the tells-alone case. `MEMORY=1` now skips a document with an `E031` line, since such a line reads as typed by design.
+		- Probed and found clean, a new method: 8 stamp spellings with `from` `3.0-a37` through the probe's `hand`: `3.0` at the top, `##    Format   3.0`, `3.0` above and below a `3.0-a37` stamp, a trailing blank, `03.0` and lower case. Where the upgrade says current the load reads the file as it is, and where it converts the load converts, as dec4b's text says. Also `told_and_left` against `upgrade_at`'s early return: the same `told`, stamp read and Standard parse.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 86100000 to 86860000, in mode pairs no earlier pass ran: 60,000 random-string readbacks at Loose after a merge on the files holding `[`, 60,000 loss checks with 8 mutations on the fence files, 40,000 documents with the fixpoint and comment count checks at Loose with 40 edits on the files holding a dash item, 60,000 kept-line checks after a merge with 8 mutations, 60,000 merge override checks with 8 mutations on the fence files, 60,000 plain runs at Strict with 20 edits on the files holding `*`, 60,000 fixpoint checks after a merge with 8 mutations on the files holding `'`, and 60,000 kept-line checks at Loose with 30 edits on the files holding a backtick. Every reload read as the edited document. The 10 kept-line finds: 4 a same-named kept line written as a comment, as design.md's Kept lines table says, 3 the blank above a fence under a leaf with a value, open Low 2026120407221921, a fence with an info string included, 2 a child block moved below a raw block, open Low 2026112820464736, one with its names folded to lower case at Loose, as the canonical form writes them, and one a document with an unclosed fence where the edit rewrote 26 lines, every value the same and a kept `*:` line holding a fence written as a comment.
+		- Probed and found clean: `cli-print-write-diff.py` through the 4 CLIs, 9,800 documents (seeds 87100001 to 87161400). `cli-oldsave-meaning.py` through the 4 CLIs, 3,000 documents (87900001). The 4 agree on every exit code and written bytes, and its 42 finds are each undated.
+		- Read line by line: dec4b's `told_and_left` and `convert`, `migrate_from`, `upgrade_at`'s told path, `kept_by_stamp` and `load_file_any`. In main.rs, which no pass here named: `set_value_opt`, `from_opt`, `note_clash`, `read_regular`, `open_no_wait`, `gone_since_read`, `read_input`, `stdin_unattached`, `older_line`, `file_mtime`, `load_from`, `rewritten_lines`, `say_ambiguous` and `cut_pairs`. Nothing looked wrong but the High above. Lines' docs are a read call, left to the read area.
+		- Not covered: the Windows save code and a real box. dec4b changed no path code, and no CLI loads with `migrate`.
+	- Progress log: 20261204: filed High 2026120414400080, so pass 8 isn't clean.
+	- Test case: n/a, a review. Each finding names its own reproduction on the item it went on.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-144900
+	- Closed reason: Done
 
 - Whole-tree review pass 8: Python binding and CLI
 	- ID: 2026120414001500
