@@ -7340,6 +7340,72 @@ def main():
 			raise SystemExit(f"after upgrade: {tw_st}, {tw_doc.read_string_array('p').value}")
 		tw_doc.save_file(tw_f)
 
+	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
+	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
+	ks_rows = [
+		("p: a, b\n## SHCL format 3.0\n", "2.0", [1]),
+		("p: a, b\n##    Format   3\n", "2.0", [1]),
+		("p: a, b\n## SHCL format 3.0-a37\n", "1.1", [1]),
+		("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
+		("## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
+		("## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
+		("##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", [2, 3]),
+		("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", [2, 3]),
+		("## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", []),
+		("## SHCL format 3.0-9ef\np: a,b\n", "1.1", []),
+		("## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", []),
+		("p: a, b\n## SHCL format 3.0\n", "3.0", []),
+	]
+	with tempfile.TemporaryDirectory() as ks_dir:
+		ks_f = os.path.join(ks_dir, "m.shcl")
+
+		def ks_put(text):
+			with open(ks_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(text)
+
+		for ks_text, ks_from, ks_lines in ks_rows:
+			for ks_keep in (False, True):
+				ks_at = f"{ks_text!r} from {ks_from}, keep_lines {ks_keep}"
+				ks_put(ks_text)
+				ks_opts = shcl.LoadOptions(keep_lines=ks_keep, migrate=True, from_=ks_from)
+				ks_doc, ks_st = shcl.Document.load_file_opts(ks_f, shcl.Strictness.Standard, ks_opts)
+				ks_named = [d.line for d in ks_doc.diagnostics() if d.code == "E031" and d.severity is shcl.Severity.Error]
+				if ks_named != ks_lines:
+					raise SystemExit(f"{ks_at}: E031 on {ks_named}, want {ks_lines}")
+				if not ks_lines:
+					ks_doc.save_file_with(ks_f, shcl.SaveOptions(keep_lines=ks_keep, force=True, lossy=True))
+					continue
+				if ks_st is not shcl.FileStatus.HadErrors or ks_doc.lost_count() < len(ks_lines):
+					raise SystemExit(f"{ks_at}: status {ks_st}, lost {ks_doc.lost_count()}")
+				for ks_how in (shcl.SaveOptions(), shcl.SaveOptions(keep_lines=True), shcl.SaveOptions(lossy=True, force=True)):
+					try:
+						ks_doc.save_file_with(ks_f, ks_how)
+						raise SystemExit(f"{ks_at}: save wrote")
+					except shcl.SaveOldFormat as e:
+						if e.line != ks_lines[0] or e.path != ks_f:
+							raise SystemExit(f"{ks_at}: save {e}") from e
+				try:
+					ks_doc.to_text_keep_lines()
+					raise SystemExit(f"{ks_at}: text call gave text")
+				except shcl.SaveOldFormat as e:
+					if e.line != ks_lines[0] or str(e.path):
+						raise SystemExit(f"{ks_at}: text call {e}") from e
+				with open(ks_f, encoding="utf-8", newline="") as fh:
+					if fh.read() != ks_text:
+						raise SystemExit(f"{ks_at}: file changed")
+				try:
+					shcl.Document.load_file_opts(ks_f, shcl.Strictness.Strict, ks_opts)
+					raise SystemExit(f"{ks_at}: Strict load passed")
+				except shcl.LoadError:
+					pass
+		# The upgrade the refusal names settles it, and the load reads the list the upgrade wrote.
+		ks_put("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n")
+		shcl.upgrade_file(ks_f, "2.0", False)
+		ks_doc, ks_st = shcl.Document.load_file_opts(ks_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True, from_="2.0"))
+		if ks_st is not shcl.FileStatus.Clean or ks_doc.read_string_array("p").value != ["a", "b"]:
+			raise SystemExit(f"after upgrade: {ks_st}, {ks_doc.read_string_array('p').value}")
+		ks_doc.save_file(ks_f)
+
 	test_id("dg4h4", "a_save_of_an_older_format_file_refuses_and_names_the_line")
 	# A save of a document loaded from a file found to be an older format, one the upgrade without from_ would convert, raises SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from_ names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
 	os_v20 = 1787227200  # 2026-08-20 12:00

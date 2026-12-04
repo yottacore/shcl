@@ -5309,30 +5309,70 @@ func UnconvertedLine(text string, mtime *int64) (int, bool) {
 
 // firstLineApart is the first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside, or 0. A Format line or stamp in either is skipped, since a save rewrites it anyway.
 func firstLineApart(a, b string) int {
+	if apart := linesApart(a, b, true); len(apart) > 0 {
+		return apart[0]
+	}
+	return 0
+}
+
+// linesApart is firstLineApart for every such line in order, or only the first with first.
+func linesApart(a, b string, first bool) []int {
 	stamp := func(l string) bool {
 		l = strings.TrimLeft(l, " \t")
 		return strings.HasPrefix(l, formatWord) || strings.HasPrefix(l, stampWord)
 	}
 	al := strings.Split(strings.TrimPrefix(a, "\uFEFF"), "\n")
 	bl := strings.Split(strings.TrimPrefix(b, "\uFEFF"), "\n")
+	var apart []int
 	for i := 0; i < len(al) || i < len(bl); i++ {
+		differ := false
 		switch {
 		case i < len(al) && i < len(bl):
 			x, y := strings.TrimRight(al[i], "\r"), strings.TrimRight(bl[i], "\r")
-			if x != y && !(stamp(x) && stamp(y)) {
-				return i + 1
-			}
+			differ = x != y && !(stamp(x) && stamp(y))
 		case i < len(al):
-			if x := strings.TrimRight(al[i], "\r"); x != "" && !stamp(x) {
-				return i + 1
-			}
+			x := strings.TrimRight(al[i], "\r")
+			differ = x != "" && !stamp(x)
 		default:
-			if y := strings.TrimRight(bl[i], "\r"); y != "" && !stamp(y) {
-				return i + 1
+			y := strings.TrimRight(bl[i], "\r")
+			differ = y != "" && !stamp(y)
+		}
+		if differ {
+			apart = append(apart, i+1)
+			if first {
+				return apart
 			}
 		}
 	}
-	return 0
+	return apart
+}
+
+// keptByStamp gives, with a from before this major, the lines of a file whose stamp names this major, as `3.0`, a pin or beta1's `Format 3`, that the upgrade with the same from rewrites, or refuses over as reading 2 ways or splitting a raw block, where the load with migrate reads the file as it is, since the stamp says it was converted. Only a file that loads with an error has any, as the upgrade leaves a clean one. A load with migrate gives each an E031 and counts it lost, and the save refuses (2026120116172612).
+func keptByStamp(text string, mtime *int64, from string) []int {
+	if from == "" || !KnownFormat(from) {
+		return nil
+	}
+	named := ReadFormatVersion(text)
+	if named.Status != Good || named.Value != FormatMajor || namesNewer(named) {
+		return nil
+	}
+	format, ok, _ := fromFormat(text, mtime, from)
+	s, found := stepOf(text, from, format, ok)
+	if !found || s.kind != stepV2 || Parse(text).ErrorCount() == 0 {
+		return nil
+	}
+	var splitAt, ambiguousAt []int
+	m := migrateText(text, true, false, true, s, false, &splitAt, &ambiguousAt)
+	lines := append(linesApart(text, m.Text, false), splitAt...)
+	lines = append(lines, ambiguousAt...)
+	sort.Ints(lines)
+	out := lines[:0]
+	for i, n := range lines {
+		if i == 0 || n != lines[i-1] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // errorLines is the lines with an error on them, in order, each once.
@@ -12669,6 +12709,17 @@ func loadFileGated(path string, level Strictness, keep bool) (*Document, FileSta
 	return doc, st, err
 }
 
+// kept2Ways gives each line an E031 error, kept as typed since it reads 2 ways, and counts each lost.
+func (d *Document) kept2Ways(lines []int) {
+	d.lost += len(lines)
+	for _, line := range lines {
+		at := sort.Search(len(d.diags), func(k int) bool { return d.diags[k].Line > line })
+		d.diags = append(d.diags, Diagnostic{})
+		copy(d.diags[at+1:], d.diags[at:])
+		d.diags[at] = Diagnostic{Line: line, Severity: SeverityError, Message: reads2Ways, Code: "E031"}
+	}
+}
+
 // loadFileAny parses the migrated text when migrate is set.
 func loadFileAny(path string, level Strictness, keep, migrate bool, from string) (*Document, FileStatus) {
 	text, st := ReadFile(path, 0)
@@ -12700,13 +12751,11 @@ func loadFileAny(path string, level Strictness, keep, migrate bool, from string)
 	if migrate && !badFrom && mig.Ambiguous > 0 {
 		var apart []int
 		upgradeAt(text, mtime, from, false, &apart)
-		doc.lost += len(apart)
-		for _, line := range apart {
-			at := sort.Search(len(doc.diags), func(k int) bool { return doc.diags[k].Line > line })
-			doc.diags = append(doc.diags, Diagnostic{})
-			copy(doc.diags[at+1:], doc.diags[at:])
-			doc.diags[at] = Diagnostic{Line: line, Severity: SeverityError, Message: reads2Ways, Code: "E031"}
-		}
+		doc.kept2Ways(apart)
+	}
+	// A stamp naming this major keeps an older from from the conversion, where the upgrade with it takes the file as that format, so each line it would rewrite is kept as typed, said and lost (2026120116172612).
+	if migrate && !badFrom {
+		doc.kept2Ways(keptByStamp(text, mtime, from))
 	}
 	if badFrom {
 		msg := "no format has the name " + oneLineIn(from, "'", "'") + " given as from, so the file was read as it is"
@@ -12843,7 +12892,7 @@ type seenBytes struct {
 	older     int
 }
 
-// unconverted is the line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as UnconvertedLine gives it. After a load with migrate, which converted it, the first line the upgrade with the same from names in ErrorsLeft, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186). 0 from a parse, which read no file (2026120215010501).
+// unconverted is the line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as UnconvertedLine gives it. After a load with migrate, which converted it, the first line the upgrade with the same from names in ErrorsLeft, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line keptByStamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501).
 func (s *seenBytes) unconverted() int {
 	if s == nil || s.read == nil {
 		return 0
@@ -12857,6 +12906,8 @@ func (s *seenBytes) unconverted() int {
 				s.older = left[0]
 			} else if len(apart) > 0 {
 				s.older = apart[0]
+			} else if kept := keptByStamp(*s.read, s.mtime, s.migrateFrom); len(kept) > 0 {
+				s.older = kept[0]
 			}
 		}
 	})

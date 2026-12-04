@@ -1076,6 +1076,86 @@ static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
 	return test_id_end(fails);
 }
 
+// A load with migrate and a from before this major, of a file whose stamp names
+// this major and that loads with an error, gives E031 on each line the upgrade
+// with the same from rewrites, and its save is OldFormat naming the first,
+// whatever the options. A clean one gets none (2026120116172612). The C
+// runner's rows, through the veneer.
+static int a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses() {
+	test_id("dg5c4", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-stamp3from-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	using R = shcl::SaveResult;
+	struct Row { std::string text; std::string from; std::vector<std::size_t> lines; };
+	const Row rows[] = {
+		{"p: a, b\n## SHCL format 3.0\n", "2.0", {1}},
+		{"p: a, b\n##    Format   3\n", "2.0", {1}},
+		{"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1}},
+		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+		{"## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+		{"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+		{"##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+		{"## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", {}},
+		{"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {}},
+		{"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {}},
+		{"p: a, b\n## SHCL format 3.0\n", "3.0", {}},
+	};
+	const std::string f = dir + "/m.shcl";
+	for (const Row &r : rows) {
+		for (bool keep : {false, true}) {
+			CHECK(shcl::write_file_atomic(f, r.text) == shcl::WriteStatus::Ok);
+			shcl::LoadOptions opts;
+			opts.keep_lines = keep;
+			opts.migrate = true;
+			opts.from = r.from;
+			auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
+			auto &doc = loaded.first;
+			std::vector<std::size_t> named;
+			for (const auto &d : doc.diagnostics())
+				if (d.code == "E031" && d.severity == shcl::Severity::Error) named.push_back(d.line);
+			CHECK(named == r.lines);
+			if (r.lines.empty()) {
+				CHECK(doc.old_format_line() == 0);
+				shcl::SaveOptions go;
+				go.keep_lines = keep;
+				go.force = go.lossy = true;
+				CHECK(doc.save_file_with(f, go).first == R::Ok);
+				continue;
+			}
+			CHECK(loaded.second == shcl::FileStatus::HadErrors && doc.lost_count() >= r.lines.size());
+			CHECK(doc.old_format_line() == r.lines[0]);
+			CHECK(doc.to_text_keep_lines() == std::make_tuple(R::OldFormat, std::string(), false));
+			CHECK(doc.save_file(f) == R::OldFormat);
+			CHECK(doc.save_file_keep_lines(f) == std::make_pair(R::OldFormat, false));
+			shcl::SaveOptions all;
+			all.lossy = all.keep_lines = all.force = all.banner = true;
+			CHECK(doc.save_file_with(f, all).first == R::OldFormat);
+			CHECK(shcl::read_file(f) == std::make_pair(r.text, shcl::FileStatus::Clean));
+		}
+	}
+	// The upgrade the refusal names settles it, and the load reads the list the upgrade wrote.
+	CHECK(shcl::write_file_atomic(f, "## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n") == shcl::WriteStatus::Ok);
+	CHECK(!shcl::upgrade_file(f, "2.0", false).second);
+	shcl::LoadOptions mo;
+	mo.migrate = true;
+	mo.from = "2.0";
+	auto after = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, mo);
+	CHECK(after.second == shcl::FileStatus::Clean);
+	CHECK(after.first.read_string_array("p").value == std::vector<std::string>({"a", "b"}));
+	CHECK(after.first.save_file(f) == R::Ok);
+	std::remove(f.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
 // A save adds the info block only when its options ask, and the document keeps
 // it, so the next save writes it too. Without, the file gets only the stamp
 // (2026111016205705). The C runner's fixture, through the veneer.
@@ -2104,6 +2184,8 @@ int main() {
 	fails = 0;
 	const int old_saves = a_save_of_an_older_format_file_refuses_and_names_the_line();
 	fails = 0;
+	const int stamp3_from = a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses();
+	fails = 0;
 	const int migrating = a_load_that_migrates_saves_through_the_guards();
 	fails = 0;
 	const int with_banner = a_save_can_add_the_info_block();
@@ -2112,7 +2194,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

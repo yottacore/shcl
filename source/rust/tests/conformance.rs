@@ -8311,6 +8311,124 @@ fn a_migrate_load_names_a_value_that_reads_2_ways_and_its_save_refuses() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A load with `migrate` and a `from` before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same `from` takes it as that format. So each line that upgrade rewrites gets `E031` and counts lost, and the save refuses with `OldFormat` naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, `from`, and the lines given `E031`.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses() {
+	let _id = test_id("dg5c0");
+	use shcl::{LoadOptions, SaveError, SaveOptions, Severity, upgrade_file};
+	let rows: [(&str, &str, &[usize]); 12] = [
+		("p: a, b\n## SHCL format 3.0\n", "2.0", &[1]),
+		("p: a, b\n##    Format   3\n", "2.0", &[1]),
+		("p: a, b\n## SHCL format 3.0-a37\n", "1.1", &[1]),
+		(
+			"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n",
+			"2.0",
+			&[2, 3],
+		),
+		("## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", &[2, 3]),
+		(
+			"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n",
+			"2.0",
+			&[2, 3],
+		),
+		("##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", &[2, 3]),
+		(
+			"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n",
+			"1.1",
+			&[2, 3],
+		),
+		("## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", &[]),
+		("## SHCL format 3.0-9ef\np: a,b\n", "1.1", &[]),
+		("## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", &[]),
+		("p: a, b\n## SHCL format 3.0\n", "3.0", &[]),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-stamp3from-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("m.shcl").to_str().unwrap().to_string();
+	for (text, from, lines) in rows {
+		let at = format!("{text:?} from {from}");
+		for keep_lines in [false, true] {
+			std::fs::write(&f, text).unwrap();
+			let opts = LoadOptions {
+				keep_lines,
+				migrate: true,
+				from: Some(from),
+			};
+			let (mut doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+			let named: Vec<usize> = doc
+				.diagnostics()
+				.iter()
+				.filter(|d| d.code == "E031")
+				.inspect(|d| assert_eq!(d.severity, Severity::Error, "{at}"))
+				.map(|d| d.line)
+				.collect();
+			assert_eq!(named, lines, "{at}");
+			if lines.is_empty() {
+				let how = SaveOptions {
+					keep_lines,
+					force: true,
+					lossy: true,
+					..SaveOptions::default()
+				};
+				assert!(doc.save_file_with(&f, &how).is_ok(), "{at}");
+				continue;
+			}
+			assert_eq!(st, shcl::FileStatus::HadErrors, "{at}");
+			assert!(doc.lost_count() >= lines.len(), "{at}");
+			let refused = Err(SaveError::OldFormat {
+				path: f.clone(),
+				line: lines[0],
+			});
+			for how in [
+				SaveOptions::default(),
+				SaveOptions {
+					keep_lines: true,
+					..SaveOptions::default()
+				},
+				SaveOptions {
+					lossy: true,
+					force: true,
+					..SaveOptions::default()
+				},
+			] {
+				assert_eq!(
+					doc.save_file_with(&f, &how).map(|_| ()),
+					refused,
+					"{at}, {how:?}"
+				);
+			}
+			assert_eq!(
+				doc.to_text_keep_lines(),
+				Err(SaveError::OldFormat {
+					path: String::new(),
+					line: lines[0]
+				}),
+				"{at}"
+			);
+			assert_eq!(std::fs::read_to_string(&f).unwrap(), text, "{at}");
+			assert!(
+				Document::load_file_opts(&f, Strictness::Strict, &opts).is_err(),
+				"{at}"
+			);
+		}
+	}
+	// The upgrade the refusal names settles it, and the load reads the list the upgrade wrote.
+	std::fs::write(&f, "## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n").unwrap();
+	assert!(upgrade_file(&f, Some("2.0"), false).is_ok());
+	let opts = LoadOptions {
+		keep_lines: false,
+		migrate: true,
+		from: Some("2.0"),
+	};
+	let (mut doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+	assert_eq!(st, shcl::FileStatus::Clean);
+	assert_eq!(doc.read_string_array("p").value, vec!["a", "b"]);
+	assert!(doc.save_file(&f).is_ok());
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A save of a document loaded from a file found to be an older format, one the upgrade without `from` would convert, refuses with `OldFormat` and names the line, rather than putting this format's stamp over lines it never converted. So does `to_text_keep_lines`, and no save option overrides it. After a load with `migrate`, only a line the upgrade with the same `from` names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
 #[test]
 #[cfg_attr(miri, ignore)]

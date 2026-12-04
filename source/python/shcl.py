@@ -497,7 +497,7 @@ class _Seen:
 		self.older: int | None = None
 
 	def unconverted(self) -> int:
-		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186). 0 from a parse, which read no file (2026120215010501)."""
+		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line _kept_by_stamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501)."""
 		if self.read is None:
 			return 0
 		if self.older is None:
@@ -506,6 +506,8 @@ class _Seen:
 			else:
 				apart: list[int] = []
 				left = _upgrade_at(self.read, self.mtime, self.migrated[0], False, apart).errors_left or apart
+				if not left:
+					left = _kept_by_stamp(self.read, self.mtime, self.migrated[0])
 				self.older = left[0] if left else 0
 		return self.older
 
@@ -4407,21 +4409,47 @@ def unconverted_line(text: str, mtime: float | None = None) -> int | None:
 
 def _first_line_apart(a: str, b: str) -> int | None:
 	"""The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway."""
+	apart = _lines_apart(a, b, True)
+	return apart[0] if apart else None
+
+
+def _lines_apart(a: str, b: str, first: bool) -> list[int]:
+	"""_first_line_apart for every such line in order, or only the first with first."""
 	def stamp(line: str) -> bool:
 		line = line.lstrip(" \t")
 		return line.startswith(_FORMAT_WORD) or line.startswith(_STAMP_WORD)
 	al = a.removeprefix("\ufeff").split("\n")
 	bl = b.removeprefix("\ufeff").split("\n")
+	apart: list[int] = []
 	for i in range(max(len(al), len(bl))):
 		if i < len(al) and i < len(bl):
 			x, y = al[i].rstrip("\r"), bl[i].rstrip("\r")
-			if x != y and not (stamp(x) and stamp(y)):
-				return i + 1
+			differ = x != y and not (stamp(x) and stamp(y))
 		else:
 			x = (al[i] if i < len(al) else bl[i]).rstrip("\r")
-			if x and not stamp(x):
-				return i + 1
-	return None
+			differ = bool(x) and not stamp(x)
+		if differ:
+			apart.append(i + 1)
+			if first:
+				break
+	return apart
+
+
+def _kept_by_stamp(text: str, mtime: float | None, from_: str | None) -> list[int]:
+	"""With a from_ before this major, the lines of a file whose stamp names this major, as `3.0`, a pin or beta1's `Format 3`, that the upgrade with the same from_ rewrites, or refuses over as reading 2 ways or splitting a raw block, where the load with migrate reads the file as it is, since the stamp says it was converted. Only a file that loads with an error has any, as the upgrade leaves a clean one. A load with migrate gives each an E031 and counts it lost, and the save refuses (2026120116172612)."""
+	if from_ is None or not known_format(from_):
+		return []
+	named = read_format_version(text)
+	if named.status is not Status.Good or named.value != FORMAT_MAJOR or _names_newer(named):
+		return []
+	_, fmt = _from_format(text, mtime, from_)
+	step = _step_of(text, from_, fmt)
+	if step is None or step.kind is not _StepKind.V2 or Document.parse(text).error_count() == 0:
+		return []
+	split_at: list[int] = []
+	ambiguous_at: list[int] = []
+	m = _migrate_text(text, True, False, True, step, False, split_at, ambiguous_at)
+	return sorted(set(_lines_apart(text, m.text, False)) | set(split_at) | set(ambiguous_at))
 
 
 def _error_lines(diags: list[Diagnostic]) -> list[int]:
@@ -8463,6 +8491,13 @@ class Document:
 		doc, st = Document._load_file_any(path, strictness, keep, None)
 		return doc._strict_gate(), st
 
+	def _kept_2_ways(self, lines: list[int]) -> None:
+		"""An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost."""
+		self._lost += len(lines)
+		for line in lines:
+			at = bisect.bisect_right([d.line for d in self.diags], line)
+			self.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
+
 	@staticmethod
 	def _load_file_any(
 		path: str | os.PathLike[str], strictness: Strictness, keep: bool, migrate: tuple[str | None] | None
@@ -8497,10 +8532,10 @@ class Document:
 		if mig is not None and migrate is not None and mig.ambiguous > 0:
 			apart: list[int] = []
 			_upgrade_at(text, mtime, migrate[0], False, apart)
-			doc._lost += len(apart)
-			for line in apart:
-				at = bisect.bisect_right([d.line for d in doc.diags], line)
-				doc.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
+			doc._kept_2_ways(apart)
+		# A stamp naming this major keeps an older from_ from the conversion, where the upgrade with it takes the file as that format, so each line it would rewrite is kept as typed, said and lost (2026120116172612).
+		if migrate is not None:
+			doc._kept_2_ways(_kept_by_stamp(text, mtime, migrate[0]))
 		if bad_from is not None:
 			shown = _one_line_in(bad_from, "'", "'")
 			msg = f"no format has the name {shown} given as from, so the file was read as it is"

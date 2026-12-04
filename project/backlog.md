@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
+	- ID: 2026120321351036
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261203-213510
+	- Opened by: me, in round dec4 (2026120116172612)
+	- Related IDs: 2026120116172612, 2026112914090753
+	- Version and build: dec4 at a5e0e1c2, the Python library
+	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nq: x, y\n' > s.shcl`, then `upgrade_dated` with `from` `3.0-a37`, and a load with `migrate` and the same `from`, then a read of `p`. The same with `3.0-f8e`, and with `p: a,b` alone.
+	- Incorrect behavior: the upgrade says current, since a clean file stamped `3.0` whole is what a told upgrade writes, so a plain load after it reads `p` as the one string `a,b`. The load with `migrate` takes the file as the pin, reads `p` as `[a, b]` with no diagnostic, and its save writes `p: [a, b]`, since the save gate asks that upgrade, which names no line. With `q: x, y` beside it, which loads with an error, the upgrade writes `[a, b]` too, and the 2 agree.
+	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, and its UpgradeFile bullet says a clean file stays with a pin when its stamp names `3.0` whole. So the load reads such a file as it is, as the upgrade leaves it, or spec.md says why the 2 part.
+	- Reproduced: Yes, 20261203, the Python library at dec4 a5e0e1c2 with 2026120116172612's fix in the tree, which doesn't touch a pin's `from`. Not run in the other bindings, which share the step table.
+	- Possible cause: `migrate_text` skips its stamp check for a pin step (`pin.is_none()`), so `convert` rewrites a file stamped 3.0, where `upgrade_at` returns early for a clean file when `told && names_this`.
+	- Estimated effort: Low
+	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
+	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
+
 - The to_text_keep_lines comments in the 4 bindings and the C++ interface name TooNew as its only refusal, where since dec3c it also answers OldFormat with no text
 	- ID: 2026120320331987
 	- Type: Bug
@@ -105,7 +124,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
 	- ID: 2026120116172612
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261201-161726
@@ -127,6 +146,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: the sweep takes in the `migrated` arm of the save gate in all 4 bindings (Rust `Seen::unconverted`) and the C++ save that wraps C's.
 	- 20261203: JC confirmed High for beta.2. It's a repeat High in the upgrade class, so the fix is a refusal that names the line, by the plan's rule.
 	- 20261203: the C++ interface reaches the load half (review pass 6 C++, 2026120310164746). `load_file_opts` with migrate and from `2.0` on `p: a, b` above `## SHCL format 3.0` gives HadErrors, `E026` on line 1, a lost count of 0, `old_format_line()` 0 and `p` NotFound, where `upgrade` with the same from writes `p: [a, b]`, as the Python binding gives. `private/claude_simple/tools/cxx-pass6-oldformat.cpp`, case `m30`.
+	- Actual cause: `convert` and its 3 twins call `migrate_text` with `beta` false, so a file whose stamp names major 3, as `3.0`, a pin or beta1's `Format 3`, comes back current whatever `from` names, and the load parses it as it is. `upgrade_dated` with the same `from` takes such a file that loads with an error as that format and rewrites it. dec3c's save gate after a load with `migrate` asks that upgrade for `errors_left` and the `E031` lines, and it names none for a file it writes, so the save went through at Ok.
+	- Actual fix: a refusal, by the plan's rule for a repeat High. `kept_by_stamp` (Go `keptByStamp`, Python `_kept_by_stamp`, C `s_kept_by_stamp`) gives, for a `from` whose step is the 2.x one and a file stamped with major 3 that loads with an error, each line the upgrade's own conversion with that `from` rewrites, and each line it counts as reading 2 ways or splitting a raw block. The load with `migrate` gives each an `E031` error and counts it lost, and the save gate's migrated arm (`Seen::unconverted`, Go `seenBytes.unconverted`, Python `_Seen.unconverted`, C's `older` set at the load) falls back to the first of them, so every save and `to_text_keep_lines` refuse with the old-format kind, whatever the options. `first_line_apart` and its twins now wrap `lines_apart`, which gives every such line. spec.md's `E031` row and its `LoadFileOpts` and older-format bullets, design.md, the format versions doc and the changelog say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261203: `E031`, not a new code. The line reads one way under the format `from` names and another under these rules, and is kept as typed, which is `E031`'s meaning and message, and `upgrade --from` settles both. A new code would add an explain row to 4 CLIs for the same advice.
+		- me, 20261203: the lines named are the ones the upgrade's conversion rewrites, compared line by line with the input, plus its 2-ways and split lines, not the plain parse's error lines. The line read wrong with no diagnostic, as `p: a,b` in the 3.0-9ef case, is the one a reader needs. The stamp line is skipped, as `first_line_apart` skips it.
+		- me, 20261203: only a file that loads with an error under the Standard parse the upgrade uses, and only a `from` whose step is the 2.x one, since a pin's step doesn't stop at the stamp. A clean file is left by the upgrade too, so the 2 read it alike and nothing is said.
+		- me, 20261203: `migrate` with `from` on such a file stays as built. It gives the text back with `current` set, and `shcl migrate` says the file already names its format and writes nothing, so no value changes there.
+	- Swept: `convert`'s callers in all 4 bindings: the load with `migrate` is the only one that passes a caller's `from`. `unconverted_line` and its twins pass none or the found format, and return early for a file stamped with major 3, and `migrate_from`'s `Same` arm passes none. The migrated arm of the save gate in all 4. The C++ `load_file_opts` and `old_format_line` wrap `shcl_load_file_opts` and `shcl_old_format_line`, so they needed nothing, and `dg5c4` runs the rows through them. `merge` adds a layer's lost count and diagnostics, as 2026120219214186's sweep found. No CLI loads with `migrate`.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), the C suite under ASan and UBSan, the `SHCL_NO_FILE_IO` build of `shcl.h`, analyze-c, and the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`). cppcheck after the `shcl.h` change is left to the round's gate step.
+	- Test case: `a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses` (Rust `dg5c0`, Go `dg5c1`, Python `dg5c2`, C `dg5c3`, C++ veneer `dg5c4`).
+	- Branch: `dec4-2026120116172612`
+	- Commit: `223c681c`
+	- Acceptance signoff: Self-closed: tests cover the fix, each new test failed without it, and the named gates passed.
+	- Closed: 20261203-220156
+	- Closed reason: Done
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
