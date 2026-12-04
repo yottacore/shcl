@@ -195,7 +195,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -220,6 +220,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
 	- 20261204: pass 7 closed all 8 areas. Its one High, 2026120321351036, is fixed in round dec4b, so pass 8 is the first of a new pair. Outside High 2026120409422346 closed there as Works as designed and doesn't restart the pair. Pass 8 filed as 2026120414001353 to 2026120414001892, each with 2026120321351036 as its prereq.
 	- 20261204: pass 8's Rust write area filed High 2026120414400080, so pass 8 isn't clean. Prereq IDs name it for the next fix round. Pass 8 still finishes its areas.
+	- 20261204: pass 8's format area filed High 2026120415341996, which Prereq IDs name too.
 
 - Whole-tree review pass 8: Rust parse and read half
 	- ID: 2026120414001353
