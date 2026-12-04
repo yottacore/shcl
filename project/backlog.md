@@ -120,156 +120,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
 
-- Whole-tree review pass 7: Rust parse and read half
-	- ID: 2026120323062853
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230628
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310163944, 2026120214033140
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 7: Rust write half and CLI
-	- ID: 2026120323062909
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230629
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164079, 2026120214033164
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 7: Python binding and CLI
-	- ID: 2026120323062965
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230629
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164212, 2026120214033236
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 7: format detection, migrate and upgrade
-	- ID: 2026120323063022
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230630
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164346, 2026120214033188
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 7: C core and C CLI
-	- ID: 2026120323063078
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230630
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164479, 2026120214033212
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 7: Go binding and CLI
-	- ID: 2026120323063137
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230631
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164613, 2026120214033261
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
 - Whole-tree review pass 7: C++ interface
 	- ID: 2026120323063198
 	- Type: Task
@@ -694,6 +544,65 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- spec.md's Migrating from 2.x section says migrate converts `don't, stop` to 2 elements, where 2.0 and migrate read one
+	- ID: 2026120408233406
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-082334
+	- Opened by: me, in review pass 7 (2026120323063022)
+	- Related IDs: 2026112008173388, 2026102620591100
+	- Version and build: p7 at c5128245, whose source/ is dev 7fbb5668's
+	- Steps to reproduce: `printf "p: don't, stop\n" > f.shcl`, then `shcl migrate --from=2.0 f.shcl`, and the v1.1.0 and v2.0.0 CLIs' `shcl get --array f.shcl p`.
+	- Incorrect behavior: spec.md's Migrating from 2.x section says "A quote that never closes there is text, so `don't, stop` is 2 elements." migrate in the 4 CLIs prints `p: "don't, stop"`, one string, and the 1.1 and 2.0 CLIs read one element, `don't, stop`.
+	- Expected behavior: the sentence says what 2026112008173388 built: a quote in a 2.x piece that never closes takes the rest of the line into the piece, so `don't, stop` is one element. The format versions doc already says so.
+	- Reproduced: Yes, 20261204, through the 4 CLIs against release builds of v1.1.0 and v2.0.0.
+	- Possible cause: the sentence is from 2026102620591100's call, which kept the pinned build's 2 elements. 2026112008173388 changed the scan to 2.0's reading and corpus 210's golden, but not spec.md.
+	- Estimated effort: Low
+
+- A line-keeping save of an edit elsewhere drops the blank line above a bare fence indented under a leaf with a value
+	- ID: 2026120407221921
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-072219
+	- Opened by: me, in review pass 7 (2026120323062909)
+	- Related IDs: 2026120323062909, 2026112820400867
+	- Version and build: p7 at 46d625e4, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: `printf 'a: 1\nitems: x\n\n\t~~~\n\tz\n\t~~~\n' > k.shcl; shcl set --set a=2 k.shcl`. The same with `items:` and a `- one` item in place of `items: x`, and with `set --write`.
+	- Incorrect behavior: `items` reads as 2 instances, `x` and the raw `z` on line 4. The edit changes line 1 and the blank on line 3 is gone, so the raw block's fence follows `items: x` right under it. The Rust, C, Go and Python CLIs print and write the same bytes. Every value reads the same after.
+	- Expected behavior: a line the edit didn't touch comes back as it was, so the blank stays above the fence.
+	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at 46d625e4. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1 COMMENTCOUNT=1 NOCOMMENTS=1 EDITS=40 BASES_WITH='~~~'` at seed 74112898.
+	- Possible cause: not looked into. The blank may go with the second instance's node when the line-keeping writer places it.
+	- Estimated effort: Avg
+	- Origin: older than this round, since it reproduces at the dec4 merge with no source change since. Not bisected. Confirmed.
+	- Note: Low. Only a blank line goes, and no value or other line changes.
+	- Sweep: the line-keeping writer in all 4 bindings. Through the Rust CLI the blank stays with `items: ~~~` as the second instance, with `items:` and its fence under it, and with a second `items: y` or `items:` block in place of the fence, so only a bare fence under a leaf with a value loses it.
+
+- A save after a load with migrate and an older from, of a file stamped major 3, names a line still in error after the upgrade rather than the first E031 line spec.md's E031 row names
+	- ID: 2026120407220366
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-072203
+	- Opened by: me, in review pass 7 (2026120323062909)
+	- Related IDs: 2026120323062909, 2026120116172612
+	- Version and build: p7 at 46d625e4, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nk[x].n: 1\nz: [1, 2\n' > m.shcl`, then a load of m.shcl with `migrate` and `from` `2.0`, its diagnostics, and `save_file`. Python `load_file_opts(path, Strictness.Standard, LoadOptions(migrate=True, from_='2.0'))`. The same with `p: a,b` above `z: [1, 2` and `from` `1.1`.
+	- Incorrect behavior: the load gives `E031` on lines 2 and 3 and `E019` on line 4. The save refuses with OldFormat naming line 4, and its message says line 4 was written for an older format and reads differently in this one, where `z: [1, 2` is an error under either format. Rust and Python agree.
+	- Expected behavior: spec.md's `E031` row says every save refuses naming the first such line, which is line 2. Either the save names it, or the row says a line the upgrade with the same `from` leaves in error comes first, as the older-format save bullet's order has it.
+	- Reproduced: Yes, 20261204, in the Rust and Python libraries (`private/claude_simple/tools/rust-migrate-save-probe/` `hand FILE 1796397000 2.0 TEXT`).
+	- Possible cause: `Seen::unconverted` takes `errors_left` before `kept_by_stamp`'s lines, so a line the told upgrade still refuses over wins, wherever it is. dec3c's 2-ways case never has both, since the upgrade returns on `ambiguous` before it fills `errors_left`.
+	- Estimated effort: Low
+	- Origin: b6d627ce (dec4, migrate load refusal), which added `kept_by_stamp` after `errors_left`. Confirmed.
+	- Note: Low. The save still refuses and writes nothing, and every line named has an Error. Only the line the message names, and its wording for that line, depart from the spec row.
+	- Sweep: the `migrated` arm of the save gate in all 4 bindings and the C++ `old_format_line()`, and the wording of the old-format refusal for a line `errors_left` names after a plain load, which says the same of a line in error under both formats.
+	- 20261204: the same when the upgrade with that `from` reads a line 2 ways (review pass 7 Python, 2026120323062965). `printf 'p: a,b\nq: f(x, 1)\nk[x].n: 1\n## SHCL format 3.0\n' > m.shcl`, then a load with `migrate` and `from` `2.0` gives `E031` on lines 1, 2 and 3, and the save names line 2, the one the upgrade counts as reading 2 ways, rather than line 1. Rust and Python agree. `Seen::unconverted` takes that upgrade's 2-ways lines before `kept_by_stamp`'s too. Of 1,077 such files from `format-load-4way/gen.py` (seed 7120401), 63 refuse at a later `E031` line this way and 463 at an `errors_left` line.
+	- 20261204: the same in the Go library (review pass 7 Go, 2026120323063137). `LoadFileOpts` with `Migrate` and `From` `2.0` on both texts above, then `SaveFile`: `*SaveOldFormat` names line 4 on the first and line 2 on the second, with `E031` from line 2 and line 1. `seenBytes.unconverted` takes `ErrorsLeft`, then the 2-ways lines, then `keptByStamp`'s, as Rust does.
+
 - The to_text_keep_lines comments in the 4 bindings and the C++ interface name TooNew as its only refusal, where since dec3c it also answers OldFormat with no text
 	- ID: 2026120320331987
 	- Type: Bug
@@ -800,6 +709,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened by:
 	- Problem description: spec.md's `E027` row says 'wiht' for 'with'. Found by pass 6's Rust read review, 2026120310163944.
 	- Estimated effort: Low
+	- 20261204: the same kind of slip at 3 more spots (review pass 7, 2026120323062853): spec.md says 'adn' for 'and' in its bare-value bullet under Whitespace, quoting, and reserved characters and in the Canonical formatter's quoting bullet, and design.md says 'the the' in its paragraph on the blank above a removed line.
 
 - install.bash stops on raw tar, cp, chmod, mkdir, rm or ln lines, with no line of its own, when one of those steps fails, such as unpacking the drop-ins into a full TMPDIR
 	- ID: 2026120221241986
@@ -1097,6 +1007,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: every `SHCL_OOM()` in `shcl.h` reached from inside a call that holds memory of its own, not only upgrade's. `c-oom-sweep.c` beside it ran with leaks off, so it saw none of these.
 	- 20261203: dec2's 3.0-9ef refusal in `upgrade_into` is a new site of the second kind. It hands `kept_by_9ef`'s line list to the result as `errors_left`, and when the copy of the text after it fails, the handler frees only its own copy. Reproduced with `c-oom-upgrade.c` edited to take the mtime 1792497600 (2026-10-20) and the froms none, 3.0-9ef, 3.0-a37 and 3.0-a65, on `srv:`, `- web`, `srv(0).tls: on`: 4 of 281 leaking counts have `kept_by_9ef` in the stack, and the rest are the kinds above. With leaks off, 5 inputs and 13,365 counts ran clean. By reading, `s_convert`'s 3.0-9ef branch calls `arena_panic(NULL)` while it holds `migration_as_is`'s text, the first kind (review pass 5, 2026120214033212).
 	- 20261203: dec3c's load with `migrate` is a new site of the first kind, and the largest. `s_load_file_any` holds the whole document, with its read buffer, while `s_upgrade_at` and `push_diag` run, and both end in `SHCL_OOM`. `c-oom-loadsave.c` with `SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on `p: a,b`, `k:` and a tab-indented `* x` dated 2026-08-10 (case `e031-11`): 211 of 450 failure points leak the document, 170 the read buffer before the document holds it, through the conversion, and 42 `s_upgrade_at`'s own struct. The save gate's `shcl_unconverted_line` reaches that struct too, 14 of 508 on a 2.0-stamped file (`old20-plain`). With leaks off, nothing crashed (review pass 6, 2026120310164479).
+	- 20261204: dec4's `s_kept_by_stamp` is a new site of the first kind. It runs inside the same window of `s_load_file_any`, and its `SHCL_OOM` calls, and those of the parse and `migrate_text` it calls, leave the document and the read buffer behind. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on case `stamp30-from20` (`p: a, b` above `## SHCL format 3.0`, a load with `migrate` and from 2.0): 187 of 873 failure points run the hook inside `s_kept_by_stamp`, and every one leaks the document, 184 the read buffer too. With leaks off, nothing crashed on the 3 new stamp cases (review pass 7, 2026120323063078).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
@@ -1965,6 +1876,255 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 7: Rust parse and read half
+	- ID: 2026120323062853
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230628
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310163944, 2026120214033140
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at 7fbb5668, dev after dec4's merge. Release builds of the 4 CLIs and of 2 new library probes.
+		- New method, a read-side property for dec4's fix (`private/claude_simple/tools/rust-migrate-read-probe/`, new): a load with `migrate` and `from` 1.0, 1.1 or 2.0, of mutated corpus documents mostly under a stamp naming major 3, against `upgrade_dated` with the same text, mtime and `from` where it converts. Every path that reads apart between the 2 has an Error in the load on its line, its block or a parent's line. 40,000 documents at seed 82000001, 867 that the upgrade converts, and 817 of those loads with `E031`. Its 22 finds were checked by hand, 6 in full and the rest by their diagnostics. In each, the upgrade moved or split lines past the probe's line map, and the load's `E031` sits on the line that reads apart. Watched to fail with `FAULT=1`, which hides the load's `E031` lines (45 finds against 4 on 8,000).
+		- dec4's fix: read `kept_by_stamp`, `lines_apart`, `kept_2_ways`, the `Seen::unconverted` arm and the 2 `E031` insertions in `load_file_any` line by line. `kept_by_stamp` and `migrate_text` read the stamp through the same `format_line_read`, so the load's skip and the new `E031` lines cover the same files. The 2 insertions can't name one line twice, since `convert` hands back a file stamped major 3 untouched, with `ambiguous` 0. A pin's `from` gets none, since `step_of` gives a pin step there, which is Avg 2026120321351036's class.
+		- New method, hand cases from spec.md's Schema validation section, which no pass ran (`private/claude_simple/tools/spec-schema-cases.py`, new): 70 cases through `check --schema` in the 4 CLIs. They cover `allowed` as one element and on arrays, bracket text on an untyped field, datetime moments, duration and size bounds by the value's unit, the name's and the schema's, `decimal`, a bare bound on a `*` path, `min` above `max`, per-element bounds, coercion by level, empty values, `required` and `repeat` per context, the `H001` and `H002` disavowals, `V008` and its exceptions, open sections, literal and wildcard `*` segments, fragments (recursive, missing, nameless, a non-field key), diagnostic order, the topmost unknown, the sweep's skip, `V099` and `meta`. The 4 agree, stderr included, and each answer matches the section.
+		- New method, hand cases from the Canonical formatter section (`private/claude_simple/tools/spec-fmt-cases.py`, new): 31 cases through `fmt`, `fmt --check` and `fmt --write` in the 4 CLIs. They cover value text as written, name folding, blank runs, a Strict failure, `--check`'s exits 0, 6 and 7, the stamp rewritten in place by head and indent, newer and raw-body stamps, comment merges, stacked lists with kept lines, quoting, quote kinds, both block spellings and the info-string space. The 4 agree, and each answer matches the section.
+		- New method, the Strictness table as a property (`private/claude_simple/tools/rust-level-monotone-probe/`, new): random number, bool, date, duration and size spellings, bare, quoted and in arrays, alone and in corpus documents. The 3 levels give the same diagnostics, Strict fails exactly when there is an error, a string read is the same at every level, and each of 15 typed reads that is Good at Strict is Good with the same value at Standard, and one Good at Standard is Good with the same value at Loose. 320,000 documents at seeds 93000001 and 93100001, about 27 million reads. Nothing broke. Watched to fail with `FAULT=1`.
+		- New seeds for older tools: `cli-fmt-reload-fuzz.py` with `LOSSY=1`, 3,000 documents at seed 9400001 through the Rust CLI, found nothing. `cli-tokens-difffuzz.py` with `FMT=1`, 1,500 files at seed 9500001 through the 4 CLIs, found no disagreement.
+		- Read line by line, which no item named: `escape_text`, `white_space`, `in_ranges`, `flag_tag`, `push_escape`, `single_scalar`, `decodes`, `piece_text`, `piece_is`, `cut_ends`, `push_shown`, `comment_at`, `index_usize`, `Bare::what`, `is_field_text`, `by_index`, `Parser::limited`, `locate`, `list_full`, `refuse_capped`, `field_of`, `instance_path_index`, `line_of_one`, `parse_int_text_no_loose`, `parse_bool_text`, and `DurationUnit`'s `millis`, `spelling` and `from_spelling`. Nothing looked wrong.
+		- Found: no Critical or High, and no new Bug. 3 more spelling slips in spec.md and design.md went on Low 2026120313532147.
+		- Looked at and left alone: an untyped field's `allowed: [x, y, z]` refuses `c: [x, y]`, since it compares the bracket text, as the section says, and a `string-array` type admits it. A size or duration bound with no unit from the value, the name or `unit` is `V092`, as the section's `*` rule implies. A field line among a `- ` list's items stays as it was rather than as a comment, since the comment rule is for a list written in brackets.
+		- Not covered: Windows, the save side of dec4's refusal, and the upgrade steps, which are the Rust write and format areas'.
+	- Progress log: 20261204: nothing new filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261204-071001
+	- Closed reason: Done
+
+- Whole-tree review pass 7: Rust write half and CLI
+	- ID: 2026120323062909
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230629
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164079, 2026120214033164
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at 46d625e4, whose `source/`, `project/conformance/` and `cicd/` are dev 7fbb5668's, the dec4 merge. Release builds of the 4 CLIs, `rust-reload-fuzz` and `rust-migrate-save-probe` from `git archive` of that tree in one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: Miri over dec3c's and dec4's save tests, from pass 6's Not covered line, and hand cases from dec4's new text in spec.md's `E031` row and `LoadFileOpts` bullet against the Rust library.
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the 3 old-format save tests the full run's Miri skips, `dg4kn`, `dg5c0` and `dg4h2` (`cargo +nightly-2026-10-16 miri test --test conformance -- --include-ignored --exact NAME` with `MIRIFLAGS=-Zmiri-disable-isolation`). All 3 pass, the mtime set in `dg4h2` included, with no UB reported.
+		- Probed, a new method: 17 hand cases through `rust-migrate-save-probe`'s `hand`, each a load with `migrate`, a save, and `upgrade_dated` with the same `from`: stamps `3.0`, `3`, beta1's `Format 3` and an unknown pin, at the top, at the end, tab-indented, and doubled with a 2.0 one either side, BOM, CRLF, a raw block 2.0 reads apart, `from` as `2.0`, `1.1`, `2`, `1`, `3.0-a37` and `3.0-9ef`, and a line still in error after the upgrade. Every save that wrote read as the upgrade's text, and every `E031` line was one the upgrade rewrites. Found Low 2026120407220366: with a line the told upgrade still refuses over, the save names that line rather than the first `E031` line spec.md's `E031` row names, the same in Python.
+		- Probed and found clean: `rust-migrate-save-probe` at new seeds (71100001, 72100001, 73100001), 60,000 documents, 38,625 saves and 21,166 `OldFormat` refusals. No find after a load with `migrate`, where pass 6 had 314, so dec4's refusal holds. The 425 plain-load finds are each undated by `_dated_formats`, the tells-alone case dec3c's 20261203 call on 2026120215010501 saves as before (sorted by `rust-migrate-save-probe/classify-finds.py`, new).
+		- Probed and found clean: `cli-oldsave-meaning.py` through the 4 CLIs, 4,000 documents (seed 77100001). The 4 agree on every exit code and written bytes. Its 72 finds are each undated, the same case, such as 2 stamps inside a raw body that runs to the end, beside an mtime before every format.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 74100000 to 74560000, in mode pairs no earlier pass ran: 60,000 documents with the kept-line and comment count checks at Standard with 40 edits on the fence files, 60,000 with the fixpoint check at Loose after a merge with 8 mutations and 30 edits, 100,000 merge override checks at Loose on the files holding `(`, 100,000 loss checks at Strict with 8 mutations, and 60,000 with the kept-line and fixpoint checks at Strict after a merge on the files holding `"`. Every reload read as the edited document. Found Low 2026120407221921: an edit elsewhere drops the blank line above a bare fence indented under a leaf with a value, in the 4 CLIs. The other finds: 5 fixpoint misses, each a deeper comment written one level up on the second pass, the class of 2026112820225101 and 2026112811200997, 3 comment-count finds, each the tool's fence tracking counting a raw body's lines as comments, 2 kept-line finds, each an edit of an `E015` line above an unclosed raw block, which the setter writes after the block it then closes, with every value the same, and the loss check's 3, the known BOM misread.
+		- Read line by line: dec4's Rust changes. `Seen::unconverted` with its `kept_by_stamp` arm, `first_line_apart` and `lines_apart`, `kept_by_stamp`, `kept_2_ways` and both `E031` inserts in `load_file_any`. `kept_by_stamp` takes the same `from_format`, `step_of`, clean test and `migrate_text` arguments as `upgrade_at`'s told path, so the 2 agree on which file is taken as the older format, and `migrate_text` keeps one output line per input line, so `lines_apart` lines up. `convert` leaves such a file current, so its `ambiguous` is 0 and no line gets 2 `E031`s. Also, in main.rs, which no pass here named: `do_migrate`, `migrate_would_refuse`, `do_init`, `load_layered_from`, `status_code` and `run_cli`. Nothing looked wrong but the Low above.
+		- Not covered: the Windows save code and a real box. dec4 changed no code the CLIs reach, since only `migrate` and `upgrade` take `--from` and neither loads with `migrate`.
+	- Progress log: 20261204: no Critical or High. Filed Lows 2026120407220366 and 2026120407221921.
+	- Test case: n/a, a review. Each finding names its own reproduction on the item it went on.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-072817
+	- Closed reason: Done
+
+- Whole-tree review pass 7: Python binding and CLI
+	- ID: 2026120323062965
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230629
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164212, 2026120214033236
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at 0695b598, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. Release Rust CLI and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a real box, b29w, from pass 6's Not covered line; hand cases from dec4's text in spec.md's `E031` row and `LoadFileOpts` bullet, Python against Rust; the save-meaning property on files stamped major 3 with a 1.x or 2.x `from`, which earlier runs skipped; and a line-by-line read against Rust of dec4's fix.
+		- dec4's fix, read against Rust line by line and found the same: `_kept_by_stamp` with `_from_format` and `_step_of`, `_lines_apart` against `lines_of`, `_first_line_apart`, `_kept_2_ways`, the `E031` insert in `_load_file_any`, the strict gate after it, and `_Seen.unconverted`'s new arm.
+		- Probed and found clean, a new method: `py-win-savegate.py` with `run-savegate.ps1` (both new, in `winbox-py-review/`) on b29w, Python 3.14 under a short-name TEMP, against Linux. 3,000 files from `format-load-4way/gen.py` (seed 7120401), each written at its era's mtime, then `unconverted_line`, 4 loads (plain, keeping lines, `migrate`, both) with status, lost count, diagnostics and the `to_text_keep_lines` answer, and `save_file`'s answer and the bytes left. All 3,000 agree. Watched to fail with the mtimes moved 90 days, which changed 162 of 300.
+		- Probed and found clean, a new method: `py-migrate-hand.py` (new), the Python twin of `rust-migrate-save-probe`'s `hand`, on 960 hand cases: 16 bodies from spec.md's `E031` row and `LoadFileOpts` bullet (comma lists, bracket selectors, `*` items, a scalar beside its list, backslashes, an empty selector, a field beside a `- ` item, a 2.0 stamp above, BOM and CRLF, a tab-indented stamp, a stamp in a raw body, a raw block 2.0 splits, a 2.x banner, a line still in error), 6 major-3 stamps, and 10 `from`s, `1.0` to `3.0-9ef` plus `2.0.0` and none. Python and Rust print the same for all 960. The same cases in 3 mtime eras, 2,880 in all, against the meaning property: 774 saves read as the upgrade, 1,281 refused, and 825 saved a file the upgrade leaves as it is.
+		- Probed and found clean, a new method: `py-migrate-save-meaning.py` with its major-3 skip narrowed to a pin's or major 3's `from`, on 48,000 files (seed 7120401). 1,088 files stamped major 3 with a 1.x or 2.x `from` now run, and no save the gate lets through reads apart from the upgrade, nor writes where the upgrade refuses. Of 1,077 such files, 937 load with an error, 754 get `E031`, and 882 refuse. Watched to fail with `FAULT=1`. `ALL3=1` brings the old skip back.
+		- Probed and found clean: `py-rs-savegate-diff`, 6,000 documents in 4 eras with and without a random `from`, 48,000 files (seed 7120401). Python and Rust agree on all of them. `py-merge-reload-fuzz.py` at new seeds, 200,000 documents with 188,558 saves read back (79100001 to 79800001). Python 3.9.25 runs the conformance suite (225 cases), `dg5c2` included, and the hand cases give the same tally as under 3.13. Migrate loads with `from` of major-3 stamped files holding non-UTF-8 bytes, NUL, a lone-surrogate escape, LS and NEL, a doubled BOM, CR line ends, 3,000 list items, 600 tabs, a digit-overflow stamp and an Arabic-Indic digit, at mtimes 0 and -1, raise nothing but the documented errors. `get --duration` on 27 edge values (overflow, fractions, units, separators) agrees with Rust.
+		- Read and found clean, from main.py, not named by earlier passes: `load_doc_from`, `bad_path`, `_stdin_unattached`, `_fmt_scalar`, `code_line`, `retired_entry` and `kind_from_opt`.
+		- Looked at and left alone: after a migrate load of a major-3 stamped file, an unclosed fence the upgrade closes is fixed by the save's canonical form, as for a plain load, with no `E031`, and the save reads as the upgrade. A non-UTF-8 file loads Unreadable and its save gives `SaveChanged`, the documented answer for a load that read no file. A save of beta1's `##    Format   3` keeps its spelling as `##    Format   3.0`, the same in Rust.
+		- Found: no new Bug. A line on Low 2026120407220366: the save names the upgrade's 2-ways line before the first `E031` line, as it does an `errors_left` line.
+		- Not covered: the C, Go and C++ CLIs, since dec4 changed no CLI. The CLI's file calls on b29w, which pass 2 ran.
+	- Progress log: 20261204: no Bug filed, and a line on Low 2026120407220366. No Critical or High in this area.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its finding noted.
+	- Closed: 20261204-080400
+	- Closed reason: Done
+
+- Whole-tree review pass 7: format detection, migrate and upgrade
+	- ID: 2026120323063022
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230630
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164346, 2026120214033188
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at c5128245, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. Release builds of the 4 CLIs from `git archive` of that tree, and release Rust CLIs of every format tag and pin. The tools named below are in the private tools folder.
+		- Methods new to this area: hand cases from spec.md's Migrating from 2.x section, which no pass ran, through the 4 CLIs and against the 1.0, 1.1 and 2.0 CLIs; Go's native fuzzer over the save gate with a 1.x or 2.x `from` on a file stamped major 3, which earlier runs skipped; the C and C++ drivers under ASan and UBSan on dec4's files; and a line-by-line read of dec4's Go and C code, and of C's format detection, which earlier passes only probed.
+		- Pass 6's Not covered line: the merge of a layer loaded with `migrate` is under Looked at below. The Python library on b29w and Miri over dec4's Rust save test are on this pass's Python and Rust write areas.
+		- Read line by line against Rust and found the same: Go `keptByStamp`, `linesApart`, `firstLineApart`, `kept2Ways`, the 2 `E031` insertions in `loadFileAny` and the new arm of `seenBytes.unconverted`; C `s_kept_by_stamp`, `s_lines_apart`, `s_first_line_apart`, `s_kept_2_ways` and the `older` line beside them in `s_load_file_any`; C `shcl_find_format`, `named_formats`, `stamp_format`, `names_newer`, `from_format`, `s_step_of`, `migrate_from` and `most_legal`. `kept_by_stamp` and its twins test for an error and call `migrate_text` as `upgrade_at`'s told branch does, so the load's `E031` lines and the upgrade's rewrite come from the same text.
+		- Probed and found clean, a new method: Go's `FuzzSaveGate` (`go-native-fuzz/`) with `FUZZ_STAMPED2=1` (new), which skips only a 3.x `from` on a file stamped major 3: 108,484 runs in 201 s at parallel 8, no find. Watched to fail on dev 11643997's Go source, before dec4, on a corpus seed (`from` 1.0 over a 3.0 stamp).
+		- Probed and found clean: `format-savegate-5way/` at seed 7710001, 6,000 documents in 4 eras with and without a random `from`, 48,000 files. Rust, Go, C, Python and C++ agree on all of them, over 99,734 old-format refusals, 91,882 texts and 384 `TooNew`. A new method: the 1,368 of those stamped major 3 with a 1.x or 2.x `from`, through the C and C++ drivers built with ASan, UBSan and leak checks. No report, and both print Rust's output byte for byte, 4,908 `E031` lines among it.
+		- Probed and found clean: `c-oldformat-fuzz.c` under ASan and UBSan on dec4's tree, seeded with 400 of those files at a 1.x or 2.x `from`: about 76,000 runs in 201 s on 6 workers, no property failure or report. Its `E031` checks (in the text, counted lost, in line order, the save refused) now reach `s_kept_by_stamp`. Watched to fail with `PLANT=1`.
+		- Probed, a new method: 39 hand cases from spec.md's Migrating from 2.x section through `migrate`, `migrate --write` and `upgrade` in the 4 CLIs at a 2.0-era mtime, with and without `--from=2.0`: comma lists, an empty element, `s,`, backslash pairs and escapes, a quote inside a piece, lone bare values, `*` items, selectors in brackets, a dash name, a real `◉`, a no-break space and a vertical tab at an edge, bracket text, a selector with a comma, a comma list with lines under it, a quoted name with a backslash pair, a scalar beside its list, 2.0, 3.0, beta1 and raw-body stamps, a fence label with `#`, `--check`, a raw body's shared indent, a raw block left open, and indents. The 4 agree on exit code, stdout, stderr, the bytes left and the backups, and each answer matches the section, but for its `don't, stop` sentence, the new Low below. The 6 cases the wording left open were checked against the 1.1 and 2.0 CLIs.
+		- Probed and found clean: 30 stamp spellings under each of the 2 heads, such as `3.01`, `03.1`, `3.1.0`, `3.1-`, `3.0-A37`, a trailing blank or CR, a leading no-break space, `+3.1`, Arabic-Indic digits and `3.4294967296`, over 2 bodies at a 3.0-a37-era mtime, through `check`, `upgrade`, `upgrade --from=2.0`, `fmt --check` and `set`: 2,400 runs, the same in the 4 CLIs, with `H006` exactly on the newer names.
+		- Probed and found clean: `format-load-vs-era.py` at seeds 8820001 and 8830001, 2,100 documents and about 12,600 loads and upgrades against the CLI of the format found. No upgrade that wrote at exit 0 read a path apart from the old CLI. The 13 loads that did are each a recorded rule: a clean 1.x or 2.0 file without `from` reads by these rules, and a clean file stamped with major 3 stays under an older `from`.
+		- Looked at and left alone: a layer loaded plain from an older-format file, whose own save refuses with OldFormat, merged into a base: the base's save writes the layer's lines as these rules read them, under the 3.0 stamp, at Ok, the same in the 4 libraries. `merge` carries the newer-format flag and the lost count, not the old-format line. Pass 6's Rust write area made the same call: the layer's file stays as it was, and the save writes the reading the program saw, with `H007` on the layer. A layer loaded with `migrate` merges converted, and its `E031` lines carry through the lost count, so the base's save refuses unless lossy.
+		- Looked at and left alone: the section's third edge case, a tab then a space and a tab, or 2 spaces, that bound under 2.x and is `E012` now. 5 such shapes read the same in the 1.0, 2.0 and current CLIs, and `migrate --write` refuses an `E012` line at exit 7, as the section says.
+		- Not covered: Windows, and Miri over dec4's code beyond the Rust write area's 3 tests.
+		- Found: 2026120408233406 (Low). No Critical or High.
+	- Progress log: 20261204: 1 Low Bug filed: spec.md's Migrating from 2.x section says `don't, stop` converts to 2 elements, where 2.0 and `migrate` read one. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261204-084200
+	- Closed reason: Done
+
+- Whole-tree review pass 7: C core and C CLI
+	- ID: 2026120323063078
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230630
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164479, 2026120214033212
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at e7ed5ae0, whose source/ is dev 7fbb5668's, the dec4 merge. The library harnesses built with clang 19's ASan and UBSan, with MSan and with UBSan's implicit-conversion, nullability and bounds checks, recovery off. The C CLI built with ASan and UBSan, beside a release Rust CLI and the Go CLI built from the same tree and the Python CLI. The mingw `-static` C runner on b29w.
+		- Methods no earlier pass used here: a differential run where every file has a stamp naming major 3 and the `from` is mostly 1.0, 1.1 or 2.0, the shape dec4's lines need (`c-load-migrate-diff.py` with `STAMP3=1`, new), under ASan, MSan and UBSan's conversion checks; the allocation-failure sweep on dec4's stamp cases, with the hook's stack printed (`c-oom-loadsave.c`, 3 new cases and `SWEEP_TRACE=1`); dec4's runner test on b29w; and a line-by-line read of pass 6's not-covered code and of the `main.c` functions no pass had read.
+		- Read line by line, dec4's C change: `s_lines_apart` and `s_first_line_apart` over it, `s_kept_by_stamp`, `s_kept_2_ways`, and their use in `s_load_file_any`, against Rust's `lines_apart`, `kept_by_stamp`, `kept_2_ways` and `Seen::unconverted`. They match: the same stamp and step checks, the same Standard parse for "loads with an error", line ends and stamps skipped alike, and the save gate's order of `errors_left`, then the 2-ways lines, then the stamp's lines. dec4 changed nothing in `main.c`, and the CLI reaches only `s_lines_apart`, through `shcl_unconverted_line`.
+		- Read line by line, pass 6's not-covered lines: `keep_lines`, `units_of`, `group_units`, `write_run`, `note_indent`, `indent_for`, `splice_value`, `splice_group`, `authored_head`, `kl_flush`, `heads_only`, `errors_within`, and the settle (`settle_kept`, `settle_kept_once`, `resettle_kept`, `near_sum`, `settle_arrays_once`, `settle_array_run`, `insert_commented_body`, `settle_block`, `settle_pairs`, `refile_pair`, `settle_head`, `settle_inside`, `settle_tail`, `restep_set_off`, `settle_first_blank`, `refile` and `refile_all`). Index bounds, the `n + 2` arrays and the node pointers held across `triv_mut` and `adopt` looked right. `write_run` takes each line it writes to end in a newline, as Rust's does.
+		- Read line by line in `main.c`, which no pass had read: `has_line_break`, `push_json`, `json_line`, `utf8_valid`, `xrealloc`, `read_stream`, `is_a_directory`, `refusal`, the `say_diag` family, `strict_gate_from`, the `layered_*` helpers, `unusable_path`, `bracket_path`, `refuse_read_path`, `say_index_hints`, `rewritten_lines`, `say_ambiguous`, `migrate_would_refuse`, `cut_pairs`, `do_tokens`, `do_init`, `do_enum`, `do_children`, `do_paths`, the option parse (`set_value_opt`, `parse_opts`, `opt_seen`, `allowed_opts`, `check_opts`) and `utf8_argv`. `opt_seen` keeps 16 names, and no command allows more than 15, so the first option a command refuses is always kept. Nothing looked wrong.
+		- Probed and found clean: `c-load-migrate-diff.py` with `STAMP3=1 SAVEGATE=1`, the C and Python libraries, 4,500 documents at seeds 71200001 to 71400001 under ASan, 1,500 at 71600001 under MSan with origins and 1,500 at 71700001 under UBSan's conversion checks, 1,275 of them with `E031` lines. Plus 1,500 at 71500001 with `SAVEGATE=1` alone. No disagreement and no report. Watched to fail: with `s_kept_2_ways` taken out of the stamp branch, 29 flags in 200 documents.
+		- Allocation failure: `c-oom-loadsave.c` on 3 new files loaded with `migrate`: `p: a, b` under a `## SHCL format 3.0` line with from 2.0, beta1's `Format 3` with a raw block and from 1.1, and a 3.0-a37 stamp with a BOM, CRLF and from 1.0, each with `E031` lines and a save refused as OldFormat. 3,287 failure points in each mode: none crashed, and none gave an answer apart from the clean run's. With LeakSanitizer: a note on 2026113009070085.
+		- Probed and found clean through the 4 CLIs with the ASan C CLI: `cli-oldsave-meaning.py` 3,000 documents at seeds 72200001 and 72300001, which agree on exit codes and bytes. Its 33 flags are all undated, as in pass 6: a stamp naming major 3 whose mtime predates every 3.x format falls back to the stamp and the tells, the case the 20261203 call on 2026120215010501 leaves as built. `cli-save-reload.py` on the ASan C CLI: 4,500 documents at seeds 72510001 to 72530001, 4,026 writes at exit 0 read back.
+		- On b29w: the C conformance runner, mingw `-static`, with TEMP on its 8.3 short name: `dg5c3` and all 225 cases pass, exit 0 (`winbox-savetests/run-2026120323063078.ps1`, new).
+		- Found: no Bug, and a note on 2026113009070085. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), and line by line, the setters, generate, and the validator's rule checks.
+	- Progress log: 20261204: no Bug filed, and a note on the open Low 2026113009070085. No Critical or High in this area. The C and Python libraries agreed on every load and save gate answer, and the 4 CLIs on every old-format save.
+	- Test case: n/a, a review. The note it added names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-090151
+	- Closed reason: Done
+
+- Whole-tree review pass 7: Go binding and CLI
+	- ID: 2026120323063137
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230631
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164613, 2026120214033261
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7 at ae31c8a5, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree, with go 1.26.2. Methods new to this area: hand cases from spec.md's writing bullet on `Remove`, `ClearComments`, `SetComment`, `SetLiteral` and the defaults through the 4 CLIs, and from its Status sentinels bullet against the Go library; the whole Go suite on b29w at dec4's tree; a coverage-guided fuzz of the public tokenizer; and a line-by-line read of pass 6's Not read line. The tools named below are in the private tools folder.
+		- Pass 6's Not covered line: the setters past pass 4's list and the tokenizer are read below, and b29w ran the Go suite. A box with LongPathsEnabled off and the go 1.20 toolchain weren't run.
+		- dec4's fix: the format area (2026120323063022) read its Go twins line by line this pass. Read here beside them: `loadFileAny` sets `migrated` and `migrateFrom` only for a `from` that names a format, as Rust's `Seen::migrated`, so `seenBytes.unconverted` asks `keptByStamp` with the load's own `from`.
+		- Read against Rust line by line and found the same: `TryRemove` (the mark-then-rebuild pass, the walk up fields opened only by kept lines, and the fence-name settle), `ReadComments`, `TryClearComments`, `ownComments`, `restep` and `headsBlock`; `SetInt` to `SetDateTimeArray`, `SetRaw`, `SetEmpty`, `SetLiteral`, `SetLiteralDefault`, `literalValue`, `chooseFence`, `arrayCell`, `FormatFloat` and `refuse`; the tokenizer, `blankLen`, `skipBlank`, `utf8Len`, `nameStop`, `quoteClose`, `gluedComment`, `looseComma`, `scanPiece`, `lexValue`, `v2Quotes`, `scanValue`, `scanArray`, `lexLine` and `Tokens.clear`. In main.go: `intGrammar`, `floatGrammar`, `parseOpInt`, `parseOpFloat`, `opText`, `applyOp` and `doSet`. Go departs only where its strings may hold bytes that aren't UTF-8: `utf8Len` never steps past the end, and `SetLiteral` gives `SetNotUtf8`.
+		- Probed and found clean, a new method: `cli-setter-spec-cases.py` (new), 46 hand cases from the writing bullet through `set` in the Rust, Go, C and Python CLIs: a run a blank sets off, the blank above what a remove takes, the comments above, on and under what it takes, a kept line, every instance and a wildcard, `ClearComments` on each of those, `SetComment` adding, creating and refusing a line break, `SetLiteral` arrays, trailing blanks, backticks and its 6 refusals, and the defaults on a value of any type, a wrong type, an empty or missing field and a raw block. The 4 agree on every exit code and text, and each matches the bullet and design.md's remove rule. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `go-setter-status-cases/` (new), 14 paths against the Status sentinels bullet. `ReadComments`, `ReadExists`, `TryClearComments` and `TryRemove` give `NotFound` for a wildcard whose slots all miss and `BadPath` for a path with a value part or one that doesn't parse, and change nothing then. `Line` is set for one node and not for 2, the plain calls give 0, and comments read from the `#`, an indented one included. Watched to fail with `FAULT=1`.
+		- Probed and found clean on b29w, a new method for dec4's code: `winbox-savetests/run-2026120323063137.ps1` (new), the whole Go suite cross-built for windows under a short-name TEMP. Every test passed, `dg5c1`, `dg4kp` and `dg4h3` included.
+		- Probed and found clean, a new method: `FuzzTokenize` (new, in `go-native-fuzz/`), `Tokenize` as a file line and as a path, and `TokenizeValue` from an offset inside the text, under both rule sets. No panic, every span and offset inside the text, the element cap held, and a reused `Tokens` gives a fresh one's answer. 22,591,669 runs in 6 minutes at 6 workers. Watched to fail with `FUZZ_FAULT=1`.
+		- Probed and found clean at new seeds: `cli-write-difffuzz.py` (seed 87070001) and `cli-write-difffuzz-allops.py` (87080001), 6,000 documents each, Go against Rust, the remove and clear-comments ops included. `go-native-fuzz/` `FuzzReload` with its 18 edits, 1,897,111 runs in 12 minutes at 6 workers. `go vet` and staticcheck, all checks but 6 style ones, on both modules for linux and windows.
+		- Examined and left: `TokenizeValue` with an offset past the end of the text gives an element past the end. Rust's twin reads the same by its code, and the offset is documented as one into the text. A field a set adds at the top level gets a blank line above it, the same in the 4 CLIs.
+		- Not run: a box with LongPathsEnabled off, and the go 1.20 toolchain. Not read line by line: `doGet`, `doTokens`, `doExplain`, `doEnum`, `doChildren`, `doPaths`, `doCheck` and `doInit` in main.go.
+		- Found: no Critical or High, and no new Bug. The Go library gives Low 2026120407220366's save line too, noted there.
+	- Progress log: 20261204: no Bug filed, and no Critical or High in this area. A note went on open Low 2026120407220366.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Actual effort: Avg
+	- Closed: 20261204-093212
+	- Closed reason: Done
 
 - A load with migrate and from reads a file stamped 3.0 as it is, where upgrade with the same from takes it as that format, so the 2 read its error lines apart
 	- ID: 2026120116172612
