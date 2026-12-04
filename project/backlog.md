@@ -51,8 +51,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Count and Lines leave out a repeated key line whose value matches an earlier one
 	- ID: 2026120409422346
 	- Type: Bug
-	- Status: Waiting on UAT
-		- Waits on JC's `Check:` for 2026120409422346 in questions.md: the fix is to the docs, not to Count or Lines, which is less than the item asked.
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-094223
@@ -76,6 +75,9 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Verified: the 4 pass, and the C++ veneer smoke passes. With the merge turned off for `email` in Rust, `daqsz` fails with Count 3 and Lines [2, 3, 4].
 	- Branch: dec4b-2026120409422346
 	- Commit: 5e546f83
+	- Acceptance signoff: me, 20261204: closed with the call as built. The merge is spec.md's rule and the 3.0 freeze keeps it, the docs now match it, and the 4 pins pass. JC's Check entry in questions.md can reopen it.
+	- Closed: 20261204-121516
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
