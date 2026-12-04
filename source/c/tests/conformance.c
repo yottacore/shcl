@@ -10031,6 +10031,89 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(fdir);
 	}
+	test_id("dg5c3", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
+	{
+		/* A load with migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with SHCL_SAVE_OLD_FORMAT, shcl_old_format_line naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031. */
+		const char *at = "major 3 stamp from older";
+		const struct { const char *text; const char *from; size_t lines[2]; } rows[] = {
+			{"p: a, b\n## SHCL format 3.0\n", "2.0", {1, 0}},
+			{"p: a, b\n##    Format   3\n", "2.0", {1, 0}},
+			{"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1, 0}},
+			{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+			{"## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+			{"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+			{"##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+			{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+			{"## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", {0, 0}},
+			{"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {0, 0}},
+			{"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {0, 0}},
+			{"p: a, b\n## SHCL format 3.0\n", "3.0", {0, 0}},
+		};
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "stamp3from");
+		snprintf(f, sizeof f, "%s/m.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			size_t want_n = rows[i].lines[1] ? 2 : rows[i].lines[0] ? 1 : 0;
+			for (int keep = 0; keep < 2; keep++) {
+				put_file(f, text);
+				shcl_load_options opts = {0};
+				opts.keep_lines = keep;
+				opts.migrate = 1;
+				opts.from = rows[i].from;
+				shcl_file_status st;
+				shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, &st);
+				if (!doc) { fail(at, "load"); continue; }
+				size_t named = 0;
+				for (size_t k = 0; k < shcl_diag_count(doc); k++) {
+					if (strcmp(shcl_diag_code(doc, k), "E031") != 0) continue;
+					if (named >= 2 || shcl_diag_line(doc, k) != rows[i].lines[named] || shcl_diag_severity(doc, k) != SHCL_SEV_ERROR) fail(at, text);
+					named++;
+				}
+				if (named != want_n) fail(at, text);
+				int kept = 0;
+				shcl_str t;
+				if (!want_n) {
+					shcl_save_options go = {0};
+					go.keep_lines = keep; go.force = 1; go.lossy = 1;
+					if (shcl_old_format_line(doc) || shcl_save_file_with(doc, f, go, &kept, NULL) != SHCL_SAVE_OK) fail(at, text);
+					shcl_free(doc);
+					continue;
+				}
+				if (st != SHCL_FILE_HAD_ERRORS || shcl_lost_count(doc) < want_n) fail(at, text);
+				if (shcl_old_format_line(doc) != rows[i].lines[0]) fail(at, text);
+				shcl_save_options how[3] = {{0}, {0}, {0}};
+				how[1].keep_lines = 1;
+				how[2].lossy = 1; how[2].force = 1;
+				for (size_t k = 0; k < 3; k++)
+					if (shcl_save_file_with(doc, f, how[k], &kept, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, text);
+				if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OLD_FORMAT || t.n) fail(at, text);
+				if (!file_is(f, text)) fail(at, "a refused save wrote the file");
+				shcl_free(doc);
+				doc = shcl_load_file_opts(f, SHCL_STRICT, opts, NULL);
+				if (!doc || !shcl_strict_failed(doc)) fail(at, "Strict load passed");
+				shcl_free(doc);
+			}
+		}
+		/* The upgrade the refusal names settles it, and the load reads the list the upgrade wrote. */
+		put_file(f, "## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n");
+		shcl_upgraded up;
+		if (shcl_upgrade_file(f, "2.0", 0, &up, NULL, NULL) != SHCL_UPGRADE_OK) fail(at, "upgrade");
+		shcl_upgraded_free(&up);
+		shcl_load_options mo = {0};
+		mo.migrate = 1;
+		mo.from = "2.0";
+		shcl_file_status st;
+		shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, mo, &st);
+		if (!doc || st != SHCL_FILE_CLEAN) fail(at, "load after upgrade");
+		else {
+			shcl_read_str_arr r = shcl_read_string_array(doc, "p", 1);
+			if (r.n != 2 || r.values[0].n != 1 || r.values[0].p[0] != 'a' || r.values[1].p[0] != 'b') fail(at, "p after upgrade");
+			if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OK) fail(at, "save after upgrade");
+		}
+		shcl_free(doc);
+		dir_clear(fdir);
+	}
 	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");
 	{
 		/* A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with SHCL_SAVE_OLD_FORMAT and shcl_old_format_line names the line, rather than putting this format's stamp over lines it never converted. So does shcl_to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none. */

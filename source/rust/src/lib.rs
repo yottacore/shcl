@@ -286,7 +286,7 @@ struct Seen {
 }
 
 impl Seen {
-	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186). None from a parse, which read no file (2026120215010501).
+	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186), else the first line `kept_by_stamp` gives (2026120116172612). None from a parse, which read no file (2026120215010501).
 	fn unconverted(&self) -> Option<usize> {
 		let read = self.read.as_deref()?;
 		let at = *self.older.get_or_init(|| {
@@ -295,7 +295,15 @@ impl Seen {
 				Some(from) => {
 					let mut apart = Vec::new();
 					let up = upgrade_at(read, self.mtime, from.as_deref(), false, &mut apart);
-					up.errors_left.first().or(apart.first()).copied()
+					up.errors_left
+						.first()
+						.or(apart.first())
+						.copied()
+						.or_else(|| {
+							kept_by_stamp(read, self.mtime, from.as_deref())
+								.first()
+								.copied()
+						})
 				}
 			}
 			.unwrap_or(0)
@@ -5073,24 +5081,70 @@ pub fn unconverted_line(text: &str, mtime: Option<i64>) -> Option<usize> {
 
 /// The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway.
 fn first_line_apart(a: &str, b: &str) -> Option<usize> {
+	lines_apart(a, b, true).first().copied()
+}
+
+/// `first_line_apart`, for every such line in order, or only the first with `first`.
+fn lines_apart(a: &str, b: &str, first: bool) -> Vec<usize> {
 	let stamp = |l: &str| {
 		let l = l.trim_start_matches([' ', '\t']);
 		l.starts_with(FORMAT_WORD) || l.starts_with(STAMP_WORD)
 	};
 	let mut a_lines = lines_of(a.strip_prefix('\u{feff}').unwrap_or(a));
 	let mut b_lines = lines_of(b.strip_prefix('\u{feff}').unwrap_or(b));
+	let mut apart = Vec::new();
 	let mut n = 0;
 	loop {
 		n += 1;
 		match (a_lines.next(), b_lines.next()) {
-			(None, None) => return None,
+			(None, None) => return apart,
 			(Some(x), Some(y)) if x.trim_end_matches('\r') == y.trim_end_matches('\r') => {}
 			(Some(x), Some(y)) if stamp(x) && stamp(y) => {}
 			(Some(x), None) | (None, Some(x))
 				if x.trim_end_matches('\r').is_empty() || stamp(x) => {}
-			_ => return Some(n),
+			_ => {
+				apart.push(n);
+				if first {
+					return apart;
+				}
+			}
 		}
 	}
+}
+
+/// With a `from` before this major, the lines of a file whose stamp names this major, as `3.0`, a pin or beta1's `Format 3`, that the upgrade with the same `from` rewrites, or refuses over as reading 2 ways or splitting a raw block, where the load with `migrate` reads the file as it is, since the stamp says it was converted. Only a file that loads with an error has any, as the upgrade leaves a clean one. A load with `migrate` gives each an `E031` and counts it lost, and the save refuses (2026120116172612).
+fn kept_by_stamp(text: &str, mtime: Option<i64>, from: Option<&str>) -> Vec<usize> {
+	let Some(from) = from.filter(|f| known_format(f)) else {
+		return Vec::new();
+	};
+	let named = read_format_version(text);
+	if named.status != Status::Good || named.value != FORMAT_MAJOR || names_newer(&named) {
+		return Vec::new();
+	}
+	let format = from_format(text, mtime, Some(from)).flatten();
+	let Some(step @ Step::V2(_)) = step_of(text, Some(from), format) else {
+		return Vec::new();
+	};
+	if Document::parse(text).error_count() == 0 {
+		return Vec::new();
+	}
+	let (mut split_at, mut ambiguous_at) = (Vec::new(), Vec::new());
+	let m = migrate_text(
+		text,
+		true,
+		false,
+		true,
+		step,
+		false,
+		&mut split_at,
+		&mut ambiguous_at,
+	);
+	let mut lines = lines_apart(text, &m.text, false);
+	lines.extend(split_at);
+	lines.extend(ambiguous_at);
+	lines.sort_unstable();
+	lines.dedup();
+	lines
 }
 
 /// The lines with an error on them, in order, each once.
@@ -8970,6 +9024,23 @@ impl Document {
 		Ok((doc.strict_gate()?, st))
 	}
 
+	/// An `E031` error on each line, kept as typed since it reads 2 ways, and each counts lost.
+	fn kept_2_ways(&mut self, lines: Vec<usize>) {
+		self.lost += lines.len();
+		for line in lines {
+			let at = self.diags.partition_point(|d| d.line <= line);
+			self.diags.insert(
+				at,
+				Diagnostic {
+					line,
+					severity: Severity::Error,
+					code: "E031",
+					message: READS_2_WAYS.to_string(),
+				},
+			);
+		}
+	}
+
 	/// `migrate` is Some(from) to parse the migrated text.
 	fn load_file_any(
 		path: &str,
@@ -9007,19 +9078,11 @@ impl Document {
 		{
 			let mut apart = Vec::new();
 			upgrade_at(&text, mtime, from, false, &mut apart);
-			doc.lost += apart.len();
-			for line in apart {
-				let at = doc.diags.partition_point(|d| d.line <= line);
-				doc.diags.insert(
-					at,
-					Diagnostic {
-						line,
-						severity: Severity::Error,
-						code: "E031",
-						message: READS_2_WAYS.to_string(),
-					},
-				);
-			}
+			doc.kept_2_ways(apart);
+		}
+		// A stamp naming this major keeps an older `from` from the conversion, where the upgrade with it takes the file as that format, so each line it would rewrite is kept as typed, said and lost (2026120116172612).
+		if let Some(from) = migrate.flatten() {
+			doc.kept_2_ways(kept_by_stamp(&text, mtime, Some(from)));
 		}
 		if let Some(f) = bad_from {
 			doc.diags.insert(

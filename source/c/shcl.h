@@ -5420,21 +5420,34 @@ static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
 	while (line->n && line->p[line->n - 1] == '\r') line->n--;
 	return 1;
 }
-static size_t s_first_line_apart(const char *a, size_t an, const char *b, size_t bn) {
+/* s_first_line_apart, and with all, every such line in order into the malloc'd *out, *out_n their number. */
+static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, int all, size_t **out, size_t *out_n) { // NOLINT(bugprone-easily-swappable-parameters): 2 texts, each with its length
 	if (an >= 3 && memcmp(a, "\xEF\xBB\xBF", 3) == 0) { a += 3; an -= 3; }
 	if (bn >= 3 && memcmp(b, "\xEF\xBB\xBF", 3) == 0) { b += 3; bn -= 3; }
 	ShclStr x = {a, an}, y = {b, bn}, lx = {a, 0}, ly = {b, 0};
 	int x_more = 1, y_more = 1;
+	size_t found = 0;
 	for (size_t n = 1;; n++) {
 		int hx = s_next_line(&x, &x_more, &lx), hy = s_next_line(&y, &y_more, &ly);
-		if (!hx && !hy) return 0;
+		if (!hx && !hy) return found;
+		int differ;
 		if (hx && hy) {
-			if (!s_eq(lx, ly) && !(s_stamp_line(lx) && s_stamp_line(ly))) return n;
+			differ = !s_eq(lx, ly) && !(s_stamp_line(lx) && s_stamp_line(ly));
 		} else {
 			ShclStr l = hx ? lx : ly;
-			if (l.n && !s_stamp_line(l)) return n;
+			differ = l.n && !s_stamp_line(l);
 		}
+		if (!differ) continue;
+		if (!found) found = n;
+		if (!all) return found;
+		size_t *grown = (size_t *)realloc(*out, (*out_n + 1) * sizeof **out);
+		if (!grown) { SHCL_OOM(); abort(); }
+		*out = grown;
+		(*out)[(*out_n)++] = n;
 	}
+}
+static size_t s_first_line_apart(const char *a, size_t an, const char *b, size_t bn) {
+	return s_lines_apart(a, an, b, bn, 0, NULL, NULL);
 }
 
 int64_t shcl_format_version(const char *text, size_t len) {
@@ -17749,6 +17762,54 @@ static int s_file_mtime(const char *path, int64_t *out) {
 /* E031's message, on a load with migrate. */
 #define SHCL_READS_2_WAYS "the line reads one way under the format the file was written in and another under these rules, so it was kept as typed; upgrade with --from, or an edit of the line, settles it"
 
+/* With a from before this major, the lines of a file whose stamp names this major, as `3.0`, a pin or beta1's `Format 3`, that the upgrade with the same from rewrites, or refuses over as reading 2 ways or splitting a raw block, where the load with migrate reads the file as it is, since the stamp says it was converted. Only a file that loads with an error has any, as the upgrade leaves a clean one. Their number, into the malloc'd *lines. A load with migrate gives each an E031 and counts it lost, and the save refuses (2026120116172612). */
+static size_t s_kept_by_stamp(const char *text, size_t len, const int64_t *mtime, const char *from, size_t **lines) {
+	*lines = NULL;
+	if (!from || !shcl_known_format(from)) return 0;
+	ShclStamp named = stamp_of(text, len);
+	if (named.status != SHCL_GOOD || named.value != SHCL_FORMAT_MAJOR || names_newer(named)) return 0;
+	const char *format = NULL;
+	from_format(text, len, mtime, from, &format);
+	ShclStep step = s_step_of(text, len, from, format);
+	if (step.kind != SHCL_STEP_V2) return 0;
+	shcl_doc *before = shcl_parse(text, len);
+	if (!before) { SHCL_OOM(); abort(); }
+	size_t errors = shcl_error_count(before);
+	shcl_free(before);
+	if (!errors) return 0;
+	size_t *split = NULL, nsplit = 0, *apart = NULL, napart = 0, n = 0;
+	shcl_migration m = migrate_text(text, len, 1, 0, 1, step, 0, &split, &nsplit, &apart, &napart, NULL);
+	if (!m.text) { SHCL_OOM(); abort(); }
+	s_lines_apart(text, len, m.text, m.len, 1, lines, &n);
+	free(m.text);
+	size_t *all = (size_t *)realloc(*lines, (n + nsplit + napart + 1) * sizeof *all);
+	if (!all) { SHCL_OOM(); abort(); }
+	if (nsplit) memcpy(all + n, split, nsplit * sizeof *all);
+	n += nsplit;
+	if (napart) memcpy(all + n, apart, napart * sizeof *all);
+	n += napart;
+	free(split); free(apart);
+	qsort(all, n, sizeof *all, size_cmp);
+	size_t kept = 0;
+	for (size_t k = 0; k < n; k++)
+		if (!kept || all[k] != all[kept - 1]) all[kept++] = all[k];
+	*lines = all;
+	return kept;
+}
+
+/* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. */
+static void s_kept_2_ways(shcl_doc *d, const size_t *lines, size_t n) {
+	d->lost += n;
+	for (size_t k = 0; k < n; k++) {
+		size_t at = 0;
+		while (at < d->diags.len && d->diags.data[at].line <= lines[k]) at++;
+		push_diag(d, lines[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
+		ShclDiag last = d->diags.data[d->diags.len - 1];
+		memmove(d->diags.data + at + 1, d->diags.data + at, (d->diags.len - 1 - at) * sizeof *d->diags.data);
+		d->diags.data[at] = last;
+	}
+}
+
 static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, int migrate, const char *from, shcl_file_status *status) { // NOLINT(bugprone-easily-swappable-parameters): the reference's order, and the 3 callers sit below
 	size_t len = 0;
 	shcl_file_status st = SHCL_FILE_UNREADABLE;
@@ -17798,18 +17859,14 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 			d->older = (up.errors_left_n ? up.errors_left[0] : napart ? apart[0] : 0) + 1;
 			shcl_upgraded_free(&up);
 			/* A piece that reads 2 ways stays as typed, which the upgrade refuses over, so each line is lost and said (2026120219214186). */
-			if (mig_ambiguous) {
-				d->lost += napart;
-				for (size_t k = 0; k < napart; k++) {
-					size_t at = 0;
-					while (at < d->diags.len && d->diags.data[at].line <= apart[k]) at++;
-					push_diag(d, apart[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
-					ShclDiag last = d->diags.data[d->diags.len - 1];
-					memmove(d->diags.data + at + 1, d->diags.data + at, (d->diags.len - 1 - at) * sizeof *d->diags.data);
-					d->diags.data[at] = last;
-				}
-			}
+			if (mig_ambiguous) s_kept_2_ways(d, apart, napart);
 			free(apart);
+			/* A stamp naming this major keeps an older from from the conversion, where the upgrade with it takes the file as that format, so each line it would rewrite is kept as typed, said and lost (2026120116172612). */
+			size_t *kept = NULL;
+			size_t nkept = s_kept_by_stamp(buf, len, mt, from, &kept);
+			s_kept_2_ways(d, kept, nkept);
+			if (d->older == 1 && nkept) d->older = kept[0] + 1;
+			free(kept);
 		}
 		buf = NULL;
 	}
