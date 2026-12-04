@@ -74,6 +74,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: b6d627ce (dec4, migrate load refusal), which added `kept_by_stamp` after `errors_left`. Confirmed.
 	- Note: Low. The save still refuses and writes nothing, and every line named has an Error. Only the line the message names, and its wording for that line, depart from the spec row.
 	- Sweep: the `migrated` arm of the save gate in all 4 bindings and the C++ `old_format_line()`, and the wording of the old-format refusal for a line `errors_left` names after a plain load, which says the same of a line in error under both formats.
+	- 20261204: the same when the upgrade with that `from` reads a line 2 ways (review pass 7 Python, 2026120323062965). `printf 'p: a,b\nq: f(x, 1)\nk[x].n: 1\n## SHCL format 3.0\n' > m.shcl`, then a load with `migrate` and `from` `2.0` gives `E031` on lines 1, 2 and 3, and the save names line 2, the one the upgrade counts as reading 2 ways, rather than line 1. Rust and Python agree. `Seen::unconverted` takes that upgrade's 2-ways lines before `kept_by_stamp`'s too. Of 1,077 such files from `format-load-4way/gen.py` (seed 7120401), 63 refuse at a later `E031` line this way and 463 at an `errors_left` line.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -243,7 +244,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: Python binding and CLI
 	- ID: 2026120323062965
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230629
@@ -264,6 +265,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7 at 0695b598, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. Release Rust CLI and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a real box, b29w, from pass 6's Not covered line; hand cases from dec4's text in spec.md's `E031` row and `LoadFileOpts` bullet, Python against Rust; the save-meaning property on files stamped major 3 with a 1.x or 2.x `from`, which earlier runs skipped; and a line-by-line read against Rust of dec4's fix.
+		- dec4's fix, read against Rust line by line and found the same: `_kept_by_stamp` with `_from_format` and `_step_of`, `_lines_apart` against `lines_of`, `_first_line_apart`, `_kept_2_ways`, the `E031` insert in `_load_file_any`, the strict gate after it, and `_Seen.unconverted`'s new arm.
+		- Probed and found clean, a new method: `py-win-savegate.py` with `run-savegate.ps1` (both new, in `winbox-py-review/`) on b29w, Python 3.14 under a short-name TEMP, against Linux. 3,000 files from `format-load-4way/gen.py` (seed 7120401), each written at its era's mtime, then `unconverted_line`, 4 loads (plain, keeping lines, `migrate`, both) with status, lost count, diagnostics and the `to_text_keep_lines` answer, and `save_file`'s answer and the bytes left. All 3,000 agree. Watched to fail with the mtimes moved 90 days, which changed 162 of 300.
+		- Probed and found clean, a new method: `py-migrate-hand.py` (new), the Python twin of `rust-migrate-save-probe`'s `hand`, on 960 hand cases: 16 bodies from spec.md's `E031` row and `LoadFileOpts` bullet (comma lists, bracket selectors, `*` items, a scalar beside its list, backslashes, an empty selector, a field beside a `- ` item, a 2.0 stamp above, BOM and CRLF, a tab-indented stamp, a stamp in a raw body, a raw block 2.0 splits, a 2.x banner, a line still in error), 6 major-3 stamps, and 10 `from`s, `1.0` to `3.0-9ef` plus `2.0.0` and none. Python and Rust print the same for all 960. The same cases in 3 mtime eras, 2,880 in all, against the meaning property: 774 saves read as the upgrade, 1,281 refused, and 825 saved a file the upgrade leaves as it is.
+		- Probed and found clean, a new method: `py-migrate-save-meaning.py` with its major-3 skip narrowed to a pin's or major 3's `from`, on 48,000 files (seed 7120401). 1,088 files stamped major 3 with a 1.x or 2.x `from` now run, and no save the gate lets through reads apart from the upgrade, nor writes where the upgrade refuses. Of 1,077 such files, 937 load with an error, 754 get `E031`, and 882 refuse. Watched to fail with `FAULT=1`. `ALL3=1` brings the old skip back.
+		- Probed and found clean: `py-rs-savegate-diff`, 6,000 documents in 4 eras with and without a random `from`, 48,000 files (seed 7120401). Python and Rust agree on all of them. `py-merge-reload-fuzz.py` at new seeds, 200,000 documents with 188,558 saves read back (79100001 to 79800001). Python 3.9.25 runs the conformance suite (225 cases), `dg5c2` included, and the hand cases give the same tally as under 3.13. Migrate loads with `from` of major-3 stamped files holding non-UTF-8 bytes, NUL, a lone-surrogate escape, LS and NEL, a doubled BOM, CR line ends, 3,000 list items, 600 tabs, a digit-overflow stamp and an Arabic-Indic digit, at mtimes 0 and -1, raise nothing but the documented errors. `get --duration` on 27 edge values (overflow, fractions, units, separators) agrees with Rust.
+		- Read and found clean, from main.py, not named by earlier passes: `load_doc_from`, `bad_path`, `_stdin_unattached`, `_fmt_scalar`, `code_line`, `retired_entry` and `kind_from_opt`.
+		- Looked at and left alone: after a migrate load of a major-3 stamped file, an unclosed fence the upgrade closes is fixed by the save's canonical form, as for a plain load, with no `E031`, and the save reads as the upgrade. A non-UTF-8 file loads Unreadable and its save gives `SaveChanged`, the documented answer for a load that read no file. A save of beta1's `##    Format   3` keeps its spelling as `##    Format   3.0`, the same in Rust.
+		- Found: no new Bug. A line on Low 2026120407220366: the save names the upgrade's 2-ways line before the first `E031` line, as it does an `errors_left` line.
+		- Not covered: the C, Go and C++ CLIs, since dec4 changed no CLI. The CLI's file calls on b29w, which pass 2 ran.
+	- Progress log: 20261204: no Bug filed, and a line on Low 2026120407220366. No Critical or High in this area.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its finding noted.
+	- Closed: 20261204-080400
+	- Closed reason: Done
 
 - Whole-tree review pass 7: format detection, migrate and upgrade
 	- ID: 2026120323063022
