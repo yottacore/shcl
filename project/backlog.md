@@ -97,7 +97,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -120,6 +120,207 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
 	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
+	- 20261204: pass 7 closed all 8 areas. Its one High, 2026120321351036, is fixed in round dec4b, so pass 8 is the first of a new pair. Outside High 2026120409422346 closed there as Works as designed and doesn't restart the pair. Pass 8 filed as 2026120414001353 to 2026120414001892, each with 2026120321351036 as its prereq.
+
+- Whole-tree review pass 8: Rust parse and read half
+	- ID: 2026120414001353
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140013
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323062853, 2026120310163944
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: Rust write half and CLI
+	- ID: 2026120414001429
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140014
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323062909, 2026120310164079
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: Python binding and CLI
+	- ID: 2026120414001500
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140015
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323062965, 2026120310164212
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: format detection, migrate and upgrade
+	- ID: 2026120414001569
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140015
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323063022, 2026120310164346
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: C core and C CLI
+	- ID: 2026120414001647
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140016
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323063078, 2026120310164479
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: Go binding and CLI
+	- ID: 2026120414001729
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140017
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323063137, 2026120310164613
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: C++ interface
+	- ID: 2026120414001808
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140018
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323063198, 2026120310164746
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 8: installers
+	- ID: 2026120414001892
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-140018
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120321351036
+	- Related IDs: 2026120323063257, 2026120310164880
+	- Problem description: one area of the eighth whole-tree review 2026112509394527. Pass 7 filed 1 High, 2026120321351036, fixed in round dec4b, so this is the first pass of a new pair. If this pass and pass 9 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec4b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4b's fix where it reaches this area: a load with `migrate` and a pin's `from` reads a clean file stamped `3.0` whole as it is, as the upgrade with that `from` leaves it (`told_and_left` and its twins). Lines' docs in spec.md and the 5 interfaces now say one line per instance. Pass 7 read dec4's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
