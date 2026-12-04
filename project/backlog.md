@@ -43,7 +43,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-144000
 	- Opened by: me, in review pass 8 (2026120414001429)
-	- Related IDs: 2026120321351036, 2026120414001429
+	- Related IDs: 2026120321351036, 2026120414001429, 2026120414123149
 	- Version and build: p8 at 5a719f1b, whose source/ is dev 41efd69a's, the dec4b merge
 	- Steps to reproduce: `printf 'x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n' > n.shcl; shcl migrate --write --from=3.0-1f8 n.shcl`. The same with `## SHCL format 3.1` or `##    Format   4` as the stamp, with `--from=3.0-a37` or `--from=3`, and without `--write`. In a library, `migrate` of the same text with that `from`, and a load of n.shcl with `migrate` and that `from`, then a read of `x`.
 	- Incorrect behavior: `migrate --write` takes the file as the pin's, writes `x: [a, b]` and `t: "a◉TAB◉b"` under a `##    Format   3.0` line at exit 0, and keeps the original as a `format-v4` backup. The file then reads as a 3.0 file, with no `H006`. The print and `migrate --check` do the same, in the Rust, C, Go and Python CLIs. The library's `migrate` gives that text with `current` false. A load with `migrate` and the pin's `from` reads `x` as `[a, b]`, Clean with only `H006`, so a Strict load passes, though every save after it refuses with `TooNew`. `migrate` with `--from=2.0` or none says the file already names its format, `upgrade --from=3.0-1f8` says nothing to upgrade, and a plain load reads `x` as `E026`.
@@ -81,7 +81,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Target version: v3.0.0
 	- Opened: 20261204-141231
 	- Opened by: me, in review pass 8 (2026120414001353)
-	- Related IDs: 2026120321351036, 2026120410073089, 2026120414001353
+	- Related IDs: 2026120321351036, 2026120410073089, 2026120414001353, 2026120414400080
 	- Version and build: p8 at 90303d37, dev 41efd69a after dec4b, the Rust and Python libraries
 	- Steps to reproduce: `printf '## SHCL format 4\nx: a, b\n' > n.shcl`, then a load with `migrate` and `from` `3.0-a37`, and a read of `x` as a string array. The same with `from` `3.0-1f8`, `3.0-30d`, `3.0-b10` or `3.0-f8e`, and with `## SHCL format 3.1` and `x: a,b`.
 	- Incorrect behavior: the load reads `x` as `[a, b]`, and the `E026` a plain load gives on line 2 is gone, with only `H006` left. `upgrade_dated` with the same `from` says current, since a stamp naming a newer format leaves the file alone, and a load with `from` `2.0`, `3.0` or none parses the file as it is. With `3.1`, the plain load reads `x` as the one string `a,b`. The save refuses with `TooNew`, so nothing is written.
@@ -91,6 +91,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
 	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
+	- 20261204: the load half of High 2026120414400080, which pass 8's Rust write area filed with the same cause. The fix round takes both.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -154,7 +155,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -178,6 +179,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
 	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
 	- 20261204: pass 7 closed all 8 areas. Its one High, 2026120321351036, is fixed in round dec4b, so pass 8 is the first of a new pair. Outside High 2026120409422346 closed there as Works as designed and doesn't restart the pair. Pass 8 filed as 2026120414001353 to 2026120414001892, each with 2026120321351036 as its prereq.
+	- 20261204: pass 8's Rust write area filed High 2026120414400080, so pass 8 isn't clean. Prereq IDs name it for the next fix round. Pass 8 still finishes its areas.
 
 - Whole-tree review pass 8: Rust parse and read half
 	- ID: 2026120414001353
