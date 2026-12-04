@@ -1156,6 +1156,59 @@ static int a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_
 	return test_id_end(fails);
 }
 
+// A load with migrate and a pin's from, of a clean file stamped this format
+// whole, reads it as it is, since the upgrade with the same from leaves such a
+// file, and its save and a second such load read the same. One that loads with
+// an error, or a pin's stamp, both convert (2026120321351036). The C runner's
+// rows, through the veneer. A pin's from names one format, so the upgrade
+// needs no mtime.
+static int a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it() {
+	test_id("dg685", "a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-pinfrom-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	struct Row { std::string text; std::string from; std::string path; bool left; };
+	const Row rows[] = {
+		{"## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", true},
+		{"## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", true},
+		{"d: \"C:\\\\ok\"\n## SHCL format 3.0\n", "3.0-1f8", "d", true},
+		{"t: \"a\\tb\"\n## SHCL format 3.0\n", "3.0-a37", "t", true},
+		{"## SHCL format 3.0\np: a,b\nq: x, y\n", "3.0-a37", "p", false},
+		{"## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", false},
+	};
+	const std::string f = dir + "/m.shcl";
+	for (const Row &r : rows) {
+		for (bool keep : {false, true}) {
+			CHECK(shcl::write_file_atomic(f, r.text) == shcl::WriteStatus::Ok);
+			const auto up = shcl::upgrade_dated(r.text, std::nullopt, r.from, false);
+			CHECK(up.current == r.left);
+			const std::string want = shcl::Document::parse(up.text).read_string(r.path).value;
+			if (r.left) CHECK(want == shcl::Document::parse(r.text).read_string(r.path).value);
+			shcl::LoadOptions opts;
+			opts.keep_lines = keep;
+			opts.migrate = true;
+			opts.from = r.from;
+			auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
+			CHECK(loaded.second == shcl::FileStatus::Clean);
+			CHECK(loaded.first.read_string(r.path).value == want);
+			shcl::SaveOptions go;
+			go.keep_lines = keep;
+			CHECK(loaded.first.save_file_with(f, go).first == shcl::SaveResult::Ok);
+			CHECK(shcl::Document::load_file(f).first.read_string(r.path).value == want);
+			CHECK(shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts).first.read_string(r.path).value == want);
+		}
+	}
+	std::remove(f.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
 // A save adds the info block only when its options ask, and the document keeps
 // it, so the next save writes it too. Without, the file gets only the stamp
 // (2026111016205705). The C runner's fixture, through the veneer.
@@ -2186,6 +2239,8 @@ int main() {
 	fails = 0;
 	const int stamp3_from = a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses();
 	fails = 0;
+	const int pin_from = a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it();
+	fails = 0;
 	const int migrating = a_load_that_migrates_saves_through_the_guards();
 	fails = 0;
 	const int with_banner = a_save_can_add_the_info_block();
@@ -2194,7 +2249,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

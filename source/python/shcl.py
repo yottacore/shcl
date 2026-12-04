@@ -3479,9 +3479,16 @@ def _convert(text: str, from_: str | None, fmt: str | None, told: bool) -> Migra
 	told says a caller named the format, so every rewrite is made. from_ is
 	the caller's, for _step_of."""
 	step = _step_of(text, from_, fmt)
+	if step is not None and _told_and_left(text, told, step):
+		return Migration(text, True)
 	if step is not None:
 		return _migrate_text(text, told, False, False, step, False)
 	return Migration(text, True, 0, len(_kept_by_9ef(text, fmt)))
+
+
+def _told_and_left(text: str, told: bool, step: _Step) -> bool:
+	"""A pin's step on a file stamped this format whole that loads clean, which the upgrade with the same from_ leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036)."""
+	return told and step.kind is _StepKind.PIN and _names_this(read_format_version(text)) and Document.parse(text).error_count() == 0
 
 
 def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:

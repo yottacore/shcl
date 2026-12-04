@@ -3780,6 +3780,14 @@ fn step_of(text: &str, from: Option<&str>, format: Option<&str>) -> Option<Step>
 /// `from` is the caller's, for `step_of`.
 fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> Migration {
 	match step_of(text, from, format) {
+		Some(step) if told_and_left(text, told, step) => Migration {
+			text: text.to_string(),
+			current: true,
+			ambiguous: 0,
+			lost: 0,
+			unfinished: false,
+			bad_from: false,
+		},
 		Some(step @ (Step::V2(_) | Step::Pin(_))) => migrate_text(
 			text,
 			told,
@@ -3799,6 +3807,13 @@ fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> 
 			bad_from: false,
 		},
 	}
+}
+
+/// A pin's step on a file stamped this format whole that loads clean, which the upgrade with the same `from` leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036).
+fn told_and_left(text: &str, told: bool, step: Step) -> bool {
+	told && matches!(step, Step::Pin(_))
+		&& names_this(&read_format_version(text))
+		&& Document::parse(text).error_count() == 0
 }
 
 /// In a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).

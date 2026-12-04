@@ -9532,6 +9532,60 @@ func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *te
 	}
 }
 
+// A load with Migrate and a pin's from, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same from leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, from, path, and whether the upgrade leaves it.
+func TestAMigrateLoadWithAPinsFromOfACleanFileStamped30ReadsItAsTheUpgradeLeavesIt(t *testing.T) {
+	defer testID(t, "dg682")
+	rows := []struct {
+		text, from, path string
+		left             bool
+	}{
+		{"## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", true},
+		{"## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", true},
+		{"d: \"C:\\\\ok\"\n## SHCL format 3.0\n", "3.0-1f8", "d", true},
+		{"t: \"a\\tb\"\n## SHCL format 3.0\n", "3.0-a37", "t", true},
+		{"## SHCL format 3.0\np: a,b\nq: x, y\n", "3.0-a37", "p", false},
+		{"## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", false},
+	}
+	f := filepath.Join(t.TempDir(), "m.shcl")
+	for _, r := range rows {
+		for _, keep := range []bool{false, true} {
+			at := fmt.Sprintf("%q from %q, keep %v", r.text, r.from, keep)
+			if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mtime := fi.ModTime().Unix()
+			up := UpgradeDated(r.text, &mtime, r.from, false)
+			if up.Current != r.left {
+				t.Errorf("%s: upgrade current %v", at, up.Current)
+			}
+			want := Parse(up.Text).ReadString(r.path).Value
+			if r.left && want != Parse(r.text).ReadString(r.path).Value {
+				t.Errorf("%s: upgrade read %q", at, want)
+			}
+			opts := LoadOptions{KeepLines: keep, Migrate: true, From: r.from}
+			doc, st, err := LoadFileOpts(f, Standard, opts)
+			if err != nil {
+				t.Fatalf("%s: %v", at, err)
+			}
+			if got := doc.ReadString(r.path).Value; st != FileClean || got != want {
+				t.Errorf("%s: load %v %q, want %q", at, st, got, want)
+			}
+			if _, err := doc.SaveFileWith(f, SaveOptions{KeepLines: keep}); err != nil {
+				t.Errorf("%s: save %v", at, err)
+			}
+			plain, _ := LoadFile(f)
+			again, _, _ := LoadFileOpts(f, Standard, opts)
+			if p, a := plain.ReadString(r.path).Value, again.ReadString(r.path).Value; p != want || a != want {
+				t.Errorf("%s: after save %q, %q", at, p, a)
+			}
+		}
+	}
+}
+
 // A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with *SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does ToTextKeepLines, and no save option overrides it. After a load with Migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 KeepLines, 2 Migrate, 3 Migrate and KeepLines), and the line named, 0 for none.
 func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 	defer testID(t, "dg4h3")

@@ -4181,9 +4181,17 @@ func stepOf(text, from, format string, ok bool) (step, bool) {
 // from is the caller's, for stepOf.
 func convert(text, from, format string, ok, told bool) Migration {
 	if s, found := stepOf(text, from, format, ok); found {
+		if toldAndLeft(text, told, s) {
+			return Migration{Text: text, Current: true}
+		}
 		return migrateText(text, told, false, false, s, false, new([]int), new([]int))
 	}
 	return Migration{Text: text, Current: true, Lost: len(keptBy9ef(text, format, ok))}
+}
+
+// toldAndLeft says a pin's step is on a file stamped this format whole that loads clean, which the upgrade with the same from leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036).
+func toldAndLeft(text string, told bool, s step) bool {
+	return told && s.kind == stepPin && namesThis(ReadFormatVersion(text)) && Parse(text).ErrorCount() == 0
 }
 
 // keptBy9ef gives, in a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).

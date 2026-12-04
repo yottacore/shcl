@@ -5380,12 +5380,23 @@ void shcl_upgraded_free(shcl_upgraded *up) {
 	memset(up, 0, sizeof *up);
 }
 
+/* A pin's step on a file stamped this format whole that loads clean, which the upgrade with the same from leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036). */
+static int s_told_and_left(const char *text, size_t len, int told, ShclStep step) {
+	if (!told || step.kind != SHCL_STEP_PIN || !names_this(stamp_of(text, len))) return 0;
+	shcl_doc *d = shcl_parse(text, len);
+	if (!d) arena_panic(NULL);
+	int clean = shcl_error_count(d) == 0;
+	shcl_free(d);
+	return clean;
+}
+
 /* The text, written in format, as the current format reads it, one step per
    format in order, in memory. NULL, a newer format's, comes back as it is.
    told says a caller named the format, so every rewrite is made. from is the
    caller's, for s_step_of. The text is malloc'd, and the caller frees it. */
 static shcl_migration s_convert(const char *text, size_t len, const char *from, const char *format, int told) {
 	ShclStep step = s_step_of(text, len, from, format);
+	if (s_told_and_left(text, len, told, step)) return migration_as_is(text, len);
 	if (step.kind != SHCL_STEP_SAME) return migrate_text(text, len, told, 0, 0, step, 0, NULL, NULL, NULL, NULL, NULL);
 	shcl_migration m = migration_as_is(text, len);
 	if (format && strcmp(format, "3.0-9ef") == 0) {

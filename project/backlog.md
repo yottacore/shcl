@@ -129,7 +129,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
 	- ID: 2026120321351036
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-213510
@@ -146,6 +147,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
 	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
 	- 20261204: raised from Avg to High for beta.2 (JC). A second load of a file stamped 3.0 with the same pin as from converts it again, and the save writes that at Ok, which is wrong data. Raised from pass 7's C++ area, so pass 7 isn't clean, as with 2026120116172612 in pass 6.
+	- Actual cause: `convert` and its 3 twins (Rust `convert`, Go `convert`, Python `_convert`, C `s_convert`) ran a pin's step on any file, since `migrate_text` skips its stamp check for a pin step. `upgrade_dated` returns early for a clean file stamped `3.0` whole when its format was named (`told && names_this`), since that's what a told upgrade writes. So a load with `migrate` and a pin's `from` converted such a file and the upgrade left it, and the save gate, which asks that upgrade, let the converted text through at Ok.
+	- Actual fix: `convert` and its twins return the file as it is, current, for the same case the upgrade leaves: a pin's step, a `from` that named the format, a stamp naming `3.0` whole and no error under the Standard parse the upgrade uses (`told_and_left`, Go `toldAndLeft`, Python `_told_and_left`, C `s_told_and_left`). A file in error, or with a pin's or beta1's stamp, is converted by both, as before. spec.md's LoadFileOpts bullet, design.md and the changelog say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261204: read the file as it is, rather than a refusal. The load and the upgrade then read it alike, so there's no line read apart to refuse over, and `migrate` with a pin's `from` already gives such a file back as current. The issue's expected behavior names this reading.
+		- me, 20261204: the test for "clean" is the upgrade's own, the Standard parse of the input, so the load and the save gate can't part from it at Strict or Loose.
+	- Swept: `convert`'s callers in all 4 bindings. The load with `migrate` is the only one that passes a caller's `from`. `unconverted_line` and its twins return early for a stamp naming `3.0`, and `migrate_from` (`migrate`) already returns a pin's step on such a file as current. The migrated arm of the save gate in all 4 asks `upgrade_dated`, which now agrees with the load, and `kept_by_stamp` gives nothing for a pin's step. The C++ `load_file_opts` wraps `shcl_load_file_opts`, so it needed nothing, and `dg685` runs the rows through it. No CLI loads with `migrate`.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. `--backlog-run-quick rust go python c` (lint-report CLEAN), check-docs, markdownlint, the `SHCL_NO_FILE_IO` veneer build, the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`), analyze-c and codeql-scan. cppcheck after the `shcl.h` change is left to the round's gate step.
+	- Test case: `a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it` (Rust `dg681`, Go `dg682`, Python `dg683`, C `dg684`, C++ veneer `dg685`).
+	- Branch: `dec4b-2026120321351036`
+	- Commit: `8c283f80`
+	- Acceptance signoff: Self-closed: the fix gives the reading the item's expected behavior names, each new test failed without it, and the named gates passed.
+	- Closed: 20261204-124715
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
