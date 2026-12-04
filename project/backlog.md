@@ -99,6 +99,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
 	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
 
+- A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
+	- ID: 2026120321351036
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-213510
+	- Opened by: me, in round dec4 (2026120116172612)
+	- Related IDs: 2026120116172612, 2026112914090753
+	- Version and build: dec4 at a5e0e1c2, the Python library
+	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nq: x, y\n' > s.shcl`, then `upgrade_dated` with `from` `3.0-a37`, and a load with `migrate` and the same `from`, then a read of `p`. The same with `3.0-f8e`, and with `p: a,b` alone.
+	- Incorrect behavior: the upgrade says current, since a clean file stamped `3.0` whole is what a told upgrade writes, so a plain load after it reads `p` as the one string `a,b`. The load with `migrate` takes the file as the pin, reads `p` as `[a, b]` with no diagnostic, and its save writes `p: [a, b]`, since the save gate asks that upgrade, which names no line. With `q: x, y` beside it, which loads with an error, the upgrade writes `[a, b]` too, and the 2 agree.
+	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, and its UpgradeFile bullet says a clean file stays with a pin when its stamp names `3.0` whole. So the load reads such a file as it is, as the upgrade leaves it, or spec.md says why the 2 part.
+	- Reproduced: Yes, 20261203, the Python library at dec4 a5e0e1c2 with 2026120116172612's fix in the tree, which doesn't touch a pin's `from`. Not run in the other bindings, which share the step table.
+	- Possible cause: `migrate_text` skips its stamp check for a pin step (`pin.is_none()`), so `convert` rewrites a file stamped 3.0, where `upgrade_at` returns early for a clean file when `told && names_this`.
+	- Estimated effort: Low
+	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
+	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
+	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
+	- 20261204: raised from Avg to High for beta.2 (JC). A second load of a file stamped 3.0 with the same pin as from converts it again, and the save writes that at Ok, which is wrong data. Raised from pass 7's C++ area, so pass 7 isn't clean, as with 2026120116172612 in pass 6.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -137,26 +158,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
 	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
-
-- A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
-	- ID: 2026120321351036
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261203-213510
-	- Opened by: me, in round dec4 (2026120116172612)
-	- Related IDs: 2026120116172612, 2026112914090753
-	- Version and build: dec4 at a5e0e1c2, the Python library
-	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nq: x, y\n' > s.shcl`, then `upgrade_dated` with `from` `3.0-a37`, and a load with `migrate` and the same `from`, then a read of `p`. The same with `3.0-f8e`, and with `p: a,b` alone.
-	- Incorrect behavior: the upgrade says current, since a clean file stamped `3.0` whole is what a told upgrade writes, so a plain load after it reads `p` as the one string `a,b`. The load with `migrate` takes the file as the pin, reads `p` as `[a, b]` with no diagnostic, and its save writes `p: [a, b]`, since the save gate asks that upgrade, which names no line. With `q: x, y` beside it, which loads with an error, the upgrade writes `[a, b]` too, and the 2 agree.
-	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, and its UpgradeFile bullet says a clean file stays with a pin when its stamp names `3.0` whole. So the load reads such a file as it is, as the upgrade leaves it, or spec.md says why the 2 part.
-	- Reproduced: Yes, 20261203, the Python library at dec4 a5e0e1c2 with 2026120116172612's fix in the tree, which doesn't touch a pin's `from`. Not run in the other bindings, which share the step table.
-	- Possible cause: `migrate_text` skips its stamp check for a pin step (`pin.is_none()`), so `convert` rewrites a file stamped 3.0, where `upgrade_at` returns early for a clean file when `told && names_this`.
-	- Estimated effort: Low
-	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
-	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
-	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
