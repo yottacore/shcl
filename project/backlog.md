@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash says the install is partly the new release when the binary's own rename fails, though nothing was replaced, and leaves the staged files
+	- ID: 2026120410373964
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-103739
+	- Opened by: me, whole-tree review pass 7 2026120323063257
+	- Related IDs: 2026120323063257, 2026112812091225
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: p7c at 98690ffb, install.bash 1.7.0
+	- Steps to reproduce: with `installer-probe.bash`, install 2.9.0 with drop-ins and add 3.0.0. Then run install.bash with `PROBE_PATH_EXTRA` naming a folder whose `mv` stand-in refuses the rename of `.shcl.new`. `installer-faults.bash DIR install.bash upd fail` gives the same at its binary rename (n=22), and so do `installer-faults-sudo.bash` and `installer-faults-bsd.bash` in the system target. On macOS, `chflags uchg` on the installed binary should make the real rename fail (not run).
+	- Incorrect behavior: it stops at exit 1 on "couldn't install into DEST, so it's partly the new release - fix the cause and re-run". Every file in DEST is still 2.9.0's, and shcl runs as 2.9.0. The 9 staged `.NAME.new` files stay beside them until a rerun or the uninstall.
+	- Expected behavior: when the binary's rename fails, nothing has been replaced, so the line says that, and the staged files go, as after a failed copy. install.ps1's Install-ShclFile does both, by its `$moved` count.
+	- Reproduced: Yes, 20261204, on b23 with the mv stand-in, and in the fault runs on b23, in a container through sudo, on vmFreeBSD and on b26.
+	- Possible cause: fLayDown's rename loop gives one fDie for every rename, the first one included, and doesn't remove the staged files. 2026112812091225's call covers a failure after the first rename.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: Low. The old install stays whole, a rerun recovers, and the staged names are hidden. Only the line is wrong.
+	- Sweep: fLayDown's rename loop. install.ps1's Install-ShclFile already counts `$moved` (read only).
+
 - Python: a LoadError, SaveOldFormat, SaveRefused or SaveFailed raised in a worker process can't be unpickled, so concurrent.futures and multiprocessing give a broken pool or a TypeError in its place
 	- ID: 2026120410114730
 	- Type: Bug
@@ -222,7 +244,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: installers
 	- ID: 2026120323063257
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230632
@@ -243,6 +265,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7c at 98690ffb, `install.bash` 1.7.0 and `install.ps1` 1.4.2, unchanged since cd1fa979, so the same text passes 2 to 6 read. Methods new to this area: install.bash's Linux system target through sudo, as a plain user under umask 077, failed, Ctrl+C'd and killed at each file command in turn, with the commands sudo runs wrapped too through its secure_path. And the same on 2 real boxes, with their own tools behind the stand-ins: the FreeBSD system target on vmFreeBSD as root under umask 077, and the macOS system target on b26 through sudo, run by the stock Bash 3.2. The tools are `installer-faults-sudo.bash`, `installer-faults-bsd.bash` and `installer-faults-mac.bash` (new).
+		- Pass 6's Not covered lines: the system target through sudo under faults ran 816 times in a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo: a new install, a box without man1, an update, an update to a release without drop-ins, and the uninstall. Each ran with Ubuntu's stock sudo, whose PAM session gives the command 022 whatever the caller's umask, and again with `Defaults !pam_session`, which keeps 077. Another 111 ran on debian:trixie-slim without /opt. Every rerun gave the uncut tree, but for the 2 classes already open, noted on 2026120221233589. The FreeBSD move cut off on vmFreeBSD ran 123 times, and a new install, an update and the uninstall in /usr/local/shcl 240 more. All recovered on a rerun but the move's last 3 steps, noted on 2026120221241964.
+		- Run on b26 (macOS 15.8.1), a box whose /usr/local/bin and man1 belong to the admin user through Homebrew: a new install, an update, an update to a release without drop-ins and the uninstall in the system target, as `collierjr` through sudo under umask 022, 297 runs. Every rerun gave the uncut tree, link modes included, and `nobody` ran shcl and read its man page, but for the update without drop-ins (15 runs, the class of 2026120221233589). The umask 077 case there is the open Avg 2026120117321263.
+		- Read line by line and found clean, install.bash under sudo: every test the user runs on the system tree (`-e`, `-d`, fInstalledVersion, fTopMissing, fLinkOwner) against a tree a cut run left at 700. A 700 folder reads as a new install, and a 700 binary as no version, which only changes the plan line and takes the removal path. fWidenModes still widens the install folder, so the rerun's tree matches.
+		- Read again and found clean, install.ps1: Install-ShclFile's `$moved` count and its staged-file cleanup, Remove-ShclFile's Stuck list, Update-ShclPath, and the `finally` that removes the temp folder.
+		- Read and left alone: the comment above fWidenModes says sudo keeps the caller's umask unless sudoers overrides it. Ubuntu's sudo gives 022 through its PAM session, so it holds only for a sudo whose session doesn't set one, as on macOS, where pass 4 saw 077 reach the files. The widening is still needed there.
+		- Read and left alone: on b26, `mktemp -d` makes its folder in the per-user temp folder even with TMPDIR set, `-t` included. So on macOS the noexec line's advice to set TMPDIR doesn't move the folder, but that temp folder isn't mounted noexec on a Mac.
+		- dec4's fix doesn't reach this area. The installers run only `shcl --version` and copy the drop-ins and man page as they come, and neither installer, `source/man` nor `source/completions` changed after pass 6's 76e2908a.
+		- Filed: 2026120410373964 (Low, a failed rename of the binary itself says the install is partly the new release, and leaves the staged files). Notes on 2026120221233589 and 2026120221241964. No Critical or High.
+		- Not covered: a stock Mac without /opt, since b26 and vmKt6m both have one. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261204: 1 Low Bug filed, 2026120410373964, and notes on 2 open installer Lows. No Critical or High.
+	- Test case: n/a, a review. The Bug and the notes name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-104600
+	- Closed reason: Done
 
 - A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
 	- ID: 2026120321351036
@@ -849,6 +887,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261203: Low. It takes a kill or a power cut in a one-command window, on the FreeBSD system target with an install from before 1.7.0. What's left is 8 files nothing uses, and the new install works.
 	- Sweep: the 4 tests of `${olddest}/shcl` (the plan's `from`, its "removes the install in" line, the move in fLayDown and the uninstall's `old`), and the 2 places that remove the binary before fRemoveLaidDown. A user or Linux dest is found by the folder, so a cut-off uninstall there finishes on a rerun.
+	- 20261204: the same on vmFreeBSD itself, as root under umask 077 with BSD's own tools behind stand-ins (review pass 7, 2026120323063257). The move from 2.9.0 in /opt/shcl to 3.0.0 in /usr/local/shcl, failed, Ctrl+C'd or killed at fRemoveLaidDown's rm or either rmdir after `/opt/shcl/shcl` goes, leaves the rest of /opt/shcl on the rerun, all 9 runs. Cut at the last rmdir, what's left is an empty /opt/shcl. A failed rm there ends the move at exit 0 with the note that /opt/shcl has files the installer didn't put there (2026120221241943's class). Every other step of the move, and a new install, an update and the uninstall in /usr/local/shcl, recovered on a plain rerun at all 354 runs, with `nobody` running shcl and reading its man page after each. `installer-faults-bsd.bash DIR install.bash move` (new), run on b23 under the host lock's `wrap` for vmFreeBSD.
 
 - install.bash's uninstall says it removed what it laid down, and blames files it didn't put there, when its own files won't go
 	- ID: 2026120221241943
@@ -893,6 +932,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
 	- 20261203: the same class in a Linux system install's modes. Stock Ubuntu 24.04 and Debian 13 don't have /usr/local/share/man/man1 until something makes it. As root under umask 077, a system install Ctrl+C'd or killed at any of the 23 file commands from its first copy into /opt/shcl to its chmod, or failed at 22 of them, leaves that folder at 700, and the plain rerun ends at exit 0 with it still 700. So another user can't read the man page through its link, or any man page put there later. With /opt missing as well, /opt stays 700 and another user can't run shcl at all. The rerun widens only the folders its own mkdir is about to make (fTopMissing), and the cut run already made them. `installer-faults-sys.bash DIR install.bash bare` shows it in a shcl-cicd-ubuntu container, and with `IMAGE=debian:trixie-slim` for /opt. With man1 already there, a new install and an update recovered on a rerun at all 222 runs, failed, Ctrl+C'd and killed. Low still: it takes a system target, a restrictive umask, a folder the install makes, and a failure in that window, and root still runs it. Found by pass 6 (2026120310164880).
+	- 20261204: the same through sudo, as a plain user with passwordless sudo under umask 077, in a container (review pass 7, 2026120323063257). With Ubuntu's stock sudo, whose PAM session gives the command umask 022, the update to 3.1.0-beta1 failed, Ctrl+C'd or killed at each of the 5 steps keeps the 3.0.0 files on the rerun, as it does as root (15 runs). With `Defaults !pam_session`, as on a sudo whose session sets no umask, the rerun recovered after every Ctrl+C and kill, since the user can't run the 700 binary the cut run left, so `installed` reads empty and the removal runs. A failed rmdir of code/, or of man/ and completions/, still ends at exit 0 with the empty folders left, and the rerun says code/ was skipped. In the modes case, man1 stays 700 on the rerun after every failure, Ctrl+C or kill past the mkdir (68 runs), as it does as root. With /opt missing as well (debian:trixie-slim), the rerun prints "installed shcl 3.0.0" and then ends at exit 126 on bash's "line 780: /opt/shcl/shcl: Permission denied", since the user who ran it can't run shcl either. `installer-faults-sudo.bash DIR install.bash nodrop`, and `NOPAM=1 IMAGE=debian:trixie-slim installer-faults-sudo.bash DIR install.bash bare` (both new). On b26 (macOS) through sudo under umask 022, the same 15 runs keep the older files (`installer-faults-mac.bash`, new). Still Low: the same window and umask, and the rerun at least says it failed.
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
