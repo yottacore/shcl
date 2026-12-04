@@ -2612,8 +2612,7 @@ def main():
 		raise SystemExit(f"line() on merged instance got {ldoc.line('code')}")
 	if ldoc.line("missing") != 0:
 		raise SystemExit(f"line() on missing path got {ldoc.line('missing')}")
-	# lines(): the plural - a repeated field cites every binding, wildcard
-	# slots keep their index (0 = unresolved), a miss is the empty list.
+	# lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	if ldoc.line("code.hook") != 0:  # Multiple - the singular's gap
 		raise SystemExit(f"line() on repeated field got {ldoc.line('code.hook')}")
 	if ldoc.lines("code.hook") != [4, 5]:
@@ -2628,6 +2627,12 @@ def main():
 		raise SystemExit(f"lines() unresolved slot got {ldoc.lines('code(*).nope')}")
 	if ldoc.lines("missing"):
 		raise SystemExit("lines() on missing path not empty")
+	# One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	mdoc = shcl.Document.parse("account: w\n\temail: A\n\temail: B\n\temail: A\n")
+	if (mdoc.count("account.email"), mdoc.lines("account.email")) != (2, [2, 3]):
+		raise SystemExit(f"merged leaf: count {mdoc.count('account.email')}, lines {mdoc.lines('account.email')}")
+	if not any(x.line == 4 and x.code == "H002" for x in mdoc.diagnostics()):
+		raise SystemExit("merged leaf: no H002 on line 4")
 	if ldoc.children("code") != ["hook", "hook", "done"]:
 		raise SystemExit(f"children() got {ldoc.children('code')}")
 	if ldoc.children("") != ["a", "b", "code"]:

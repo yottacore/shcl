@@ -635,11 +635,7 @@ shcl_value_kind shcl_kind(shcl_doc *d, const char *path, size_t plen);
 shcl_read_value_kind shcl_read_kind(shcl_doc *d, const char *path, size_t plen);
 // The kind's name as the other bindings print it, "Empty" to "Raw".
 const char *shcl_value_kind_name(shcl_value_kind k);
-// The plural shcl_line: 1-based source lines at a path, in file order, so a
-// repeated field - the case that most wants a citable line - yields every
-// binding's. Wildcard slots that did not resolve stay in the list as 0, and a
-// writer-built node is 0, so indices keep matching shcl_count. Writes an
-// arena-owned array to *out.
+// The plural shcl_line: 1-based source lines at a path, one per instance in file order, so a repeated field - the case that most wants a citable line - yields each instance's. An instance's line is the first that bound it, since a later line with the same name and value merges into it (H002) and adds no entry. Wildcard slots that did not resolve stay in the list as 0, and a writer-built node is 0, so indices keep matching shcl_count. Writes an arena-owned array to *out.
 size_t shcl_lines(shcl_doc *d, const char *path, size_t plen, size_t **out);
 // shcl_lines with a status, the way shcl_read_count has them. Unresolved
 // wildcard slots stay 0 as in shcl_lines, and still count as a match. values is

@@ -9493,10 +9493,7 @@ class Document:
 		return Read(_VALUE_KINDS[self.arena[n].value.kind], Status.Good, None)._at(self.arena[n].line, None)
 
 	def lines(self, path: str) -> list[int]:
-		"""The plural line(): 1-based source lines at a path, in file order, so
-		a repeated field - the case that most wants a citable line - yields
-		every binding's. Wildcard slots that did not resolve stay in the list
-		as 0, and a writer-built node is 0, so indices keep matching count()."""
+		"""The plural line(): 1-based source lines at a path, one per instance in file order, so a repeated field - the case that most wants a citable line - yields each instance's. An instance's line is the first that bound it, since a later line with the same name and value merges into it (H002) and adds no entry. Wildcard slots that did not resolve stay in the list as 0, and a writer-built node is 0, so indices keep matching count()."""
 		return self.read_lines(path).value
 
 	def read_lines(self, path: str) -> Read[list[int]]:

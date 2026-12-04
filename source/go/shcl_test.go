@@ -2302,8 +2302,7 @@ func TestReadSurfaceLineQuotedChildren(t *testing.T) {
 	if got := doc.Line("missing"); got != 0 {
 		t.Errorf("missing line: got %d, want 0", got)
 	}
-	// Lines(): the plural - a repeated field cites every binding, wildcard
-	// slots keep their index (0 = unresolved), a miss is the empty list.
+	// Lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	if got := doc.Line("code.hook"); got != 0 { // Multiple - the singular's gap
 		t.Errorf("code.hook line: got %d, want 0", got)
 	}
@@ -2324,6 +2323,14 @@ func TestReadSurfaceLineQuotedChildren(t *testing.T) {
 	}
 	if got := doc.Lines("missing"); len(got) != 0 {
 		t.Errorf("missing lines: got %v", got)
+	}
+	// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	md := Parse("account: w\n\temail: A\n\temail: B\n\temail: A\n")
+	if c, l := md.Count("account.email"), md.Lines("account.email"); c != 2 || fmt.Sprint(l) != "[2 3]" {
+		t.Errorf("merged leaf: count %d, lines %v", c, l)
+	}
+	if ds := md.Diagnostics(); len(ds) != 2 || ds[1].Line != 4 || ds[1].Code != "H002" {
+		t.Errorf("merged leaf: want H001 then H002 on line 4: %v", ds)
 	}
 	if got := doc.Children("code"); strings.Join(got, ",") != "hook,hook,done" {
 		t.Errorf("code children: got %v", got)

@@ -2594,8 +2594,7 @@ int main(int argc, char **argv) {
 		if (shcl_line(ld, "code.done", 9) != 6) fail("line", "code.done not line 6");
 		if (shcl_line(ld, "code", 4) != 3) fail("line", "code not line 3");
 		if (shcl_line(ld, "missing", 7) != 0) fail("line", "missing path not 0");
-		// lines(): the plural - a repeated field cites every binding, wildcard
-		// slots keep their index (0 = unresolved), a miss is the empty list.
+		// lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 		if (shcl_line(ld, "code.hook", 9) != 0) fail("line", "code.hook not 0"); // Multiple - the singular's gap
 		size_t *lv; size_t lnc = shcl_lines(ld, "code.hook", 9, &lv);
 		if (lnc != 2 || lv[0] != 4 || lv[1] != 5) fail("lines", "code.hook not [4, 5]");
@@ -2608,6 +2607,14 @@ int main(int argc, char **argv) {
 		lnc = shcl_lines(ld, "code(*).nope", 12, &lv);
 		if (lnc != 1 || lv[0] != 0) fail("lines", "code(*).nope not [0]");
 		if (shcl_lines(ld, "missing", 7, &lv) != 0) fail("lines", "missing path not empty");
+		{
+			// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+			const char *mt = "account: w\n\temail: A\n\temail: B\n\temail: A\n";
+			shcl_doc *md = shcl_parse(mt, strlen(mt));
+			size_t *mv; size_t mn = shcl_lines(md, "account.email", 13, &mv);
+			if (shcl_count(md, "account.email", 13) != 2 || mn != 2 || mv[0] != 2 || mv[1] != 3) fail("lines", "merged leaf not 2 instances at [2, 3]");
+			shcl_free(md);
+		}
 		shcl_str *cv; size_t chn = shcl_children(ld, "code", 4, &cv);
 		const char *cw[] = { "hook", "hook", "done" };
 		if (chn != 3) fail("children", "code count mismatch");

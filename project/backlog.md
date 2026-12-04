@@ -35,10 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Give a read that names every line merged into an instance
+	- ID: 2026120411562386
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.1.0
+	- Opened: 20261204-115623
+	- Opened by: me, from 2026120409422346
+	- Related IDs: 2026120409422346, 2026120409422382
+	- Problem description: a later line with the same name and value as an earlier one merges into that instance, so Lines gives only the first line that bound it. A program that wants every line a key was written on, such as one that reads the last line given, has to parse again with each found line taken out, as gitsby's everyBinding does.
+	- Requirements: a read in all 4 bindings and the C++ interface that gives, for a path, every line that bound each instance, merged lines included, in file order. Lines and Count stay one entry per instance.
+	- Estimated effort: Avg
+
 - Count and Lines leave out a repeated key line whose value matches an earlier one
 	- ID: 2026120409422346
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on UAT
+		- Waits on JC's `Check:` for 2026120409422346 in questions.md: the fix is to the docs, not to Count or Lines, which is less than the item asked.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-094223
@@ -48,9 +62,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Incorrect behavior: Count is 2 and Lines is [2 3], so line 4 is missing. A reader that wants the last line gets B, with no diagnostic.
 	- Expected behavior: Lines names every line the field was set on, as its own doc says, and Count matches.
 	- Reproduced: No, not yet here. Reported by the gitsby session, which works around it in everyBinding (src-go/shcl.go) by parsing again with each found line taken out.
+	- Reproduced: 20261204, in Rust, Go, Python, C and the C++ interface, after a plain load and a line-keeping one, and in the Rust, Go and C CLIs' `count` and `instances`. All give Count 2, Lines [2, 3] and instances A, B, with `H002` on line 4 naming line 2. A, B, B gives the same with no `H002`, since the 2 lines are next to each other.
+	- Actual cause: not a code fault. By spec.md's Merging and instances, lines with the same name and value merge into one instance, so line 4 is line 2's instance and adds no instance and no line. The Lines docs, in spec.md and in all 5 interfaces, said it gives "every binding's" line, which promised more than one line per instance.
 	- Estimated effort: Avg
 	- Note: High by the severity rule, as a silent wrong answer. Check all 4 bindings and the CLIs.
-	- Related IDs: 2026120409422382, 2026112509394527
+	- Related IDs: 2026120409422382, 2026112509394527, 2026120411562386
+	- Decisions:
+		- me, 20261204: keep the merge and one Lines entry per instance, and fix the docs. The merge is spec.md's rule, Count, Instances and Lines keep matching indices, and a change to the merge would change what a file means, which the 3.0 freeze leaves to v4. The values read the same either way. "The last line wins" is the reader's own rule, not shcl's: a typed read of the field says Multiple. A read that names every merged line is v3.1.0 Enhancement 2026120411562386.
+		- me, 20261204: the report's "with no diagnostic" doesn't hold for its own steps. The load gives `H002` on line 4 in all 4 bindings, and gitsby keeps only Errors. A, B, A, B gives no `H002` on its last line, which is Low 2026120409422382.
+	- Actual fix: spec.md's Lines text, and the doc comment on Lines in Rust, Go, Python, C and the C++ interface, say it gives one line per instance, the first line that bound it, and that a later line with the same name and value merges into it with `H002` and adds no line.
+		- Swept: `Line`, `AuthoredName` and `ReadLines` already say a merged instance keeps the first binding's line or name. The CLIs have no lines command, and their `count` and `instances` give 2 and A, B.
+	- Test case: `daqsz`, `daqt0`, `dbxkn`, `daqt1` (the Lines read in each binding's read surface test): A, B, A gives Count 2, Lines [2, 3], and `H002` on line 4 in Rust, Go and Python.
+		- Verified: the 4 pass, and the C++ veneer smoke passes. With the merge turned off for `email` in Rust, `daqsz` fails with Count 3 and Lines [2, 3, 4].
+	- Branch: dec4b-2026120409422346
+	- Commit: 5e546f83
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

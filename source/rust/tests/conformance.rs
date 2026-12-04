@@ -2700,8 +2700,7 @@ fn read_surface_line_quoted_children() {
 	assert_eq!(doc.line("code.done"), 6);
 	assert_eq!(doc.line("code"), 3);
 	assert_eq!(doc.line("missing"), 0);
-	// lines(): the plural - a repeated field cites every binding, wildcard
-	// slots keep their index (0 = unresolved), a miss is the empty list.
+	// lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	assert_eq!(doc.line("code.hook"), 0); // Multiple - the singular's gap
 	assert_eq!(doc.lines("code.hook"), vec![4, 5]);
 	assert_eq!(doc.lines("code.done"), vec![6]);
@@ -2709,6 +2708,17 @@ fn read_surface_line_quoted_children() {
 	assert_eq!(doc.lines("code(*).done"), vec![6]);
 	assert_eq!(doc.lines("code(*).nope"), vec![0]);
 	assert!(doc.lines("missing").is_empty());
+	// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	let md = Document::parse("account: w\n\temail: A\n\temail: B\n\temail: A\n");
+	assert_eq!(
+		(md.count("account.email"), md.lines("account.email")),
+		(2, vec![2, 3])
+	);
+	assert!(
+		md.diagnostics()
+			.iter()
+			.any(|x| x.line == 4 && x.code == "H002")
+	);
 	assert_eq!(doc.children("code"), vec!["hook", "hook", "done"]);
 	assert_eq!(doc.children(""), vec!["a", "b", "code"]);
 	assert!(doc.children("missing").is_empty());
