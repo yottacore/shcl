@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A line-keeping save of an edit elsewhere drops the blank line above a bare fence indented under a leaf with a value
+	- ID: 2026120407221921
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-072219
+	- Opened by: me, in review pass 7 (2026120323062909)
+	- Related IDs: 2026120323062909, 2026112820400867
+	- Version and build: p7 at 46d625e4, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: `printf 'a: 1\nitems: x\n\n\t~~~\n\tz\n\t~~~\n' > k.shcl; shcl set --set a=2 k.shcl`. The same with `items:` and a `- one` item in place of `items: x`, and with `set --write`.
+	- Incorrect behavior: `items` reads as 2 instances, `x` and the raw `z` on line 4. The edit changes line 1 and the blank on line 3 is gone, so the raw block's fence follows `items: x` right under it. The Rust, C, Go and Python CLIs print and write the same bytes. Every value reads the same after.
+	- Expected behavior: a line the edit didn't touch comes back as it was, so the blank stays above the fence.
+	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at 46d625e4. Found by `private/claude_simple/tools/rust-reload-fuzz/` with `KEPTLINE=1 COMMENTCOUNT=1 NOCOMMENTS=1 EDITS=40 BASES_WITH='~~~'` at seed 74112898.
+	- Possible cause: not looked into. The blank may go with the second instance's node when the line-keeping writer places it.
+	- Estimated effort: Avg
+	- Origin: older than this round, since it reproduces at the dec4 merge with no source change since. Not bisected. Confirmed.
+	- Note: Low. Only a blank line goes, and no value or other line changes.
+	- Sweep: the line-keeping writer in all 4 bindings. Through the Rust CLI the blank stays with `items: ~~~` as the second instance, with `items:` and its fence under it, and with a second `items: y` or `items:` block in place of the fence, so only a bare fence under a leaf with a value loses it.
+
+- A save after a load with migrate and an older from, of a file stamped major 3, names a line still in error after the upgrade rather than the first E031 line spec.md's E031 row names
+	- ID: 2026120407220366
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-072203
+	- Opened by: me, in review pass 7 (2026120323062909)
+	- Related IDs: 2026120323062909, 2026120116172612
+	- Version and build: p7 at 46d625e4, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nk[x].n: 1\nz: [1, 2\n' > m.shcl`, then a load of m.shcl with `migrate` and `from` `2.0`, its diagnostics, and `save_file`. Python `load_file_opts(path, Strictness.Standard, LoadOptions(migrate=True, from_='2.0'))`. The same with `p: a,b` above `z: [1, 2` and `from` `1.1`.
+	- Incorrect behavior: the load gives `E031` on lines 2 and 3 and `E019` on line 4. The save refuses with OldFormat naming line 4, and its message says line 4 was written for an older format and reads differently in this one, where `z: [1, 2` is an error under either format. Rust and Python agree.
+	- Expected behavior: spec.md's `E031` row says every save refuses naming the first such line, which is line 2. Either the save names it, or the row says a line the upgrade with the same `from` leaves in error comes first, as the older-format save bullet's order has it.
+	- Reproduced: Yes, 20261204, in the Rust and Python libraries (`private/claude_simple/tools/rust-migrate-save-probe/` `hand FILE 1796397000 2.0 TEXT`).
+	- Possible cause: `Seen::unconverted` takes `errors_left` before `kept_by_stamp`'s lines, so a line the told upgrade still refuses over wins, wherever it is. dec3c's 2-ways case never has both, since the upgrade returns on `ambiguous` before it fills `errors_left`.
+	- Estimated effort: Low
+	- Origin: b6d627ce (dec4, migrate load refusal), which added `kept_by_stamp` after `errors_left`. Confirmed.
+	- Note: Low. The save still refuses and writes nothing, and every line named has an Error. Only the line the message names, and its wording for that line, depart from the spec row.
+	- Sweep: the `migrated` arm of the save gate in all 4 bindings and the C++ `old_format_line()`, and the wording of the old-format refusal for a line `errors_left` names after a plain load, which says the same of a line in error under both formats.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -164,7 +204,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: Rust write half and CLI
 	- ID: 2026120323062909
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230629
@@ -185,6 +225,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7 at 46d625e4, whose `source/`, `project/conformance/` and `cicd/` are dev 7fbb5668's, the dec4 merge. Release builds of the 4 CLIs, `rust-reload-fuzz` and `rust-migrate-save-probe` from `git archive` of that tree in one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: Miri over dec3c's and dec4's save tests, from pass 6's Not covered line, and hand cases from dec4's new text in spec.md's `E031` row and `LoadFileOpts` bullet against the Rust library.
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the 3 old-format save tests the full run's Miri skips, `dg4kn`, `dg5c0` and `dg4h2` (`cargo +nightly-2026-10-16 miri test --test conformance -- --include-ignored --exact NAME` with `MIRIFLAGS=-Zmiri-disable-isolation`). All 3 pass, the mtime set in `dg4h2` included, with no UB reported.
+		- Probed, a new method: 17 hand cases through `rust-migrate-save-probe`'s `hand`, each a load with `migrate`, a save, and `upgrade_dated` with the same `from`: stamps `3.0`, `3`, beta1's `Format 3` and an unknown pin, at the top, at the end, tab-indented, and doubled with a 2.0 one either side, BOM, CRLF, a raw block 2.0 reads apart, `from` as `2.0`, `1.1`, `2`, `1`, `3.0-a37` and `3.0-9ef`, and a line still in error after the upgrade. Every save that wrote read as the upgrade's text, and every `E031` line was one the upgrade rewrites. Found Low 2026120407220366: with a line the told upgrade still refuses over, the save names that line rather than the first `E031` line spec.md's `E031` row names, the same in Python.
+		- Probed and found clean: `rust-migrate-save-probe` at new seeds (71100001, 72100001, 73100001), 60,000 documents, 38,625 saves and 21,166 `OldFormat` refusals. No find after a load with `migrate`, where pass 6 had 314, so dec4's refusal holds. The 425 plain-load finds are each undated by `_dated_formats`, the tells-alone case dec3c's 20261203 call on 2026120215010501 saves as before (sorted by `rust-migrate-save-probe/classify-finds.py`, new).
+		- Probed and found clean: `cli-oldsave-meaning.py` through the 4 CLIs, 4,000 documents (seed 77100001). The 4 agree on every exit code and written bytes. Its 72 finds are each undated, the same case, such as 2 stamps inside a raw body that runs to the end, beside an mtime before every format.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 74100000 to 74560000, in mode pairs no earlier pass ran: 60,000 documents with the kept-line and comment count checks at Standard with 40 edits on the fence files, 60,000 with the fixpoint check at Loose after a merge with 8 mutations and 30 edits, 100,000 merge override checks at Loose on the files holding `(`, 100,000 loss checks at Strict with 8 mutations, and 60,000 with the kept-line and fixpoint checks at Strict after a merge on the files holding `"`. Every reload read as the edited document. Found Low 2026120407221921: an edit elsewhere drops the blank line above a bare fence indented under a leaf with a value, in the 4 CLIs. The other finds: 5 fixpoint misses, each a deeper comment written one level up on the second pass, the class of 2026112820225101 and 2026112811200997, 3 comment-count finds, each the tool's fence tracking counting a raw body's lines as comments, 2 kept-line finds, each an edit of an `E015` line above an unclosed raw block, which the setter writes after the block it then closes, with every value the same, and the loss check's 3, the known BOM misread.
+		- Read line by line: dec4's Rust changes. `Seen::unconverted` with its `kept_by_stamp` arm, `first_line_apart` and `lines_apart`, `kept_by_stamp`, `kept_2_ways` and both `E031` inserts in `load_file_any`. `kept_by_stamp` takes the same `from_format`, `step_of`, clean test and `migrate_text` arguments as `upgrade_at`'s told path, so the 2 agree on which file is taken as the older format, and `migrate_text` keeps one output line per input line, so `lines_apart` lines up. `convert` leaves such a file current, so its `ambiguous` is 0 and no line gets 2 `E031`s. Also, in main.rs, which no pass here named: `do_migrate`, `migrate_would_refuse`, `do_init`, `load_layered_from`, `status_code` and `run_cli`. Nothing looked wrong but the Low above.
+		- Not covered: the Windows save code and a real box. dec4 changed no code the CLIs reach, since only `migrate` and `upgrade` take `--from` and neither loads with `migrate`.
+	- Progress log: 20261204: no Critical or High. Filed Lows 2026120407220366 and 2026120407221921.
+	- Test case: n/a, a review. Each finding names its own reproduction on the item it went on.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-072817
+	- Closed reason: Done
 
 - Whole-tree review pass 7: Python binding and CLI
 	- ID: 2026120323062965
