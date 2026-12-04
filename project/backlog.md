@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Count and Lines leave out a repeated key line whose value matches an earlier one
+	- ID: 2026120409422346
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-094223
+	- Opened by: gitsby's Code Review 20261203 item 6, gitsby backlog 2026120313535905
+	- Version and build: dev 7fbb5668 and v3.0.0-beta1, through the Go module
+	- Steps to reproduce: `account: w` with `email: A`, `email: B` and `email: A` under it, then read `Count` and `Lines` of `account.email`.
+	- Incorrect behavior: Count is 2 and Lines is [2 3], so line 4 is missing. A reader that wants the last line gets B, with no diagnostic.
+	- Expected behavior: Lines names every line the field was set on, as its own doc says, and Count matches.
+	- Reproduced: No, not yet here. Reported by the gitsby session, which works around it in everyBinding (src-go/shcl.go) by parsing again with each found line taken out.
+	- Estimated effort: Avg
+	- Note: High by the severity rule, as a silent wrong answer. Check all 4 bindings and the CLIs.
+	- Related IDs: 2026120409422382, 2026112509394527
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -119,6 +136,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: the 3 Highs closed in round dec3c. Pass 6's 8 areas are 2026120310163944 to 2026120310164880, with the 3 as Prereq IDs. Pass 6 finishes its areas even if it files a High, and a new High waits for the next fix round.
 	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
+	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
 
 - Whole-tree review pass 7: C++ interface
 	- ID: 2026120323063198
@@ -543,6 +561,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- H002 judges apart by kept lines rather than lines in the file
+	- ID: 2026120409422382
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-094223
+	- Opened by: gitsby's Code Review 20261203 item 6, gitsby backlog 2026120313535905
+	- Version and build: dev 7fbb5668 and v3.0.0-beta1, through the Go module
+	- Steps to reproduce: a repeated key with values A, B, B, and with A, B, A, B.
+	- Incorrect behavior: the fold of A, B, B gets no H002, and neither does the last line of A, B, A, B.
+	- Expected behavior: H002 decides whether 2 lines are apart by their lines in the file.
+	- Reproduced: No, not yet here. Reported by the gitsby session.
+	- Estimated effort: Low
+	- Note: Low, a missing hint. Likely the same fold as its sibling, so a worker may group the 2.
+	- Related IDs: 2026120409422346
 
 - spec.md's Migrating from 2.x section says migrate converts `don't, stop` to 2 elements, where 2.0 and migrate read one
 	- ID: 2026120408233406
