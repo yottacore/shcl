@@ -35,23 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Count and Lines leave out a repeated key line whose value matches an earlier one
-	- ID: 2026120409422346
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261204-094223
-	- Opened by: gitsby's Code Review 20261203 item 6, gitsby backlog 2026120313535905
-	- Version and build: dev 7fbb5668 and v3.0.0-beta1, through the Go module
-	- Steps to reproduce: `account: w` with `email: A`, `email: B` and `email: A` under it, then read `Count` and `Lines` of `account.email`.
-	- Incorrect behavior: Count is 2 and Lines is [2 3], so line 4 is missing. A reader that wants the last line gets B, with no diagnostic.
-	- Expected behavior: Lines names every line the field was set on, as its own doc says, and Count matches.
-	- Reproduced: No, not yet here. Reported by the gitsby session, which works around it in everyBinding (src-go/shcl.go) by parsing again with each found line taken out.
-	- Estimated effort: Avg
-	- Note: High by the severity rule, as a silent wrong answer. Check all 4 bindings and the CLIs.
-	- Related IDs: 2026120409422382, 2026112509394527
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -98,27 +81,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: JC: High, targeting rc.1 rather than beta.2, so it doesn't hold beta.2 or restart the pass count.
 	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
 	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
-
-- A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
-	- ID: 2026120321351036
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-213510
-	- Opened by: me, in round dec4 (2026120116172612)
-	- Related IDs: 2026120116172612, 2026112914090753
-	- Version and build: dec4 at a5e0e1c2, the Python library
-	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nq: x, y\n' > s.shcl`, then `upgrade_dated` with `from` `3.0-a37`, and a load with `migrate` and the same `from`, then a read of `p`. The same with `3.0-f8e`, and with `p: a,b` alone.
-	- Incorrect behavior: the upgrade says current, since a clean file stamped `3.0` whole is what a told upgrade writes, so a plain load after it reads `p` as the one string `a,b`. The load with `migrate` takes the file as the pin, reads `p` as `[a, b]` with no diagnostic, and its save writes `p: [a, b]`, since the save gate asks that upgrade, which names no line. With `q: x, y` beside it, which loads with an error, the upgrade writes `[a, b]` too, and the 2 agree.
-	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, and its UpgradeFile bullet says a clean file stays with a pin when its stamp names `3.0` whole. So the load reads such a file as it is, as the upgrade leaves it, or spec.md says why the 2 part.
-	- Reproduced: Yes, 20261203, the Python library at dec4 a5e0e1c2 with 2026120116172612's fix in the tree, which doesn't touch a pin's `from`. Not run in the other bindings, which share the step table.
-	- Possible cause: `migrate_text` skips its stamp check for a pin step (`pin.is_none()`), so `convert` rewrites a file stamped 3.0, where `upgrade_at` returns early for a clean file when `told && names_this`.
-	- Estimated effort: Low
-	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
-	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
-	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
-	- 20261204: raised from Avg to High for beta.2 (JC). A second load of a file stamped 3.0 with the same pin as from converts it again, and the save writes that at Ok, which is wrong data. Raised from pass 7's C++ area, so pass 7 isn't clean, as with 2026120116172612 in pass 6.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
@@ -1578,6 +1540,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
+- Give a read that names every line merged into an instance
+	- ID: 2026120411562386
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.1.0
+	- Opened: 20261204-115623
+	- Opened by: me, from 2026120409422346
+	- Related IDs: 2026120409422346, 2026120409422382
+	- Problem description: a later line with the same name and value as an earlier one merges into that instance, so Lines gives only the first line that bound it. A program that wants every line a key was written on, such as one that reads the last line given, has to parse again with each found line taken out, as gitsby's everyBinding does.
+	- Requirements: a read in all 4 bindings and the C++ interface that gives, for a path, every line that bound each instance, merged lines included, in file order. Lines and Count stay one entry per instance.
+	- Estimated effort: Avg
+
 - Hosted ci (tests): run the Rust sanitizer and Miri suite in a job of its own
 	- ID: 2026120118134482
 	- Type: Enhancement
@@ -1930,6 +1905,72 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Count and Lines leave out a repeated key line whose value matches an earlier one
+	- ID: 2026120409422346
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-094223
+	- Opened by: gitsby's Code Review 20261203 item 6, gitsby backlog 2026120313535905
+	- Version and build: dev 7fbb5668 and v3.0.0-beta1, through the Go module
+	- Steps to reproduce: `account: w` with `email: A`, `email: B` and `email: A` under it, then read `Count` and `Lines` of `account.email`.
+	- Incorrect behavior: Count is 2 and Lines is [2 3], so line 4 is missing. A reader that wants the last line gets B, with no diagnostic.
+	- Expected behavior: Lines names every line the field was set on, as its own doc says, and Count matches.
+	- Reproduced: No, not yet here. Reported by the gitsby session, which works around it in everyBinding (src-go/shcl.go) by parsing again with each found line taken out.
+	- Reproduced: 20261204, in Rust, Go, Python, C and the C++ interface, after a plain load and a line-keeping one, and in the Rust, Go and C CLIs' `count` and `instances`. All give Count 2, Lines [2, 3] and instances A, B, with `H002` on line 4 naming line 2. A, B, B gives the same with no `H002`, since the 2 lines are next to each other.
+	- Actual cause: not a code fault. By spec.md's Merging and instances, lines with the same name and value merge into one instance, so line 4 is line 2's instance and adds no instance and no line. The Lines docs, in spec.md and in all 5 interfaces, said it gives "every binding's" line, which promised more than one line per instance.
+	- Estimated effort: Avg
+	- Note: High by the severity rule, as a silent wrong answer. Check all 4 bindings and the CLIs.
+	- Related IDs: 2026120409422382, 2026112509394527, 2026120411562386
+	- Decisions:
+		- me, 20261204: keep the merge and one Lines entry per instance, and fix the docs. The merge is spec.md's rule, Count, Instances and Lines keep matching indices, and a change to the merge would change what a file means, which the 3.0 freeze leaves to v4. The values read the same either way. "The last line wins" is the reader's own rule, not shcl's: a typed read of the field says Multiple. A read that names every merged line is v3.1.0 Enhancement 2026120411562386.
+		- me, 20261204: the report's "with no diagnostic" doesn't hold for its own steps. The load gives `H002` on line 4 in all 4 bindings, and gitsby keeps only Errors. A, B, A, B gives no `H002` on its last line, which is Low 2026120409422382.
+	- Actual fix: spec.md's Lines text, and the doc comment on Lines in Rust, Go, Python, C and the C++ interface, say it gives one line per instance, the first line that bound it, and that a later line with the same name and value merges into it with `H002` and adds no line.
+		- Swept: `Line`, `AuthoredName` and `ReadLines` already say a merged instance keeps the first binding's line or name. The CLIs have no lines command, and their `count` and `instances` give 2 and A, B.
+	- Test case: `daqsz`, `daqt0`, `dbxkn`, `daqt1` (the Lines read in each binding's read surface test): A, B, A gives Count 2, Lines [2, 3], and `H002` on line 4 in Rust, Go and Python.
+		- Verified: the 4 pass, and the C++ veneer smoke passes. With the merge turned off for `email` in Rust, `daqsz` fails with Count 3 and Lines [2, 3, 4].
+	- Branch: dec4b-2026120409422346
+	- Commit: 5e546f83
+	- Acceptance signoff: me, 20261204: closed with the call as built. The merge is spec.md's rule and the 3.0 freeze keeps it, the docs now match it, and the 4 pins pass. JC's Check entry in questions.md can reopen it.
+	- Closed: 20261204-121516
+	- Closed reason: Done
+
+- A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
+	- ID: 2026120321351036
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-213510
+	- Opened by: me, in round dec4 (2026120116172612)
+	- Related IDs: 2026120116172612, 2026112914090753
+	- Version and build: dec4 at a5e0e1c2, the Python library
+	- Steps to reproduce: `printf '## SHCL format 3.0\np: a,b\nq: x, y\n' > s.shcl`, then `upgrade_dated` with `from` `3.0-a37`, and a load with `migrate` and the same `from`, then a read of `p`. The same with `3.0-f8e`, and with `p: a,b` alone.
+	- Incorrect behavior: the upgrade says current, since a clean file stamped `3.0` whole is what a told upgrade writes, so a plain load after it reads `p` as the one string `a,b`. The load with `migrate` takes the file as the pin, reads `p` as `[a, b]` with no diagnostic, and its save writes `p: [a, b]`, since the save gate asks that upgrade, which names no line. With `q: x, y` beside it, which loads with an error, the upgrade writes `[a, b]` too, and the 2 agree.
+	- Expected behavior: spec.md's LoadFileOpts bullet says `from` names the format as for `UpgradeFile`, and its UpgradeFile bullet says a clean file stays with a pin when its stamp names `3.0` whole. So the load reads such a file as it is, as the upgrade leaves it, or spec.md says why the 2 part.
+	- Reproduced: Yes, 20261203, the Python library at dec4 a5e0e1c2 with 2026120116172612's fix in the tree, which doesn't touch a pin's `from`. Not run in the other bindings, which share the step table.
+	- Possible cause: `migrate_text` skips its stamp check for a pin step (`pin.is_none()`), so `convert` rewrites a file stamped 3.0, where `upgrade_at` returns early for a clean file when `told && names_this`.
+	- Estimated effort: Low
+	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
+	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
+	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
+	- 20261204: raised from Avg to High for beta.2 (JC). A second load of a file stamped 3.0 with the same pin as from converts it again, and the save writes that at Ok, which is wrong data. Raised from pass 7's C++ area, so pass 7 isn't clean, as with 2026120116172612 in pass 6.
+	- Actual cause: `convert` and its 3 twins (Rust `convert`, Go `convert`, Python `_convert`, C `s_convert`) ran a pin's step on any file, since `migrate_text` skips its stamp check for a pin step. `upgrade_dated` returns early for a clean file stamped `3.0` whole when its format was named (`told && names_this`), since that's what a told upgrade writes. So a load with `migrate` and a pin's `from` converted such a file and the upgrade left it, and the save gate, which asks that upgrade, let the converted text through at Ok.
+	- Actual fix: `convert` and its twins return the file as it is, current, for the same case the upgrade leaves: a pin's step, a `from` that named the format, a stamp naming `3.0` whole and no error under the Standard parse the upgrade uses (`told_and_left`, Go `toldAndLeft`, Python `_told_and_left`, C `s_told_and_left`). A file in error, or with a pin's or beta1's stamp, is converted by both, as before. spec.md's LoadFileOpts bullet, design.md and the changelog say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261204: read the file as it is, rather than a refusal. The load and the upgrade then read it alike, so there's no line read apart to refuse over, and `migrate` with a pin's `from` already gives such a file back as current. The issue's expected behavior names this reading.
+		- me, 20261204: the test for "clean" is the upgrade's own, the Standard parse of the input, so the load and the save gate can't part from it at Strict or Loose.
+	- Swept: `convert`'s callers in all 4 bindings. The load with `migrate` is the only one that passes a caller's `from`. `unconverted_line` and its twins return early for a stamp naming `3.0`, and `migrate_from` (`migrate`) already returns a pin's step on such a file as current. The migrated arm of the save gate in all 4 asks `upgrade_dated`, which now agrees with the load, and `kept_by_stamp` gives nothing for a pin's step. The C++ `load_file_opts` wraps `shcl_load_file_opts`, so it needed nothing, and `dg685` runs the rows through it. No CLI loads with `migrate`.
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. `--backlog-run-quick rust go python c` (lint-report CLEAN), check-docs, markdownlint, the `SHCL_NO_FILE_IO` veneer build, the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`), analyze-c and codeql-scan. cppcheck after the `shcl.h` change is left to the round's gate step.
+	- Test case: `a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it` (Rust `dg681`, Go `dg682`, Python `dg683`, C `dg684`, C++ veneer `dg685`).
+	- Branch: `dec4b-2026120321351036`
+	- Commit: `8c283f80`
+	- Acceptance signoff: Self-closed: the fix gives the reading the item's expected behavior names, each new test failed without it, and the named gates passed.
+	- Closed: 20261204-124715
 
 - Whole-tree review pass 7: C++ interface
 	- ID: 2026120323063198

@@ -2700,8 +2700,7 @@ fn read_surface_line_quoted_children() {
 	assert_eq!(doc.line("code.done"), 6);
 	assert_eq!(doc.line("code"), 3);
 	assert_eq!(doc.line("missing"), 0);
-	// lines(): the plural - a repeated field cites every binding, wildcard
-	// slots keep their index (0 = unresolved), a miss is the empty list.
+	// lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	assert_eq!(doc.line("code.hook"), 0); // Multiple - the singular's gap
 	assert_eq!(doc.lines("code.hook"), vec![4, 5]);
 	assert_eq!(doc.lines("code.done"), vec![6]);
@@ -2709,6 +2708,17 @@ fn read_surface_line_quoted_children() {
 	assert_eq!(doc.lines("code(*).done"), vec![6]);
 	assert_eq!(doc.lines("code(*).nope"), vec![0]);
 	assert!(doc.lines("missing").is_empty());
+	// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	let md = Document::parse("account: w\n\temail: A\n\temail: B\n\temail: A\n");
+	assert_eq!(
+		(md.count("account.email"), md.lines("account.email")),
+		(2, vec![2, 3])
+	);
+	assert!(
+		md.diagnostics()
+			.iter()
+			.any(|x| x.line == 4 && x.code == "H002")
+	);
 	assert_eq!(doc.children("code"), vec!["hook", "hook", "done"]);
 	assert_eq!(doc.children(""), vec!["a", "b", "code"]);
 	assert!(doc.children("missing").is_empty());
@@ -8426,6 +8436,77 @@ fn a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_ref
 	assert_eq!(st, shcl::FileStatus::Clean);
 	assert_eq!(doc.read_string_array("p").value, vec!["a", "b"]);
 	assert!(doc.save_file(&f).is_ok());
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A load with `migrate` and a pin's `from`, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same `from` leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, `from`, path, and whether the upgrade leaves it.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it() {
+	let _id = test_id("dg681");
+	use shcl::{LoadOptions, SaveOptions, upgrade_dated};
+	use std::time::UNIX_EPOCH;
+	let rows: [(&str, &str, &str, bool); 6] = [
+		("## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", true),
+		("## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", true),
+		(
+			"d: \"C:\\\\ok\"\n## SHCL format 3.0\n",
+			"3.0-1f8",
+			"d",
+			true,
+		),
+		("t: \"a\\tb\"\n## SHCL format 3.0\n", "3.0-a37", "t", true),
+		(
+			"## SHCL format 3.0\np: a,b\nq: x, y\n",
+			"3.0-a37",
+			"p",
+			false,
+		),
+		("## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", false),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-pinfrom-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("m.shcl").to_str().unwrap().to_string();
+	for (text, from, path, left) in rows {
+		for keep_lines in [false, true] {
+			let at = format!("{text:?} from {from}, keep_lines {keep_lines}");
+			std::fs::write(&f, text).unwrap();
+			let mtime = std::fs::metadata(&f)
+				.unwrap()
+				.modified()
+				.unwrap()
+				.duration_since(UNIX_EPOCH)
+				.unwrap()
+				.as_secs() as i64;
+			let up = upgrade_dated(text, Some(mtime), Some(from), false);
+			assert_eq!(up.current, left, "{at}");
+			let want = Document::parse(&up.text).read_string(path).value;
+			if left {
+				assert_eq!(want, Document::parse(text).read_string(path).value, "{at}");
+			}
+			let opts = LoadOptions {
+				keep_lines,
+				migrate: true,
+				from: Some(from),
+			};
+			let (mut doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+			assert_eq!(st, shcl::FileStatus::Clean, "{at}");
+			assert_eq!(doc.read_string(path).value, want, "{at}");
+			let how = SaveOptions {
+				keep_lines,
+				..SaveOptions::default()
+			};
+			assert!(doc.save_file_with(&f, &how).is_ok(), "{at}");
+			assert_eq!(
+				Document::load_file(&f).0.read_string(path).value,
+				want,
+				"{at}"
+			);
+			let (again, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+			assert_eq!(again.read_string(path).value, want, "{at}");
+		}
+	}
 	let _ = std::fs::remove_dir_all(&dir);
 }
 

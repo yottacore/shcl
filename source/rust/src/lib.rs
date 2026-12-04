@@ -3780,6 +3780,14 @@ fn step_of(text: &str, from: Option<&str>, format: Option<&str>) -> Option<Step>
 /// `from` is the caller's, for `step_of`.
 fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> Migration {
 	match step_of(text, from, format) {
+		Some(step) if told_and_left(text, told, step) => Migration {
+			text: text.to_string(),
+			current: true,
+			ambiguous: 0,
+			lost: 0,
+			unfinished: false,
+			bad_from: false,
+		},
 		Some(step @ (Step::V2(_) | Step::Pin(_))) => migrate_text(
 			text,
 			told,
@@ -3799,6 +3807,13 @@ fn convert(text: &str, from: Option<&str>, format: Option<&str>, told: bool) -> 
 			bad_from: false,
 		},
 	}
+}
+
+/// A pin's step on a file stamped this format whole that loads clean, which the upgrade with the same `from` leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036).
+fn told_and_left(text: &str, told: bool, step: Step) -> bool {
+	told && matches!(step, Step::Pin(_))
+		&& names_this(&read_format_version(text))
+		&& Document::parse(text).error_count() == 0
 }
 
 /// In a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).
@@ -13997,10 +14012,7 @@ impl Document {
 		}
 	}
 
-	/// The plural line(): 1-based source lines at a path, in file order, so a
-	/// repeated field - the case that most wants a citable line - yields every
-	/// binding's. Wildcard slots that did not resolve stay in the list as 0,
-	/// and a writer-built node is 0, so indices keep matching count().
+	/// The plural line(): 1-based source lines at a path, one per instance in file order, so a repeated field - the case that most wants a citable line - yields each instance's. An instance's line is the first that bound it, since a later line with the same name and value merges into it (H002) and adds no entry. Wildcard slots that did not resolve stay in the list as 0, and a writer-built node is 0, so indices keep matching count().
 	pub fn lines(&self, path: &str) -> Vec<usize> {
 		self.read_lines(path).value
 	}

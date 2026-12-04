@@ -4181,9 +4181,17 @@ func stepOf(text, from, format string, ok bool) (step, bool) {
 // from is the caller's, for stepOf.
 func convert(text, from, format string, ok, told bool) Migration {
 	if s, found := stepOf(text, from, format, ok); found {
+		if toldAndLeft(text, told, s) {
+			return Migration{Text: text, Current: true}
+		}
 		return migrateText(text, told, false, false, s, false, new([]int), new([]int))
 	}
 	return Migration{Text: text, Current: true, Lost: len(keptBy9ef(text, format, ok))}
+}
+
+// toldAndLeft says a pin's step is on a file stamped this format whole that loads clean, which the upgrade with the same from leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036).
+func toldAndLeft(text string, told bool, s step) bool {
+	return told && s.kind == stepPin && namesThis(ReadFormatVersion(text)) && Parse(text).ErrorCount() == 0
 }
 
 // keptBy9ef gives, in a file found to be 3.0-9ef, the field lines these rules give E001, which bind nothing now. 3.0-9ef kept each such field, with one E001 for its parent, as `srv(0).tls: on` after a `- ` item, and its step changes no text, so they count lost and the upgrade names them (2026120118015517).
@@ -13801,10 +13809,7 @@ func (d *Document) ReadKind(path string) Read[ValueKind] {
 	return Read[ValueKind]{Value: kind, Status: Good}.at(d.arena[n].line, nil)
 }
 
-// Lines is the plural Line(): 1-based source lines at a path, in file order,
-// so a repeated field - the case that most wants a citable line - yields
-// every binding's. Wildcard slots that did not resolve stay in the list as 0,
-// and a writer-built node is 0, so indices keep matching Count().
+// Lines is the plural Line(): 1-based source lines at a path, one per instance in file order, so a repeated field - the case that most wants a citable line - yields each instance's. An instance's line is the first that bound it, since a later line with the same name and value merges into it (H002) and adds no entry. Wildcard slots that did not resolve stay in the list as 0, and a writer-built node is 0, so indices keep matching Count().
 func (d *Document) Lines(path string) []int {
 	d.ready()
 	return d.ReadLines(path).Value

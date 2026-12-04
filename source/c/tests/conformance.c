@@ -2594,8 +2594,7 @@ int main(int argc, char **argv) {
 		if (shcl_line(ld, "code.done", 9) != 6) fail("line", "code.done not line 6");
 		if (shcl_line(ld, "code", 4) != 3) fail("line", "code not line 3");
 		if (shcl_line(ld, "missing", 7) != 0) fail("line", "missing path not 0");
-		// lines(): the plural - a repeated field cites every binding, wildcard
-		// slots keep their index (0 = unresolved), a miss is the empty list.
+		// lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 		if (shcl_line(ld, "code.hook", 9) != 0) fail("line", "code.hook not 0"); // Multiple - the singular's gap
 		size_t *lv; size_t lnc = shcl_lines(ld, "code.hook", 9, &lv);
 		if (lnc != 2 || lv[0] != 4 || lv[1] != 5) fail("lines", "code.hook not [4, 5]");
@@ -2608,6 +2607,14 @@ int main(int argc, char **argv) {
 		lnc = shcl_lines(ld, "code(*).nope", 12, &lv);
 		if (lnc != 1 || lv[0] != 0) fail("lines", "code(*).nope not [0]");
 		if (shcl_lines(ld, "missing", 7, &lv) != 0) fail("lines", "missing path not empty");
+		{
+			// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+			const char *mt = "account: w\n\temail: A\n\temail: B\n\temail: A\n";
+			shcl_doc *md = shcl_parse(mt, strlen(mt));
+			size_t *mv; size_t mn = shcl_lines(md, "account.email", 13, &mv);
+			if (shcl_count(md, "account.email", 13) != 2 || mn != 2 || mv[0] != 2 || mv[1] != 3) fail("lines", "merged leaf not 2 instances at [2, 3]");
+			shcl_free(md);
+		}
 		shcl_str *cv; size_t chn = shcl_children(ld, "code", 4, &cv);
 		const char *cw[] = { "hook", "hook", "done" };
 		if (chn != 3) fail("children", "code count mismatch");
@@ -10112,6 +10119,69 @@ int main(int argc, char **argv) {
 			if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OK) fail(at, "save after upgrade");
 		}
 		shcl_free(doc);
+		dir_clear(fdir);
+	}
+	test_id("dg684", "a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it");
+	{
+		/* A load with migrate and a pin's from, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same from leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, from, path, and whether the upgrade leaves it. */
+		const char *at = "pin from on a 3.0 stamp";
+		const struct { const char *text; const char *from; const char *path; int left; } rows[] = {
+			{"## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", 1},
+			{"## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", 1},
+			{"d: \"C:\\\\ok\"\n## SHCL format 3.0\n", "3.0-1f8", "d", 1},
+			{"t: \"a\\tb\"\n## SHCL format 3.0\n", "3.0-a37", "t", 1},
+			{"## SHCL format 3.0\np: a,b\nq: x, y\n", "3.0-a37", "p", 0},
+			{"## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", 0},
+		};
+		const int64_t mtime = 1796126400; /* 2026-12-01 12:00 */
+		char fdir[256], f[320], want[64];
+		up_dir(fdir, sizeof fdir, "pinfrom");
+		snprintf(f, sizeof f, "%s/m.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text, *path = rows[i].path;
+			for (int keep = 0; keep < 2; keep++) {
+				put_file(f, text);
+				pin_mtime(f, mtime);
+				shcl_upgraded up = shcl_upgrade_dated(text, strlen(text), &mtime, rows[i].from, 0);
+				if (up.current != rows[i].left) fail(at, text);
+				shcl_doc *d = shcl_parse(up.text ? up.text : text, up.text ? up.len : strlen(text));
+				shcl_upgraded_free(&up);
+				if (!d) { fail(at, "parse"); continue; }
+				shcl_read_str r = shcl_read_string(d, path, strlen(path));
+				size_t wn = r.value.n < sizeof want ? r.value.n : sizeof want - 1;
+				memcpy(want, r.value.p, wn);
+				want[wn] = 0;
+				shcl_free(d);
+				if (rows[i].left) {
+					d = shcl_parse(text, strlen(text));
+					if (d) r = shcl_read_string(d, path, strlen(path));
+					if (!d || r.value.n != wn || memcmp(r.value.p, want, wn) != 0) fail(at, "upgrade read");
+					shcl_free(d);
+				}
+				shcl_load_options opts = {0};
+				opts.keep_lines = keep;
+				opts.migrate = 1;
+				opts.from = rows[i].from;
+				shcl_file_status st;
+				shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, &st);
+				if (!doc) { fail(at, "load"); continue; }
+				r = shcl_read_string(doc, path, strlen(path));
+				if (st != SHCL_FILE_CLEAN || r.value.n != wn || memcmp(r.value.p, want, wn) != 0) fail(at, text);
+				shcl_save_options go = {0};
+				go.keep_lines = keep;
+				int kept = 0;
+				if (shcl_save_file_with(doc, f, go, &kept, NULL) != SHCL_SAVE_OK) fail(at, "save");
+				shcl_free(doc);
+				doc = shcl_load_file(f, NULL);
+				r = doc ? shcl_read_string(doc, path, strlen(path)) : r;
+				if (!doc || r.value.n != wn || memcmp(r.value.p, want, wn) != 0) fail(at, "plain load after save");
+				shcl_free(doc);
+				doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+				r = doc ? shcl_read_string(doc, path, strlen(path)) : r;
+				if (!doc || r.value.n != wn || memcmp(r.value.p, want, wn) != 0) fail(at, "second load after save");
+				shcl_free(doc);
+			}
+		}
 		dir_clear(fdir);
 	}
 	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");

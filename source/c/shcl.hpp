@@ -668,8 +668,7 @@ public:
 	// BadPath. A writer-built node is Good with 0. read_authored_name() gives
 	// its status the same way.
 	Read<std::size_t> read_line(std::string_view path) const;
-	// The plural line(): every binding's line, in file order. Unresolved
-	// wildcard slots stay in the list as 0; a miss is the empty vector.
+	// The plural line(): each instance's line, in file order. That's the first line that bound it, since a later line with the same name and value merges into it (H002). Unresolved wildcard slots stay in the list as 0; a miss is the empty vector.
 	std::vector<std::size_t> lines(std::string_view path) const;
 	// lines() with a status, the way read_count() has them; an unresolved
 	// wildcard slot still counts as a match.

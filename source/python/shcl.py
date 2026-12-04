@@ -3479,9 +3479,16 @@ def _convert(text: str, from_: str | None, fmt: str | None, told: bool) -> Migra
 	told says a caller named the format, so every rewrite is made. from_ is
 	the caller's, for _step_of."""
 	step = _step_of(text, from_, fmt)
+	if step is not None and _told_and_left(text, told, step):
+		return Migration(text, True)
 	if step is not None:
 		return _migrate_text(text, told, False, False, step, False)
 	return Migration(text, True, 0, len(_kept_by_9ef(text, fmt)))
+
+
+def _told_and_left(text: str, told: bool, step: _Step) -> bool:
+	"""A pin's step on a file stamped this format whole that loads clean, which the upgrade with the same from_ leaves as it is, since a told upgrade writes such a file, so the load reads it as it is too (2026120321351036)."""
+	return told and step.kind is _StepKind.PIN and _names_this(read_format_version(text)) and Document.parse(text).error_count() == 0
 
 
 def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:
@@ -9493,10 +9500,7 @@ class Document:
 		return Read(_VALUE_KINDS[self.arena[n].value.kind], Status.Good, None)._at(self.arena[n].line, None)
 
 	def lines(self, path: str) -> list[int]:
-		"""The plural line(): 1-based source lines at a path, in file order, so
-		a repeated field - the case that most wants a citable line - yields
-		every binding's. Wildcard slots that did not resolve stay in the list
-		as 0, and a writer-built node is 0, so indices keep matching count()."""
+		"""The plural line(): 1-based source lines at a path, one per instance in file order, so a repeated field - the case that most wants a citable line - yields each instance's. An instance's line is the first that bound it, since a later line with the same name and value merges into it (H002) and adds no entry. Wildcard slots that did not resolve stay in the list as 0, and a writer-built node is 0, so indices keep matching count()."""
 		return self.read_lines(path).value
 
 	def read_lines(self, path: str) -> Read[list[int]]:

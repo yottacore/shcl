@@ -2302,8 +2302,7 @@ func TestReadSurfaceLineQuotedChildren(t *testing.T) {
 	if got := doc.Line("missing"); got != 0 {
 		t.Errorf("missing line: got %d, want 0", got)
 	}
-	// Lines(): the plural - a repeated field cites every binding, wildcard
-	// slots keep their index (0 = unresolved), a miss is the empty list.
+	// Lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	if got := doc.Line("code.hook"); got != 0 { // Multiple - the singular's gap
 		t.Errorf("code.hook line: got %d, want 0", got)
 	}
@@ -2324,6 +2323,14 @@ func TestReadSurfaceLineQuotedChildren(t *testing.T) {
 	}
 	if got := doc.Lines("missing"); len(got) != 0 {
 		t.Errorf("missing lines: got %v", got)
+	}
+	// One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	md := Parse("account: w\n\temail: A\n\temail: B\n\temail: A\n")
+	if c, l := md.Count("account.email"), md.Lines("account.email"); c != 2 || fmt.Sprint(l) != "[2 3]" {
+		t.Errorf("merged leaf: count %d, lines %v", c, l)
+	}
+	if ds := md.Diagnostics(); len(ds) != 2 || ds[1].Line != 4 || ds[1].Code != "H002" {
+		t.Errorf("merged leaf: want H001 then H002 on line 4: %v", ds)
 	}
 	if got := doc.Children("code"); strings.Join(got, ",") != "hook,hook,done" {
 		t.Errorf("code children: got %v", got)
@@ -9522,6 +9529,60 @@ func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *te
 	}
 	if err := doc.SaveFile(f); err != nil {
 		t.Errorf("save after upgrade: %v", err)
+	}
+}
+
+// A load with Migrate and a pin's from, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same from leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, from, path, and whether the upgrade leaves it.
+func TestAMigrateLoadWithAPinsFromOfACleanFileStamped30ReadsItAsTheUpgradeLeavesIt(t *testing.T) {
+	defer testID(t, "dg682")
+	rows := []struct {
+		text, from, path string
+		left             bool
+	}{
+		{"## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", true},
+		{"## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", true},
+		{"d: \"C:\\\\ok\"\n## SHCL format 3.0\n", "3.0-1f8", "d", true},
+		{"t: \"a\\tb\"\n## SHCL format 3.0\n", "3.0-a37", "t", true},
+		{"## SHCL format 3.0\np: a,b\nq: x, y\n", "3.0-a37", "p", false},
+		{"## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", false},
+	}
+	f := filepath.Join(t.TempDir(), "m.shcl")
+	for _, r := range rows {
+		for _, keep := range []bool{false, true} {
+			at := fmt.Sprintf("%q from %q, keep %v", r.text, r.from, keep)
+			if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mtime := fi.ModTime().Unix()
+			up := UpgradeDated(r.text, &mtime, r.from, false)
+			if up.Current != r.left {
+				t.Errorf("%s: upgrade current %v", at, up.Current)
+			}
+			want := Parse(up.Text).ReadString(r.path).Value
+			if r.left && want != Parse(r.text).ReadString(r.path).Value {
+				t.Errorf("%s: upgrade read %q", at, want)
+			}
+			opts := LoadOptions{KeepLines: keep, Migrate: true, From: r.from}
+			doc, st, err := LoadFileOpts(f, Standard, opts)
+			if err != nil {
+				t.Fatalf("%s: %v", at, err)
+			}
+			if got := doc.ReadString(r.path).Value; st != FileClean || got != want {
+				t.Errorf("%s: load %v %q, want %q", at, st, got, want)
+			}
+			if _, err := doc.SaveFileWith(f, SaveOptions{KeepLines: keep}); err != nil {
+				t.Errorf("%s: save %v", at, err)
+			}
+			plain, _ := LoadFile(f)
+			again, _, _ := LoadFileOpts(f, Standard, opts)
+			if p, a := plain.ReadString(r.path).Value, again.ReadString(r.path).Value; p != want || a != want {
+				t.Errorf("%s: after save %q, %q", at, p, a)
+			}
+		}
 	}
 }
 

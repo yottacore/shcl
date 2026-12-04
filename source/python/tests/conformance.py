@@ -2612,8 +2612,7 @@ def main():
 		raise SystemExit(f"line() on merged instance got {ldoc.line('code')}")
 	if ldoc.line("missing") != 0:
 		raise SystemExit(f"line() on missing path got {ldoc.line('missing')}")
-	# lines(): the plural - a repeated field cites every binding, wildcard
-	# slots keep their index (0 = unresolved), a miss is the empty list.
+	# lines(): the plural - a repeated field cites every instance, wildcard slots keep their index (0 = unresolved), a miss is the empty list.
 	if ldoc.line("code.hook") != 0:  # Multiple - the singular's gap
 		raise SystemExit(f"line() on repeated field got {ldoc.line('code.hook')}")
 	if ldoc.lines("code.hook") != [4, 5]:
@@ -2628,6 +2627,12 @@ def main():
 		raise SystemExit(f"lines() unresolved slot got {ldoc.lines('code(*).nope')}")
 	if ldoc.lines("missing"):
 		raise SystemExit("lines() on missing path not empty")
+	# One line per instance: line 4 repeats line 2's value, so it merges into that instance and adds no line (2026120409422346).
+	mdoc = shcl.Document.parse("account: w\n\temail: A\n\temail: B\n\temail: A\n")
+	if (mdoc.count("account.email"), mdoc.lines("account.email")) != (2, [2, 3]):
+		raise SystemExit(f"merged leaf: count {mdoc.count('account.email')}, lines {mdoc.lines('account.email')}")
+	if not any(x.line == 4 and x.code == "H002" for x in mdoc.diagnostics()):
+		raise SystemExit("merged leaf: no H002 on line 4")
 	if ldoc.children("code") != ["hook", "hook", "done"]:
 		raise SystemExit(f"children() got {ldoc.children('code')}")
 	if ldoc.children("") != ["a", "b", "code"]:
@@ -7405,6 +7410,39 @@ def main():
 		if ks_st is not shcl.FileStatus.Clean or ks_doc.read_string_array("p").value != ["a", "b"]:
 			raise SystemExit(f"after upgrade: {ks_st}, {ks_doc.read_string_array('p').value}")
 		ks_doc.save_file(ks_f)
+
+	test_id("dg683", "a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it")
+	# A load with migrate and a pin's from_, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same from_ leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, from_, path, and whether the upgrade leaves it.
+	pl_rows = [
+		("## SHCL format 3.0\np: a,b\n", "3.0-a37", "p", True),
+		("## SHCL format 3.0\np: a,b\n", "3.0-f8e", "p", True),
+		('d: "C:\\\\ok"\n## SHCL format 3.0\n', "3.0-1f8", "d", True),
+		('t: "a\\tb"\n## SHCL format 3.0\n', "3.0-a37", "t", True),
+		("## SHCL format 3.0\np: a,b\nq: x, y\n", "3.0-a37", "p", False),
+		("## SHCL format 3.0-a37\np: a,b\n", "3.0-a37", "p", False),
+	]
+	with tempfile.TemporaryDirectory() as pl_dir:
+		pl_f = os.path.join(pl_dir, "m.shcl")
+		for pl_text, pl_from, pl_path, pl_left in pl_rows:
+			for pl_keep in (False, True):
+				pl_at = f"{pl_text!r} from {pl_from}, keep_lines {pl_keep}"
+				with open(pl_f, "w", encoding="utf-8", newline="") as fh:
+					fh.write(pl_text)
+				pl_up = shcl.upgrade_dated(pl_text, os.path.getmtime(pl_f), pl_from, False)
+				if pl_up.current != pl_left:
+					raise SystemExit(f"{pl_at}: upgrade current {pl_up.current}")
+				pl_want = shcl.Document.parse(pl_up.text).read_string(pl_path).value
+				if pl_left and pl_want != shcl.Document.parse(pl_text).read_string(pl_path).value:
+					raise SystemExit(f"{pl_at}: upgrade read {pl_want!r}")
+				pl_opts = shcl.LoadOptions(keep_lines=pl_keep, migrate=True, from_=pl_from)
+				pl_doc, pl_st = shcl.Document.load_file_opts(pl_f, shcl.Strictness.Standard, pl_opts)
+				if pl_st is not shcl.FileStatus.Clean or pl_doc.read_string(pl_path).value != pl_want:
+					raise SystemExit(f"{pl_at}: load {pl_st}, {pl_doc.read_string(pl_path).value!r}, want {pl_want!r}")
+				pl_doc.save_file_with(pl_f, shcl.SaveOptions(keep_lines=pl_keep))
+				pl_plain, _ = shcl.Document.load_file(pl_f)
+				pl_again, _ = shcl.Document.load_file_opts(pl_f, shcl.Strictness.Standard, pl_opts)
+				if pl_plain.read_string(pl_path).value != pl_want or pl_again.read_string(pl_path).value != pl_want:
+					raise SystemExit(f"{pl_at}: after save {pl_plain.read_string(pl_path).value!r}, {pl_again.read_string(pl_path).value!r}")
 
 	test_id("dg4h4", "a_save_of_an_older_format_file_refuses_and_names_the_line")
 	# A save of a document loaded from a file found to be an older format, one the upgrade without from_ would convert, raises SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from_ names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
