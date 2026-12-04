@@ -105,6 +105,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: the save gate after a load with `migrate` (`Seen::unconverted` and its twins) asks the upgrade with the same `from` for `errors_left` and the `E031` lines. It assumes the load converted what that upgrade converts, as dec3c's 20261203 call on 2026120215010501 says, and on a file stamped with major 3 the load converted nothing.
 	- 20261203: raised to High and beta.2 (me), by JC's 20261202 call on 2026120215010501 and the reading note that wrong data is High. The load reads `p` wrong with no diagnostic on its line, and the save writes it at Ok with no way back to the meaning `from` names. The Avg above rested on each unread line having a diagnostic, which `p` doesn't.
 	- 20261203: the sweep takes in the `migrated` arm of the save gate in all 4 bindings (Rust `Seen::unconverted`) and the C++ save that wraps C's.
+	- 20261203: JC confirmed High for beta.2. It's a repeat High in the upgrade class, so the fix is a refusal that names the line, by the plan's rule.
 
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
