@@ -35,6 +35,47 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: a LoadError, SaveOldFormat, SaveRefused or SaveFailed raised in a worker process can't be unpickled, so concurrent.futures and multiprocessing give a broken pool or a TypeError in its place
+	- ID: 2026120410114730
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-101147
+	- Opened by: me, in review pass 7 C++ (2026120323063198)
+	- Related IDs: 2026120323063198
+	- Target OS: all
+	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, Python 3.13
+	- Steps to reproduce: `printf 'a: [1\n' > le.shcl`, then in Python catch the `LoadError` from `Document.load_file_with('le.shcl', Strictness.Strict)` and run `pickle.loads(pickle.dumps(e))`. The same for the `SaveOldFormat` from `save_file` after a plain load of a file holding `## SHCL format 2.0` and `a: x, y`, and for `SaveRefused('p', 1)` and `SaveFailed('m', WriteStatus.Other)`. A `ProcessPoolExecutor` worker that lets one of them escape shows it the same way.
+	- Incorrect behavior: `LoadError` gives AttributeError (`'str' object has no attribute 'severity'`), and `SaveOldFormat`, `SaveRefused` and `SaveFailed` give TypeError for a missing argument. Exception pickling calls the class with its message alone. In a `ProcessPoolExecutor`, the caller gets BrokenProcessPool in place of the error, and the pool is gone. `SaveChanged` and `SaveTooNew` unpickle with the whole message as their `path`.
+	- Expected behavior: each error unpickles as the same class with the same fields, as a stdlib exception does.
+	- Reproduced: Yes, 20261204, Python 3.13, while running `private/claude_simple/tools/cxx-migrate-hand-diff.py` with `LEVEL=Strict`.
+	- Possible cause: each class's `__init__` takes fields and passes only the built message to `Exception.__init__`, so `args` holds the message and `__reduce__` can't rebuild it.
+	- Estimated effort: Low
+	- Origin: the Python error classes, older than the 3.0 reviews. Confirmed.
+	- Note: Low: only a program that sends these errors across processes meets it, and the error it gets still says a worker failed.
+	- Sweep: every Exception subclass in shcl.py with fields of its own: `LoadError`, the 7 `Save*` classes, `StatusError`, `WriteError` and the 6 `Upgrade*` classes.
+
+- The LoadOptions from comments in the 4 bindings, C and the C++ interface say from overrides the file's stamp, where a file stamped with this major is read as it is
+	- ID: 2026120410073089
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-100730
+	- Opened by: me, in review pass 7 (2026120323063198)
+	- Related IDs: 2026120323063198, 2026120116172612, 2026120314592305
+	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: read the comment on `LoadOptions`' `from` in source/c/shcl.hpp, then `printf 'p: a,b\nz: [1, 2\n## SHCL format 3.0\n' > m.shcl` and `shcl::Document::load_file_opts("m.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `1.1`, and a read of `p`. The same comment in shcl.h (`shcl_load_options`), lib.rs, shcl.go and shcl.py.
+	- Incorrect behavior: each comment says `from` overrides the file's stamp and what find_format reads off it. The load reads the file as it is, `p` as the one string `a,b`, and gives `E031` on line 1, as spec.md's LoadFileOpts bullet says for a file whose stamp names this major. The C++ `load_file_opts` comment names neither `from` nor `E031`.
+	- Expected behavior: the comments say what spec.md's LoadFileOpts bullet says: a file stamped with this major is read as it is whatever `from` names, and with an older `from` each line the upgrade with it rewrites gets `E031`.
+	- Reproduced: Yes, 20261204, by reading the 6 comments, and through the C++ interface on the file above (`private/claude_simple/tools/cxx-migrate-hand.cpp`).
+	- Possible cause: 2026120116172612's fix added the `E031` lines and spec.md's sentences, and left the option comments as they were.
+	- Estimated effort: Low
+	- Origin: f7a1dff5 (2026-11-19) wrote the C++ comment with `from`. The load has read a file stamped with major 3 as it is since then, per 2026120116172612's Actual cause, and b6d627ce (dec4) put that in spec.md and added the `E031` lines. Confirmed by reading and by the probe.
+	- Note: Low: docs only. The load gives an Error on each line it reads apart from the upgrade.
+	- Sweep: the `from` comment on `LoadOptions` in shcl.hpp, shcl.h, lib.rs, shcl.go and shcl.py, and C++ `load_file_opts`' comment. A pin's `from` on a file stamped `3.0` whole, which the load still converts, is 2026120321351036.
+
 - Count and Lines leave out a repeated key line whose value matches an earlier one
 	- ID: 2026120409422346
 	- Type: Bug
@@ -141,7 +182,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: C++ interface
 	- ID: 2026120323063198
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230631
@@ -162,6 +203,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7c at 6e3369dc, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. `shcl.hpp` is unchanged since pass 6, and `shcl.h` changed only for dec4's fix (b6d627ce). g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a differential of the C++ interface against the Python library on hand cases from spec.md's `E031` row and LoadFileOpts bullet and on random ones, at all 3 levels; the same cases on b29w, from pass 6's Not covered line; the reload property with a `from` and major-3 stamps, which earlier runs never passed; and TSan over dec4's load path.
+		- Read line by line and found clean, dec4's C that C++ reaches through `load_file_opts` and `old_format_line`: `s_lines_apart` (the `all` list grown one line at a time, `s_first_line_apart` still returning the first), `s_kept_by_stamp` (each early return for a clean file, a newer or non-major-3 stamp, a bad `from` and a step that isn't the 2.x one, the owner of each malloc'd list, the sort and dedupe), and `s_kept_2_ways` (each `E031` goes after the diagnostics on its line, and `push_diag` has no cap that could skip the push). The load sets `older` from `errors_left`, then the 2-ways lines, then the first kept line, which is Low 2026120407220366.
+		- Probed and found clean, a new method: `cxx-migrate-hand.cpp` (new), the C++ twin of `py-migrate-hand.py`, with `cxx-migrate-hand-diff.py` (new) running the Python side in the same steps. Each case prints `unconverted_line`, a keep-lines load with `migrate`, its `to_text_keep_lines` answer, `upgrade_dated` with the `from`, the load with `migrate`, every path's string-array read, `save_file`'s answer and message, and the upgrade after. 7,200 hand cases: 20 bodies (comma lists, bracket and empty selectors, `*` and `- ` items, a scalar beside its list, backslashes, a 2.0 stamp, BOM and CRLF, a tab-indented stamp, a stamp in a raw body, an open raw block, a 2.x banner, lines still in error), 6 major-3 stamps above or below, 10 `from`s (`1.0` to `3.0` and none, with `2.0.0` and `2`), and 3 mtime eras. C++ and Python print the same for all of them at Standard, Strict and Loose, and under an ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` build. 2,538 get `E031`, 3,629 refuse with OldFormat and 3,470 save. So do 20,000 random texts from a line pool with a stamp at a random line (seeds 77100000 to 77119999, 5,564 with `E031`), and 10,000 each at Strict and Loose (from 77600000 and 77610000). `FAULT=1`, which drops the Python side's last `E031`, went red on 2,538.
+		- Probed and found clean on b29w, a new method here: `cxx-migrate-hand.cpp` built with msys2 mingw64 g++ 16.2 `-static`, run with `--batch` under a short-name TEMP on the 7,200 hand cases and 5,000 random ones (seed 77200000), gives the Linux bytes for all 12,200, by one SHA-256 per case (`winbox-cxx-review/run-pass7-migrate.ps1`). The same cases with their mtimes moved 400 days back change 553 of the 12,200 on Linux, so the hashes see the mtime.
+		- Probed and found clean under TSan: `cxx-pass7-threads.cpp` (new). 4 threads, each on its own file, load 7 major-3 texts with 5 `from`s at 2 mtimes, plain and keeping lines, and ask the lost count, diagnostics, `old_format_line()`, `to_text_keep_lines`, `compact` and a save, then `upgrade_dated`. Then 4 threads read one migrate-loaded document. 3,200 answers, each the same as one thread's, and no report. A plain build at 50 rounds gave 16,000 answers the same. `FAULT=1` went red on 8 of 640.
+		- Probed, a new method: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1` and `FROM=1` (new). Half the bases get a major-3 stamp at a random line, and the load and the gate's `upgrade_dated` take a random `from`. A save of an unedited document with no layer that writes must read as the upgrade with that `from` writes the file (`gate-meaning`). 60,000 documents (seeds 77400000 to 77459999, 25,587 saves read back) and 2,500 under ASan and UBSan (from 77500000, 1,081). No `gate-saved` or gate-line find. The 20 `gate-meaning` finds are in 2 open classes, with a line on each: 18 a pin's `from` on a file stamped `3.0` whole (2026120321351036) and 2 a raw body's shared indent in a 2.0-era file (2026112914090753). `GATEFAULT=1` went red on 139 of 300, and `MEANFAULT=1`, which loads without the `from`, on 76.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg5c4` included, and `cxx-pass6-oldformat.cpp` (57 PASS).
+		- Looked at and left alone: spec.md's `E031` row says the save refuses until the upgrade with `from`, or an edit of the line, settles it. In C++ the answer comes from the bytes the load read, so a setter's edit of the line doesn't lift it. The older-format bullet says no option overrides the refusal, so the row was read as an edit of the file.
+		- Found: 2026120410073089 (Low, the `from` comments). Along the way, 2026120410114730 (Low, Python errors that can't be unpickled). Lines added on 2026120407220366, 2026120321351036 and 2026112914090753. No Critical or High.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler. MSVC, whose unpatched build is the open item 2026113012554159. clang and libc++, since `shcl.hpp` didn't change.
+	- Progress log: 20261204: 2 Low Bugs filed (2026120410073089, 2026120410114730), none Critical or High. Lines added on 2026120407220366, 2026120321351036 and 2026112914090753.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-101601
+	- Closed reason: Done
 
 - Whole-tree review pass 7: installers
 	- ID: 2026120323063257
@@ -206,6 +262,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg, in the class of 2026112914090753: the 2 calls read a value apart, and the save writes what the load read, so nothing is lost and no value changes on reload. The caller named the pin, so the load's reading is the one asked for.
 	- Sweep: `convert` and its 3 twins with a pin's `from`, and the save gate's migrated arm.
+	- 20261204: the C++ interface gives the same, and so does a backslash pair or an escape in double quotes (review pass 7 C++, 2026120323063198). `printf 'd: "C:\\\\ok"\nt: "a\\tb"\n## SHCL format 3.0\n' > s.shcl`, then a load with `migrate` and `from` `3.0-a37` or `3.0-1f8` reads `d` as `C:\ok` and `t` with a tab, Clean, where a plain load reads `C:\\ok` and `a\tb` and the upgrade with that `from` says current. `save_file` writes `d: "C:\ok"` and `t` with the tab's escape name, at Ok. A file the told upgrade made over is converted a second time this way: an escape name in single quotes is saved inside 2 more escape names, as the 20261120 call on the upgrade's second run describes. 18 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` are this, and Python reads each the same.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -388,6 +445,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- 20261202: the 2 calls part on the lost count too (review pass 5, 2026120214033188). `printf 'a:[x, y]\nb: 1\n' > c.shcl; touch -d '2026-09-01 12:00 UTC' c.shcl`: `shcl upgrade c.shcl` says nothing to upgrade, and a load with `migrate` gives Clean with a lost count of 1 in all 4 libraries, so its save is refused. v2.0.0 read line 1 with an error, so no value differs.
 	- 20261203: the 2 calls part on a stamped file's comma list too (review pass 6, 2026120310164079). `printf '## SHCL format 2.0\np: a,b\nq: x\n' > s.shcl`: `upgrade` without `from` says current, so a plain load after it reads `p` as the one string `a,b`, and a load with `migrate` and no `from` reads `[a, b]` with only `H007`. spec.md's LoadFileOpts bullet says such a clean 1.x or 2.0 file reads by these rules. The save after either load writes what it read, so nothing is lost. Rust, at p6 593a928a, with `private/claude_simple/tools/rust-migrate-save-probe/src/bin/hand.rs`.
+	- 20261204: the C++ interface gives the same (review pass 7 C++, 2026120323063198). 2 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` (seeds 77413331 and 77437750) are a raw body's shared indent in a clean file dated in 2.0's era, with no `from`, which the load with `migrate` reads apart from a plain load while `upgrade_dated` says current. Python reads each the same.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
@@ -637,6 +695,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: the `migrated` arm of the save gate in all 4 bindings and the C++ `old_format_line()`, and the wording of the old-format refusal for a line `errors_left` names after a plain load, which says the same of a line in error under both formats.
 	- 20261204: the same when the upgrade with that `from` reads a line 2 ways (review pass 7 Python, 2026120323062965). `printf 'p: a,b\nq: f(x, 1)\nk[x].n: 1\n## SHCL format 3.0\n' > m.shcl`, then a load with `migrate` and `from` `2.0` gives `E031` on lines 1, 2 and 3, and the save names line 2, the one the upgrade counts as reading 2 ways, rather than line 1. Rust and Python agree. `Seen::unconverted` takes that upgrade's 2-ways lines before `kept_by_stamp`'s too. Of 1,077 such files from `format-load-4way/gen.py` (seed 7120401), 63 refuse at a later `E031` line this way and 463 at an `errors_left` line.
 	- 20261204: the same in the Go library (review pass 7 Go, 2026120323063137). `LoadFileOpts` with `Migrate` and `From` `2.0` on both texts above, then `SaveFile`: `*SaveOldFormat` names line 4 on the first and line 2 on the second, with `E031` from line 2 and line 1. `seenBytes.unconverted` takes `ErrorsLeft`, then the 2-ways lines, then `keptByStamp`'s, as Rust does.
+	- 20261204: the C++ interface gives the same (review pass 7 C++, 2026120323063198). `load_file_opts` with migrate and `from` `2.0`, then `old_format_line()` and `save_file`, name line 4 on the first text and line 2 on the second, with the `E031` lines above. The same with `from` `1.1` on `p: a,b` above `z: [1, 2`. `private/claude_simple/tools/cxx-migrate-hand.cpp`, the C++ twin of `py-migrate-hand.py`, prints the same as Python for each.
 
 - The to_text_keep_lines comments in the 4 bindings and the C++ interface name TooNew as its only refusal, where since dec3c it also answers OldFormat with no text
 	- ID: 2026120320331987
