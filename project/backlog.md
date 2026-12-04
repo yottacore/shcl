@@ -35,6 +35,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A single-value read of a wildcard path that matches one node or none says Multiple, where spec.md says Multiple is more than one and a path that matches nothing is NotFound
+	- ID: 2026120414124207
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-141242
+	- Opened by: me, in review pass 8 (2026120414001353)
+	- Related IDs: 2026120414001353
+	- Version and build: p8 at 90303d37, release builds of the 4 CLIs and the Rust library
+	- Steps to reproduce: `printf 'x: 1\nsrv: a\n' > w.shcl`, then `shcl get w.shcl 'x(*)'`, `shcl get w.shcl 'zz(*)'` and `shcl get --int w.shcl 'srv(*).zz'`. In the library, `read_line`, `read_kind` and `read_authored_name` on `zz(*)`.
+	- Incorrect behavior: each exits 5 with "the path matches multiple instances", in all 4 CLIs, though `x(*)` matches one node and `zz(*)` none. The library says `Multiple` for every typed scalar read and for `read_line`, `read_kind` and `read_authored_name` on such a path, since `node_at` takes any slot list as more than one. `count` gives 1 and 0, and `get --array` on `zz(*)` gives `NotFound`.
+	- Expected behavior: spec.md's Status sentinels section says `Multiple` is a path that resolves to more than one instance, and a path that parses and matches nothing is `NotFound`. Either a one-slot or empty wildcard reads that way, or spec.md says a single-value read of a wildcard path is always `Multiple`, and the CLI's message doesn't claim more than one instance.
+	- Reproduced: Yes, 20261204, the 4 CLIs and the Rust library at 90303d37 (`private/claude_simple/tools/rust-api-spec-cases/`).
+	- Possible cause: `node_at` maps `Resolved::Slots(_)` to `Multiple` whatever its length, by design for a wildcard, and no doc says so.
+	- Estimated effort: Low
+	- Note: Low: the read gets no value either way, the status still stops a caller, and an array read of the same path is the documented way to read a wildcard. Corpus `009-wildcard-slots` pins `*` as a string read at `Multiple` over 4 slots, which either reading keeps.
+
+- A load with migrate and a pin's from converts a file whose stamp names a newer format, where spec.md says it's parsed as it is and upgrade leaves it
+	- ID: 2026120414123149
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261204-141231
+	- Opened by: me, in review pass 8 (2026120414001353)
+	- Related IDs: 2026120321351036, 2026120410073089, 2026120414001353
+	- Version and build: p8 at 90303d37, dev 41efd69a after dec4b, the Rust and Python libraries
+	- Steps to reproduce: `printf '## SHCL format 4\nx: a, b\n' > n.shcl`, then a load with `migrate` and `from` `3.0-a37`, and a read of `x` as a string array. The same with `from` `3.0-1f8`, `3.0-30d`, `3.0-b10` or `3.0-f8e`, and with `## SHCL format 3.1` and `x: a,b`.
+	- Incorrect behavior: the load reads `x` as `[a, b]`, and the `E026` a plain load gives on line 2 is gone, with only `H006` left. `upgrade_dated` with the same `from` says current, since a stamp naming a newer format leaves the file alone, and a load with `from` `2.0`, `3.0` or none parses the file as it is. With `3.1`, the plain load reads `x` as the one string `a,b`. The save refuses with `TooNew`, so nothing is written.
+	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the load reads it as a plain load does, as the upgrade with that `from` leaves it.
+	- Reproduced: Yes, 20261204, the Rust library at 90303d37 and the Python library on the same tree. Not run in Go and C, which share the step table. `rust-migrate-read-probe` with `PIN=1` finds it with `from` 3.0-1f8 to 3.0-a37, 44 times in 60,000 documents at seeds 960010001 to 960060001.
+	- Possible cause: `told_and_left` (2026120321351036's fix) covers only a stamp naming `3.0` whole. `migrate_text` skips its stamp check for a pin step, so `convert` runs a pin's step on a newer stamp, where `upgrade_at` returns early on `names_newer` before it looks at `from`.
+	- Estimated effort: Low
+	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
+	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -125,7 +162,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: Rust parse and read half
 	- ID: 2026120414001353
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140013
@@ -146,6 +183,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at 90303d37, dev 41efd69a after dec4b's merge. Release builds of the 4 CLIs and of 2 Rust library probes.
+		- New method, hand cases from spec.md's Consumer API section, which no pass ran (`private/claude_simple/tools/spec-api-cases.txt`, new, through `cli-hand-batch.py`): 147 commands in 15 cases through the 4 CLIs. They cover the core call's flag mode by status for every type on an empty field, `--on-bad` and `--default` and their usage errors, array reads with no elements, `Multiple` and its default, bad paths (a `: value` part, brackets, `#`, `(#2)`, `*(x)`, an empty path), `H010` beside a value on `get`, `count`, `instances` and `children`, an index that counts instances and never items, wildcard slots with the worst status, `count`, `instances`, `--json` and per-slot `--default`, `Multiple` inside a slot, flattening, a literal `*` name, each line break `instances` and `get --array` quote, `children` with duplicates and per instance, `Lines` after a merge with an earlier line, and `paths` segments that read back. The 4 agree, stderr included, and each answer matches the section.
+		- New method, the same section's library claims as cases (`private/claude_simple/tools/rust-api-spec-cases/`, new): 324 asserts on the Rust library for the status twins of the plain calls on bad paths, misses and wildcard slots, `Multiple` on `read_line`, `read_authored_name` and `read_kind`, an empty binding to every read and to `read_kind`, `Kind` by stored form, the convenience tier's fallback, `raw`, `quoted` and `backtick`, `authored_name` with escapes as written, `quote_segment` round trips for 13 names, a setter-built node's line, name and `quoted` before and after a save, `try_remove` and `try_clear_comments`, `read_fields` on a missed slot, a failed Strict load's message and document, `format_diagnostic`, and diagnostic line order. Watched to fail with `FAULT=1`. It found 2026120414124207.
+		- New method, dec4b's fix as a property (`rust-migrate-read-probe` with `PIN=1`, new mode): a load with `migrate` and a pin's or this format's `from` of mutated corpus documents, mostly under a stamp naming major 3. Where `upgrade_dated` with the same `from` leaves the file, the load reads as a plain load, and a save of a clean such load, loaded again with the same `from`, reads the same. 60,000 documents at seeds 960010001 to 960060001: 28,504 left by the upgrade, 11,401 saved and loaded again, and 1,060 the upgrade converts. No double conversion. All 44 finds are one class, filed as 2026120414123149: a stamp naming a newer format, which the upgrade leaves and the load converts. Watched to fail with `FAULT=1`, which drops the save's stamp (18 finds against 1 on 2,000).
+		- dec4b's fix: read `told_and_left`, its arm in `convert`, `names_this`, `step_of` and the early return in `upgrade_at` line by line. The 2 test "clean" with the same Standard parse and the same `read_format_version`, and `told` comes from the same `from_format`, so they agree on a stamp naming `3.0` whole. They part only on a newer stamp, where `upgrade_at` returns on `names_newer` first.
+		- Read line by line, which no pass named: `Element::quoted`, `Lead::plain`, `is_kept_line`, `comment_depth`, `chain_depth`, `is_field`, `Value::display`, `NodeData::authored`, `spelled`, `src_matches_display`, `Tokens::clear`, `element_count`, `is_wsp_byte`, `is_bare_name_byte`, `skip_wsp`, `blank_len`, `skip_blank`, `utf8_len`, `element_of`, `cell_of_tokens`, `fold_name`, `trim_wsp`, `one_line_in`, `invisible`, `in_ranges`, `invisible_at`, `selector_base`, `flag_tag`, `push_escape`, `disp_key`, `single_scalar`, `Fnv`, `PreHashed`, `Slot`, `leading_ws`, `escape_name`, `diag_name`, `diag_element`, `diag_value`, `diag_list`, `diag_more`, `format_float`, `format_value`, `format_array`, `format_diagnostic`, `quote_segment`, `h001_head`, `suppress_declared_repeats`, `h009_item`, `h009_disavowed`, `disavowed_names`, `h002_head`, `suppress_declared_reopens`, `resolve`, `resolve_group`, `resolve_mode`, `read_count`, `read_line`, `read_authored_name`, `read_kind`, `read_lines`, `read_children`, `node_at`, `vdiag`, `single_text`, `path_reads_back`, `expand_mounts`, `edit_distance`, `schema_load_fault`, `lost_count`, `kept_shortfall`, `kept_lines`, `taken`, `error_count`, `load_and_validate`, `load_and_validate_with`, `SizeUnit::bytes`, `unit_named`, `Parser::err`, `refuse` and `head_of`. Nothing else looked wrong.
+		- Found: 2026120414123149 (Avg, the Rust and Python libraries): a load with `migrate` and a pin's `from` converts a file whose stamp names a newer format, where the upgrade leaves it. The save refuses at `TooNew`. 2026120414124207 (Low, all 4 CLIs and the Rust library): a single-value read of a wildcard that matches one node or none says `Multiple`. No Critical or High.
+		- Looked at and left alone: `read_children` on a wildcard whose slots all miss is `Good` with no names, the way `read_count` counts such slots, as its doc says, where `zz(*)` with no slots is `NotFound`. A CLI `get` with a bad path exits 1 even with `--default`, since `BadPath` is the usage exit. A missing array read with `--default=0` prints one `0`. `NodeData::name_src`'s comment says escapes are resolved, where `authored_name` and spec.md keep them as written, which the probe confirms. `h009_disavowed` drops an `H009` whose first 3 names are disavowed when it lists more with `...`, as its comment says.
+		- Not covered: Windows, the save side of dec4b's fix, and the upgrade steps, which are the Rust write and format areas'.
+	- Progress log: 20261204: 1 Avg and 1 Low filed. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-141540
+	- Closed reason: Done
 
 - Whole-tree review pass 8: Rust write half and CLI
 	- ID: 2026120414001429
