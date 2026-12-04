@@ -35,6 +35,45 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A merge keeps a layer's stamp when it sits right above the layer's first field, so the merged text holds the layer's old stamp line, or a second stamp, in its middle
+	- ID: 2026120316050686
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-160506
+	- Opened by: me, in review pass 6 (2026120310164613)
+	- Related IDs: 2026120310164613
+	- Version and build: p6 at 9d88fc4d, whose source/ is dev 11643997's, the dec3c merge
+	- Steps to reproduce: `printf 'q: 1\n## SHCL format 3.0\n' > base.shcl; printf '## SHCL format 2.0\np: a\n' > top.shcl; shcl fmt --layer=base.shcl top.shcl`, through the Go, Rust, C and Python CLIs. The same with `q: 1` alone in base.shcl, and in the library with `Merge` and `SaveFile`.
+	- Incorrect behavior: all 4 print `q: 1`, `## SHCL format 2.0`, `p: a` and `## SHCL format 3.0`, so the merged text holds the layer's 2.0 stamp as a comment above `p`. With a base that has no stamp, the save rewrites that line to `## SHCL format 3.0` where it is, in the middle of the file. A 3.0-a37 stamp or beta1's Format line does the same. The merged text reads as 3.0 with the same values, and `UnconvertedLine` gives none.
+	- Expected behavior: the merge drops the layer's stamp, as its code says for a stamp at the top or the end of the layer: "a layer's stamp names the layer's file, and the merged text gets its own when it is written". The merged text has one stamp, at its end.
+	- Reproduced: Yes, 20261203, the 4 CLIs and the Go and Python libraries at p6 9d88fc4d.
+	- Possible cause: `merge` and its twins skip a line that starts with `STAMP_HEAD` among the layer's top lines (`merge_top`) and its end lines, but a stamp with no blank line under it is the first field's leading comment, which `overlay` copies with the node.
+	- Estimated effort: Low
+	- Note: Low: a stale comment line. Every binding reads the merged file as 3.0, and the CLIs refuse `--layer` beside `--write`, so only a program that saves a merged document writes it.
+	- Sweep: `merge`, `merge_top` and `adopt_trivia` in all 4 bindings, for a stamp or Format line in a layer node's leading, head, inside or after lines. The C++ interface wraps C's merge.
+
+- A save keeping lines rewrites a stamp whose indent holds a CR as a Format line in Go, Python and C, where Rust keeps the stamp's head
+	- ID: 2026120316044622
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261203-160446
+	- Opened by: me, in review pass 6 (2026120310164613)
+	- Related IDs: 2026120310164613
+	- Version and build: p6 at 9d88fc4d, whose source/ is dev 11643997's, the dec3c merge
+	- Steps to reproduce: `printf 'p: 1\n\r## SHCL format 2.0\n' > cr.shcl; shcl set --set p=2 cr.shcl | od -c`, through the Go, Python, C and Rust CLIs. The same with `set --write`, with a space before `\r## SHCL format 3.0-a37` and with `\r\t## SHCL format 2.0`.
+	- Incorrect behavior: the Go, Python and C CLIs write the line as `\r##    Format   3.0`, the Format line's head, and Rust writes `\r## SHCL format 3.0`. Each reads back as format 3.0 with the same values, so only the written bytes differ between the bindings.
+	- Expected behavior: spec.md's save bullet and `stamped`'s comment say the line is rewritten where it is, with its own head, so all 4 write `## SHCL format 3.0` there, as Rust does.
+	- Reproduced: Yes, 20261203, the 4 CLIs built from p6 9d88fc4d.
+	- Possible cause: the head check in `stamped_eol` and its twins. Rust trims the line with `trim_start`, which takes the CR off. Go (`strings.TrimLeft(head, " \t")`), Python (`lstrip(" \t")`) and C (`s_starts(head, SHCL_STAMP_WORD)` in shcl.h near line 4476) trim only spaces and tabs, so the CR the stamp read skips is still in front of the head.
+	- Estimated effort: Low
+	- Origin: ff279feb (2026-11-17, stamp on save), in all 4 bindings. No earlier pass saw it. Confirmed.
+	- Note: Low: the bytes differ, but every binding reads the result as the same 3.0 file. A canonical save writes no CR there, so only a save keeping lines reaches it.
+	- Sweep: `stamped_eol` in all 4 bindings, and the C++ save, which wraps C's. `first_line_apart` and its twins trim only spaces and tabs in all 4, so they agree already.
+
 - C's load with migrate runs the whole upgrade at every load, where the other bindings run it on the first save, so a program that only reads pays for it
 	- ID: 2026120314592305
 	- Type: Bug
@@ -376,7 +415,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: Go binding and CLI
 	- ID: 2026120310164613
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101646
@@ -397,6 +436,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p6 at 9d88fc4d, whose `source/` is dev 11643997's, the dec3c merge. The Go library and CLI built with go 1.26.2, beside the Rust, C and Python CLIs built in the tree. Methods new to this area: a coverage-guided fuzz of the save gate against the upgrade's read; the Go fuzz targets run natively on arm64, from pass 5's Not run line; hand cases from spec.md's older-format save bullet against the Go library; and a line-by-line read of pass 5's Not read line. The tools named below are in the private tools folder.
+		- Probed and found clean, a new method: `FuzzSaveGate` (new, in `go-native-fuzz/`). A file at each format's first day, under every stamp the corpus and 10 older-format seeds give, loaded plain, keeping lines, with `migrate` and a `from`, or both, then saved over itself. A save that writes must read as `UpgradeDated` with the same mtime and `from` reads, values and instances alike, and where that upgrade refuses over a line the save must refuse too. A plain load of a file whose stamp and mtime leave 3.0, and a `from` on a file stamped with major 3 (2026120116172612), are left out. 691,434 runs in 12 minutes at 6 workers. Watched to fail with `FUZZ_FAULT=1`, which writes the canonical text with no gate, on a corpus seed at a 2.0-era mtime.
+		- Probed and found clean on vmDebARM64, a new method: the seed corpus of `FuzzReload`, `FuzzFixpoint`, `FuzzUpgrade` and `FuzzSaveGate` in a linux/arm64 build, then `FuzzSaveGate` fuzzing, 73,461 runs in 150 s. `FuzzReload` fuzzing there stopped twice as hung. Its input, a dotted path 512 deep, passes on the box in 22 s and on amd64 in 2 s, so it ran past go's fixed 10 s limit per input under emulation. A profile puts the time in the tool's read of every path, each O(depth), so it's no finding.
+		- Probed and found clean, a new method: `go-oldformat-spec-cases/` (new), 25 hand cases against the Go library, one per claim in spec.md's older-format save bullet and the `E031` half of its `LoadFileOpts` bullet. Every save call and option refuses with `*SaveOldFormat` and the line, nothing written, `Force`, `Lossy`, `KeepLines`, `Banner` and `Mode` included. A path under no folder, a create to a new path and a folder spelling all refuse before any I/O. `ToTextKeepLines` refuses with no path, an edit that fixes the line doesn't lift it, and a parse isn't refused. A 2.0-era mtime refuses and the same text dated now saves. A clean 2.0 file and a 3.0-9ef file save, restamped. `UnconvertedLine` gives none on a newer stamp. `UpgradeFile` then a load saves. The 1.1-era 2-ways shape gives one `E031` on line 1, a lost count of 1, a Strict load that isn't clean and a refused lossy save, and with `from` 1.1 no `E031`, a save, and `p` as 2 values. Watched to fail with one expected line changed.
+		- Probed, from the format area's Not line on a merge of a layer loaded with `migrate`, which filed 2026120316050686: a base saved after merging such a layer with an `E031` line refuses for the lost line, and the layer's own save refuses with its line. A layer loaded plain from an older file merges as a plain load reads it, and the base saves, as spec.md's rule for a plain load gives. A leaf override drops the base leaf's comments, the stamp above it included, as spec.md's merge section says.
+		- Read against Rust line by line and found the same, from pass 5's Not read line: `buildSchema` and `expandMounts`; `Merge` before `overlay`, `mergeTop`, `adoptTrivia`, and `overlay` up to the per-name pass, which pass 4 read on from; the line emitter (`emitChildren`, `emitNode`, `emitLine`); `restampLeads`, `restampAs` and `stampedEol`, whose one departure is 2026120316044622; and the setters `setDefault`, `replaceDefault`, `SetStacked` and `SetComment`. In main.go, dec3c's `olderLine` at its 4 call sites, in Rust's order: newer format, then older, then lost lines. `go-floor-api-check.py` finds no package-level name past go 1.20 in either module.
+		- Examined and left: `seenBytes` now holds a `sync.Once`, and nothing copies the struct, so `go vet`'s copylocks has nothing to flag. `pickFormat` can't index with an empty set, since `datedFormats` never returns 0. A document from `Parse` saved with `Force` over an older-format file isn't refused, by the 20261203 call on 2026120215010501.
+		- Not run: a box with LongPathsEnabled off, for which pass 5's probe stood in, and the go 1.20 toolchain, whose image is gone. b29w, since the format area's `run-oldsave.ps1` ran dec3c's refusal through the Go CLI there. Not read line by line: `Remove`, `ClearComments` and the other setters past pass 4's list, and the tokenizer.
+		- Found: 2026120316044622 (Low) and 2026120316050686 (Low). No Critical or High. Pass 6 is already not clean, by 2026120116172612, raised in its Rust write area.
+	- Progress log: 20261203: 2 Low Bugs filed, no Critical or High.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Actual effort: Avg
+	- Closed: 20261203-160700
+	- Closed reason: Done
 
 - Whole-tree review pass 6: C++ interface
 	- ID: 2026120310164746
