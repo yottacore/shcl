@@ -207,7 +207,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 6: installers
 	- ID: 2026120310164880
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-101648
@@ -228,6 +228,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: dec4 at 76e2908a, `install.bash` 1.7.0 and `install.ps1` 1.4.2, unchanged since cd1fa979, so the same text passes 2 to 5 read. Methods new to this area: install.ps1 failed, stopped as a Ctrl+C stops it, and killed at each of its New-Item, Copy-Item, Move-Item and Remove-Item calls in turn on b29w, then a plain rerun. install.bash's Linux system target as root under umask 077, failed, Ctrl+C'd and killed at each file command in turn in a container, with another user running shcl and reading its man page after each rerun. The tools are `installer-faults-sys.bash` and `installer-fixture/win-faults.ps1` with `win-faults-drive.bash` (new).
+		- Pass 5's Not covered lines: install.ps1's fault run on b29w ran 308 times, a new install, an update and the uninstall in the user and system targets under pwsh 7, and the update under 5.1. Every rerun gave the uncut tree and PATH, every failure but 2 stopped on its own line, the temp folder went every time but a kill, and both PATH values read back as found. The 2 are the New-Item calls that make the temp and unpack folders (a note on 2026120221241986). The Linux system target under faults recovered at all 222 runs where man1 was already there. Where it isn't, as on stock Ubuntu 24.04 and Debian 13, the rerun leaves it 700 (a note on 2026120221233589). The FreeBSD move on vmFreeBSD itself wasn't run. vmFreeBSD has /usr/local/share/man/man1, so a system install there makes only its own folder, which every run widens.
+		- Read line by line and found clean, install.ps1: a stop skips Install-ShclFile's catch and leaves its staged files, which the rerun copies over and moves, and the `finally` still removes the temp folder. The uninstall's Stuck line names each Remove-Item that failed, the code folder and the install folder included, and leaves the PATH entry for the rerun.
+		- Read and left alone: fWidenModes' `chmod -R a+rX` on the install folder also widens a file someone else put there, but only root can write in it.
+		- dec3c's fixes don't reach this area. The installers run only `shcl --version`, which dec3c didn't change, and copy the drop-ins and man page as they come.
+		- Filed: no new Bug. 2 notes on open items of pass 5's class, 2026120221233589 and 2026120221241986, both Low. No Critical or High.
+		- Not covered: the FreeBSD move cut off on vmFreeBSD itself, and a stock Mac without /opt, since vmKt6m has /opt and man1, so the /opt case there is read only. The system target through sudo under faults, since sudo's secure_path drops the stand-in commands. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261203: no new Bug, 2 notes on pass 5's open installer Lows. No Critical or High.
+	- Test case: n/a, a review. The notes it added name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261203-211104
+	- Closed reason: Done
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -680,7 +693,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261202-212419
 	- Opened by: me, whole-tree review pass 5 2026120214033311
 	- Related IDs: 2026120214033311, 2026113013205644
-	- Target OS: Linux, macOS, FreeBSD
+	- Target OS: Linux, macOS, FreeBSD, Windows
 	- Test environment: b23 (Debian 13), user target, local stand-in releases, TMPDIR on a small tmpfs in a user namespace
 	- Version and build: dec3 at d20bdb78, install.bash 1.7.0
 	- Steps to reproduce: `unshare --user --map-user=1001 --map-group=1001 --mount --keep-caps`, mount a 48k tmpfs, and run install.bash with TMPDIR on it against a stand-in release with drop-ins. `installer-faults.bash DIR install.bash new upd fail` fails each command in turn.
@@ -691,7 +704,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261203: Low. Each case fails closed, the old install stays whole or the new one is in place, and the tool's line names the cause. Only install.bash's own line is missing. The openssl line on a missing file is on 2026113013205644.
-	- Sweep: every command in install.bash after the downloads without its own `|| fDie`: the chmod, mkdir, tar and 3 cp before fLayDown, and fLayDown's removals, ln calls and fWidenModes. install.ps1 wraps each step in try and Exit-Install.
+	- Sweep: every command in install.bash after the downloads without its own `|| fDie`: the chmod, mkdir, tar and 3 cp before fLayDown, and fLayDown's removals, ln calls and fWidenModes. install.ps1 wraps each step in try and Exit-Install, but for the New-Item calls that make `$tmp` and `$unpackDir`.
+	- 20261203: install.ps1 has 2 such steps, which the Sweep line missed. The New-Item that makes the temp folder and the one that makes its unpack folder have no try of their own, so a failure there ends on PowerShell's raw error at exit 1, with no install.ps1 line. On b29w, `installer-fixture/win-faults.ps1` failed, stopped (as Ctrl+C) and killed install.ps1 at each New-Item, Copy-Item, Move-Item and Remove-Item in turn, 308 runs: a new install, an update and the uninstall in the user and system targets under pwsh 7, and the update, failed, under 5.1. These 2 were its only flags, in each target and shell. Nothing was installed, the temp folder went, and a rerun recovered. Found by pass 6 (2026120310164880).
 
 - A FreeBSD system install cut off while it removes the old /opt/shcl leaves the drop-ins, man page and completions there, and neither a rerun nor the uninstall removes them
 	- ID: 2026120221241964
@@ -754,9 +768,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261203, on b23 with the read-only folder, and by a Ctrl+C, a kill and a failed rm at each of the 5 steps from the binary's rename to the man folder's rmdir. Every other step of an update, a new install and the uninstall recovered on a plain rerun.
 	- Possible cause: fLayDown removes what the release doesn't include only when `installed` differs from `version`, and `installed` is read from the binary, which the first run already replaced. install.ps1 has the same test before its drop-in removal (read only).
 	- Estimated effort: Low
-	- Sweep: fLayDown's 2 removal blocks and the plan's matching `elif` in install.bash. install.ps1's drop-in removal after Install-ShclFile and its plan line, which use the same test.
+	- Sweep: fLayDown's 2 removal blocks and the plan's matching `elif` in install.bash. install.ps1's drop-in removal after Install-ShclFile and its plan line, which use the same test. fLayDown's 3 fTopMissing reads (desttop, linkdir, mandir) that pick what fWidenModes widens, which a rerun reads after the cut run made those folders.
 	- Decisions:
 		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
+	- 20261203: the same class in a Linux system install's modes. Stock Ubuntu 24.04 and Debian 13 don't have /usr/local/share/man/man1 until something makes it. As root under umask 077, a system install Ctrl+C'd or killed at any of the 23 file commands from its first copy into /opt/shcl to its chmod, or failed at 22 of them, leaves that folder at 700, and the plain rerun ends at exit 0 with it still 700. So another user can't read the man page through its link, or any man page put there later. With /opt missing as well, /opt stays 700 and another user can't run shcl at all. The rerun widens only the folders its own mkdir is about to make (fTopMissing), and the cut run already made them. `installer-faults-sys.bash DIR install.bash bare` shows it in a shcl-cicd-ubuntu container, and with `IMAGE=debian:trixie-slim` for /opt. With man1 already there, a new install and an update recovered on a rerun at all 222 runs, failed, Ctrl+C'd and killed. Low still: it takes a system target, a restrictive umask, a folder the install makes, and a failure in that window, and root still runs it. Found by pass 6 (2026120310164880).
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
