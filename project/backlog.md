@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- An upgrade with the info block drops a lone stamp above the fields, so the lines under it move up, where spec.md says each line stays where it was
+	- ID: 2026120414585083
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-145850
+	- Opened by: me, in review pass 8 (2026120414001500)
+	- Related IDs: 2026101407100001
+	- Version and build: p8 at f85a453a, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf '## SHCL format 2.0\np: a,b\nq: x, y\n' > f.shcl; shcl upgrade --from=2.0 f.shcl`. The same with `--write`, with a `## SHCL format 3.0` or `##    Format   2` line on top, and in a library, `upgrade_dated` with `banner`.
+	- Incorrect behavior: the printed file starts `p: [a, b]` on line 1, with the info block at the end, so `q` moves from line 3 to line 2. The same run reports `line 3: E026` above it, which names the blank line before the block in the fresh file. The 4 CLIs and the Python library agree. Without `banner` the stamp is rewritten in place and no line moves.
+	- Expected behavior: spec.md's UpgradeFile bullet says each line, blank ones included, stays where it was, so a line number in the old file names the same line in the fresh one. Either the lone stamp leaves a blank line, or spec.md says a lone stamp or Format line above the fields comes off with `banner` and the lines below move up.
+	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at p8 and the Python library there.
+	- Possible cause: 2026101407100001 made a lone Format line above the first field come off when the block goes on (`swap_banner` and its twins), and 2026111708125373 counts a stamp as one. e36effc7 later made the upgrade keep lines and added the spec.md sentence, without that case.
+	- Estimated effort: Low
+	- Note: Low. No value changes and nothing is lost. Only a line number read off the old file, such as one in the messages printed above it, names the wrong line in the fresh one.
+	- Origin: e36effc7 (2026-10-28), the spec.md sentence beside the older removal from 2d5276b7. No earlier pass filed it. Confirmed.
+
 - migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
 	- ID: 2026120414400080
 	- Type: Bug
@@ -262,7 +281,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: Python binding and CLI
 	- ID: 2026120414001500
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140015
@@ -283,6 +302,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at f85a453a, whose `source/` and `project/conformance/` are dev 41efd69a's, the dec4b merge. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: the save-meaning property with its major-3 skip dropped, at all 3 levels, plus 2 new properties for dec4b's fix; hand cases from spec.md's UpgradeFile and LoadFileOpts bullets through the 4 CLIs, comparing the bytes and backups each command leaves; the Go and C CLIs, which pass 7 left out; and a line-by-line read against Rust of the main.py functions no pass named.
+		- dec4b's fix, read against Rust line by line and found the same: `_told_and_left`, its arm in `_convert`, `_names_this`, `_step_of`, the pin check in `_migrate_from`, the early return in `_upgrade_at`, and the migrated arm of `_Seen.unconverted`. The load and the upgrade both test "clean" with the Standard parse and the stamp with `read_format_version`, and `told` comes from the same `_from_format` in the load and in the save gate.
+		- Probed and found clean, a new method: `py-migrate-save-meaning.py` with `PIN3=1` (new), which drops the skip of a pin's or major 3's `from` on a major-3 stamp, and `CURRENT=1` (new), which holds a load with a pin's `from` of a clean file stamped `3.0` whole to the plain load's paths and values, and a save the gate lets through, where the upgrade says current, to the file's own reading. `LEVEL` (new) sets the load's level. 12,000 files from `format-load-4way/gen-stamp3.py` (new, seed 81200001), each under a major-3 stamp, `3.0` whole in about half, some with a BOM, CRLF or a tab before the stamp, with a pin's or major 3's `from`, at Standard, Loose and Strict: 751 loads read as the plain load, 1,476 saves read as the upgrade at Standard and 894 at Strict, and none read apart. 48,000 files from `gen.py` (seed 81300001) at Standard: 10,921 saves read as the upgrade. Watched to fail with `FAULT=1`, and with `_told_and_left` patched to return false, which gave 22 loads apart in 1,500.
+		- Probed and found clean: `py-rs-savegate-diff`'s 2 drivers on the 12,000 stamp-3 files. Python and Rust agree on `unconverted_line` and the 4 loads for all of them, over 19,502 refusals and 28,418 texts. Watched to fail with `FAULT=1`, which split 1,119 of 1,500.
+		- Probed and found clean, a new method: `cli-hand-batch.py` with `BYTES=1` (new), which also compares the bytes each command leaves and the files beside them, on `spec-upgrade-load-cases.txt` (new). 16 bodies from spec.md's UpgradeFile and LoadFileOpts bullets: a clean `3.0` stamp over `a,b`, the same with a line in error, escapes under the stamp, `##    Format   3.0`, BOM and CRLF, a pin's stamp, beta1's `Format 3`, `3.00`, `*` items, a bracket selector, a stamp in a raw body, 2 stamps, a tab before the stamp, a Windows path, a fence after the colon, and a scalar beside its list. Each in 2 mtime eras, by `upgrade`, `upgrade --write`, `migrate`, `migrate --check` and `migrate --write` with 7 `from`s, then `fmt --check`, `fmt --write`, `set --write`, `check` and `paths --json`. All 1,280 commands agree in the Rust, Go, C and Python CLIs on exit code, stdout, stderr, the bytes and the backups. Reading them found 2026120414585083.
+		- Probed and found clean through the 4 CLIs at new seeds: `cli-oldsave-meaning.py`, 1,200 documents (seed 81500001), where the 4 agree on every exit code and written bytes, and its 28 finds are each undated, the recorded tells-alone case. `cli-mutdiff.py`, 1,500 mutated corpus documents with error lines (seeds 81600001 to 81605001), where the 4 agree on exit code, stdout and the written bytes. `py-merge-reload-fuzz.py`, 180,000 documents with 170,425 saves read back (seeds 82100001 to 82600001).
+		- Read against Rust line by line and found the same, from main.py, not named by earlier passes: `_ascii_lower`, `command_names`, `option_names`, `shown`, `_span`, `_push_array`, `code_heads`, `_op_text`, `_op_dt`, `_op_bool`, `_float_grammar_ok` and `_op_flt`. `code_heads` drops an empty line where Rust's keeps it, and `CODES` has none.
+		- Looked at and left alone: with `CURRENT=1` on the `gen.py` files, 63 clean files found to be 1.0 to 2.0, with no `from`, are converted by the load with `migrate` and left by the upgrade. Each reads as v2.0.0 reads it, Python and Rust print the same for all 63, and they're Avg 2026112914090753, which got a line. A `3.00` stamp doesn't name `3.0` whole, so the load and the upgrade both convert it with a pin's `from`, and the save writes `3.0`.
+		- Found: 2026120414585083 (Low, all 4 CLIs and the Python library): an upgrade with the info block drops a lone stamp above the fields, so the lines under it move up, where spec.md says each stays where it was. A line on Avg 2026112914090753. No Critical or High.
+		- Not covered: Windows and b29w, which pass 2 ran for the CLI's file calls, and Python 3.9, which pass 7 ran on dec4's tree.
+	- Progress log: 20261204: 1 Low filed, and a line on an open Avg item. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261204-151000
+	- Closed reason: Done
 
 - Whole-tree review pass 8: format detection, migrate and upgrade
 	- ID: 2026120414001569
@@ -591,6 +626,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261202: the 2 calls part on the lost count too (review pass 5, 2026120214033188). `printf 'a:[x, y]\nb: 1\n' > c.shcl; touch -d '2026-09-01 12:00 UTC' c.shcl`: `shcl upgrade c.shcl` says nothing to upgrade, and a load with `migrate` gives Clean with a lost count of 1 in all 4 libraries, so its save is refused. v2.0.0 read line 1 with an error, so no value differs.
 	- 20261203: the 2 calls part on a stamped file's comma list too (review pass 6, 2026120310164079). `printf '## SHCL format 2.0\np: a,b\nq: x\n' > s.shcl`: `upgrade` without `from` says current, so a plain load after it reads `p` as the one string `a,b`, and a load with `migrate` and no `from` reads `[a, b]` with only `H007`. spec.md's LoadFileOpts bullet says such a clean 1.x or 2.0 file reads by these rules. The save after either load writes what it read, so nothing is lost. Rust, at p6 593a928a, with `private/claude_simple/tools/rust-migrate-save-probe/src/bin/hand.rs`.
 	- 20261204: the C++ interface gives the same (review pass 7 C++, 2026120323063198). 2 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` (seeds 77413331 and 77437750) are a raw body's shared indent in a clean file dated in 2.0's era, with no `from`, which the load with `migrate` reads apart from a plain load while `upgrade_dated` says current. Python reads each the same.
+	- 20261204: the 2 calls part on a backslash pair in quotes in a file stamped 2.x too (review pass 8 Python, 2026120414001500). `printf "k: 'C:\\\\temp'\nt: \"x\\\\ty\"\n##    Format   2\n" > s.shcl`: `upgrade_dated` without `from` says current, so a plain load reads `C:\temp` and `x\ty`. A load with `migrate` and no `from` reads a tab in each, as v2.0.0 does, and `save_file` writes `k: "C:◉TAB◉emp"` at Ok. `py-migrate-save-meaning.py` with `CURRENT=1` found 63 of 48,000 files (seed 81300001), each a clean file found to be 1.0 to 2.0 by its stamp or mtime, with no `from`: raw body indents, escapes and backticks. Python and Rust print the same for all 63.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
