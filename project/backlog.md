@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
+	- ID: 2026120415341996
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-153419
+	- Opened by: me, in review pass 8 (2026120414001569)
+	- Related IDs: 2026120215010501, 2026120116172612, 2026120414001569
+	- Version and build: p8 at 4c561a2c, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf '## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n' > m.shcl; touch -d '2026-11-20 12:00 UTC' m.shcl; shcl fmt --write m.shcl`. In a library, `unconverted_line` of that text at that mtime, then a plain load, `save_file` over it, and a read of `r(0)` as raw. Also with `## SHCL format 3.0` on line 1, a load with `migrate` and `from` `2.0` or `1.0`, then a save. The same body line as `## SHCL format 2.0 is the old one` gives the same. The control is `# Format 2` on line 3, which refuses.
+	- Incorrect behavior: `unconverted_line` gives none, so the save writes at Ok and `fmt --write` exits 0, with the body line as `\t\t##    Format   2` under a `## SHCL format 3.0` stamp. The file now reads `r(0)` as `\t##    Format   2`, where 2.0 read `##    Format   2` and `upgrade_dated` writes that. With the 3.0 stamp and `from` `2.0`, the load gives no `E031` on line 3, only `E005` on line 5, and its save writes at Ok. Rust, Go, C, Python and the C++ interface give the same, and so do the 4 CLIs. With `# Format 2` on line 3, `unconverted_line` gives 3, `fmt --write` exits 7, and the load with `from` gives `E031` on line 3 and its save refuses.
+	- Expected behavior: spec.md's File tier says no save writes a file found to be an older format whose lines that format and this one read differently, and its `E031` row says the load with a `from` older than this major gives `E031` on each line the upgrade rewrites. So `unconverted_line` gives 3, the CLI exits 7, and the load gives `E031` on line 3.
+	- Reproduced: Yes, 20261204, the Rust, Go, C, Python and C++ libraries through `format-savegate-5way`'s drivers, and the 4 CLIs built from that tree, at p8 4c561a2c. Found by `cxx-reload-fuzz.cpp` with `MIGRATE GATE=1 FROM=1`, seed 87204205, a raw body holding `##    Format   3` in a file stamped 3.0 loaded with `from` `2.0`.
+	- Possible cause: `lines_apart` and `first_line_apart` skip a pair of lines that both start with `##    Format` or `## SHCL format`, since a save rewrites the stamp. That skips a raw body's line too, which is a value, and which no save rewrites. So when every line the conversion changes is such a line, and the only error is one the canonical form repairs, such as the `E005` above, the gate finds nothing. The skip could take only the line `read_format_version` finds in each text.
+	- Estimated effort: Low
+	- Origin: c832f429 (dec3c, 2026-12-03), the old-format save refusal, which added the skip. No earlier pass filed it. Confirmed.
+	- Note: High, in the class of 2026120215010501, which JC set High: a save at Ok puts this format's stamp over a value the older format read otherwise, so the older reading is gone. It needs a raw body line that starts like a Format line and no other line the conversion changes, so it is rare.
+	- Sweep: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_stamp_line`, `s_lines_apart` and `s_first_line_apart`, and their callers `unconverted_line`, `kept_by_stamp`, C `shcl_old_format_line` and the twins, and the C++ wrappers over them.
+
 - An upgrade with the info block drops a lone stamp above the fields, so the lines under it move up, where spec.md says each line stays where it was
 	- ID: 2026120414585083
 	- Type: Bug
@@ -111,6 +131,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
 	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
 	- 20261204: the load half of High 2026120414400080, which pass 8's Rust write area filed with the same cause. The fix round takes both.
+	- 20261204: Go, C and the C++ interface give the same (review pass 8 format, 2026120414001569). Through `format-savegate-5way`'s 5 drivers, with `from` `3.0-1f8` to `3.0-a37` or the alias `3.0-871`, `x: a,b` under `## SHCL format 3.1`, `p: a,b` under `##    Format   4` or under `## SHCL format 4.0` below a `3.0` stamp, and `x: a, b` with `t: "a\tb"` above `## SHCL format 4.0` each read converted with only `H006`, the same in all 5. `from` `3` does the same on the last, where its line in error makes the tells pick a pin.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -322,7 +343,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: format detection, migrate and upgrade
 	- ID: 2026120414001569
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140015
@@ -343,6 +364,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at 4c561a2c, whose `source/` and `project/conformance/` are dev 41efd69a's, the dec4b merge. Builds from `git archive` of that tree in one run dir, and of the library before dec4b's fix (b4d664db's parent) to watch the new checks fail. The tools named below are in the private tools folder.
+		- Methods new to this area: Miri over dec4's and dec4b's load tests; Go's `FuzzSaveGate` with nothing skipped and a new property for a file the upgrade leaves; the C library against Python with a pin's `from` on files stamped 3.0, under ASan and UBSan; hand cases from spec.md's `H006`, `H007`, `E030` and `E031` rows through all 5 libraries; the C++ reload property with `from` at new seeds; dec4b's Go and C code read line by line; and b29w, from pass 7's Not covered line.
+		- Found: High 2026120415341996. The save gate and `E031` miss a raw body line that starts like a Format line, since `lines_apart` skips such lines as stamps. So a save of an older-format file, or after a load with `migrate` and a `from` older than 3.0 of a file stamped 3.0, writes at Ok, `fmt --write` exits 0 in the 4 CLIs, and the older reading of that line is gone. The same in all 5 libraries, from dec3c. Pass 8 was already not clean, by High 2026120414400080.
+		- Read line by line against Rust and found the same: Go `toldAndLeft`, its arm in `convert`, `namesThis`, `stepOf`, `firstRewrite`, `fromFormat`, `stampFormat`, `stampNumber`, `namesNewer`, the pin check in `migrateFrom`, the early return in `upgradeAt` and the `from` read in `loadFileAny`. C `s_told_and_left`, its arm in `s_convert`, `names_this`, `stamp_of`, `format_line_read`, `raw_lines_step`, `migrate_from`, `upgrade_into`'s step and the `from` read in `s_load_file_any`. Each tests "clean" with the Standard parse, as the upgrade does. The digits a C `ShclStamp` holds point into the caller's text, so they stay good after `stamp_of` frees its arenas.
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the Rust tests of dg681 and dg5c0, which the full run's Miri skips. Both pass, with no UB reported.
+		- Probed and found clean, a new method: `go-native-fuzz` `FuzzSaveGate` with `FUZZ_PIN3=1` (new). It drops the skip of a `from` on a major-3 stamp, adds 5 seeds stamped 3.0 and 4 more `from`s, and where the upgrade with a `from` leaves a file stamped major 3, holds the load with `migrate` and its save to a plain load's reading: 88,957 runs in 190 s at parallel 6, no find. Watched to fail on the Go library before dec4b, on a corpus seed with `from` `3.0-b10`.
+		- Probed and found clean, a new method: `c-load-migrate-diff.py` with `PIN3=1 SAVEGATE=1` (new), the C library under ASan and UBSan against Python, every file stamped, mostly `3.0` whole, with a pin's, an alias's, `3`'s, `3.0`'s or `2.0`'s `from`: 36,900 documents at seeds 85690001 to 85800001, 1,283 with `E031`, no disagreement or report. Watched to fail with the C library before dec4b, 2 in 200.
+		- Probed and found clean, a new method: `format-savegate-5way/hand-rows.py` (new), 25 bodies from the `H006`, `H007`, `E030` and `E031` rows of spec.md's diagnostics table and dec4b's LoadFileOpts text, each at a 1.1-era and a 3.0-era mtime with 25 `from`s (every format, an alias, majors, and 9 names no format has), 1,250 cases through the Rust, Go, C, Python and C++ drivers. All 5 print the same bytes. `E030` is on exactly the 9 names, `H006` on each newer stamp outside a raw body, `H007` on each older major's, and `E031` and the save's refusal on the lines the row names. The one departure is the open newer-stamp class, noted on 2026120414123149.
+		- Probed, a new method: `cxx-reload-fuzz.cpp` with `MIGRATE GATE=1 FROM=1`, under ASan and UBSan, at seeds 87000001 to 87700001: 200,000 documents and 86,291 saves read back, no sanitizer report. Watched to fail: at seed 86900001 the C library before dec4b gives 4 `gate-meaning` finds in 20,000, each a pin's `from` on a 3.0 stamp, and this tree none. Of its 6 finds, one is the High above. The other 5 are clean files dated in 1.1's era with no `from`, which the load with `migrate` reads apart from a plain load where the upgrade says current: 4 a raw body's shared indent and one a file stamped `2`, the class of open Avg 2026112914090753.
+		- Probed and found clean, a new method on a real box: b29w under a short-name TEMP (`winbox-savetests/run-2026120414001569.ps1`, new). The whole Go suite, dg5c1 and dg682 among its named tests, and the C runner built with mingw `-static` pass. `format-savegate-5way`'s Go and C drivers on the 1,250 hand cases, with each file's mtime set on the box, print the Rust driver's Linux output line for line, so the Windows mtime read puts each file in the same era.
+		- Not covered: the Rust and Python libraries and the 4 CLIs on b29w.
+	- Progress log: 20261204: 1 High filed, 2026120415341996, and a line on Avg 2026120414123149.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261204-153800
+	- Closed reason: Done
 
 - Whole-tree review pass 8: C core and C CLI
 	- ID: 2026120414001647
