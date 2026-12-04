@@ -123,7 +123,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: Rust parse and read half
 	- ID: 2026120323062853
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230628
@@ -144,6 +144,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7 at 7fbb5668, dev after dec4's merge. Release builds of the 4 CLIs and of 2 new library probes.
+		- New method, a read-side property for dec4's fix (`private/claude_simple/tools/rust-migrate-read-probe/`, new): a load with `migrate` and `from` 1.0, 1.1 or 2.0, of mutated corpus documents mostly under a stamp naming major 3, against `upgrade_dated` with the same text, mtime and `from` where it converts. Every path that reads apart between the 2 has an Error in the load on its line, its block or a parent's line. 40,000 documents at seed 82000001, 867 that the upgrade converts, and 817 of those loads with `E031`. Its 22 finds were checked by hand, 6 in full and the rest by their diagnostics. In each, the upgrade moved or split lines past the probe's line map, and the load's `E031` sits on the line that reads apart. Watched to fail with `FAULT=1`, which hides the load's `E031` lines (45 finds against 4 on 8,000).
+		- dec4's fix: read `kept_by_stamp`, `lines_apart`, `kept_2_ways`, the `Seen::unconverted` arm and the 2 `E031` insertions in `load_file_any` line by line. `kept_by_stamp` and `migrate_text` read the stamp through the same `format_line_read`, so the load's skip and the new `E031` lines cover the same files. The 2 insertions can't name one line twice, since `convert` hands back a file stamped major 3 untouched, with `ambiguous` 0. A pin's `from` gets none, since `step_of` gives a pin step there, which is Avg 2026120321351036's class.
+		- New method, hand cases from spec.md's Schema validation section, which no pass ran (`private/claude_simple/tools/spec-schema-cases.py`, new): 70 cases through `check --schema` in the 4 CLIs. They cover `allowed` as one element and on arrays, bracket text on an untyped field, datetime moments, duration and size bounds by the value's unit, the name's and the schema's, `decimal`, a bare bound on a `*` path, `min` above `max`, per-element bounds, coercion by level, empty values, `required` and `repeat` per context, the `H001` and `H002` disavowals, `V008` and its exceptions, open sections, literal and wildcard `*` segments, fragments (recursive, missing, nameless, a non-field key), diagnostic order, the topmost unknown, the sweep's skip, `V099` and `meta`. The 4 agree, stderr included, and each answer matches the section.
+		- New method, hand cases from the Canonical formatter section (`private/claude_simple/tools/spec-fmt-cases.py`, new): 31 cases through `fmt`, `fmt --check` and `fmt --write` in the 4 CLIs. They cover value text as written, name folding, blank runs, a Strict failure, `--check`'s exits 0, 6 and 7, the stamp rewritten in place by head and indent, newer and raw-body stamps, comment merges, stacked lists with kept lines, quoting, quote kinds, both block spellings and the info-string space. The 4 agree, and each answer matches the section.
+		- New method, the Strictness table as a property (`private/claude_simple/tools/rust-level-monotone-probe/`, new): random number, bool, date, duration and size spellings, bare, quoted and in arrays, alone and in corpus documents. The 3 levels give the same diagnostics, Strict fails exactly when there is an error, a string read is the same at every level, and each of 15 typed reads that is Good at Strict is Good with the same value at Standard, and one Good at Standard is Good with the same value at Loose. 320,000 documents at seeds 93000001 and 93100001, about 27 million reads. Nothing broke. Watched to fail with `FAULT=1`.
+		- New seeds for older tools: `cli-fmt-reload-fuzz.py` with `LOSSY=1`, 3,000 documents at seed 9400001 through the Rust CLI, found nothing. `cli-tokens-difffuzz.py` with `FMT=1`, 1,500 files at seed 9500001 through the 4 CLIs, found no disagreement.
+		- Read line by line, which no item named: `escape_text`, `white_space`, `in_ranges`, `flag_tag`, `push_escape`, `single_scalar`, `decodes`, `piece_text`, `piece_is`, `cut_ends`, `push_shown`, `comment_at`, `index_usize`, `Bare::what`, `is_field_text`, `by_index`, `Parser::limited`, `locate`, `list_full`, `refuse_capped`, `field_of`, `instance_path_index`, `line_of_one`, `parse_int_text_no_loose`, `parse_bool_text`, and `DurationUnit`'s `millis`, `spelling` and `from_spelling`. Nothing looked wrong.
+		- Found: no Critical or High, and no new Bug. 3 more spelling slips in spec.md and design.md went on Low 2026120313532147.
+		- Looked at and left alone: an untyped field's `allowed: [x, y, z]` refuses `c: [x, y]`, since it compares the bracket text, as the section says, and a `string-array` type admits it. A size or duration bound with no unit from the value, the name or `unit` is `V092`, as the section's `*` rule implies. A field line among a `- ` list's items stays as it was rather than as a comment, since the comment rule is for a list written in brackets.
+		- Not covered: Windows, the save side of dec4's refusal, and the upgrade steps, which are the Rust write and format areas'.
+	- Progress log: 20261204: nothing new filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261204-071001
+	- Closed reason: Done
 
 - Whole-tree review pass 7: Rust write half and CLI
 	- ID: 2026120323062909
@@ -800,6 +816,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened by:
 	- Problem description: spec.md's `E027` row says 'wiht' for 'with'. Found by pass 6's Rust read review, 2026120310163944.
 	- Estimated effort: Low
+	- 20261204: the same kind of slip at 3 more spots (review pass 7, 2026120323062853): spec.md says 'adn' for 'and' in its bare-value bullet under Whitespace, quoting, and reserved characters and in the Canonical formatter's quoting bullet, and design.md says 'the the' in its paragraph on the blank above a removed line.
 
 - install.bash stops on raw tar, cp, chmod, mkdir, rm or ln lines, with no line of its own, when one of those steps fails, such as unpacking the drop-ins into a full TMPDIR
 	- ID: 2026120221241986
