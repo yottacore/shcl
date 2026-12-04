@@ -92,6 +92,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Low. The save still refuses and writes nothing, and every line named has an Error. Only the line the message names, and its wording for that line, depart from the spec row.
 	- Sweep: the `migrated` arm of the save gate in all 4 bindings and the C++ `old_format_line()`, and the wording of the old-format refusal for a line `errors_left` names after a plain load, which says the same of a line in error under both formats.
 	- 20261204: the same when the upgrade with that `from` reads a line 2 ways (review pass 7 Python, 2026120323062965). `printf 'p: a,b\nq: f(x, 1)\nk[x].n: 1\n## SHCL format 3.0\n' > m.shcl`, then a load with `migrate` and `from` `2.0` gives `E031` on lines 1, 2 and 3, and the save names line 2, the one the upgrade counts as reading 2 ways, rather than line 1. Rust and Python agree. `Seen::unconverted` takes that upgrade's 2-ways lines before `kept_by_stamp`'s too. Of 1,077 such files from `format-load-4way/gen.py` (seed 7120401), 63 refuse at a later `E031` line this way and 463 at an `errors_left` line.
+	- 20261204: the same in the Go library (review pass 7 Go, 2026120323063137). `LoadFileOpts` with `Migrate` and `From` `2.0` on both texts above, then `SaveFile`: `*SaveOldFormat` names line 4 on the first and line 2 on the second, with `E031` from line 2 and line 1. `seenBytes.unconverted` takes `ErrorsLeft`, then the 2-ways lines, then `keptByStamp`'s, as Rust does.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -387,7 +388,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 7: Go binding and CLI
 	- ID: 2026120323063137
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-230631
@@ -408,6 +409,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p7 at ae31c8a5, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree, with go 1.26.2. Methods new to this area: hand cases from spec.md's writing bullet on `Remove`, `ClearComments`, `SetComment`, `SetLiteral` and the defaults through the 4 CLIs, and from its Status sentinels bullet against the Go library; the whole Go suite on b29w at dec4's tree; a coverage-guided fuzz of the public tokenizer; and a line-by-line read of pass 6's Not read line. The tools named below are in the private tools folder.
+		- Pass 6's Not covered line: the setters past pass 4's list and the tokenizer are read below, and b29w ran the Go suite. A box with LongPathsEnabled off and the go 1.20 toolchain weren't run.
+		- dec4's fix: the format area (2026120323063022) read its Go twins line by line this pass. Read here beside them: `loadFileAny` sets `migrated` and `migrateFrom` only for a `from` that names a format, as Rust's `Seen::migrated`, so `seenBytes.unconverted` asks `keptByStamp` with the load's own `from`.
+		- Read against Rust line by line and found the same: `TryRemove` (the mark-then-rebuild pass, the walk up fields opened only by kept lines, and the fence-name settle), `ReadComments`, `TryClearComments`, `ownComments`, `restep` and `headsBlock`; `SetInt` to `SetDateTimeArray`, `SetRaw`, `SetEmpty`, `SetLiteral`, `SetLiteralDefault`, `literalValue`, `chooseFence`, `arrayCell`, `FormatFloat` and `refuse`; the tokenizer, `blankLen`, `skipBlank`, `utf8Len`, `nameStop`, `quoteClose`, `gluedComment`, `looseComma`, `scanPiece`, `lexValue`, `v2Quotes`, `scanValue`, `scanArray`, `lexLine` and `Tokens.clear`. In main.go: `intGrammar`, `floatGrammar`, `parseOpInt`, `parseOpFloat`, `opText`, `applyOp` and `doSet`. Go departs only where its strings may hold bytes that aren't UTF-8: `utf8Len` never steps past the end, and `SetLiteral` gives `SetNotUtf8`.
+		- Probed and found clean, a new method: `cli-setter-spec-cases.py` (new), 46 hand cases from the writing bullet through `set` in the Rust, Go, C and Python CLIs: a run a blank sets off, the blank above what a remove takes, the comments above, on and under what it takes, a kept line, every instance and a wildcard, `ClearComments` on each of those, `SetComment` adding, creating and refusing a line break, `SetLiteral` arrays, trailing blanks, backticks and its 6 refusals, and the defaults on a value of any type, a wrong type, an empty or missing field and a raw block. The 4 agree on every exit code and text, and each matches the bullet and design.md's remove rule. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `go-setter-status-cases/` (new), 14 paths against the Status sentinels bullet. `ReadComments`, `ReadExists`, `TryClearComments` and `TryRemove` give `NotFound` for a wildcard whose slots all miss and `BadPath` for a path with a value part or one that doesn't parse, and change nothing then. `Line` is set for one node and not for 2, the plain calls give 0, and comments read from the `#`, an indented one included. Watched to fail with `FAULT=1`.
+		- Probed and found clean on b29w, a new method for dec4's code: `winbox-savetests/run-2026120323063137.ps1` (new), the whole Go suite cross-built for windows under a short-name TEMP. Every test passed, `dg5c1`, `dg4kp` and `dg4h3` included.
+		- Probed and found clean, a new method: `FuzzTokenize` (new, in `go-native-fuzz/`), `Tokenize` as a file line and as a path, and `TokenizeValue` from an offset inside the text, under both rule sets. No panic, every span and offset inside the text, the element cap held, and a reused `Tokens` gives a fresh one's answer. 22,591,669 runs in 6 minutes at 6 workers. Watched to fail with `FUZZ_FAULT=1`.
+		- Probed and found clean at new seeds: `cli-write-difffuzz.py` (seed 87070001) and `cli-write-difffuzz-allops.py` (87080001), 6,000 documents each, Go against Rust, the remove and clear-comments ops included. `go-native-fuzz/` `FuzzReload` with its 18 edits, 1,897,111 runs in 12 minutes at 6 workers. `go vet` and staticcheck, all checks but 6 style ones, on both modules for linux and windows.
+		- Examined and left: `TokenizeValue` with an offset past the end of the text gives an element past the end. Rust's twin reads the same by its code, and the offset is documented as one into the text. A field a set adds at the top level gets a blank line above it, the same in the 4 CLIs.
+		- Not run: a box with LongPathsEnabled off, and the go 1.20 toolchain. Not read line by line: `doGet`, `doTokens`, `doExplain`, `doEnum`, `doChildren`, `doPaths`, `doCheck` and `doInit` in main.go.
+		- Found: no Critical or High, and no new Bug. The Go library gives Low 2026120407220366's save line too, noted there.
+	- Progress log: 20261204: no Bug filed, and no Critical or High in this area. A note went on open Low 2026120407220366.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Actual effort: Avg
+	- Closed: 20261204-093212
+	- Closed reason: Done
 
 - Whole-tree review pass 7: C++ interface
 	- ID: 2026120323063198
