@@ -35,69 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- install.bash says the install is partly the new release when the binary's own rename fails, though nothing was replaced, and leaves the staged files
-	- ID: 2026120410373964
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261204-103739
-	- Opened by: me, whole-tree review pass 7 2026120323063257
-	- Related IDs: 2026120323063257, 2026112812091225
-	- Target OS: Linux, macOS, FreeBSD
-	- Test environment: b23 (Debian 13), user target, local stand-in releases
-	- Version and build: p7c at 98690ffb, install.bash 1.7.0
-	- Steps to reproduce: with `installer-probe.bash`, install 2.9.0 with drop-ins and add 3.0.0. Then run install.bash with `PROBE_PATH_EXTRA` naming a folder whose `mv` stand-in refuses the rename of `.shcl.new`. `installer-faults.bash DIR install.bash upd fail` gives the same at its binary rename (n=22), and so do `installer-faults-sudo.bash` and `installer-faults-bsd.bash` in the system target. On macOS, `chflags uchg` on the installed binary should make the real rename fail (not run).
-	- Incorrect behavior: it stops at exit 1 on "couldn't install into DEST, so it's partly the new release - fix the cause and re-run". Every file in DEST is still 2.9.0's, and shcl runs as 2.9.0. The 9 staged `.NAME.new` files stay beside them until a rerun or the uninstall.
-	- Expected behavior: when the binary's rename fails, nothing has been replaced, so the line says that, and the staged files go, as after a failed copy. install.ps1's Install-ShclFile does both, by its `$moved` count.
-	- Reproduced: Yes, 20261204, on b23 with the mv stand-in, and in the fault runs on b23, in a container through sudo, on vmFreeBSD and on b26.
-	- Possible cause: fLayDown's rename loop gives one fDie for every rename, the first one included, and doesn't remove the staged files. 2026112812091225's call covers a failure after the first rename.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261204: Low. The old install stays whole, a rerun recovers, and the staged names are hidden. Only the line is wrong.
-	- Sweep: fLayDown's rename loop. install.ps1's Install-ShclFile already counts `$moved` (read only).
-
-- Python: a LoadError, SaveOldFormat, SaveRefused or SaveFailed raised in a worker process can't be unpickled, so concurrent.futures and multiprocessing give a broken pool or a TypeError in its place
-	- ID: 2026120410114730
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261204-101147
-	- Opened by: me, in review pass 7 C++ (2026120323063198)
-	- Related IDs: 2026120323063198
-	- Target OS: all
-	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, Python 3.13
-	- Steps to reproduce: `printf 'a: [1\n' > le.shcl`, then in Python catch the `LoadError` from `Document.load_file_with('le.shcl', Strictness.Strict)` and run `pickle.loads(pickle.dumps(e))`. The same for the `SaveOldFormat` from `save_file` after a plain load of a file holding `## SHCL format 2.0` and `a: x, y`, and for `SaveRefused('p', 1)` and `SaveFailed('m', WriteStatus.Other)`. A `ProcessPoolExecutor` worker that lets one of them escape shows it the same way.
-	- Incorrect behavior: `LoadError` gives AttributeError (`'str' object has no attribute 'severity'`), and `SaveOldFormat`, `SaveRefused` and `SaveFailed` give TypeError for a missing argument. Exception pickling calls the class with its message alone. In a `ProcessPoolExecutor`, the caller gets BrokenProcessPool in place of the error, and the pool is gone. `SaveChanged` and `SaveTooNew` unpickle with the whole message as their `path`.
-	- Expected behavior: each error unpickles as the same class with the same fields, as a stdlib exception does.
-	- Reproduced: Yes, 20261204, Python 3.13, while running `private/claude_simple/tools/cxx-migrate-hand-diff.py` with `LEVEL=Strict`.
-	- Possible cause: each class's `__init__` takes fields and passes only the built message to `Exception.__init__`, so `args` holds the message and `__reduce__` can't rebuild it.
-	- Estimated effort: Low
-	- Origin: the Python error classes, older than the 3.0 reviews. Confirmed.
-	- Note: Low: only a program that sends these errors across processes meets it, and the error it gets still says a worker failed.
-	- Sweep: every Exception subclass in shcl.py with fields of its own: `LoadError`, the 7 `Save*` classes, `StatusError`, `WriteError` and the 6 `Upgrade*` classes.
-
-- The LoadOptions from comments in the 4 bindings, C and the C++ interface say from overrides the file's stamp, where a file stamped with this major is read as it is
-	- ID: 2026120410073089
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261204-100730
-	- Opened by: me, in review pass 7 (2026120323063198)
-	- Related IDs: 2026120323063198, 2026120116172612, 2026120314592305
-	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, the dec4 merge
-	- Steps to reproduce: read the comment on `LoadOptions`' `from` in source/c/shcl.hpp, then `printf 'p: a,b\nz: [1, 2\n## SHCL format 3.0\n' > m.shcl` and `shcl::Document::load_file_opts("m.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `1.1`, and a read of `p`. The same comment in shcl.h (`shcl_load_options`), lib.rs, shcl.go and shcl.py.
-	- Incorrect behavior: each comment says `from` overrides the file's stamp and what find_format reads off it. The load reads the file as it is, `p` as the one string `a,b`, and gives `E031` on line 1, as spec.md's LoadFileOpts bullet says for a file whose stamp names this major. The C++ `load_file_opts` comment names neither `from` nor `E031`.
-	- Expected behavior: the comments say what spec.md's LoadFileOpts bullet says: a file stamped with this major is read as it is whatever `from` names, and with an older `from` each line the upgrade with it rewrites gets `E031`.
-	- Reproduced: Yes, 20261204, by reading the 6 comments, and through the C++ interface on the file above (`private/claude_simple/tools/cxx-migrate-hand.cpp`).
-	- Possible cause: 2026120116172612's fix added the `E031` lines and spec.md's sentences, and left the option comments as they were.
-	- Estimated effort: Low
-	- Origin: f7a1dff5 (2026-11-19) wrote the C++ comment with `from`. The load has read a file stamped with major 3 as it is since then, per 2026120116172612's Actual cause, and b6d627ce (dec4) put that in spec.md and added the `E031` lines. Confirmed by reading and by the probe.
-	- Note: Low: docs only. The load gives an Error on each line it reads apart from the upgrade.
-	- Sweep: the `from` comment on `LoadOptions` in shcl.hpp, shcl.h, lib.rs, shcl.go and shcl.py, and C++ `load_file_opts`' comment. A pin's `from` on a file stamped `3.0` whole, which the load still converts, is 2026120321351036.
-
 - Count and Lines leave out a repeated key line whose value matches an earlier one
 	- ID: 2026120409422346
 	- Type: Bug
@@ -200,87 +137,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: pass 6's Rust write area raised 2026120116172612 to a beta.2 High, so pass 6 isn't clean. Prereq IDs name it for the next fix round. Pass 6 still finishes its areas.
 	- 20261203: pass 6 closed all 8 areas. Its one High, 2026120116172612, is fixed in round dec4 as a refusal that names the line, so pass 7 is the first of a new pair. Pass 7 filed as 2026120323062853 to 2026120323063257, each with 2026120116172612 as its prereq.
 	- 20261204 (JC): a Critical or High filed from outside the passes, such as a consumer's report, doesn't restart the clean pair, but it's fixed before the cut, since no release goes out with an open High. First case: 2026120409422346.
-
-- Whole-tree review pass 7: C++ interface
-	- ID: 2026120323063198
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230631
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164746, 2026120214033286
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: p7c at 6e3369dc, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. `shcl.hpp` is unchanged since pass 6, and `shcl.h` changed only for dec4's fix (b6d627ce). g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a differential of the C++ interface against the Python library on hand cases from spec.md's `E031` row and LoadFileOpts bullet and on random ones, at all 3 levels; the same cases on b29w, from pass 6's Not covered line; the reload property with a `from` and major-3 stamps, which earlier runs never passed; and TSan over dec4's load path.
-		- Read line by line and found clean, dec4's C that C++ reaches through `load_file_opts` and `old_format_line`: `s_lines_apart` (the `all` list grown one line at a time, `s_first_line_apart` still returning the first), `s_kept_by_stamp` (each early return for a clean file, a newer or non-major-3 stamp, a bad `from` and a step that isn't the 2.x one, the owner of each malloc'd list, the sort and dedupe), and `s_kept_2_ways` (each `E031` goes after the diagnostics on its line, and `push_diag` has no cap that could skip the push). The load sets `older` from `errors_left`, then the 2-ways lines, then the first kept line, which is Low 2026120407220366.
-		- Probed and found clean, a new method: `cxx-migrate-hand.cpp` (new), the C++ twin of `py-migrate-hand.py`, with `cxx-migrate-hand-diff.py` (new) running the Python side in the same steps. Each case prints `unconverted_line`, a keep-lines load with `migrate`, its `to_text_keep_lines` answer, `upgrade_dated` with the `from`, the load with `migrate`, every path's string-array read, `save_file`'s answer and message, and the upgrade after. 7,200 hand cases: 20 bodies (comma lists, bracket and empty selectors, `*` and `- ` items, a scalar beside its list, backslashes, a 2.0 stamp, BOM and CRLF, a tab-indented stamp, a stamp in a raw body, an open raw block, a 2.x banner, lines still in error), 6 major-3 stamps above or below, 10 `from`s (`1.0` to `3.0` and none, with `2.0.0` and `2`), and 3 mtime eras. C++ and Python print the same for all of them at Standard, Strict and Loose, and under an ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` build. 2,538 get `E031`, 3,629 refuse with OldFormat and 3,470 save. So do 20,000 random texts from a line pool with a stamp at a random line (seeds 77100000 to 77119999, 5,564 with `E031`), and 10,000 each at Strict and Loose (from 77600000 and 77610000). `FAULT=1`, which drops the Python side's last `E031`, went red on 2,538.
-		- Probed and found clean on b29w, a new method here: `cxx-migrate-hand.cpp` built with msys2 mingw64 g++ 16.2 `-static`, run with `--batch` under a short-name TEMP on the 7,200 hand cases and 5,000 random ones (seed 77200000), gives the Linux bytes for all 12,200, by one SHA-256 per case (`winbox-cxx-review/run-pass7-migrate.ps1`). The same cases with their mtimes moved 400 days back change 553 of the 12,200 on Linux, so the hashes see the mtime.
-		- Probed and found clean under TSan: `cxx-pass7-threads.cpp` (new). 4 threads, each on its own file, load 7 major-3 texts with 5 `from`s at 2 mtimes, plain and keeping lines, and ask the lost count, diagnostics, `old_format_line()`, `to_text_keep_lines`, `compact` and a save, then `upgrade_dated`. Then 4 threads read one migrate-loaded document. 3,200 answers, each the same as one thread's, and no report. A plain build at 50 rounds gave 16,000 answers the same. `FAULT=1` went red on 8 of 640.
-		- Probed, a new method: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1` and `FROM=1` (new). Half the bases get a major-3 stamp at a random line, and the load and the gate's `upgrade_dated` take a random `from`. A save of an unedited document with no layer that writes must read as the upgrade with that `from` writes the file (`gate-meaning`). 60,000 documents (seeds 77400000 to 77459999, 25,587 saves read back) and 2,500 under ASan and UBSan (from 77500000, 1,081). No `gate-saved` or gate-line find. The 20 `gate-meaning` finds are in 2 open classes, with a line on each: 18 a pin's `from` on a file stamped `3.0` whole (2026120321351036) and 2 a raw body's shared indent in a 2.0-era file (2026112914090753). `GATEFAULT=1` went red on 139 of 300, and `MEANFAULT=1`, which loads without the `from`, on 76.
-		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg5c4` included, and `cxx-pass6-oldformat.cpp` (57 PASS).
-		- Looked at and left alone: spec.md's `E031` row says the save refuses until the upgrade with `from`, or an edit of the line, settles it. In C++ the answer comes from the bytes the load read, so a setter's edit of the line doesn't lift it. The older-format bullet says no option overrides the refusal, so the row was read as an edit of the file.
-		- Found: 2026120410073089 (Low, the `from` comments). Along the way, 2026120410114730 (Low, Python errors that can't be unpickled). Lines added on 2026120407220366, 2026120321351036 and 2026112914090753. No Critical or High.
-		- Not covered: aarch64, since vmDebARM64 has no C++ compiler. MSVC, whose unpatched build is the open item 2026113012554159. clang and libc++, since `shcl.hpp` didn't change.
-	- Progress log: 20261204: 2 Low Bugs filed (2026120410073089, 2026120410114730), none Critical or High. Lines added on 2026120407220366, 2026120321351036 and 2026112914090753.
-	- Test case: n/a, a review. Its tools are named on the Coverage row.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261204-101601
-	- Closed reason: Done
-
-- Whole-tree review pass 7: installers
-	- ID: 2026120323063257
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261203-230632
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120116172612
-	- Related IDs: 2026120310164880, 2026120214033311
-	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-	- Coverage: p7c at 98690ffb, `install.bash` 1.7.0 and `install.ps1` 1.4.2, unchanged since cd1fa979, so the same text passes 2 to 6 read. Methods new to this area: install.bash's Linux system target through sudo, as a plain user under umask 077, failed, Ctrl+C'd and killed at each file command in turn, with the commands sudo runs wrapped too through its secure_path. And the same on 2 real boxes, with their own tools behind the stand-ins: the FreeBSD system target on vmFreeBSD as root under umask 077, and the macOS system target on b26 through sudo, run by the stock Bash 3.2. The tools are `installer-faults-sudo.bash`, `installer-faults-bsd.bash` and `installer-faults-mac.bash` (new).
-		- Pass 6's Not covered lines: the system target through sudo under faults ran 816 times in a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo: a new install, a box without man1, an update, an update to a release without drop-ins, and the uninstall. Each ran with Ubuntu's stock sudo, whose PAM session gives the command 022 whatever the caller's umask, and again with `Defaults !pam_session`, which keeps 077. Another 111 ran on debian:trixie-slim without /opt. Every rerun gave the uncut tree, but for the 2 classes already open, noted on 2026120221233589. The FreeBSD move cut off on vmFreeBSD ran 123 times, and a new install, an update and the uninstall in /usr/local/shcl 240 more. All recovered on a rerun but the move's last 3 steps, noted on 2026120221241964.
-		- Run on b26 (macOS 15.8.1), a box whose /usr/local/bin and man1 belong to the admin user through Homebrew: a new install, an update, an update to a release without drop-ins and the uninstall in the system target, as `collierjr` through sudo under umask 022, 297 runs. Every rerun gave the uncut tree, link modes included, and `nobody` ran shcl and read its man page, but for the update without drop-ins (15 runs, the class of 2026120221233589). The umask 077 case there is the open Avg 2026120117321263.
-		- Read line by line and found clean, install.bash under sudo: every test the user runs on the system tree (`-e`, `-d`, fInstalledVersion, fTopMissing, fLinkOwner) against a tree a cut run left at 700. A 700 folder reads as a new install, and a 700 binary as no version, which only changes the plan line and takes the removal path. fWidenModes still widens the install folder, so the rerun's tree matches.
-		- Read again and found clean, install.ps1: Install-ShclFile's `$moved` count and its staged-file cleanup, Remove-ShclFile's Stuck list, Update-ShclPath, and the `finally` that removes the temp folder.
-		- Read and left alone: the comment above fWidenModes says sudo keeps the caller's umask unless sudoers overrides it. Ubuntu's sudo gives 022 through its PAM session, so it holds only for a sudo whose session doesn't set one, as on macOS, where pass 4 saw 077 reach the files. The widening is still needed there.
-		- Read and left alone: on b26, `mktemp -d` makes its folder in the per-user temp folder even with TMPDIR set, `-t` included. So on macOS the noexec line's advice to set TMPDIR doesn't move the folder, but that temp folder isn't mounted noexec on a Mac.
-		- dec4's fix doesn't reach this area. The installers run only `shcl --version` and copy the drop-ins and man page as they come, and neither installer, `source/man` nor `source/completions` changed after pass 6's 76e2908a.
-		- Filed: 2026120410373964 (Low, a failed rename of the binary itself says the install is partly the new release, and leaves the staged files). Notes on 2026120221233589 and 2026120221241964. No Critical or High.
-		- Not covered: a stock Mac without /opt, since b26 and vmKt6m both have one. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
-	- Progress log:
-		- 20261204: 1 Low Bug filed, 2026120410373964, and notes on 2 open installer Lows. No Critical or High.
-	- Test case: n/a, a review. The Bug and the notes name their own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261204-104600
-	- Closed reason: Done
 
 - A load with migrate and a pin's from converts a clean file stamped 3.0, where upgrade with the same from leaves it, so the 2 read its values apart
 	- ID: 2026120321351036
@@ -657,6 +513,69 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- install.bash says the install is partly the new release when the binary's own rename fails, though nothing was replaced, and leaves the staged files
+	- ID: 2026120410373964
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-103739
+	- Opened by: me, whole-tree review pass 7 2026120323063257
+	- Related IDs: 2026120323063257, 2026112812091225
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: p7c at 98690ffb, install.bash 1.7.0
+	- Steps to reproduce: with `installer-probe.bash`, install 2.9.0 with drop-ins and add 3.0.0. Then run install.bash with `PROBE_PATH_EXTRA` naming a folder whose `mv` stand-in refuses the rename of `.shcl.new`. `installer-faults.bash DIR install.bash upd fail` gives the same at its binary rename (n=22), and so do `installer-faults-sudo.bash` and `installer-faults-bsd.bash` in the system target. On macOS, `chflags uchg` on the installed binary should make the real rename fail (not run).
+	- Incorrect behavior: it stops at exit 1 on "couldn't install into DEST, so it's partly the new release - fix the cause and re-run". Every file in DEST is still 2.9.0's, and shcl runs as 2.9.0. The 9 staged `.NAME.new` files stay beside them until a rerun or the uninstall.
+	- Expected behavior: when the binary's rename fails, nothing has been replaced, so the line says that, and the staged files go, as after a failed copy. install.ps1's Install-ShclFile does both, by its `$moved` count.
+	- Reproduced: Yes, 20261204, on b23 with the mv stand-in, and in the fault runs on b23, in a container through sudo, on vmFreeBSD and on b26.
+	- Possible cause: fLayDown's rename loop gives one fDie for every rename, the first one included, and doesn't remove the staged files. 2026112812091225's call covers a failure after the first rename.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: Low. The old install stays whole, a rerun recovers, and the staged names are hidden. Only the line is wrong.
+	- Sweep: fLayDown's rename loop. install.ps1's Install-ShclFile already counts `$moved` (read only).
+
+- Python: a LoadError, SaveOldFormat, SaveRefused or SaveFailed raised in a worker process can't be unpickled, so concurrent.futures and multiprocessing give a broken pool or a TypeError in its place
+	- ID: 2026120410114730
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-101147
+	- Opened by: me, in review pass 7 C++ (2026120323063198)
+	- Related IDs: 2026120323063198
+	- Target OS: all
+	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, Python 3.13
+	- Steps to reproduce: `printf 'a: [1\n' > le.shcl`, then in Python catch the `LoadError` from `Document.load_file_with('le.shcl', Strictness.Strict)` and run `pickle.loads(pickle.dumps(e))`. The same for the `SaveOldFormat` from `save_file` after a plain load of a file holding `## SHCL format 2.0` and `a: x, y`, and for `SaveRefused('p', 1)` and `SaveFailed('m', WriteStatus.Other)`. A `ProcessPoolExecutor` worker that lets one of them escape shows it the same way.
+	- Incorrect behavior: `LoadError` gives AttributeError (`'str' object has no attribute 'severity'`), and `SaveOldFormat`, `SaveRefused` and `SaveFailed` give TypeError for a missing argument. Exception pickling calls the class with its message alone. In a `ProcessPoolExecutor`, the caller gets BrokenProcessPool in place of the error, and the pool is gone. `SaveChanged` and `SaveTooNew` unpickle with the whole message as their `path`.
+	- Expected behavior: each error unpickles as the same class with the same fields, as a stdlib exception does.
+	- Reproduced: Yes, 20261204, Python 3.13, while running `private/claude_simple/tools/cxx-migrate-hand-diff.py` with `LEVEL=Strict`.
+	- Possible cause: each class's `__init__` takes fields and passes only the built message to `Exception.__init__`, so `args` holds the message and `__reduce__` can't rebuild it.
+	- Estimated effort: Low
+	- Origin: the Python error classes, older than the 3.0 reviews. Confirmed.
+	- Note: Low: only a program that sends these errors across processes meets it, and the error it gets still says a worker failed.
+	- Sweep: every Exception subclass in shcl.py with fields of its own: `LoadError`, the 7 `Save*` classes, `StatusError`, `WriteError` and the 6 `Upgrade*` classes.
+
+- The LoadOptions from comments in the 4 bindings, C and the C++ interface say from overrides the file's stamp, where a file stamped with this major is read as it is
+	- ID: 2026120410073089
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-100730
+	- Opened by: me, in review pass 7 (2026120323063198)
+	- Related IDs: 2026120323063198, 2026120116172612, 2026120314592305
+	- Version and build: p7c at 6e3369dc, whose source/ is dev 7fbb5668's, the dec4 merge
+	- Steps to reproduce: read the comment on `LoadOptions`' `from` in source/c/shcl.hpp, then `printf 'p: a,b\nz: [1, 2\n## SHCL format 3.0\n' > m.shcl` and `shcl::Document::load_file_opts("m.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `1.1`, and a read of `p`. The same comment in shcl.h (`shcl_load_options`), lib.rs, shcl.go and shcl.py.
+	- Incorrect behavior: each comment says `from` overrides the file's stamp and what find_format reads off it. The load reads the file as it is, `p` as the one string `a,b`, and gives `E031` on line 1, as spec.md's LoadFileOpts bullet says for a file whose stamp names this major. The C++ `load_file_opts` comment names neither `from` nor `E031`.
+	- Expected behavior: the comments say what spec.md's LoadFileOpts bullet says: a file stamped with this major is read as it is whatever `from` names, and with an older `from` each line the upgrade with it rewrites gets `E031`.
+	- Reproduced: Yes, 20261204, by reading the 6 comments, and through the C++ interface on the file above (`private/claude_simple/tools/cxx-migrate-hand.cpp`).
+	- Possible cause: 2026120116172612's fix added the `E031` lines and spec.md's sentences, and left the option comments as they were.
+	- Estimated effort: Low
+	- Origin: f7a1dff5 (2026-11-19) wrote the C++ comment with `from`. The load has read a file stamped with major 3 as it is since then, per 2026120116172612's Actual cause, and b6d627ce (dec4) put that in spec.md and added the `E031` lines. Confirmed by reading and by the probe.
+	- Note: Low: docs only. The load gives an Error on each line it reads apart from the upgrade.
+	- Sweep: the `from` comment on `LoadOptions` in shcl.hpp, shcl.h, lib.rs, shcl.go and shcl.py, and C++ `load_file_opts`' comment. A pin's `from` on a file stamped `3.0` whole, which the load still converts, is 2026120321351036.
 
 - H002 judges apart by kept lines rather than lines in the file
 	- ID: 2026120409422382
@@ -2010,6 +1929,87 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 7: C++ interface
+	- ID: 2026120323063198
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230631
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164746, 2026120214033286
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7c at 6e3369dc, whose `source/` and `project/conformance/` are dev 7fbb5668's, the dec4 merge. `shcl.hpp` is unchanged since pass 6, and `shcl.h` changed only for dec4's fix (b6d627ce). g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a differential of the C++ interface against the Python library on hand cases from spec.md's `E031` row and LoadFileOpts bullet and on random ones, at all 3 levels; the same cases on b29w, from pass 6's Not covered line; the reload property with a `from` and major-3 stamps, which earlier runs never passed; and TSan over dec4's load path.
+		- Read line by line and found clean, dec4's C that C++ reaches through `load_file_opts` and `old_format_line`: `s_lines_apart` (the `all` list grown one line at a time, `s_first_line_apart` still returning the first), `s_kept_by_stamp` (each early return for a clean file, a newer or non-major-3 stamp, a bad `from` and a step that isn't the 2.x one, the owner of each malloc'd list, the sort and dedupe), and `s_kept_2_ways` (each `E031` goes after the diagnostics on its line, and `push_diag` has no cap that could skip the push). The load sets `older` from `errors_left`, then the 2-ways lines, then the first kept line, which is Low 2026120407220366.
+		- Probed and found clean, a new method: `cxx-migrate-hand.cpp` (new), the C++ twin of `py-migrate-hand.py`, with `cxx-migrate-hand-diff.py` (new) running the Python side in the same steps. Each case prints `unconverted_line`, a keep-lines load with `migrate`, its `to_text_keep_lines` answer, `upgrade_dated` with the `from`, the load with `migrate`, every path's string-array read, `save_file`'s answer and message, and the upgrade after. 7,200 hand cases: 20 bodies (comma lists, bracket and empty selectors, `*` and `- ` items, a scalar beside its list, backslashes, a 2.0 stamp, BOM and CRLF, a tab-indented stamp, a stamp in a raw body, an open raw block, a 2.x banner, lines still in error), 6 major-3 stamps above or below, 10 `from`s (`1.0` to `3.0` and none, with `2.0.0` and `2`), and 3 mtime eras. C++ and Python print the same for all of them at Standard, Strict and Loose, and under an ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` build. 2,538 get `E031`, 3,629 refuse with OldFormat and 3,470 save. So do 20,000 random texts from a line pool with a stamp at a random line (seeds 77100000 to 77119999, 5,564 with `E031`), and 10,000 each at Strict and Loose (from 77600000 and 77610000). `FAULT=1`, which drops the Python side's last `E031`, went red on 2,538.
+		- Probed and found clean on b29w, a new method here: `cxx-migrate-hand.cpp` built with msys2 mingw64 g++ 16.2 `-static`, run with `--batch` under a short-name TEMP on the 7,200 hand cases and 5,000 random ones (seed 77200000), gives the Linux bytes for all 12,200, by one SHA-256 per case (`winbox-cxx-review/run-pass7-migrate.ps1`). The same cases with their mtimes moved 400 days back change 553 of the 12,200 on Linux, so the hashes see the mtime.
+		- Probed and found clean under TSan: `cxx-pass7-threads.cpp` (new). 4 threads, each on its own file, load 7 major-3 texts with 5 `from`s at 2 mtimes, plain and keeping lines, and ask the lost count, diagnostics, `old_format_line()`, `to_text_keep_lines`, `compact` and a save, then `upgrade_dated`. Then 4 threads read one migrate-loaded document. 3,200 answers, each the same as one thread's, and no report. A plain build at 50 rounds gave 16,000 answers the same. `FAULT=1` went red on 8 of 640.
+		- Probed, a new method: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1` and `FROM=1` (new). Half the bases get a major-3 stamp at a random line, and the load and the gate's `upgrade_dated` take a random `from`. A save of an unedited document with no layer that writes must read as the upgrade with that `from` writes the file (`gate-meaning`). 60,000 documents (seeds 77400000 to 77459999, 25,587 saves read back) and 2,500 under ASan and UBSan (from 77500000, 1,081). No `gate-saved` or gate-line find. The 20 `gate-meaning` finds are in 2 open classes, with a line on each: 18 a pin's `from` on a file stamped `3.0` whole (2026120321351036) and 2 a raw body's shared indent in a 2.0-era file (2026112914090753). `GATEFAULT=1` went red on 139 of 300, and `MEANFAULT=1`, which loads without the `from`, on 76.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg5c4` included, and `cxx-pass6-oldformat.cpp` (57 PASS).
+		- Looked at and left alone: spec.md's `E031` row says the save refuses until the upgrade with `from`, or an edit of the line, settles it. In C++ the answer comes from the bytes the load read, so a setter's edit of the line doesn't lift it. The older-format bullet says no option overrides the refusal, so the row was read as an edit of the file.
+		- Found: 2026120410073089 (Low, the `from` comments). Along the way, 2026120410114730 (Low, Python errors that can't be unpickled). Lines added on 2026120407220366, 2026120321351036 and 2026112914090753. No Critical or High.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler. MSVC, whose unpatched build is the open item 2026113012554159. clang and libc++, since `shcl.hpp` didn't change.
+	- Progress log: 20261204: 2 Low Bugs filed (2026120410073089, 2026120410114730), none Critical or High. Lines added on 2026120407220366, 2026120321351036 and 2026112914090753.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-101601
+	- Closed reason: Done
+
+- Whole-tree review pass 7: installers
+	- ID: 2026120323063257
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261203-230632
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120116172612
+	- Related IDs: 2026120310164880, 2026120214033311
+	- Problem description: one area of the seventh whole-tree review 2026112509394527. Pass 6 filed 1 High, 2026120116172612, fixed in round dec4, so this is the first pass of a new pair. If this pass and pass 8 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec4's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec4's fix where it reaches this area: a load with `migrate` and a `from` older than 3.0, of a file stamped major 3 that loads with an error, gives `E031` on each line the upgrade with that `from` rewrites, and its save refuses with OldFormat naming the first (`kept_by_stamp` and its twins, `lines_apart`). Pass 6 read dec3c's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p7c at 98690ffb, `install.bash` 1.7.0 and `install.ps1` 1.4.2, unchanged since cd1fa979, so the same text passes 2 to 6 read. Methods new to this area: install.bash's Linux system target through sudo, as a plain user under umask 077, failed, Ctrl+C'd and killed at each file command in turn, with the commands sudo runs wrapped too through its secure_path. And the same on 2 real boxes, with their own tools behind the stand-ins: the FreeBSD system target on vmFreeBSD as root under umask 077, and the macOS system target on b26 through sudo, run by the stock Bash 3.2. The tools are `installer-faults-sudo.bash`, `installer-faults-bsd.bash` and `installer-faults-mac.bash` (new).
+		- Pass 6's Not covered lines: the system target through sudo under faults ran 816 times in a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo: a new install, a box without man1, an update, an update to a release without drop-ins, and the uninstall. Each ran with Ubuntu's stock sudo, whose PAM session gives the command 022 whatever the caller's umask, and again with `Defaults !pam_session`, which keeps 077. Another 111 ran on debian:trixie-slim without /opt. Every rerun gave the uncut tree, but for the 2 classes already open, noted on 2026120221233589. The FreeBSD move cut off on vmFreeBSD ran 123 times, and a new install, an update and the uninstall in /usr/local/shcl 240 more. All recovered on a rerun but the move's last 3 steps, noted on 2026120221241964.
+		- Run on b26 (macOS 15.8.1), a box whose /usr/local/bin and man1 belong to the admin user through Homebrew: a new install, an update, an update to a release without drop-ins and the uninstall in the system target, as `collierjr` through sudo under umask 022, 297 runs. Every rerun gave the uncut tree, link modes included, and `nobody` ran shcl and read its man page, but for the update without drop-ins (15 runs, the class of 2026120221233589). The umask 077 case there is the open Avg 2026120117321263.
+		- Read line by line and found clean, install.bash under sudo: every test the user runs on the system tree (`-e`, `-d`, fInstalledVersion, fTopMissing, fLinkOwner) against a tree a cut run left at 700. A 700 folder reads as a new install, and a 700 binary as no version, which only changes the plan line and takes the removal path. fWidenModes still widens the install folder, so the rerun's tree matches.
+		- Read again and found clean, install.ps1: Install-ShclFile's `$moved` count and its staged-file cleanup, Remove-ShclFile's Stuck list, Update-ShclPath, and the `finally` that removes the temp folder.
+		- Read and left alone: the comment above fWidenModes says sudo keeps the caller's umask unless sudoers overrides it. Ubuntu's sudo gives 022 through its PAM session, so it holds only for a sudo whose session doesn't set one, as on macOS, where pass 4 saw 077 reach the files. The widening is still needed there.
+		- Read and left alone: on b26, `mktemp -d` makes its folder in the per-user temp folder even with TMPDIR set, `-t` included. So on macOS the noexec line's advice to set TMPDIR doesn't move the folder, but that temp folder isn't mounted noexec on a Mac.
+		- dec4's fix doesn't reach this area. The installers run only `shcl --version` and copy the drop-ins and man page as they come, and neither installer, `source/man` nor `source/completions` changed after pass 6's 76e2908a.
+		- Filed: 2026120410373964 (Low, a failed rename of the binary itself says the install is partly the new release, and leaves the staged files). Notes on 2026120221233589 and 2026120221241964. No Critical or High.
+		- Not covered: a stock Mac without /opt, since b26 and vmKt6m both have one. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261204: 1 Low Bug filed, 2026120410373964, and notes on 2 open installer Lows. No Critical or High.
+	- Test case: n/a, a review. The Bug and the notes name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-104600
+	- Closed reason: Done
 
 - Whole-tree review pass 7: Rust parse and read half
 	- ID: 2026120323062853
