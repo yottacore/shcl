@@ -12717,9 +12717,10 @@ func loadFileGated(path string, level Strictness, keep bool) (*Document, FileSta
 }
 
 // kept2Ways gives each line an E031 error, kept as typed since it reads 2 ways, and counts each lost.
-func (d *Document) kept2Ways(lines []int) {
-	d.lost += len(lines)
-	for _, line := range lines {
+func (d *Document) kept2Ways(apart []int) {
+	// Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
+	d.lost += len(apart)
+	for _, line := range apart {
 		at := sort.Search(len(d.diags), func(k int) bool { return d.diags[k].Line > line })
 		d.diags = append(d.diags, Diagnostic{})
 		copy(d.diags[at+1:], d.diags[at:])

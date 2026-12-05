@@ -17806,12 +17806,13 @@ static size_t s_kept_by_stamp(const char *text, size_t len, const int64_t *mtime
 }
 
 /* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. */
-static void s_kept_2_ways(shcl_doc *d, const size_t *lines, size_t n) {
-	d->lost += n;
-	for (size_t k = 0; k < n; k++) {
+static void s_kept_2_ways(shcl_doc *d, const size_t *apart, size_t napart) {
+	/* Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse. */
+	d->lost += napart;
+	for (size_t k = 0; k < napart; k++) {
 		size_t at = 0;
-		while (at < d->diags.len && d->diags.data[at].line <= lines[k]) at++;
-		push_diag(d, lines[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
+		while (at < d->diags.len && d->diags.data[at].line <= apart[k]) at++;
+		push_diag(d, apart[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
 		ShclDiag last = d->diags.data[d->diags.len - 1];
 		memmove(d->diags.data + at + 1, d->diags.data + at, (d->diags.len - 1 - at) * sizeof *d->diags.data);
 		d->diags.data[at] = last;

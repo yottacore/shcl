@@ -8498,10 +8498,11 @@ class Document:
 		doc, st = Document._load_file_any(path, strictness, keep, None)
 		return doc._strict_gate(), st
 
-	def _kept_2_ways(self, lines: list[int]) -> None:
+	def _kept_2_ways(self, apart: list[int]) -> None:
 		"""An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost."""
-		self._lost += len(lines)
-		for line in lines:
+		# Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
+		self._lost += len(apart)
+		for line in apart:
 			at = bisect.bisect_right([d.line for d in self.diags], line)
 			self.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
 
