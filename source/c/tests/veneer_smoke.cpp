@@ -1156,6 +1156,58 @@ static int a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_
 	return test_id_end(fails);
 }
 
+// A raw body line that starts like a Format line or stamp is a value no save
+// rewrites, so where the conversion changes it, unconverted_line names it and
+// the save is OldFormat. After a load with migrate and a from before this
+// major, of a file stamped this major, it gets E031 and the save is OldFormat.
+// Only the line read_format_version finds is skipped as the stamp
+// (2026120415341996). The C runner's rows, through the veneer.
+static int a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save() {
+	test_id("dg6mn", "a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-rawstamp-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	const std::int64_t nov20 = 1795176000; // 2026-11-20 12:00
+	struct Row { std::string text; std::int64_t mtime; std::string from; std::size_t line; };
+	const Row rows[] = {
+		{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
+		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
+	};
+	const std::string f = dir + "/m.shcl";
+	for (const Row &r : rows) {
+		CHECK(shcl::write_file_atomic(f, r.text) == shcl::WriteStatus::Ok);
+		vn_mtime(f, r.mtime);
+		shcl::LoadOptions opts;
+		opts.migrate = !r.from.empty();
+		if (opts.migrate) opts.from = r.from;
+		auto loaded = shcl::Document::load_file_opts(f, shcl::Strictness::Standard, opts);
+		auto &doc = loaded.first;
+		if (!opts.migrate) {
+			CHECK(shcl::unconverted_line(r.text, r.mtime).value_or(0) == r.line);
+		} else {
+			std::size_t first = 0;
+			for (const auto &d : doc.diagnostics())
+				if (d.code == "E031" && !first) first = d.line;
+			CHECK(first == r.line);
+		}
+		CHECK(doc.old_format_line() == r.line);
+		CHECK(doc.save_file(f) == shcl::SaveResult::OldFormat);
+		CHECK(shcl::read_file(f) == std::make_pair(r.text, shcl::FileStatus::Clean));
+	}
+	std::remove(f.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
 // A load with migrate and a pin's from, of a clean file stamped this format
 // whole, reads it as it is, since the upgrade with the same from leaves such a
 // file, and its save and a second such load read the same. One that loads with
@@ -2299,6 +2351,8 @@ int main() {
 	fails = 0;
 	const int pin_from = a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it();
 	fails = 0;
+	const int raw_stamp = a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save();
+	fails = 0;
 	const int newer_pin = a_pins_from_leaves_a_file_stamped_newer_as_it_is();
 	fails = 0;
 	const int migrating = a_load_that_migrates_saves_through_the_guards();
@@ -2309,7 +2363,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

@@ -4417,26 +4417,24 @@ def unconverted_line(text: str, mtime: float | None = None) -> int | None:
 
 
 def _first_line_apart(a: str, b: str) -> int | None:
-	"""The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway."""
+	"""The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. The Format line or stamp read_format_version finds in each is skipped, since a save rewrites it anyway. Any other line that looks like one, as in a raw body, is a value no save rewrites, so it counts (2026120415341996)."""
 	apart = _lines_apart(a, b, True)
 	return apart[0] if apart else None
 
 
 def _lines_apart(a: str, b: str, first: bool) -> list[int]:
 	"""_first_line_apart for every such line in order, or only the first with first."""
-	def stamp(line: str) -> bool:
-		line = line.lstrip(" \t")
-		return line.startswith(_FORMAT_WORD) or line.startswith(_STAMP_WORD)
+	sa, sb = read_format_version(a).line, read_format_version(b).line
 	al = a.removeprefix("\ufeff").split("\n")
 	bl = b.removeprefix("\ufeff").split("\n")
 	apart: list[int] = []
 	for i in range(max(len(al), len(bl))):
 		if i < len(al) and i < len(bl):
 			x, y = al[i].rstrip("\r"), bl[i].rstrip("\r")
-			differ = x != y and not (stamp(x) and stamp(y))
+			differ = x != y and not (i + 1 == sa and i + 1 == sb)
 		else:
 			x = (al[i] if i < len(al) else bl[i]).rstrip("\r")
-			differ = bool(x) and not stamp(x)
+			differ = bool(x) and i + 1 != (sa if i < len(al) else sb)
 		if differ:
 			apart.append(i + 1)
 			if first:

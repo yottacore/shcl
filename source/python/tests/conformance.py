@@ -7482,6 +7482,41 @@ def main():
 				if nw_st is not nw_plain_st or nw_diags(nw_doc) != nw_diags(nw_plain) or (nw_got.value, nw_got.status) != (nw_want.value, nw_want.status):
 					raise SystemExit(f"{nw_at}, keep {nw_keep}: load {nw_st} {nw_diags(nw_doc)} {nw_got.value!r}, want {nw_plain_st} {nw_diags(nw_plain)} {nw_want.value!r}")
 
+	test_id("dg6mk", "a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save")
+	# A raw body line that starts like a Format line or stamp is a value no save rewrites, so where the conversion changes it, unconverted_line names it and the save refuses, as for any other line. After a load with migrate and a from_ before this major, of a file stamped this major, it gets E031 and the save refuses. Only the line read_format_version finds is skipped as the stamp (2026120415341996). Same rows in every runner: text, mtime, from_ (empty for a plain load), and the line named.
+	rb_nov20 = 1795176000  # 2026-11-20 12:00
+	rb_rows = [
+		("## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		("## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		("## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		("## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "2.0", 3),
+		("## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "1.0", 3),
+	]
+	with tempfile.TemporaryDirectory() as rb_dir:
+		rb_f = os.path.join(rb_dir, "m.shcl")
+		for rb_text, rb_mtime, rb_from, rb_line in rb_rows:
+			rb_at = f"{rb_text!r} from {rb_from!r}"
+			with open(rb_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(rb_text)
+			os.utime(rb_f, (rb_mtime, rb_mtime))
+			rb_doc, _ = shcl.Document.load_file_opts(rb_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=bool(rb_from), from_=rb_from or None))
+			if not rb_from:
+				if shcl.unconverted_line(rb_text, rb_mtime) != rb_line:
+					raise SystemExit(f"{rb_at}: unconverted_line {shcl.unconverted_line(rb_text, rb_mtime)}, want {rb_line}")
+			else:
+				rb_named = [d.line for d in rb_doc.diagnostics() if d.code == "E031"]
+				if rb_named[:1] != [rb_line]:
+					raise SystemExit(f"{rb_at}: E031 on {rb_named}, want {rb_line} first")
+			try:
+				rb_doc.save_file(rb_f)
+				raise SystemExit(f"{rb_at}: save wrote")
+			except shcl.SaveOldFormat as e:
+				if e.line != rb_line:
+					raise SystemExit(f"{rb_at}: save {e}") from e
+			with open(rb_f, encoding="utf-8", newline="") as fh:
+				if fh.read() != rb_text:
+					raise SystemExit(f"{rb_at}: file changed")
+
 	test_id("dg4h4", "a_save_of_an_older_format_file_refuses_and_names_the_line")
 	# A save of a document loaded from a file found to be an older format, one the upgrade without from_ would convert, raises SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from_ names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
 	os_v20 = 1787227200  # 2026-08-20 12:00

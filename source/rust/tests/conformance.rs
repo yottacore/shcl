@@ -8439,6 +8439,87 @@ fn a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_ref
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A raw body line that starts like a Format line or stamp is a value no save rewrites, so where the conversion changes it, `unconverted_line` names it and the save refuses, as for any other line. After a load with `migrate` and a `from` before this major, of a file stamped this major, it gets `E031` and the save refuses. Only the line `read_format_version` finds is skipped as the stamp (2026120415341996). Same rows in every runner: text, mtime, `from` (empty for a plain load), and the line named.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save() {
+	let _id = test_id("dg6mh");
+	use shcl::{LoadOptions, SaveError, unconverted_line};
+	use std::time::{Duration, UNIX_EPOCH};
+	let nov20 = 1795176000; // 2026-11-20 12:00
+	let rows: [(&str, i64, &str, usize); 5] = [
+		(
+			"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n",
+			nov20,
+			"",
+			3,
+		),
+		(
+			"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n",
+			nov20,
+			"",
+			3,
+		),
+		(
+			"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n",
+			nov20,
+			"",
+			3,
+		),
+		(
+			"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n",
+			nov20,
+			"2.0",
+			3,
+		),
+		(
+			"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n",
+			nov20,
+			"1.0",
+			3,
+		),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-rawstamp-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("m.shcl").to_str().unwrap().to_string();
+	for (text, mtime, from, line) in rows {
+		let at = format!("{text:?} from {from:?}");
+		std::fs::write(&f, text).unwrap();
+		let file = std::fs::File::options().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+		drop(file);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate: !from.is_empty(),
+			from: (!from.is_empty()).then_some(from),
+		};
+		let (mut doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		if from.is_empty() {
+			assert_eq!(unconverted_line(text, Some(mtime)), Some(line), "{at}");
+		} else {
+			let named: Vec<usize> = doc
+				.diagnostics()
+				.iter()
+				.filter(|d| d.code == "E031")
+				.map(|d| d.line)
+				.collect();
+			assert_eq!(named.first(), Some(&line), "{at}: {named:?}");
+		}
+		assert_eq!(
+			doc.save_file(&f).map(|_| ()),
+			Err(SaveError::OldFormat {
+				path: f.clone(),
+				line
+			}),
+			"{at}"
+		);
+		assert_eq!(std::fs::read_to_string(&f).unwrap(), text, "{at}");
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A load with `migrate` and a pin's `from`, of a clean file stamped this format whole, reads it as it is, since the upgrade with the same `from` leaves such a file, and its save and a second such load read the same. One that loads with an error, or a pin's stamp, both convert (2026120321351036). Same rows in every runner: text, `from`, path, and whether the upgrade leaves it.
 #[test]
 #[cfg_attr(miri, ignore)]

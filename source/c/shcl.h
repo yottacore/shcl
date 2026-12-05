@@ -5412,13 +5412,6 @@ static shcl_migration s_convert(const char *text, size_t len, const char *from, 
 	return m;
 }
 
-/* The first line, counted from 1, where 2 texts with the same lines in the
-   same places differ, line ends aside, or 0. A Format line or stamp in either
-   is skipped, since a save rewrites it anyway. */
-static int s_stamp_line(ShclStr l) {
-	while (l.n && (*l.p == ' ' || *l.p == '\t')) { l.p++; l.n--; }
-	return s_starts(l, SHCL_FORMAT_WORD) || s_starts(l, SHCL_STAMP_WORD);
-}
 /* The next line of *rest, its line end off, into *line; 0 when there is none. */
 static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
 	if (!*more) return 0;
@@ -5433,6 +5426,7 @@ static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
 static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, int all, size_t **out, size_t *out_n) { // NOLINT(bugprone-easily-swappable-parameters): 2 texts, each with its length
 	if (an >= 3 && memcmp(a, "\xEF\xBB\xBF", 3) == 0) { a += 3; an -= 3; }
 	if (bn >= 3 && memcmp(b, "\xEF\xBB\xBF", 3) == 0) { b += 3; bn -= 3; }
+	size_t sa = stamp_of(a, an).line, sb = stamp_of(b, bn).line;
 	ShclStr x = {a, an}, y = {b, bn}, lx = {a, 0}, ly = {b, 0};
 	int x_more = 1, y_more = 1;
 	size_t found = 0;
@@ -5441,10 +5435,10 @@ static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, 
 		if (!hx && !hy) return found;
 		int differ;
 		if (hx && hy) {
-			differ = !s_eq(lx, ly) && !(s_stamp_line(lx) && s_stamp_line(ly));
+			differ = !s_eq(lx, ly) && !(n == sa && n == sb);
 		} else {
 			ShclStr l = hx ? lx : ly;
-			differ = l.n && !s_stamp_line(l);
+			differ = l.n && n != (hx ? sa : sb);
 		}
 		if (!differ) continue;
 		if (!found) found = n;
@@ -5455,6 +5449,11 @@ static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, 
 		(*out)[(*out_n)++] = n;
 	}
 }
+/* The first line, counted from 1, where 2 texts with the same lines in the
+   same places differ, line ends aside, or 0. The Format line or stamp
+   stamp_of finds in each is skipped, since a save rewrites it anyway. Any
+   other line that looks like one, as in a raw body, is a value no save
+   rewrites, so it counts (2026120415341996). */
 static size_t s_first_line_apart(const char *a, size_t an, const char *b, size_t bn) {
 	return s_lines_apart(a, an, b, bn, 0, NULL, NULL);
 }

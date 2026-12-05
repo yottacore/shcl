@@ -9638,6 +9638,61 @@ func TestAPinsFromLeavesAFileStampedNewerAsItIs(t *testing.T) {
 	}
 }
 
+// A raw body line that starts like a Format line or stamp is a value no save rewrites, so where the conversion changes it, UnconvertedLine names it and the save refuses, as for any other line. After a load with Migrate and a from before this major, of a file stamped this major, it gets E031 and the save refuses. Only the line ReadFormatVersion finds is skipped as the stamp (2026120415341996). Same rows in every runner: text, mtime, from (empty for a plain load), and the line named.
+func TestARawBodyLineLikeAFormatLineThatTheConversionChangesRefusesTheSave(t *testing.T) {
+	defer testID(t, "dg6mj")
+	nov20 := int64(1795176000) // 2026-11-20 12:00
+	rows := []struct {
+		text  string
+		mtime int64
+		from  string
+		line  int
+	}{
+		{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
+		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
+	}
+	f := filepath.Join(t.TempDir(), "m.shcl")
+	for _, r := range rows {
+		at := fmt.Sprintf("%q from %q", r.text, r.from)
+		if err := os.WriteFile(f, []byte(r.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, time.Unix(r.mtime, 0), time.Unix(r.mtime, 0)); err != nil {
+			t.Fatal(err)
+		}
+		doc, _, err := LoadFileOpts(f, Standard, LoadOptions{Migrate: r.from != "", From: r.from})
+		if err != nil {
+			t.Fatalf("%s: %v", at, err)
+		}
+		if r.from == "" {
+			mtime := r.mtime
+			if line, ok := UnconvertedLine(r.text, &mtime); line != r.line || !ok {
+				t.Errorf("%s: UnconvertedLine %d %v, want %d", at, line, ok, r.line)
+			}
+		} else {
+			var named []int
+			for _, d := range doc.Diagnostics() {
+				if d.Code == "E031" {
+					named = append(named, d.Line)
+				}
+			}
+			if len(named) == 0 || named[0] != r.line {
+				t.Errorf("%s: E031 on %v, want %d first", at, named, r.line)
+			}
+		}
+		var old *SaveOldFormat
+		if _, err := doc.SaveFileWith(f, SaveOptions{}); !errors.As(err, &old) || old.Line != r.line {
+			t.Errorf("%s: save %v", at, err)
+		}
+		if b, _ := os.ReadFile(f); string(b) != r.text {
+			t.Errorf("%s: file now %q", at, b)
+		}
+	}
+}
+
 // A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with *SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does ToTextKeepLines, and no save option overrides it. After a load with Migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 KeepLines, 2 Migrate, 3 Migrate and KeepLines), and the line named, 0 for none.
 func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 	defer testID(t, "dg4h3")

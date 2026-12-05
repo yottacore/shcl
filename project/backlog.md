@@ -79,7 +79,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
 	- ID: 2026120415341996
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-153419
@@ -95,6 +95,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: c832f429 (dec3c, 2026-12-03), the old-format save refusal, which added the skip. No earlier pass filed it. Confirmed.
 	- Note: High, in the class of 2026120215010501, which JC set High: a save at Ok puts this format's stamp over a value the older format read otherwise, so the older reading is gone. It needs a raw body line that starts like a Format line and no other line the conversion changes, so it is rare.
 	- Sweep: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_stamp_line`, `s_lines_apart` and `s_first_line_apart`, and their callers `unconverted_line`, `kept_by_stamp`, C `shcl_old_format_line` and the twins, and the C++ wrappers over them.
+	- Actual cause: `lines_apart` and its twins skipped any pair of lines that both start like a Format line or stamp, raw body lines included. A raw body line is a value no save rewrites, so where the conversion changed only such a line, `unconverted_line` and `kept_by_stamp` found nothing.
+	- Actual effort: Low
+	- Actual fix: `lines_apart` skips only the line `read_format_version` finds in each text, in Rust, Go, Python and C (`s_stamp_line` is gone). The C++ interface reaches it through C.
+	- Branch: dec5-2026120415341996
+	- Test case: `dg6mh` (Rust), `dg6mj` (Go), `dg6mk` (Python), `dg6mm` (C), `dg6mn` (C++). Each failed before the fix and passes after.
+	- Acceptance signoff: Self-closed: reproduced, the test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261204-190459
+	- Closed reason: Done
+	- Swept: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_lines_apart` and `s_first_line_apart` (`s_stamp_line` had no other caller). Their callers `unconverted_line` and `kept_by_stamp` and the twins, C `shcl_old_format_line`, and the C++ `unconverted_line` and `old_format_line()` take the fix with no change, and the 5 tests cover both halves. No other site skips a line by the Format line's or stamp's head: the 3 other uses of the head in each binding pick the stamp's spelling for a restamp.
+	- Decisions: me, 20261204: a pair is skipped only when both lines are the stamp `read_format_version` finds in its own text, on the same line, and a line past the other text's end only when it is that text's stamp. A stamp the 2 texts have on different lines makes both lines count, so the gate refuses rather than writes. The conversion keeps the stamp on its line, or adds it at the end, so a file it converts cleanly isn't refused for it.
+	- Verified: the Rust, Go, Python, C and C++ runners pass, each with its new test failing on the code before the fix. `--backlog-run-quick rust go python c cli` and cli-regress over the 4 CLIs pass. The 4 CLIs' `fmt --write` of the steps' file exits 7.
+	- Commit: 651e3972
 
 - migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
 	- ID: 2026120414400080

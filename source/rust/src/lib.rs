@@ -5099,17 +5099,14 @@ pub fn unconverted_line(text: &str, mtime: Option<i64>) -> Option<usize> {
 	Some(first_line_apart(text, &convert(text, format, format, true).text).unwrap_or(1))
 }
 
-/// The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. A Format line or stamp in either is skipped, since a save rewrites it anyway.
+/// The first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside. The Format line or stamp `read_format_version` finds in each is skipped, since a save rewrites it anyway. Any other line that looks like one, as in a raw body, is a value no save rewrites, so it counts (2026120415341996).
 fn first_line_apart(a: &str, b: &str) -> Option<usize> {
 	lines_apart(a, b, true).first().copied()
 }
 
 /// `first_line_apart`, for every such line in order, or only the first with `first`.
 fn lines_apart(a: &str, b: &str, first: bool) -> Vec<usize> {
-	let stamp = |l: &str| {
-		let l = l.trim_start_matches([' ', '\t']);
-		l.starts_with(FORMAT_WORD) || l.starts_with(STAMP_WORD)
-	};
+	let (sa, sb) = (read_format_version(a).line, read_format_version(b).line);
 	let mut a_lines = lines_of(a.strip_prefix('\u{feff}').unwrap_or(a));
 	let mut b_lines = lines_of(b.strip_prefix('\u{feff}').unwrap_or(b));
 	let mut apart = Vec::new();
@@ -5119,9 +5116,9 @@ fn lines_apart(a: &str, b: &str, first: bool) -> Vec<usize> {
 		match (a_lines.next(), b_lines.next()) {
 			(None, None) => return apart,
 			(Some(x), Some(y)) if x.trim_end_matches('\r') == y.trim_end_matches('\r') => {}
-			(Some(x), Some(y)) if stamp(x) && stamp(y) => {}
-			(Some(x), None) | (None, Some(x))
-				if x.trim_end_matches('\r').is_empty() || stamp(x) => {}
+			(Some(_), Some(_)) if n == sa && n == sb => {}
+			(Some(x), None) if n == sa || x.trim_end_matches('\r').is_empty() => {}
+			(None, Some(y)) if n == sb || y.trim_end_matches('\r').is_empty() => {}
 			_ => {
 				apart.push(n);
 				if first {

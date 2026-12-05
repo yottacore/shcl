@@ -10244,6 +10244,45 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dg6mm", "a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuses_the_save");
+	{
+		/* A raw body line that starts like a Format line or stamp is a value no save rewrites, so where the conversion changes it, shcl_unconverted_line names it and the save refuses, as for any other line. After a load with migrate and a from before this major, of a file stamped this major, it gets E031 and the save refuses. Only the line shcl_read_format_version finds is skipped as the stamp (2026120415341996). Same rows in every runner: text, mtime, from (empty for a plain load), and the line named. */
+		const char *at = "raw body line like a stamp";
+		const int64_t nov20 = 1795176000; /* 2026-11-20 12:00 */
+		const struct { const char *text; int64_t mtime; const char *from; size_t line; } rows[] = {
+			{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
+			{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
+		};
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "rawstamp");
+		snprintf(f, sizeof f, "%s/m.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			put_file(f, text);
+			pin_mtime(f, rows[i].mtime);
+			shcl_load_options opts = {0};
+			opts.migrate = rows[i].from[0] != '\0';
+			opts.from = rows[i].from[0] ? rows[i].from : NULL;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, NULL);
+			if (!doc) { fail(at, "load"); continue; }
+			if (!opts.migrate) {
+				if (shcl_unconverted_line(text, strlen(text), &rows[i].mtime) != rows[i].line) fail(at, text);
+			} else {
+				size_t first = 0;
+				for (size_t k = 0; k < shcl_diag_count(doc) && !first; k++)
+					if (strcmp(shcl_diag_code(doc, k), "E031") == 0) first = shcl_diag_line(doc, k);
+				if (first != rows[i].line) fail(at, text);
+			}
+			if (shcl_old_format_line(doc) != rows[i].line) fail(at, text);
+			if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, text);
+			if (!file_is(f, text)) fail(at, "a refused save wrote the file");
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
+	}
 	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");
 	{
 		/* A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with SHCL_SAVE_OLD_FORMAT and shcl_old_format_line names the line, rather than putting this format's stamp over lines it never converted. So does shcl_to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none. */
