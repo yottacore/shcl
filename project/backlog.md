@@ -35,27 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
-	- ID: 2026120419204802
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261204-192048
-	- Opened by: me, 2026120416572529
-	- Related IDs: 2026120416572529, 2026120414001892
-	- Target OS: Windows
-	- Version and build: dec5, install.ps1 1.4.2
-	- Steps to reproduce: `private/claude_simple/tools/installer-fixture/win-race-drive.bash FIX 7:sd,ss:N` on b29w. Not reproduced: pass 8 ran 40 pairs there and every end state was one release whole.
-	- Incorrect behavior: read only. Install-ShclFile stages every file as `.NAME.new` beside its own, the same names in every run, with no lock. Copy-Item -Force overwrites a staged file the other run finished copying and hasn't moved yet, so that run can move in the other release's file, such as a drop-in, beside its own binary. Its catch also removes every staged name, the other run's included.
-	- Expected behavior: a run that finds another one laying down files into the same target stops before it writes, as install.bash does since 2026120416572529.
-	- Reproduced: No. Plausible, from reading. Windows opens a file being copied for exclusive write, which is likely why the 40 pairs ended whole, but a staged file that's finished isn't held.
-	- Possible cause: no lock around Install-ShclFile. install.bash's fix is a lock in DEST made in one step, which a second run's create fails on, taken over once its PID is gone.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
-	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
-
 - shell-regress dcavz fails on the lost count kept_2_ways adds outside the funnel, in all 4 bindings
 	- ID: 2026120418480700
 	- Type: Bug
@@ -74,109 +53,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: b6d627ce, by `git blame` on the 4 lines. Confirmed.
 	- Note: High by the severity rule, since a required release gate is red. The code it flags is the one-place count the load's E031 lines need, so the fix is likely the row's allow list, with its reason.
-
-- Two install.bash runs at once on one target can leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins
-	- ID: 2026120416572529
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261204-165725
-	- Opened by: me, whole-tree review pass 8 2026120414001892
-	- Related IDs: 2026120414001892, 2026120410373964
-	- Target OS: Linux, macOS, FreeBSD
-	- Test environment: b23 (Debian 13), user target, local stand-in releases with their binaries padded to 8 MB
-	- Version and build: p8 at f649a86b, install.bash 1.7.0
-	- Steps to reproduce: `private/claude_simple/tools/installer-race.bash DIR install.bash sd 25` starts a stable and a dev install into one HOME, up to 50 ms apart, against `installer-probe.bash` stand-ins, with a loop running the link meanwhile. `ss` and `uu` start 2 stable installs, from empty and from 2.9.0, and `ui` an update beside the uninstall.
-	- Incorrect behavior: both runs stage every file under the same `.NAME.new` names, so one run's cp writes into the file the other is still copying, or has just moved into place. Of 25 stable and dev pairs, 5 ended with a binary that is neither release's bytes (dev's length, stable's first bytes, and it prints `shcl v3.0.0`), and 5 with the dev binary beside 3.0.0's drop-ins, man page and completions. In one, the dev run exited 0 on "installed shcl 3.1.0-beta1" and its receipt printed `shcl v3.0.0`, while the stable run stopped on "so nothing there was replaced". 2 stable installs at once ended with every file right, but 7 of 25 left the 8 staged files and a "partly the new release" line, the symptom of 2026120410373964, as did 2 of 25 pairs of updates from 2.9.0, and once a `shcl` run found the binary empty ("cannot execute: required file not found"). A plain rerun gave the uncut tree after every pair. The update beside the uninstall ended clean 25 times.
-	- Expected behavior: a run that finds another one laying down files into the same target waits or stops before it writes, so the end state is one release, whole. fLayDown's comment says a running copy only ever sees the complete old or new file.
-	- Reproduced: Yes, 20261204, on b23, 100 runs of the 4 pairs, then a stable and dev pair by hand that kept the spliced binary.
-	- Possible cause: there's no lock, and every run stages under the same fixed names. A lock folder made with mkdir beside DEST before fLayDown, or staging names with the run's PID in them, would each stop the splice.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261204: High, by the rule's plain words "a broken install", as JC read "crash" for 2026120219561466 over its rarity. The binary left is neither release, and one run can exit 0 on it. Against it: it takes 2 runs of different releases into one target at once, one of the 2 stopped with a line of its own each time, and a rerun recovers. A spliced real build should also fail the receipt's `--version` and stop that run, which isn't run here, since the stand-in binaries are scripts. A `Check:` in questions.md gives Avg as the other option.
-		- me, 20261204: the second run stops, rather than waiting for the first. It stops before it writes, the first run's release ends whole, and a rerun puts its own release down. A wait would have to time out on a lock that a run on another host holds.
-		- me, 20261204: the lock is a symlink in DEST whose target names the run, rather than a folder made with mkdir beside DEST. One `ln -sn` makes it with its owner in it or fails, so no run ever finds a lock that doesn't say whose it is, and DEST's parent isn't touched. A lock whose PID on this host is gone is taken over. One naming another host isn't, and the line names the lock to remove.
-		- me, 20261204: the uninstall takes no lock. The issue is 2 lay-downs, and an update beside the uninstall ended clean in 31 runs. It removes a lock a killed run left, so its rmdir of DEST still works.
-		- me, 20261204: 2 runs that find the same dead run's lock at the same instant can both take it over, since the check and the removal are 2 steps. That needs a killed run and then 2 new runs at once.
-	- Sweep: fLayDown's staging names, and install.ps1's Install-ShclFile, which stages under the same fixed names (run on b29w under pwsh 7, 20 stable and dev pairs and 20 stable pairs with the exes padded to 8 MB: every end state was one release whole, the losing run exited 1, the user PATH came back as found and no temp folder was left, so install.ps1 isn't hit there).
-	- Actual cause: fLayDown staged every file under the same `.NAME.new` names in every run, with nothing to stop a second run into the same DEST.
-	- Actual fix: install.bash 1.7.1. fLayDown makes DEST, then the lock `DEST/.shcl.lock`, a symlink to `pid PID on HOST`, before it makes any other folder or copies a file. When it's there and names a live run, or a run on another host, the run stops on "another install into DEST is running (pid N on HOST), so nothing there was replaced - re-run once it's done, or remove DEST/.shcl.lock if nothing is". fLayDown removes it at its end, and the EXIT trap does on a failure or a signal, each only while it still names this run. fRemoveLaidDown takes it too.
-	- Test case: shell-regress `dg6n5` (the real install.bash stops on a lock naming a live run, and on one naming another host, with nothing written, takes over a dead run's lock, and leaves none). `dfz38` now also checks that a run stopped partway leaves no lock. `dg6n5` failed on install.bash 1.7.0 and passes now. `dfz38`'s new check failed with the trap's release taken out.
-	- Verified: 20261204, on b23 with `installer-race.bash`: on 1.7.0, 9 of 12 stable and dev pairs ended MIXED. On 1.7.1, 12 stable and dev pairs, 6 each of `ss`, `uu` and `ui` all ended one release whole, the plain rerun recovered, no temp folder was left, and the reader saw no partial binary. shell-regress passed every row but `dcavz`, which is 2026120418480700.
-	- Swept: fLayDown is install.bash's only lay-down. The rows that lift it (`dc3b5`, `dfz3a`, `dcv6j`) and the uninstall rows (`dcr5y`, `dc47a`) pass. install.ps1's Install-ShclFile has the same fixed names and no lock, filed as 2026120419204802.
-	- Note: install.bash 1.7.1 needs the docs-only dev -> main sync after the round, with shell-regress `dg6n5` and the new `dfz38` line. No win-runners row came with it.
-	- Branch: dec5-2026120416572529
-	- Commit: `c8fd39af`
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the race runs ended whole.
-	- Closed: 20261204-192333
-	- Closed reason: Done
-
-- A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
-	- ID: 2026120415341996
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261204-153419
-	- Opened by: me, in review pass 8 (2026120414001569)
-	- Related IDs: 2026120215010501, 2026120116172612, 2026120414001569
-	- Version and build: p8 at 4c561a2c, whose source/ is dev 41efd69a's, the dec4b merge
-	- Steps to reproduce: `printf '## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n' > m.shcl; touch -d '2026-11-20 12:00 UTC' m.shcl; shcl fmt --write m.shcl`. In a library, `unconverted_line` of that text at that mtime, then a plain load, `save_file` over it, and a read of `r(0)` as raw. Also with `## SHCL format 3.0` on line 1, a load with `migrate` and `from` `2.0` or `1.0`, then a save. The same body line as `## SHCL format 2.0 is the old one` gives the same. The control is `# Format 2` on line 3, which refuses.
-	- Incorrect behavior: `unconverted_line` gives none, so the save writes at Ok and `fmt --write` exits 0, with the body line as `\t\t##    Format   2` under a `## SHCL format 3.0` stamp. The file now reads `r(0)` as `\t##    Format   2`, where 2.0 read `##    Format   2` and `upgrade_dated` writes that. With the 3.0 stamp and `from` `2.0`, the load gives no `E031` on line 3, only `E005` on line 5, and its save writes at Ok. Rust, Go, C, Python and the C++ interface give the same, and so do the 4 CLIs. With `# Format 2` on line 3, `unconverted_line` gives 3, `fmt --write` exits 7, and the load with `from` gives `E031` on line 3 and its save refuses.
-	- Expected behavior: spec.md's File tier says no save writes a file found to be an older format whose lines that format and this one read differently, and its `E031` row says the load with a `from` older than this major gives `E031` on each line the upgrade rewrites. So `unconverted_line` gives 3, the CLI exits 7, and the load gives `E031` on line 3.
-	- Reproduced: Yes, 20261204, the Rust, Go, C, Python and C++ libraries through `format-savegate-5way`'s drivers, and the 4 CLIs built from that tree, at p8 4c561a2c. Found by `cxx-reload-fuzz.cpp` with `MIGRATE GATE=1 FROM=1`, seed 87204205, a raw body holding `##    Format   3` in a file stamped 3.0 loaded with `from` `2.0`.
-	- Possible cause: `lines_apart` and `first_line_apart` skip a pair of lines that both start with `##    Format` or `## SHCL format`, since a save rewrites the stamp. That skips a raw body's line too, which is a value, and which no save rewrites. So when every line the conversion changes is such a line, and the only error is one the canonical form repairs, such as the `E005` above, the gate finds nothing. The skip could take only the line `read_format_version` finds in each text.
-	- Estimated effort: Low
-	- Origin: c832f429 (dec3c, 2026-12-03), the old-format save refusal, which added the skip. No earlier pass filed it. Confirmed.
-	- Note: High, in the class of 2026120215010501, which JC set High: a save at Ok puts this format's stamp over a value the older format read otherwise, so the older reading is gone. It needs a raw body line that starts like a Format line and no other line the conversion changes, so it is rare.
-	- Sweep: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_stamp_line`, `s_lines_apart` and `s_first_line_apart`, and their callers `unconverted_line`, `kept_by_stamp`, C `shcl_old_format_line` and the twins, and the C++ wrappers over them.
-	- Actual cause: `lines_apart` and its twins skipped any pair of lines that both start like a Format line or stamp, raw body lines included. A raw body line is a value no save rewrites, so where the conversion changed only such a line, `unconverted_line` and `kept_by_stamp` found nothing.
-	- Actual effort: Low
-	- Actual fix: `lines_apart` skips only the line `read_format_version` finds in each text, in Rust, Go, Python and C (`s_stamp_line` is gone). The C++ interface reaches it through C.
-	- Branch: dec5-2026120415341996
-	- Test case: `dg6mh` (Rust), `dg6mj` (Go), `dg6mk` (Python), `dg6mm` (C), `dg6mn` (C++). Each failed before the fix and passes after.
-	- Acceptance signoff: Self-closed: reproduced, the test failed before the fix and passes after, and the Sweep has its Swept answer.
-	- Closed: 20261204-190459
-	- Closed reason: Done
-	- Swept: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_lines_apart` and `s_first_line_apart` (`s_stamp_line` had no other caller). Their callers `unconverted_line` and `kept_by_stamp` and the twins, C `shcl_old_format_line`, and the C++ `unconverted_line` and `old_format_line()` take the fix with no change, and the 5 tests cover both halves. No other site skips a line by the Format line's or stamp's head: the 3 other uses of the head in each binding pick the stamp's spelling for a restamp.
-	- Decisions: me, 20261204: a pair is skipped only when both lines are the stamp `read_format_version` finds in its own text, on the same line, and a line past the other text's end only when it is that text's stamp. A stamp the 2 texts have on different lines makes both lines count, so the gate refuses rather than writes. The conversion keeps the stamp on its line, or adds it at the end, so a file it converts cleanly isn't refused for it.
-	- Verified: the Rust, Go, Python, C and C++ runners pass, each with its new test failing on the code before the fix. `--backlog-run-quick rust go python c cli` and cli-regress over the 4 CLIs pass. The 4 CLIs' `fmt --write` of the steps' file exits 7.
-	- Commit: 651e3972
-
-- migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
-	- ID: 2026120414400080
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261204-144000
-	- Opened by: me, in review pass 8 (2026120414001429)
-	- Related IDs: 2026120321351036, 2026120414001429, 2026120414123149
-	- Version and build: p8 at 5a719f1b, whose source/ is dev 41efd69a's, the dec4b merge
-	- Steps to reproduce: `printf 'x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n' > n.shcl; shcl migrate --write --from=3.0-1f8 n.shcl`. The same with `## SHCL format 3.1` or `##    Format   4` as the stamp, with `--from=3.0-a37` or `--from=3`, and without `--write`. In a library, `migrate` of the same text with that `from`, and a load of n.shcl with `migrate` and that `from`, then a read of `x`.
-	- Incorrect behavior: `migrate --write` takes the file as the pin's, writes `x: [a, b]` and `t: "a◉TAB◉b"` under a `##    Format   3.0` line at exit 0, and keeps the original as a `format-v4` backup. The file then reads as a 3.0 file, with no `H006`. The print and `migrate --check` do the same, in the Rust, C, Go and Python CLIs. The library's `migrate` gives that text with `current` false. A load with `migrate` and the pin's `from` reads `x` as `[a, b]`, Clean with only `H006`, so a Strict load passes, though every save after it refuses with `TooNew`. `migrate` with `--from=2.0` or none says the file already names its format, `upgrade --from=3.0-1f8` says nothing to upgrade, and a plain load reads `x` as `E026`.
-	- Expected behavior: spec.md's UpgradeFile bullet says a stamp naming a newer format leaves the file alone whatever `from` says, its LoadFileOpts bullet says such a file is parsed as it is, and its File tier says no save writes it. So `migrate` leaves the file as it is, as with `--from=2.0`, and the load reads `x` as `E026`.
-	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at p8 5a719f1b, and the Rust, Python and Go libraries there. The Rust library before dec4b's fix (b4d664db's parent) gives the same load. Not run in the C or C++ libraries. Found by `private/claude_simple/tools/rust-migrate-save-probe/` with `CURRENT=1`: 18 of 105,000 documents (seeds 85100001 to 85715000), each with an `H006` stamp.
-	- Possible cause: `migrate_text` leaves a file whose stamp names a newer major only for a 2.x step (`pin.is_none()`), and neither `migrate_from` nor `convert` checks for a newer stamp before a pin's step. `upgrade_at` returns on `names_newer` before any step. The same skip as 2026120321351036.
-	- Estimated effort: Low
-	- Origin: older than this round, since the library before dec4b gives the same load. Not bisected. Confirmed.
-	- Note: High, since `migrate --write` changes values and the stamp at exit 0, which the reading notes count as wrong data. The backup keeps the original. The load alone would be Avg, since it gives `H006` and every save after it refuses.
-	- Sweep: `migrate_from` and `convert` with a pin's step, in Rust, Go, Python and C, and the C++ `migrate` and `load_file_opts` over them.
-	- Actual cause: `migrate_text` and its twins (Go `migrateText`, Python `_migrate_text`, C `migrate`) gave a file back as it is for a newer stamp only on a 2.x step, and read only the major there. A pin's step rewrote a file stamped `4.0`, `3.1` or `Format 4` by that pin's rules and stamped it `3.0`. `migrate`, `migrate_unstamped` and the load with `migrate` all reach that step, through `migrate_from` and `convert`. `upgrade_at` returns on `names_newer` before any step, so the upgrade left the file.
-	- Actual fix: `migrate_text` and its twins give the text back as it is, current, on any step when `names_newer` says the stamp names a newer format, the test `upgrade_at` returns on. So `migrate` with any `from` says the file already names its format, as with `--from=2.0`, and the load parses the file as it is, `E026` and `H006` included. spec.md already said so. The `migrate` docs in the 5 interfaces now say it too.
-	- Actual effort: Low
-	- Decisions:
-		- me, 20261204: the check is in `migrate_text`, which every step goes through, rather than in `migrate_from` and `convert` each, so a later caller with a pin's step can't miss it. It uses `names_newer`, the reading `upgrade_at` uses, so the 2 can't part on which stamp is newer.
-	- Swept: every caller of `migrate_text` and its twins in Rust, Go, Python and C. `migrate_from` (`migrate`, `migrate_unstamped`) and `convert` (the load with `migrate`, `unconverted_line`) now stop at the newer stamp. `upgrade_at` returns on `names_newer` first. `kept_by_stamp` takes only a 2.x step and returns on `names_newer`. The C++ `migrate`, `migrate_unstamped` and `load_file_opts` wrap the C calls, and the 4 CLIs' `migrate` calls the library's.
-	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), and cli-regress `dg6kp` and `dg6kq`.
-	- Branch: `dec5-2026120414400080`
-	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. In Go, C and the C++ veneer every row fails both in `migrate` and in the load; Rust and Python stop at the first `migrate` assert. cli-regress `dg6kp` and `dg6kq` fail on an unfixed Rust CLI and pass over the 4 CLIs, with all 720 rows. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), the `SHCL_NO_FILE_IO` veneer build, the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`) check-push-gate, and shell-regress, whose one failure, `dcavz`, is older and filed as 2026120418480700. cppcheck and analyze-c after the `shcl.h` change are left to the round's gate step.
-	- Commit: `4b6d2587`
-	- Acceptance signoff: Self-closed: the fix gives the reading spec.md and the item's expected behavior name, each new test failed without it, and the named gates passed.
-	- Closed: 20261204-184900
-	- Closed reason: Done
-	- 20261204: the C++ interface gives the same (review pass 8 C++, 2026120414001808). `migrate` of the item's text, under `## SHCL format 4.0`, `## SHCL format 3.1` or `##    Format   4`, with `from` `3.0-1f8` to `3.0-a37` or `3`, gives `x: [a, b]` and `t` with the tab's escape name under `##    Format   3.0`, with `current` false, and `migrate_unstamped` rewrites the same lines, where `upgrade` with that `from` says current. `from` `2.0` gives the input back. So the sweep takes `migrate_unstamped` and its twins too.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -268,37 +144,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261204: pass 8's format area filed High 2026120415341996, which Prereq IDs name too.
 	- 20261204: pass 8 closed all 8 areas. It filed 3 Highs, 2026120414400080, 2026120415341996 and 2026120416572529, so it isn't clean. Prereq IDs name them for the next fix round, then passes 9 and 10 as a new pair. The installers High has a `Check:` on its severity.
 
-- A load with migrate and a pin's from converts a file whose stamp names a newer format, where spec.md says it's parsed as it is and upgrade leaves it
-	- ID: 2026120414123149
+- Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
+	- ID: 2026120419204802
 	- Type: Bug
-	- Status: Closed
+	- Status: Queued
 	- Severity: Avg
 	- Target version: v3.0.0
-	- Opened: 20261204-141231
-	- Opened by: me, in review pass 8 (2026120414001353)
-	- Related IDs: 2026120321351036, 2026120410073089, 2026120414001353, 2026120414400080
-	- Version and build: p8 at 90303d37, dev 41efd69a after dec4b, the Rust and Python libraries
-	- Steps to reproduce: `printf '## SHCL format 4\nx: a, b\n' > n.shcl`, then a load with `migrate` and `from` `3.0-a37`, and a read of `x` as a string array. The same with `from` `3.0-1f8`, `3.0-30d`, `3.0-b10` or `3.0-f8e`, and with `## SHCL format 3.1` and `x: a,b`.
-	- Incorrect behavior: the load reads `x` as `[a, b]`, and the `E026` a plain load gives on line 2 is gone, with only `H006` left. `upgrade_dated` with the same `from` says current, since a stamp naming a newer format leaves the file alone, and a load with `from` `2.0`, `3.0` or none parses the file as it is. With `3.1`, the plain load reads `x` as the one string `a,b`. The save refuses with `TooNew`, so nothing is written.
-	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the load reads it as a plain load does, as the upgrade with that `from` leaves it.
-	- Reproduced: Yes, 20261204, the Rust library at 90303d37 and the Python library on the same tree. Not run in Go and C, which share the step table. `rust-migrate-read-probe` with `PIN=1` finds it with `from` 3.0-1f8 to 3.0-a37, 44 times in 60,000 documents at seeds 960010001 to 960060001.
-	- Possible cause: `told_and_left` (2026120321351036's fix) covers only a stamp naming `3.0` whole. `migrate_text` skips its stamp check for a pin step, so `convert` runs a pin's step on a newer stamp, where `upgrade_at` returns early on `names_newer` before it looks at `from`.
+	- Opened: 20261204-192048
+	- Opened by: me, 2026120416572529
+	- Related IDs: 2026120416572529, 2026120414001892
+	- Target OS: Windows
+	- Version and build: dec5, install.ps1 1.4.2
+	- Steps to reproduce: `private/claude_simple/tools/installer-fixture/win-race-drive.bash FIX 7:sd,ss:N` on b29w. Not reproduced: pass 8 ran 40 pairs there and every end state was one release whole.
+	- Incorrect behavior: read only. Install-ShclFile stages every file as `.NAME.new` beside its own, the same names in every run, with no lock. Copy-Item -Force overwrites a staged file the other run finished copying and hasn't moved yet, so that run can move in the other release's file, such as a drop-in, beside its own binary. Its catch also removes every staged name, the other run's included.
+	- Expected behavior: a run that finds another one laying down files into the same target stops before it writes, as install.bash does since 2026120416572529.
+	- Reproduced: No. Plausible, from reading. Windows opens a file being copied for exclusive write, which is likely why the 40 pairs ended whole, but a staged file that's finished isn't held.
+	- Possible cause: no lock around Install-ShclFile. install.bash's fix is a lock in DEST made in one step, which a second run's create fails on, taken over once its PID is gone.
 	- Estimated effort: Low
-	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
-	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
-	- Actual cause: the same as 2026120414400080's. `convert` and its twins ran a pin's step on a file whose stamp names a newer format, since `migrate_text` gave such a file back as it is only on a 2.x step, where `upgrade_at` returns on `names_newer` before it reads `from`.
-	- Actual fix: 2026120414400080's. `migrate_text` and its twins give such a file back as it is on any step, so the load with `migrate` and a pin's `from` parses it as it is, as a plain load does.
-	- Actual effort: Low
-	- Swept: `convert` and its 3 twins, through `migrate_text`. The other early returns in `upgrade_at`: a name no format has, which the load gives `E030` and parses as it is; a step of `Same` or none, which `convert` gives back as it is; and a clean file stamped `3.0` whole with a told `from`, which `told_and_left` covers. A 1.x or 2.0 file's raw body without `from`, which the 2 read apart, is open Avg 2026112914090753.
-	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), shared with 2026120414400080.
-	- Branch: `dec5-2026120414400080`
-	- Verified: with 2026120414400080, whose test covers this load in every row.
-	- Commit: `4b6d2587`
-	- Acceptance signoff: Self-closed: the load reads as a plain load, as the item's expected behavior names, and its test failed without the fix.
-	- Closed: 20261204-184900
-	- Closed reason: Done
-	- 20261204: the load half of High 2026120414400080, which pass 8's Rust write area filed with the same cause. The fix round takes both.
-	- 20261204: Go, C and the C++ interface give the same (review pass 8 format, 2026120414001569). Through `format-savegate-5way`'s 5 drivers, with `from` `3.0-1f8` to `3.0-a37` or the alias `3.0-871`, `x: a,b` under `## SHCL format 3.1`, `p: a,b` under `##    Format   4` or under `## SHCL format 4.0` below a `3.0` stamp, and `x: a, b` with `t: "a\tb"` above `## SHCL format 4.0` each read converted with only `H006`, the same in all 5. `from` `3` does the same on the last, where its line in error makes the tells pick a pin.
+	- Decisions:
+		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
+	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -2166,6 +2031,141 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Two install.bash runs at once on one target can leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins
+	- ID: 2026120416572529
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-165725
+	- Opened by: me, whole-tree review pass 8 2026120414001892
+	- Related IDs: 2026120414001892, 2026120410373964
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases with their binaries padded to 8 MB
+	- Version and build: p8 at f649a86b, install.bash 1.7.0
+	- Steps to reproduce: `private/claude_simple/tools/installer-race.bash DIR install.bash sd 25` starts a stable and a dev install into one HOME, up to 50 ms apart, against `installer-probe.bash` stand-ins, with a loop running the link meanwhile. `ss` and `uu` start 2 stable installs, from empty and from 2.9.0, and `ui` an update beside the uninstall.
+	- Incorrect behavior: both runs stage every file under the same `.NAME.new` names, so one run's cp writes into the file the other is still copying, or has just moved into place. Of 25 stable and dev pairs, 5 ended with a binary that is neither release's bytes (dev's length, stable's first bytes, and it prints `shcl v3.0.0`), and 5 with the dev binary beside 3.0.0's drop-ins, man page and completions. In one, the dev run exited 0 on "installed shcl 3.1.0-beta1" and its receipt printed `shcl v3.0.0`, while the stable run stopped on "so nothing there was replaced". 2 stable installs at once ended with every file right, but 7 of 25 left the 8 staged files and a "partly the new release" line, the symptom of 2026120410373964, as did 2 of 25 pairs of updates from 2.9.0, and once a `shcl` run found the binary empty ("cannot execute: required file not found"). A plain rerun gave the uncut tree after every pair. The update beside the uninstall ended clean 25 times.
+	- Expected behavior: a run that finds another one laying down files into the same target waits or stops before it writes, so the end state is one release, whole. fLayDown's comment says a running copy only ever sees the complete old or new file.
+	- Reproduced: Yes, 20261204, on b23, 100 runs of the 4 pairs, then a stable and dev pair by hand that kept the spliced binary.
+	- Possible cause: there's no lock, and every run stages under the same fixed names. A lock folder made with mkdir beside DEST before fLayDown, or staging names with the run's PID in them, would each stop the splice.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: High, by the rule's plain words "a broken install", as JC read "crash" for 2026120219561466 over its rarity. The binary left is neither release, and one run can exit 0 on it. Against it: it takes 2 runs of different releases into one target at once, one of the 2 stopped with a line of its own each time, and a rerun recovers. A spliced real build should also fail the receipt's `--version` and stop that run, which isn't run here, since the stand-in binaries are scripts. A `Check:` in questions.md gives Avg as the other option.
+		- me, 20261204: the second run stops, rather than waiting for the first. It stops before it writes, the first run's release ends whole, and a rerun puts its own release down. A wait would have to time out on a lock that a run on another host holds.
+		- me, 20261204: the lock is a symlink in DEST whose target names the run, rather than a folder made with mkdir beside DEST. One `ln -sn` makes it with its owner in it or fails, so no run ever finds a lock that doesn't say whose it is, and DEST's parent isn't touched. A lock whose PID on this host is gone is taken over. One naming another host isn't, and the line names the lock to remove.
+		- me, 20261204: the uninstall takes no lock. The issue is 2 lay-downs, and an update beside the uninstall ended clean in 31 runs. It removes a lock a killed run left, so its rmdir of DEST still works.
+		- me, 20261204: 2 runs that find the same dead run's lock at the same instant can both take it over, since the check and the removal are 2 steps. That needs a killed run and then 2 new runs at once.
+	- Sweep: fLayDown's staging names, and install.ps1's Install-ShclFile, which stages under the same fixed names (run on b29w under pwsh 7, 20 stable and dev pairs and 20 stable pairs with the exes padded to 8 MB: every end state was one release whole, the losing run exited 1, the user PATH came back as found and no temp folder was left, so install.ps1 isn't hit there).
+	- Actual cause: fLayDown staged every file under the same `.NAME.new` names in every run, with nothing to stop a second run into the same DEST.
+	- Actual fix: install.bash 1.7.1. fLayDown makes DEST, then the lock `DEST/.shcl.lock`, a symlink to `pid PID on HOST`, before it makes any other folder or copies a file. When it's there and names a live run, or a run on another host, the run stops on "another install into DEST is running (pid N on HOST), so nothing there was replaced - re-run once it's done, or remove DEST/.shcl.lock if nothing is". fLayDown removes it at its end, and the EXIT trap does on a failure or a signal, each only while it still names this run. fRemoveLaidDown takes it too.
+	- Test case: shell-regress `dg6n5` (the real install.bash stops on a lock naming a live run, and on one naming another host, with nothing written, takes over a dead run's lock, and leaves none). `dfz38` now also checks that a run stopped partway leaves no lock. `dg6n5` failed on install.bash 1.7.0 and passes now. `dfz38`'s new check failed with the trap's release taken out.
+	- Verified: 20261204, on b23 with `installer-race.bash`: on 1.7.0, 9 of 12 stable and dev pairs ended MIXED. On 1.7.1, 12 stable and dev pairs, 6 each of `ss`, `uu` and `ui` all ended one release whole, the plain rerun recovered, no temp folder was left, and the reader saw no partial binary. shell-regress passed every row but `dcavz`, which is 2026120418480700.
+	- Swept: fLayDown is install.bash's only lay-down. The rows that lift it (`dc3b5`, `dfz3a`, `dcv6j`) and the uninstall rows (`dcr5y`, `dc47a`) pass. install.ps1's Install-ShclFile has the same fixed names and no lock, filed as 2026120419204802.
+	- Note: install.bash 1.7.1 needs the docs-only dev -> main sync after the round, with shell-regress `dg6n5` and the new `dfz38` line. No win-runners row came with it.
+	- Branch: dec5-2026120416572529
+	- Commit: `c8fd39af`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the race runs ended whole.
+	- Closed: 20261204-192333
+	- Closed reason: Done
+
+- A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
+	- ID: 2026120415341996
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-153419
+	- Opened by: me, in review pass 8 (2026120414001569)
+	- Related IDs: 2026120215010501, 2026120116172612, 2026120414001569
+	- Version and build: p8 at 4c561a2c, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf '## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n' > m.shcl; touch -d '2026-11-20 12:00 UTC' m.shcl; shcl fmt --write m.shcl`. In a library, `unconverted_line` of that text at that mtime, then a plain load, `save_file` over it, and a read of `r(0)` as raw. Also with `## SHCL format 3.0` on line 1, a load with `migrate` and `from` `2.0` or `1.0`, then a save. The same body line as `## SHCL format 2.0 is the old one` gives the same. The control is `# Format 2` on line 3, which refuses.
+	- Incorrect behavior: `unconverted_line` gives none, so the save writes at Ok and `fmt --write` exits 0, with the body line as `\t\t##    Format   2` under a `## SHCL format 3.0` stamp. The file now reads `r(0)` as `\t##    Format   2`, where 2.0 read `##    Format   2` and `upgrade_dated` writes that. With the 3.0 stamp and `from` `2.0`, the load gives no `E031` on line 3, only `E005` on line 5, and its save writes at Ok. Rust, Go, C, Python and the C++ interface give the same, and so do the 4 CLIs. With `# Format 2` on line 3, `unconverted_line` gives 3, `fmt --write` exits 7, and the load with `from` gives `E031` on line 3 and its save refuses.
+	- Expected behavior: spec.md's File tier says no save writes a file found to be an older format whose lines that format and this one read differently, and its `E031` row says the load with a `from` older than this major gives `E031` on each line the upgrade rewrites. So `unconverted_line` gives 3, the CLI exits 7, and the load gives `E031` on line 3.
+	- Reproduced: Yes, 20261204, the Rust, Go, C, Python and C++ libraries through `format-savegate-5way`'s drivers, and the 4 CLIs built from that tree, at p8 4c561a2c. Found by `cxx-reload-fuzz.cpp` with `MIGRATE GATE=1 FROM=1`, seed 87204205, a raw body holding `##    Format   3` in a file stamped 3.0 loaded with `from` `2.0`.
+	- Possible cause: `lines_apart` and `first_line_apart` skip a pair of lines that both start with `##    Format` or `## SHCL format`, since a save rewrites the stamp. That skips a raw body's line too, which is a value, and which no save rewrites. So when every line the conversion changes is such a line, and the only error is one the canonical form repairs, such as the `E005` above, the gate finds nothing. The skip could take only the line `read_format_version` finds in each text.
+	- Estimated effort: Low
+	- Origin: c832f429 (dec3c, 2026-12-03), the old-format save refusal, which added the skip. No earlier pass filed it. Confirmed.
+	- Note: High, in the class of 2026120215010501, which JC set High: a save at Ok puts this format's stamp over a value the older format read otherwise, so the older reading is gone. It needs a raw body line that starts like a Format line and no other line the conversion changes, so it is rare.
+	- Sweep: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_stamp_line`, `s_lines_apart` and `s_first_line_apart`, and their callers `unconverted_line`, `kept_by_stamp`, C `shcl_old_format_line` and the twins, and the C++ wrappers over them.
+	- Actual cause: `lines_apart` and its twins skipped any pair of lines that both start like a Format line or stamp, raw body lines included. A raw body line is a value no save rewrites, so where the conversion changed only such a line, `unconverted_line` and `kept_by_stamp` found nothing.
+	- Actual effort: Low
+	- Actual fix: `lines_apart` skips only the line `read_format_version` finds in each text, in Rust, Go, Python and C (`s_stamp_line` is gone). The C++ interface reaches it through C.
+	- Branch: dec5-2026120415341996
+	- Test case: `dg6mh` (Rust), `dg6mj` (Go), `dg6mk` (Python), `dg6mm` (C), `dg6mn` (C++). Each failed before the fix and passes after.
+	- Acceptance signoff: Self-closed: reproduced, the test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261204-190459
+	- Closed reason: Done
+	- Swept: `lines_apart` and `first_line_apart` in Rust, Go `linesApart` and `firstLineApart`, Python `_lines_apart` and `_first_line_apart`, C `s_lines_apart` and `s_first_line_apart` (`s_stamp_line` had no other caller). Their callers `unconverted_line` and `kept_by_stamp` and the twins, C `shcl_old_format_line`, and the C++ `unconverted_line` and `old_format_line()` take the fix with no change, and the 5 tests cover both halves. No other site skips a line by the Format line's or stamp's head: the 3 other uses of the head in each binding pick the stamp's spelling for a restamp.
+	- Decisions: me, 20261204: a pair is skipped only when both lines are the stamp `read_format_version` finds in its own text, on the same line, and a line past the other text's end only when it is that text's stamp. A stamp the 2 texts have on different lines makes both lines count, so the gate refuses rather than writes. The conversion keeps the stamp on its line, or adds it at the end, so a file it converts cleanly isn't refused for it.
+	- Verified: the Rust, Go, Python, C and C++ runners pass, each with its new test failing on the code before the fix. `--backlog-run-quick rust go python c cli` and cli-regress over the 4 CLIs pass. The 4 CLIs' `fmt --write` of the steps' file exits 7.
+	- Commit: 651e3972
+
+- migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
+	- ID: 2026120414400080
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-144000
+	- Opened by: me, in review pass 8 (2026120414001429)
+	- Related IDs: 2026120321351036, 2026120414001429, 2026120414123149
+	- Version and build: p8 at 5a719f1b, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf 'x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n' > n.shcl; shcl migrate --write --from=3.0-1f8 n.shcl`. The same with `## SHCL format 3.1` or `##    Format   4` as the stamp, with `--from=3.0-a37` or `--from=3`, and without `--write`. In a library, `migrate` of the same text with that `from`, and a load of n.shcl with `migrate` and that `from`, then a read of `x`.
+	- Incorrect behavior: `migrate --write` takes the file as the pin's, writes `x: [a, b]` and `t: "a◉TAB◉b"` under a `##    Format   3.0` line at exit 0, and keeps the original as a `format-v4` backup. The file then reads as a 3.0 file, with no `H006`. The print and `migrate --check` do the same, in the Rust, C, Go and Python CLIs. The library's `migrate` gives that text with `current` false. A load with `migrate` and the pin's `from` reads `x` as `[a, b]`, Clean with only `H006`, so a Strict load passes, though every save after it refuses with `TooNew`. `migrate` with `--from=2.0` or none says the file already names its format, `upgrade --from=3.0-1f8` says nothing to upgrade, and a plain load reads `x` as `E026`.
+	- Expected behavior: spec.md's UpgradeFile bullet says a stamp naming a newer format leaves the file alone whatever `from` says, its LoadFileOpts bullet says such a file is parsed as it is, and its File tier says no save writes it. So `migrate` leaves the file as it is, as with `--from=2.0`, and the load reads `x` as `E026`.
+	- Reproduced: Yes, 20261204, release builds of the 4 CLIs at p8 5a719f1b, and the Rust, Python and Go libraries there. The Rust library before dec4b's fix (b4d664db's parent) gives the same load. Not run in the C or C++ libraries. Found by `private/claude_simple/tools/rust-migrate-save-probe/` with `CURRENT=1`: 18 of 105,000 documents (seeds 85100001 to 85715000), each with an `H006` stamp.
+	- Possible cause: `migrate_text` leaves a file whose stamp names a newer major only for a 2.x step (`pin.is_none()`), and neither `migrate_from` nor `convert` checks for a newer stamp before a pin's step. `upgrade_at` returns on `names_newer` before any step. The same skip as 2026120321351036.
+	- Estimated effort: Low
+	- Origin: older than this round, since the library before dec4b gives the same load. Not bisected. Confirmed.
+	- Note: High, since `migrate --write` changes values and the stamp at exit 0, which the reading notes count as wrong data. The backup keeps the original. The load alone would be Avg, since it gives `H006` and every save after it refuses.
+	- Sweep: `migrate_from` and `convert` with a pin's step, in Rust, Go, Python and C, and the C++ `migrate` and `load_file_opts` over them.
+	- Actual cause: `migrate_text` and its twins (Go `migrateText`, Python `_migrate_text`, C `migrate`) gave a file back as it is for a newer stamp only on a 2.x step, and read only the major there. A pin's step rewrote a file stamped `4.0`, `3.1` or `Format 4` by that pin's rules and stamped it `3.0`. `migrate`, `migrate_unstamped` and the load with `migrate` all reach that step, through `migrate_from` and `convert`. `upgrade_at` returns on `names_newer` before any step, so the upgrade left the file.
+	- Actual fix: `migrate_text` and its twins give the text back as it is, current, on any step when `names_newer` says the stamp names a newer format, the test `upgrade_at` returns on. So `migrate` with any `from` says the file already names its format, as with `--from=2.0`, and the load parses the file as it is, `E026` and `H006` included. spec.md already said so. The `migrate` docs in the 5 interfaces now say it too.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261204: the check is in `migrate_text`, which every step goes through, rather than in `migrate_from` and `convert` each, so a later caller with a pin's step can't miss it. It uses `names_newer`, the reading `upgrade_at` uses, so the 2 can't part on which stamp is newer.
+	- Swept: every caller of `migrate_text` and its twins in Rust, Go, Python and C. `migrate_from` (`migrate`, `migrate_unstamped`) and `convert` (the load with `migrate`, `unconverted_line`) now stop at the newer stamp. `upgrade_at` returns on `names_newer` first. `kept_by_stamp` takes only a 2.x step and returns on `names_newer`. The C++ `migrate`, `migrate_unstamped` and `load_file_opts` wrap the C calls, and the 4 CLIs' `migrate` calls the library's.
+	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), and cli-regress `dg6kp` and `dg6kq`.
+	- Branch: `dec5-2026120414400080`
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. In Go, C and the C++ veneer every row fails both in `migrate` and in the load; Rust and Python stop at the first `migrate` assert. cli-regress `dg6kp` and `dg6kq` fail on an unfixed Rust CLI and pass over the 4 CLIs, with all 720 rows. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), the `SHCL_NO_FILE_IO` veneer build, the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`) check-push-gate, and shell-regress, whose one failure, `dcavz`, is older and filed as 2026120418480700. cppcheck and analyze-c after the `shcl.h` change are left to the round's gate step.
+	- Commit: `4b6d2587`
+	- Acceptance signoff: Self-closed: the fix gives the reading spec.md and the item's expected behavior name, each new test failed without it, and the named gates passed.
+	- Closed: 20261204-184900
+	- Closed reason: Done
+	- 20261204: the C++ interface gives the same (review pass 8 C++, 2026120414001808). `migrate` of the item's text, under `## SHCL format 4.0`, `## SHCL format 3.1` or `##    Format   4`, with `from` `3.0-1f8` to `3.0-a37` or `3`, gives `x: [a, b]` and `t` with the tab's escape name under `##    Format   3.0`, with `current` false, and `migrate_unstamped` rewrites the same lines, where `upgrade` with that `from` says current. `from` `2.0` gives the input back. So the sweep takes `migrate_unstamped` and its twins too.
+
+- A load with migrate and a pin's from converts a file whose stamp names a newer format, where spec.md says it's parsed as it is and upgrade leaves it
+	- ID: 2026120414123149
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261204-141231
+	- Opened by: me, in review pass 8 (2026120414001353)
+	- Related IDs: 2026120321351036, 2026120410073089, 2026120414001353, 2026120414400080
+	- Version and build: p8 at 90303d37, dev 41efd69a after dec4b, the Rust and Python libraries
+	- Steps to reproduce: `printf '## SHCL format 4\nx: a, b\n' > n.shcl`, then a load with `migrate` and `from` `3.0-a37`, and a read of `x` as a string array. The same with `from` `3.0-1f8`, `3.0-30d`, `3.0-b10` or `3.0-f8e`, and with `## SHCL format 3.1` and `x: a,b`.
+	- Incorrect behavior: the load reads `x` as `[a, b]`, and the `E026` a plain load gives on line 2 is gone, with only `H006` left. `upgrade_dated` with the same `from` says current, since a stamp naming a newer format leaves the file alone, and a load with `from` `2.0`, `3.0` or none parses the file as it is. With `3.1`, the plain load reads `x` as the one string `a,b`. The save refuses with `TooNew`, so nothing is written.
+	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the load reads it as a plain load does, as the upgrade with that `from` leaves it.
+	- Reproduced: Yes, 20261204, the Rust library at 90303d37 and the Python library on the same tree. Not run in Go and C, which share the step table. `rust-migrate-read-probe` with `PIN=1` finds it with `from` 3.0-1f8 to 3.0-a37, 44 times in 60,000 documents at seeds 960010001 to 960060001.
+	- Possible cause: `told_and_left` (2026120321351036's fix) covers only a stamp naming `3.0` whole. `migrate_text` skips its stamp check for a pin step, so `convert` runs a pin's step on a newer stamp, where `upgrade_at` returns early on `names_newer` before it looks at `from`.
+	- Estimated effort: Low
+	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
+	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
+	- Actual cause: the same as 2026120414400080's. `convert` and its twins ran a pin's step on a file whose stamp names a newer format, since `migrate_text` gave such a file back as it is only on a 2.x step, where `upgrade_at` returns on `names_newer` before it reads `from`.
+	- Actual fix: 2026120414400080's. `migrate_text` and its twins give such a file back as it is on any step, so the load with `migrate` and a pin's `from` parses it as it is, as a plain load does.
+	- Actual effort: Low
+	- Swept: `convert` and its 3 twins, through `migrate_text`. The other early returns in `upgrade_at`: a name no format has, which the load gives `E030` and parses as it is; a step of `Same` or none, which `convert` gives back as it is; and a clean file stamped `3.0` whole with a told `from`, which `told_and_left` covers. A 1.x or 2.0 file's raw body without `from`, which the 2 read apart, is open Avg 2026112914090753.
+	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), shared with 2026120414400080.
+	- Branch: `dec5-2026120414400080`
+	- Verified: with 2026120414400080, whose test covers this load in every row.
+	- Commit: `4b6d2587`
+	- Acceptance signoff: Self-closed: the load reads as a plain load, as the item's expected behavior names, and its test failed without the fix.
+	- Closed: 20261204-184900
+	- Closed reason: Done
+	- 20261204: the load half of High 2026120414400080, which pass 8's Rust write area filed with the same cause. The fix round takes both.
+	- 20261204: Go, C and the C++ interface give the same (review pass 8 format, 2026120414001569). Through `format-savegate-5way`'s 5 drivers, with `from` `3.0-1f8` to `3.0-a37` or the alias `3.0-871`, `x: a,b` under `## SHCL format 3.1`, `p: a,b` under `##    Format   4` or under `## SHCL format 4.0` below a `3.0` stamp, and `x: a, b` with `t: "a\tb"` above `## SHCL format 4.0` each read converted with only `H006`, the same in all 5. `from` `3` does the same on the last, where its line in error makes the tells pick a pin.
 
 - Whole-tree review pass 8: Rust parse and read half
 	- ID: 2026120414001353
