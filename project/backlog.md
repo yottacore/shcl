@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
+	- ID: 2026120419204802
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261204-192048
+	- Opened by: me, 2026120416572529
+	- Related IDs: 2026120416572529, 2026120414001892
+	- Target OS: Windows
+	- Version and build: dec5, install.ps1 1.4.2
+	- Steps to reproduce: `private/claude_simple/tools/installer-fixture/win-race-drive.bash FIX 7:sd,ss:N` on b29w. Not reproduced: pass 8 ran 40 pairs there and every end state was one release whole.
+	- Incorrect behavior: read only. Install-ShclFile stages every file as `.NAME.new` beside its own, the same names in every run, with no lock. Copy-Item -Force overwrites a staged file the other run finished copying and hasn't moved yet, so that run can move in the other release's file, such as a drop-in, beside its own binary. Its catch also removes every staged name, the other run's included.
+	- Expected behavior: a run that finds another one laying down files into the same target stops before it writes, as install.bash does since 2026120416572529.
+	- Reproduced: No. Plausible, from reading. Windows opens a file being copied for exclusive write, which is likely why the 40 pairs ended whole, but a staged file that's finished isn't held.
+	- Possible cause: no lock around Install-ShclFile. install.bash's fix is a lock in DEST made in one step, which a second run's create fails on, taken over once its PID is gone.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
+	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
+
 - shell-regress dcavz fails on the lost count kept_2_ways adds outside the funnel, in all 4 bindings
 	- ID: 2026120418480700
 	- Type: Bug
@@ -57,7 +78,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Two install.bash runs at once on one target can leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins
 	- ID: 2026120416572529
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-165725
@@ -74,7 +95,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261204: High, by the rule's plain words "a broken install", as JC read "crash" for 2026120219561466 over its rarity. The binary left is neither release, and one run can exit 0 on it. Against it: it takes 2 runs of different releases into one target at once, one of the 2 stopped with a line of its own each time, and a rerun recovers. A spliced real build should also fail the receipt's `--version` and stop that run, which isn't run here, since the stand-in binaries are scripts. A `Check:` in questions.md gives Avg as the other option.
+		- me, 20261204: the second run stops, rather than waiting for the first. It stops before it writes, the first run's release ends whole, and a rerun puts its own release down. A wait would have to time out on a lock that a run on another host holds.
+		- me, 20261204: the lock is a symlink in DEST whose target names the run, rather than a folder made with mkdir beside DEST. One `ln -sn` makes it with its owner in it or fails, so no run ever finds a lock that doesn't say whose it is, and DEST's parent isn't touched. A lock whose PID on this host is gone is taken over. One naming another host isn't, and the line names the lock to remove.
+		- me, 20261204: the uninstall takes no lock. The issue is 2 lay-downs, and an update beside the uninstall ended clean in 31 runs. It removes a lock a killed run left, so its rmdir of DEST still works.
+		- me, 20261204: 2 runs that find the same dead run's lock at the same instant can both take it over, since the check and the removal are 2 steps. That needs a killed run and then 2 new runs at once.
 	- Sweep: fLayDown's staging names, and install.ps1's Install-ShclFile, which stages under the same fixed names (run on b29w under pwsh 7, 20 stable and dev pairs and 20 stable pairs with the exes padded to 8 MB: every end state was one release whole, the losing run exited 1, the user PATH came back as found and no temp folder was left, so install.ps1 isn't hit there).
+	- Actual cause: fLayDown staged every file under the same `.NAME.new` names in every run, with nothing to stop a second run into the same DEST.
+	- Actual fix: install.bash 1.7.1. fLayDown makes DEST, then the lock `DEST/.shcl.lock`, a symlink to `pid PID on HOST`, before it makes any other folder or copies a file. When it's there and names a live run, or a run on another host, the run stops on "another install into DEST is running (pid N on HOST), so nothing there was replaced - re-run once it's done, or remove DEST/.shcl.lock if nothing is". fLayDown removes it at its end, and the EXIT trap does on a failure or a signal, each only while it still names this run. fRemoveLaidDown takes it too.
+	- Test case: shell-regress `dg6n5` (the real install.bash stops on a lock naming a live run, and on one naming another host, with nothing written, takes over a dead run's lock, and leaves none). `dfz38` now also checks that a run stopped partway leaves no lock. `dg6n5` failed on install.bash 1.7.0 and passes now. `dfz38`'s new check failed with the trap's release taken out.
+	- Verified: 20261204, on b23 with `installer-race.bash`: on 1.7.0, 9 of 12 stable and dev pairs ended MIXED. On 1.7.1, 12 stable and dev pairs, 6 each of `ss`, `uu` and `ui` all ended one release whole, the plain rerun recovered, no temp folder was left, and the reader saw no partial binary. shell-regress passed every row but `dcavz`, which is 2026120418480700.
+	- Swept: fLayDown is install.bash's only lay-down. The rows that lift it (`dc3b5`, `dfz3a`, `dcv6j`) and the uninstall rows (`dcr5y`, `dc47a`) pass. install.ps1's Install-ShclFile has the same fixed names and no lock, filed as 2026120419204802.
+	- Note: install.bash 1.7.1 needs the docs-only dev -> main sync after the round, with shell-regress `dg6n5` and the new `dfz38` line. No win-runners row came with it.
+	- Branch: dec5-2026120416572529
+	- Commit: `c8fd39af`
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the race runs ended whole.
+	- Closed: 20261204-192333
+	- Closed reason: Done
 
 - A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
 	- ID: 2026120415341996
