@@ -428,7 +428,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: Go binding and CLI
 	- ID: 2026120414001729
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140017
@@ -449,6 +449,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at 9d4da64e, whose `source/` and `project/conformance/` are dev 41efd69a's, the dec4b merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree, with go 1.26.2. Methods new to this area: a line-by-line read of pass 7's Not read line; hand cases from the CLI help's claims on the read commands through the 4 CLIs; a property of dec4b's fix over the corpus under 10 stamps and 11 froms, with a second load of the upgrade's text; and a property of the help's `--json` path claim. The tools named below are in the private tools folder.
+		- Pass 7's Not covered line: `doGet`, `doTokens`, `doExplain`, `doEnum`, `doChildren`, `doPaths`, `doCheck` and `doInit` are read below. A box with LongPathsEnabled off and the go 1.20 toolchain weren't run.
+		- dec4b's fix: `toldAndLeft` and its place in `convert` read against Rust's `told_and_left` and `convert` and found the same: a pin's step only, `namesThis` on `ReadFormatVersion`, and the Standard parse, which is the clean test `upgradeAt` uses. `stepOf` and `firstRewrite` give no step for a same-format run, as Rust's `Same` arm. The `Lines` doc comment says one line per instance, as spec.md does.
+		- Read against Rust line by line and found the same: in main.go, `doGet` (every type, `--array`, `--slots`, `--json`, the `--default` and `--on-bad` arms and the stderr reasons), `leadingZeroFix`, `doExplain`, `codeLine`, `codeHeads`, `retiredEntry`, `doTokens`, `pushArray`, `schemaFor`, `doCheck`, `doInit`, `oneLine`, `doEnum`, `listMiss`, `jsonLine`, `pushJSON`, `doChildren`, `doPaths`, `askedFor`, `unusablePath`, `bracketPath`, `refuseReadPath`, `sayIndexHints`, `splitSet`, `readInput`, `loadDocFrom`, `loadLayered`, `loadLayeredFrom` and `main_windows.go`. In shcl.go, `stampHint`, `stampFormat`, `stampNumber`, `namesNewer` and `stripCommon`.
+		- Probed and found clean, a new method: `cli-read-cmd-cases.py` (new), 180 hand cases from the help's claims on `get` (flag, `--default`, `--on-bad`, `--slots`, `--json`, `--unit`, `--decimal`, `--array`), `count`, `instances` (`--paths`, `--json`), `children`, `paths`, `tokens`, `explain`, `check` (a Schema line, `--schema` from a file, stdin, a folder, a URL) and `init`, and its 28 refusals, through the Rust, Go, C and Python CLIs. The 4 agree on every exit code, stdout and stderr, but for the wording of a system read error. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `go-pin-load-property/` (new), 225 corpus inputs and 14 hand seeds under 10 stamps (none, top, bottom, CRLF, BOM, beta1's, a pin's, trailing blanks, indented, a banner) and 11 froms, 26,290 runs against the Go library. Where the upgrade with that `from` gives text, a load with `migrate` and the same `from` reads it as a plain parse does (21,581 compared), each save that writes reads back as the load read (19,842), and a second load of the upgrade's fresh text with the same `from` doesn't convert it again (1,875). The 342 that read apart all count lost lines and refuse the save with `*SaveOldFormat`. The same at 3 older mtimes. On the library without dec4b's `toldAndLeft` it fails 669 times, and with `FAULT=1` too.
+		- Probed and found clean, a new method: `cli-json-path-readback.py` (new), the help's claim that `--json`'s path reads that one field. Every `paths --json` record of the 225 corpus inputs, 1,739 in all, reads back as itself through `instances --json`, and is in its parent's `children --json` with the same value and line, in the Go and C CLIs. Watched to fail with `FAULT=1`. `--json` lines with U+2028, DEL, controls and a non-BMP character come back byte for byte through `jq -c .` in all 4.
+		- Probed and found clean at new seeds: `cli-argv-difffuzz.py` (88140001, 3,000 argv, Rust, Go and C), `cli-mutdiff.py` (88150001, 1,500 documents) and `cli-layer-difffuzz.py` (88160001, 1,200), Go against Rust. `go-native-fuzz/` `FuzzSaveGate` with `FUZZ_PIN3=1`, 200,784 runs in 3 minutes at 6 workers. Stamp version edges (`3.00`, `3.0-`, past 32 bits, `3.0.0`) give the same hints in the Rust and Go CLIs. An argument that isn't UTF-8, and a Schema line naming a FIFO, a device, stdin or a folder, give the same refusal in all 4. The Go suite passes at this tree.
+		- Examined and left: an empty file's `tokens` prints `1:0 blank`, the same in all 4. The Go module doesn't build for a 32-bit target (`stampNumber` compares an int with `math.MaxUint32`), which the project doesn't target. Go's `windowsNotADiskFile` calls `CreateFile` without the long form, open Avg 2026112914530435's class.
+		- Not run: a box with LongPathsEnabled off, and the go 1.20 toolchain, which the hosted `go-floor` job covers.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log: 20261204: no Bug filed, and no Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Actual effort: Avg
+	- Closed: 20261204-162000
+	- Closed reason: Done
 
 - Whole-tree review pass 8: C++ interface
 	- ID: 2026120414001808
