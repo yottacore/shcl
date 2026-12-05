@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C++ interface names a from holding a NUL with U+FFFD in E030 and in upgrade_file's BadFrom message, where Python writes the NUL's escape name
+	- ID: 2026120416443614
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-164436
+	- Opened by: me, in review pass 8 (2026120414001808)
+	- Related IDs: 2026120414001808, 2026111918112570
+	- Version and build: p8 at 2e2b4bec, whose source/ is dev 41efd69a's, the dec4b merge
+	- Steps to reproduce: `printf 'p: a,b\n' > n.shcl`, then `shcl::Document::load_file_opts("n.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `std::string_view("2.0\0", 4)`, and its `diagnostics()`. Also `shcl::upgrade_file("n.shcl", std::string_view("3.0\0x", 5), false)` and its error's message. In Python, the same with `LoadOptions(migrate=True, from_="2.0\x00")` and `upgrade_file("n.shcl", "3.0\x00x", False)`.
+	- Incorrect behavior: C++ gives `E030` at line 0 with `no format has the name '2.0'` and U+FFFD before the closing quote, and a `BadFrom` message with U+FFFD in place of the NUL. Python names the NUL with its escape name, as its one-line rule writes a control character. The load, the refusal and `known_format` agree in both.
+	- Expected behavior: the message names the `from` the caller gave as the other bindings print it, since the 3.0 interfaces give the same diagnostics text byte for byte.
+	- Reproduced: Yes, 20261204, the C++ interface and the Python library at p8 2e2b4bec. Not run in Rust or Go.
+	- Possible cause: `detail::from_c` hands C each NUL as U+FFFD, so the name stays a C string that no format has (the 20261121 call on 2026111918112570), and the C message quotes that text. The veneer could put the escape name back in the 2 messages, or hand C the escape name in place of U+FFFD.
+	- Estimated effort: Low
+	- Origin: 8b387d08 (2026-11-21), which mapped a NUL to U+FFFD. Confirmed.
+	- Note: Low: wording of a message for a format name no caller types. The refusal is the same in every binding.
+	- Sweep: every `detail::from_c` caller in shcl.hpp whose answer quotes the name: `load_file_opts` (`E030`) and `upgrade_file` (`BadFrom`). `migrate`, `migrate_unstamped`, `upgrade` and `upgrade_dated` return only `bad_from`.
+
 - A save writes an older file's raw body line that looks like a Format line as these rules read it, since the save gate skips such lines
 	- ID: 2026120415341996
 	- Type: Bug
@@ -93,6 +113,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: older than this round, since the library before dec4b gives the same load. Not bisected. Confirmed.
 	- Note: High, since `migrate --write` changes values and the stamp at exit 0, which the reading notes count as wrong data. The backup keeps the original. The load alone would be Avg, since it gives `H006` and every save after it refuses.
 	- Sweep: `migrate_from` and `convert` with a pin's step, in Rust, Go, Python and C, and the C++ `migrate` and `load_file_opts` over them.
+	- 20261204: the C++ interface gives the same (review pass 8 C++, 2026120414001808). `migrate` of the item's text, under `## SHCL format 4.0`, `## SHCL format 3.1` or `##    Format   4`, with `from` `3.0-1f8` to `3.0-a37` or `3`, gives `x: [a, b]` and `t` with the tab's escape name under `##    Format   3.0`, with `current` false, and `migrate_unstamped` rewrites the same lines, where `upgrade` with that `from` says current. `from` `2.0` gives the input back. So the sweep takes `migrate_unstamped` and its twins too.
 
 - A single-value read of a wildcard path that matches one node or none says Multiple, where spec.md says Multiple is more than one and a path that matches nothing is NotFound
 	- ID: 2026120414124207
@@ -470,7 +491,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: C++ interface
 	- ID: 2026120414001808
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140018
@@ -491,6 +512,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8-2026120414001808 at 2e2b4bec, whose `source/` and `project/conformance/` are dev 41efd69a's, the dec4b merge. `shcl.hpp` changed since pass 7 only for the `lines()` comment (b2a71561), and `shcl.h` for dec4b's fix (b4d664db) and the `shcl_lines` comment. g++ 14.2, clang 19.1.7, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: clang against libstdc++ on the build box and against libc++ in its debug hardening mode, each under ASan and UBSan with the nullability, implicit-conversion and local-bounds checks, which no earlier pass ran; a second-load property in the reload fuzz with every pin's `from`; `upgrade_file` run twice with a pin's `from`; and hand cases from dec4b's LoadFileOpts sentence with 18 stamp spellings.
+		- Read line by line and found clean: the implementation half of `shcl.hpp`, which is the lock set, `held`, `fresh` and the pair lock, `Scratch`, `migration`, `UpgradedOwn`, `from_c`, `cut_short` and every file call, the 4 loads and 4 saves, `to_text_keep_lines`, `validate`, `merge`, `generate`'s fault split, and each read and setter wrapper's C call and copy. Also dec4b's C that C++ reaches through `load_file_opts`: `s_told_and_left` and its call at the top of `s_convert`, against `upgrade_into`'s early return for a pin's step, `told`, a stamp naming `3.0` whole and a clean Standard parse. Both read the stamp through `stamp_of` with the BOM off, so they can't part on it. `unconverted_line`'s 2 `s_convert` calls never reach it, since a stamp naming `3.0` returns first. A failed allocation in its parse aborts, as `migration_as_is` does.
+		- Probed and found clean, a new method: clang 19.1.7 against libstdc++ 14 (`--gcc-install-dir`, since clang picks gcc 15 here, which has no C++ headers), with `-fsanitize=address,undefined,nullability,local-bounds,float-cast-overflow,implicit-conversion` and `-D_GLIBCXX_ASSERTIONS`. The veneer smoke gives 25 PASS and no report. `cxx-migrate-hand-diff.py` with `PINS=1` (new: every pin, `3.0-a65`, `3`, the alias `3.0-871`, `2.0` and none as `from`, and a BOM before the stamp, a `3.1` stamp and a doubled `3.0` stamp) gives the Python library's text on 11,880 hand cases and 20,000 random ones (seeds 81500000 to 81519999), run with `halt_on_error` so a report fails its case. A planted int to unsigned char conversion went red, and `FAULT=1` went red on 1,137 hand cases.
+		- Probed and found clean, a new method: the same checks with libc++ in `_LIBCPP_HARDENING_MODE_DEBUG`, in a debian:trixie container (`cxx-libcxx-batch/`, new). The veneer smoke passes with no report, and `cxx-migrate-hand --batch` on 16,880 cases, the hand cases and 5,000 random ones from seed 81800000, gives the bytes a host g++ build gives.
+		- Probed, a new property: `cxx-reload-fuzz.cpp` with `PINS=1` and `TWICE=1` (new). A save that writes a file that loads clean is loaded again with the same options and `from`, which must read as a plain load of those bytes, and saved again, which must leave the bytes. 100,000 documents with `PINS` (seeds from 81100000, 81600000 and 81700000, 27,729 second loads), 20,000 with pass 7's `from`s (seed 81200000, 5,626), 2,000 under g++ ASan and UBSan (seed 81300000), and 3,000 under the clang build above (seed 81400000). No second load failed. The 2 finds were `gate-meaning` on a raw body's shared indent in a clean unstamped file dated in 2.0's era, with no `from` (seeds 81203172 and 81621849), which is Avg 2026112914090753, where pass 7 already noted C++. `TWICEFAULT=1`, which takes the stamp off and loads with `from` `3.0-a37`, as the load did before dec4b, went red on 67 of 300.
+		- Probed and found clean: `cxx-pass8-pinhand.cpp` (new) runs 18 texts stamped `3.0` in different spellings (CRLF, BOM, a trailing blank, indented, a comment after it, `3.0.0`, `##    Format   3.0`, 2 stamps either way round, inside a raw body, lower case) with 6 pin `from`s, 2 mtimes and 3 levels. The load with `migrate` reads as the upgrade with that `from` leaves or writes in each of the 648 where the upgrade doesn't refuse and the load counts nothing lost, leaving out the 36 with a `3.1` stamp below, which are Avg 2026120414123149. `FAULT=1` went red on 81. `cxx-pass8-keepid.cpp` (new), under ASan and UBSan: 8 clean files stamped `3.0` give the same `to_text_keep_lines`, canonical text, diagnostics and saved bytes after a load with `migrate` and 8 `from`s as after a plain load, keeping lines or not (128 cases). `cxx-pass8-upfix.cpp` (new): `upgrade_file` with a pin's `from` writes 4,434 of 15,000 random texts with a major-3 stamp (seeds 82000000 and 82100000). The load with `migrate` and that `from` reads each as a plain load does, and a second `upgrade_file` with it says current and leaves the bytes. `FAULT=1` went red on 53 of 300.
+		- Rerun on this tree and found clean under TSan: `cxx-pass7-threads.cpp`, whose texts and `from` `3.0-a37` reach dec4b's path, gives 6,400 answers, each the same as one thread's.
+		- Looked at and left alone: `migrate` with a pin's `from` leaves a file stamped `3.0` that loads with an error, where the load and the upgrade with that `from` convert it. spec.md's Migrating from 2.x says `migrate` leaves a stamped file, with `upgrade --from` the one exception. With 2 stamps of major 3, the first decides, in the load and the upgrade alike: `3.0-a37` above `3.0` is converted, and below it is left. That section says the highest decides, which reads as the highest major, and the highest major does decide. A document merged into itself, under ASan, and 9 reads that don't release the read arena first, at 1,000,000 calls each, gave nothing.
+		- Found: Low 2026120416443614 (a `from` holding a NUL is named with U+FFFD in `E030` and `BadFrom`). A line on High 2026120414400080: the C++ `migrate` and `migrate_unstamped` with a pin's `from` rewrite a file stamped `4.0`, `3.1` or `##    Format   4`. No new Critical or High.
+		- Not covered: aarch64, since vmDebARM64 has no C++ compiler. MSVC, whose unpatched build is the open item 2026113012554159. b29w, since dec4b's change is text code with no platform branch, and pass 7 ran the hand cases there.
+	- Progress log: 20261204: 1 Low Bug filed (2026120416443614), none Critical or High. A line added on High 2026120414400080.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-164553
+	- Closed reason: Done
 
 - Whole-tree review pass 8: installers
 	- ID: 2026120414001892
