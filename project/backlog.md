@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On macOS and FreeBSD, install.bash's stable channel stops on "download failed: sha256sums" when GREP_OPTIONS asks for color
+	- ID: 2026120416573553
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261204-165735
+	- Opened by: me, whole-tree review pass 8 2026120414001892
+	- Related IDs: 2026120414001892, 2026120117321338
+	- Target OS: macOS, FreeBSD
+	- Test environment: vmKt6m (macOS 15.8.1) and vmFreeBSD (15.1) for grep itself, b23 for the installer run
+	- Version and build: p8 at f649a86b, install.bash 1.7.0
+	- Steps to reproduce: on vmKt6m or vmFreeBSD, `printf 'full v3.0.0\n' | GREP_OPTIONS=--color=always grep '^full ' | cut -d' ' -f2 | od -c` gives `033 [ m 033 [ K v 3 . 0 . 0`, which is how fPickTag reads the tag. On b23, `installer-probe.bash run` with `PROBE_PATH_EXTRA` naming a grep stand-in that puts GREP_OPTIONS before its arguments, as BSD grep does, and `GREP_OPTIONS=--color=always`.
+	- Incorrect behavior: BSD grep reads GREP_OPTIONS. With `--color=always` in it, fPickTag's `grep '^full '` colors the match, the tag keeps the escape codes, and the run stops at exit 1 on "download failed: sha256sums" whenever a full release is listed, which reads as a network or release fault. Nothing is written. The dev channel gets through, since its pick doesn't grep, and the sums lookups are clean, since their match starts at the second blank, after the hash.
+	- Expected behavior: the caller's GREP_OPTIONS doesn't change what the installer reads, as GNU grep 3.11 on b23 ignores it anyway.
+	- Reproduced: Yes, 20261204, grep's output on vmKt6m and vmFreeBSD, and the installer's stop on b23 with the stand-in grep. The installer itself wasn't run on either box with the variable set.
+	- Possible cause: GREP_OPTIONS isn't cleared at the top, the way CDPATH is cleared for fRmTmp's cd.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: Low. It takes an old variable set to `always`, the run stops before a binary download and writes nothing, and `env -u GREP_OPTIONS` or `--release dev` gets past it.
+	- Sweep: every grep in install.bash. fWget's Location check and the drop-ins check are `-q`, the 2 sums lookups match after a blank, and fPickTag's is the one hit. install-dev.bash has a `-q` grep only (read).
+
+- Two install.bash runs at once on one target can leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins
+	- ID: 2026120416572529
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-165725
+	- Opened by: me, whole-tree review pass 8 2026120414001892
+	- Related IDs: 2026120414001892, 2026120410373964
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases with their binaries padded to 8 MB
+	- Version and build: p8 at f649a86b, install.bash 1.7.0
+	- Steps to reproduce: `private/claude_simple/tools/installer-race.bash DIR install.bash sd 25` starts a stable and a dev install into one HOME, up to 50 ms apart, against `installer-probe.bash` stand-ins, with a loop running the link meanwhile. `ss` and `uu` start 2 stable installs, from empty and from 2.9.0, and `ui` an update beside the uninstall.
+	- Incorrect behavior: both runs stage every file under the same `.NAME.new` names, so one run's cp writes into the file the other is still copying, or has just moved into place. Of 25 stable and dev pairs, 5 ended with a binary that is neither release's bytes (dev's length, stable's first bytes, and it prints `shcl v3.0.0`), and 5 with the dev binary beside 3.0.0's drop-ins, man page and completions. In one, the dev run exited 0 on "installed shcl 3.1.0-beta1" and its receipt printed `shcl v3.0.0`, while the stable run stopped on "so nothing there was replaced". 2 stable installs at once ended with every file right, but 7 of 25 left the 8 staged files and a "partly the new release" line, the symptom of 2026120410373964, as did 2 of 25 pairs of updates from 2.9.0, and once a `shcl` run found the binary empty ("cannot execute: required file not found"). A plain rerun gave the uncut tree after every pair. The update beside the uninstall ended clean 25 times.
+	- Expected behavior: a run that finds another one laying down files into the same target waits or stops before it writes, so the end state is one release, whole. fLayDown's comment says a running copy only ever sees the complete old or new file.
+	- Reproduced: Yes, 20261204, on b23, 100 runs of the 4 pairs, then a stable and dev pair by hand that kept the spliced binary.
+	- Possible cause: there's no lock, and every run stages under the same fixed names. A lock folder made with mkdir beside DEST before fLayDown, or staging names with the run's PID in them, would each stop the splice.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: High, by the rule's plain words "a broken install", as JC read "crash" for 2026120219561466 over its rarity. The binary left is neither release, and one run can exit 0 on it. Against it: it takes 2 runs of different releases into one target at once, one of the 2 stopped with a line of its own each time, and a rerun recovers. A spliced real build should also fail the receipt's `--version` and stop that run, which isn't run here, since the stand-in binaries are scripts. A `Check:` in questions.md gives Avg as the other option.
+	- Sweep: fLayDown's staging names, and install.ps1's Install-ShclFile, which stages under the same fixed names (run on b29w under pwsh 7, 20 stable and dev pairs and 20 stable pairs with the exes padded to 8 MB: every end state was one release whole, the losing run exited 1, the user PATH came back as found and no temp folder was left, so install.ps1 isn't hit there).
+
 - The C++ interface names a from holding a NUL with U+FFFD in E030 and in upgrade_file's BadFrom message, where Python writes the NUL's escape name
 	- ID: 2026120416443614
 	- Type: Bug
@@ -531,7 +575,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 8: installers
 	- ID: 2026120414001892
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-140018
@@ -552,6 +596,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p8 at f649a86b, `install.bash` 1.7.0 and `install.ps1` 1.4.2, unchanged since cd1fa979, so the same text passes 2 to 7 read. Methods new to this area: install.bash cut off after each of its 782 lines and fed to `bash -s`, as a dropped `curl | bash -s --` download hands it on, in a new install, an update, an update to a release without drop-ins and the uninstall, 3128 runs. 2 runs at once into one target, with a loop running the link meanwhile: install.bash on b23, 100 pairs of 2 stable installs, a stable and a dev install, 2 updates, and an update beside the uninstall, and install.ps1 on b29w under pwsh 7, 40 pairs. And the caller's GREP_OPTIONS, which BSD grep reads, on vmKt6m and vmFreeBSD. The tools are `installer-cut.bash`, `installer-race.bash`, and `installer-fixture/win-race.ps1` with `win-race-drive.bash` (new).
+		- Pass 7's Not covered lines: a stock Mac without /opt. On vmKt6m (macOS 15.8.1), `/usr/share/firmlinks` lists `/opt`, so a system install's `mkdir -p /opt/shcl` makes it on the data volume, as Homebrew's installer does on Apple silicon. Not run with /opt moved aside, since /opt there holds other installs. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM stay open, since no box has them.
+		- Run clean, the cuts: every cut run left the old tree or the uncut one, in all 4 scenarios. Only whole top-level statements run, nothing is written before the `fLayDown` line, and the uninstall's one `if` block runs whole or not at all. The exit 0 on a cut and the temp folder a cut between lines 397 and 416 leaves are noted on 2026112918471358.
+		- Run clean, install.ps1 under 2 runs at once on b29w: every end state was one release whole, the losing run exited 1, the user PATH came back as found, and no temp folder was left. An install.bash update beside the uninstall ended clean 25 times.
+		- Read and found clean, install.bash: no command reads stdin under `curl | bash`. The prompts read /dev/tty, fInstalledVersion's run gets /dev/null, the token goes in through a here-string, and the smoke run's `--version` doesn't read it. The signed sums bind the version, since the asset names in them include it, so an older signed release under a newer tag finds no matching line. Of its 5 greps, only fPickTag's is hit by GREP_OPTIONS.
+		- Read and found clean, install.ps1: its body is one `& { }` block, and `irm` hands over the whole text or throws, so a cut copy doesn't parse.
+		- dec4b's fix doesn't reach this area. The installers run only `shcl --version`, and neither installer, `source/man` nor `source/completions` changed after pass 7's 98690ffb.
+		- Filed: 2026120416572529 (High, 2 install.bash runs of different releases at once can leave a binary spliced from both, with a `Check:` giving Avg as the other option) and 2026120416573553 (Low, BSD grep's GREP_OPTIONS stops the stable channel). A note on 2026112918471358.
+		- Not covered: install.ps1 under 2 runs at once in the system target and under 5.1, and install.bash's system target under 2 runs at once, which runs the same fLayDown through sudo. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261204: 1 High and 1 Low filed, and a note on an open installer Low.
+	- Test case: n/a, a review. The Bugs it filed name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261204-170328
+	- Closed reason: Done
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -1574,6 +1633,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: install.bash's top-level statements. install.ps1's one block.
 	- Decisions:
 		- me, 20261129: Low. It takes a dropped connection during a 30 KB download, it fails safe, and an install already there isn't touched. The exit 0 is what's wrong.
+	- 20261204 (review pass 8, 2026120414001892): install.bash 1.7.0 cut after each of its 782 lines and fed to `bash -s`, as `curl | bash -s --` hands it on, in a new install, an update, an update to a release without drop-ins and the uninstall, 3128 runs (`installer-cut.bash`). Every run left the old tree or the uncut one, and 291 of each install set's 782 exit 0 with nothing installed. A cut after line 397 and before line 416 also leaves the empty temp folder, since `mktemp -d` runs before the EXIT trap is set. The fix in Expected behavior covers both.
 
 - C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
 	- ID: 2026112918244223
