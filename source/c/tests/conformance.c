@@ -10198,7 +10198,7 @@ int main(int argc, char **argv) {
 			{"## SHCL format 3.0\np: a,b\n## SHCL format 4.0\n", "3.0-b10", "p"},
 			{"##    Format   4\np: a,b\n", "3.0-a37", "p"},
 		};
-		char fdir[256], f[320], want[512], got[512];
+		char fdir[256], f[320], want[512] = "", got[512] = "";
 		up_dir(fdir, sizeof fdir, "newerpin");
 		snprintf(f, sizeof f, "%s/n.shcl", fdir);
 		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
