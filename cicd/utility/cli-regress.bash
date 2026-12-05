@@ -1244,6 +1244,9 @@ rows=(
 	'dfkvv|upgrade-from-2x-pointer|upgrade --from-2x -|p: 1\n|1||^unknown option: --from-2x; it.s .--from=2\.0. now \(see --help\)$'
 	'dfkvw|migrate-from-same-format|migrate --from=3.0 -|x: "a\\tb"\n|0|x: "a\\tb"\n|^-: nothing to migrate: --from=3\.0 reads the same as the current format$'
 	'dfkvx|migrate-from-pin-stamped|migrate --from=3.0-a37 -|x: 1\n##    Format   3.0\n|0|x: 1\n##    Format   3.0\n|^-: nothing to migrate: the file already names its format$'
+	## 2026120414400080: a stamp naming a newer format leaves the file as it is whatever --from names, a pin's included.
+	'dg6kp|migrate-from-pin-newer|migrate --from=3.0-1f8 -|x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n|0|x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n|^-: nothing to migrate: the file already names its format$'
+	'dg6kq|migrate-from-pin-newer-minor|migrate --from=3.0-a37 -|## SHCL format 3.1\nx: a,b\n|0|## SHCL format 3.1\nx: a,b\n|^-: nothing to migrate: the file already names its format$'
 	## The 2.x tab went in as it was, since "C:\temp" was E024 (2026100115323227).
 	## It is the TAB escape since 2026100207032800.
 	#'dcq6r|migrate-from-2x|migrate --from=2.0 %BS%|-|0|p: "C:\\temp"\n##    Format   3\n##    Migrated from SHCL 2.x.\n|-'

@@ -10184,6 +10184,66 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dg6kg", "a_pins_from_leaves_a_file_stamped_newer_as_it_is");
+	{
+		/* A pin's from leaves a file whose stamp names a newer format as it is, in shcl_migrate and in a load with migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path. */
+		const char *at = "pin from on a newer stamp";
+		const struct { const char *text; const char *from; const char *path; } rows[] = {
+			{"x: a, b\nt: \"a\\tb\"\n## SHCL format 4.0\n", "3.0-1f8", "x"},
+			{"x: a, b\nt: \"a\\tb\"\n## SHCL format 4.0\n", "3.0-a37", "t"},
+			{"x: a, b\nt: \"a\\tb\"\n## SHCL format 3.1\n", "3", "x"},
+			{"x: a, b\nt: \"a\\tb\"\n##    Format   4\n", "3.0-30d", "t"},
+			{"## SHCL format 4\nx: a, b\n", "3.0-a37", "x"},
+			{"## SHCL format 3.1\nx: a,b\n", "3.0-f8e", "x"},
+			{"## SHCL format 3.0\np: a,b\n## SHCL format 4.0\n", "3.0-b10", "p"},
+			{"##    Format   4\np: a,b\n", "3.0-a37", "p"},
+		};
+		char fdir[256], f[320], want[512], got[512];
+		up_dir(fdir, sizeof fdir, "newerpin");
+		snprintf(f, sizeof f, "%s/n.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text, *from = rows[i].from, *path = rows[i].path;
+			size_t tn = strlen(text);
+			for (int un = 0; un < 2; un++) {
+				shcl_migration m = un ? shcl_migrate_unstamped(text, tn, from) : shcl_migrate(text, tn, from);
+				if (!m.current || m.len != tn || memcmp(m.text, text, tn) != 0) fail(at, text);
+				free(m.text);
+			}
+			shcl_upgraded up = shcl_upgrade_dated(text, tn, NULL, from, 0);
+			if (!up.current) fail(at, "upgrade not current");
+			shcl_upgraded_free(&up);
+			put_file(f, text);
+			shcl_file_status pst;
+			shcl_doc *plain = shcl_load_file(f, &pst);
+			if (!plain) { fail(at, "plain load"); continue; }
+			/* The diagnostics as line and code, then the read's status and value, so a load reads as the plain one when the 2 strings match. */
+			shcl_doc *docs[2] = {plain, NULL};
+			char *outs[2] = {want, got};
+			int h006 = 0;
+			for (size_t k = 0; k < shcl_diag_count(plain); k++) h006 |= strcmp(shcl_diag_code(plain, k), "H006") == 0;
+			if (!h006) fail(at, "plain load has no H006");
+			for (int keep = 0; keep < 2; keep++) {
+				shcl_load_options opts = {0};
+				opts.keep_lines = keep;
+				opts.migrate = 1;
+				opts.from = from;
+				shcl_file_status st;
+				shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, &st);
+				if (!doc) { fail(at, "load"); continue; }
+				docs[1] = doc;
+				for (int w = 0; w < 2; w++) {
+					size_t n = 0;
+					for (size_t k = 0; k < shcl_diag_count(docs[w]) && n < 400; k++) n += (size_t)snprintf(outs[w] + n, 512 - n, "%zu %s; ", shcl_diag_line(docs[w], k), shcl_diag_code(docs[w], k));
+					shcl_read_str r = shcl_read_string(docs[w], path, strlen(path));
+					snprintf(outs[w] + n, 512 - n, "%d %.*s", (int)r.status, (int)(r.value.n < 64 ? r.value.n : 64), r.value.p ? r.value.p : "");
+				}
+				if (st != pst || strcmp(want, got) != 0) fail(at, text);
+				shcl_free(doc);
+			}
+			shcl_free(plain);
+		}
+		dir_clear(fdir);
+	}
 	test_id("dg4h5", "a_save_of_an_older_format_file_refuses_and_names_the_line");
 	{
 		/* A save of a document loaded from a file found to be an older format, one the upgrade without from would convert, refuses with SHCL_SAVE_OLD_FORMAT and shcl_old_format_line names the line, rather than putting this format's stamp over lines it never converted. So does shcl_to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none. */

@@ -4227,7 +4227,8 @@ fn opens_raw(rest: &str, tok: &mut Tokens) -> Option<(u8, usize)> {
 /// such as `1.2`, converts nothing and sets `bad_from`. A format whose steps
 /// rewrite nothing leaves the file untouched, and so does a pin's when the
 /// file's stamp names this format whole, which is what a rewrite from a pin
-/// names.
+/// names. A stamp naming a newer format leaves it untouched too, whatever
+/// `from` names.
 pub fn migrate(text: &str, from: Option<&str>) -> Migration {
 	migrate_from(text, from, true)
 }
@@ -4498,7 +4499,11 @@ fn migrate_text(
 	};
 	let named = format_line_read(body_text);
 	let version = (named.status == Status::Good).then_some(named.value);
-	if pin.is_none() && version.is_some_and(|n| n > FORMAT_MAJOR || (n == FORMAT_MAJOR && !beta)) {
+	// A newer stamp leaves the file alone whatever the step, as upgrade_at's early return does, so a pin's `from` can't rewrite it either (2026120414400080).
+	if names_newer(&named)
+		|| (pin.is_none()
+			&& version.is_some_and(|n| n > FORMAT_MAJOR || (n == FORMAT_MAJOR && !beta)))
+	{
 		return Migration {
 			text: text.to_string(),
 			current: true,

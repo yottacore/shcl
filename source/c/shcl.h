@@ -907,7 +907,8 @@ typedef struct { char *text; size_t len; int current; size_t ambiguous; size_t l
 // has, such as `1.2`, is no from. A
 // format whose steps rewrite nothing, and a newer one, leave the file
 // untouched, and so does a pin's when the file's stamp names this format
-// whole, which is what a rewrite from a pin names.
+// whole, which is what a rewrite from a pin names. A stamp naming a newer
+// format leaves it untouched too, whatever from names.
 // An allocation failure inside it frees its own working memory before SHCL_OOM
 // runs, so a hook that longjmps out is not left holding the two arenas.
 shcl_migration shcl_migrate(const char *text, size_t len, const char *from);
@@ -4752,7 +4753,8 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 	}
 	ShclStamp named = format_line_read(a, sc, text);
 	int64_t version = named.status == SHCL_GOOD ? named.value : -1;
-	if (st->rules != SHCL_LEX_PIN && (version > SHCL_FORMAT_MAJOR || (version == SHCL_FORMAT_MAJOR && !beta))) { *current = 1; return whole; }
+	/* A newer stamp leaves the file alone whatever the step, as upgrade_into's early return does, so a pin's from can't rewrite it either (2026120414400080). */
+	if (names_newer(named) || (st->rules != SHCL_LEX_PIN && (version > SHCL_FORMAT_MAJOR || (version == SHCL_FORMAT_MAJOR && !beta)))) { *current = 1; return whole; }
 	if (version >= 0) st->from_v2 = 1;
 	/* Per line: these rules refuse it (1), it put a 2.x comma list in
 	   brackets (2), or the old rules and these read a raw block apart after

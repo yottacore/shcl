@@ -3792,7 +3792,8 @@ def migrate(text: str, from_: str | None) -> Migration:
 	pair stays as typed and counts in lost. A name known_format() refuses,
 	such as `1.2`, converts nothing and sets bad_from. A format whose steps
 	rewrite nothing leaves the file untouched, and so does a pin's when the file's stamp names
-	this format whole, which is what a rewrite from a pin names."""
+	this format whole, which is what a rewrite from a pin names. A stamp naming
+	a newer format leaves it untouched too, whatever from_ names."""
 	return _migrate_from(text, from_, True)
 
 
@@ -3986,7 +3987,8 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, a
 		text = text[1:]
 	named = _format_line_read(text)
 	version = named.value if named.status is Status.Good else None
-	if pin is None and version is not None and (version > FORMAT_MAJOR or (version == FORMAT_MAJOR and not beta)):
+	# A newer stamp leaves the file alone whatever the step, as _upgrade_at's early return does, so a pin's from can't rewrite it either (2026120414400080).
+	if _names_newer(named) or (pin is None and version is not None and (version > FORMAT_MAJOR or (version == FORMAT_MAJOR and not beta))):
 		return Migration(whole, current=True)
 	st = _Migrating(from_v2 or version is not None or pin is not None, _Lex.V2 if pin is None else _Lex.Pin, pin, v2)
 	bracketed = []

@@ -7444,6 +7444,44 @@ def main():
 				if pl_plain.read_string(pl_path).value != pl_want or pl_again.read_string(pl_path).value != pl_want:
 					raise SystemExit(f"{pl_at}: after save {pl_plain.read_string(pl_path).value!r}, {pl_again.read_string(pl_path).value!r}")
 
+	test_id("dg6kf", "a_pins_from_leaves_a_file_stamped_newer_as_it_is")
+	# A pin's from_ leaves a file whose stamp names a newer format as it is, in migrate and in a load with migrate, as the upgrade with that from_ does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from_ and path.
+	nw_body = 'x: a, b\nt: "a\\tb"\n'
+	nw_rows = [
+		(nw_body + "## SHCL format 4.0\n", "3.0-1f8", "x"),
+		(nw_body + "## SHCL format 4.0\n", "3.0-a37", "t"),
+		(nw_body + "## SHCL format 3.1\n", "3", "x"),
+		(nw_body + "##    Format   4\n", "3.0-30d", "t"),
+		("## SHCL format 4\nx: a, b\n", "3.0-a37", "x"),
+		("## SHCL format 3.1\nx: a,b\n", "3.0-f8e", "x"),
+		("## SHCL format 3.0\np: a,b\n## SHCL format 4.0\n", "3.0-b10", "p"),
+		("##    Format   4\np: a,b\n", "3.0-a37", "p"),
+	]
+
+	def nw_diags(d):
+		return [(x.line, x.code) for x in d.diagnostics()]
+
+	with tempfile.TemporaryDirectory() as nw_dir:
+		nw_f = os.path.join(nw_dir, "n.shcl")
+		for nw_text, nw_from, nw_path in nw_rows:
+			nw_at = f"{nw_text!r} from {nw_from}"
+			for nw_m in (shcl.migrate(nw_text, nw_from), shcl.migrate_unstamped(nw_text, nw_from)):
+				if not nw_m.current or nw_m.text != nw_text:
+					raise SystemExit(f"{nw_at}: migrate {nw_m.current} {nw_m.text!r}")
+			if not shcl.upgrade_dated(nw_text, None, nw_from, False).current:
+				raise SystemExit(f"{nw_at}: upgrade not current")
+			with open(nw_f, "w", encoding="utf-8", newline="") as fh:
+				fh.write(nw_text)
+			nw_plain, nw_plain_st = shcl.Document.load_file(nw_f)
+			if not any(c == "H006" for _, c in nw_diags(nw_plain)):
+				raise SystemExit(f"{nw_at}: plain load {nw_diags(nw_plain)}")
+			nw_want = nw_plain.read_string(nw_path)
+			for nw_keep in (False, True):
+				nw_doc, nw_st = shcl.Document.load_file_opts(nw_f, shcl.Strictness.Standard, shcl.LoadOptions(keep_lines=nw_keep, migrate=True, from_=nw_from))
+				nw_got = nw_doc.read_string(nw_path)
+				if nw_st is not nw_plain_st or nw_diags(nw_doc) != nw_diags(nw_plain) or (nw_got.value, nw_got.status) != (nw_want.value, nw_want.status):
+					raise SystemExit(f"{nw_at}, keep {nw_keep}: load {nw_st} {nw_diags(nw_doc)} {nw_got.value!r}, want {nw_plain_st} {nw_diags(nw_plain)} {nw_want.value!r}")
+
 	test_id("dg4h4", "a_save_of_an_older_format_file_refuses_and_names_the_line")
 	# A save of a document loaded from a file found to be an older format, one the upgrade without from_ would convert, raises SaveOldFormat and names the line, rather than putting this format's stamp over lines it never converted. So does to_text_keep_lines, and no save option overrides it. After a load with migrate, only a line the upgrade with the same from_ names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
 	os_v20 = 1787227200  # 2026-08-20 12:00

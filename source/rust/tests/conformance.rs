@@ -8510,6 +8510,66 @@ fn a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_u
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A pin's `from` leaves a file whose stamp names a newer format as it is, in `migrate` and in a load with `migrate`, as the upgrade with that `from` does, so the load reads as a plain load, `H006` included (2026120414400080, 2026120414123149). Same rows in every runner: text, `from` and path.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_pins_from_leaves_a_file_stamped_newer_as_it_is() {
+	let _id = test_id("dg6kd");
+	use shcl::{LoadOptions, migrate, migrate_unstamped, upgrade_dated};
+	let body = "x: a, b\nt: \"a\\tb\"\n";
+	let rows: [(String, &str, &str); 8] = [
+		(format!("{body}## SHCL format 4.0\n"), "3.0-1f8", "x"),
+		(format!("{body}## SHCL format 4.0\n"), "3.0-a37", "t"),
+		(format!("{body}## SHCL format 3.1\n"), "3", "x"),
+		(format!("{body}##    Format   4\n"), "3.0-30d", "t"),
+		("## SHCL format 4\nx: a, b\n".to_string(), "3.0-a37", "x"),
+		("## SHCL format 3.1\nx: a,b\n".to_string(), "3.0-f8e", "x"),
+		(
+			"## SHCL format 3.0\np: a,b\n## SHCL format 4.0\n".to_string(),
+			"3.0-b10",
+			"p",
+		),
+		("##    Format   4\np: a,b\n".to_string(), "3.0-a37", "p"),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-newerpin-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("n.shcl").to_str().unwrap().to_string();
+	let diags = |d: &Document| {
+		d.diagnostics()
+			.iter()
+			.map(|x| (x.line, x.code))
+			.collect::<Vec<_>>()
+	};
+	for (text, from, path) in &rows {
+		let at = format!("{text:?} from {from}");
+		for m in [
+			migrate(text, Some(from)),
+			migrate_unstamped(text, Some(from)),
+		] {
+			assert!(m.current, "{at}");
+			assert_eq!(&m.text, text, "{at}");
+		}
+		assert!(upgrade_dated(text, None, Some(from), false).current, "{at}");
+		std::fs::write(&f, text).unwrap();
+		let (plain, plain_st) = Document::load_file(&f);
+		assert!(diags(&plain).iter().any(|d| d.1 == "H006"), "{at}");
+		for keep_lines in [false, true] {
+			let opts = LoadOptions {
+				keep_lines,
+				migrate: true,
+				from: Some(from),
+			};
+			let (doc, st) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+			assert_eq!(st, plain_st, "{at}");
+			assert_eq!(diags(&doc), diags(&plain), "{at}");
+			let (got, want) = (doc.read_string(path), plain.read_string(path));
+			assert_eq!((got.value, got.status), (want.value, want.status), "{at}");
+		}
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A save of a document loaded from a file found to be an older format, one the upgrade without `from` would convert, refuses with `OldFormat` and names the line, rather than putting this format's stamp over lines it never converted. So does `to_text_keep_lines`, and no save option overrides it. After a load with `migrate`, only a line the upgrade with the same `from` names does. A file the upgrade leaves, or only restamps, saves as before, and so does a parse (2026120215010501). Same rows in every runner: text, mtime, the load (0 plain, 1 keep_lines, 2 migrate, 3 migrate and keep_lines), and the line named, 0 for none.
 #[test]
 #[cfg_attr(miri, ignore)]

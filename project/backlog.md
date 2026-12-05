@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- shell-regress dcavz fails on the lost count kept_2_ways adds outside the funnel, in all 4 bindings
+	- ID: 2026120418480700
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261204-184807
+	- Opened by: me, in round dec5 (2026120414400080)
+	- Related IDs: 2026120116172612, 2026120414400080
+	- Version and build: dec5 at c52f41e9, and branch dec5-2026120414400080 at 4b6d2587
+	- Steps to reproduce: `cicd/utility/shell-regress.bash`, or its `dcavz` row through `private/claude_simple/tools/shell-regress-rows.bash`.
+	- Incorrect behavior: `dcavz` (funnel-scan) fails, naming one lost-count write outside the funnel in each binding: Rust `self.lost += lines.len()` and its twins in Go, Python and C, in `kept_2_ways`. So shell-regress, which the full run and the merge gate run, is red.
+	- Expected behavior: `dcavz` passes. Each count outside the funnel is one it allows, with its reason in the row's comment.
+	- Reproduced: Yes, 20261204, a full shell-regress on dec5-2026120414400080 at 4b6d2587. Its only failure.
+	- Possible cause: b6d627ce (dec4, 2026120116172612) added `kept_2_ways`, whose lines count lost outside `refuse`. Quick runs skip shell-regress unless `cicd/` changed, so no gate since ran it.
+	- Estimated effort: Low
+	- Origin: b6d627ce, by `git blame` on the 4 lines. Confirmed.
+	- Note: High by the severity rule, since a required release gate is red. The code it flags is the one-place count the load's E031 lines need, so the fix is likely the row's allow list, with its reason.
+
 - Two install.bash runs at once on one target can leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins
 	- ID: 2026120416572529
 	- Type: Bug
@@ -80,7 +99,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - migrate with a pin's from rewrites a file whose stamp names a newer format, and a load with migrate reads it converted
 	- ID: 2026120414400080
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-144000
@@ -96,6 +115,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: older than this round, since the library before dec4b gives the same load. Not bisected. Confirmed.
 	- Note: High, since `migrate --write` changes values and the stamp at exit 0, which the reading notes count as wrong data. The backup keeps the original. The load alone would be Avg, since it gives `H006` and every save after it refuses.
 	- Sweep: `migrate_from` and `convert` with a pin's step, in Rust, Go, Python and C, and the C++ `migrate` and `load_file_opts` over them.
+	- Actual cause: `migrate_text` and its twins (Go `migrateText`, Python `_migrate_text`, C `migrate`) gave a file back as it is for a newer stamp only on a 2.x step, and read only the major there. A pin's step rewrote a file stamped `4.0`, `3.1` or `Format 4` by that pin's rules and stamped it `3.0`. `migrate`, `migrate_unstamped` and the load with `migrate` all reach that step, through `migrate_from` and `convert`. `upgrade_at` returns on `names_newer` before any step, so the upgrade left the file.
+	- Actual fix: `migrate_text` and its twins give the text back as it is, current, on any step when `names_newer` says the stamp names a newer format, the test `upgrade_at` returns on. So `migrate` with any `from` says the file already names its format, as with `--from=2.0`, and the load parses the file as it is, `E026` and `H006` included. spec.md already said so. The `migrate` docs in the 5 interfaces now say it too.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261204: the check is in `migrate_text`, which every step goes through, rather than in `migrate_from` and `convert` each, so a later caller with a pin's step can't miss it. It uses `names_newer`, the reading `upgrade_at` uses, so the 2 can't part on which stamp is newer.
+	- Swept: every caller of `migrate_text` and its twins in Rust, Go, Python and C. `migrate_from` (`migrate`, `migrate_unstamped`) and `convert` (the load with `migrate`, `unconverted_line`) now stop at the newer stamp. `upgrade_at` returns on `names_newer` first. `kept_by_stamp` takes only a 2.x step and returns on `names_newer`. The C++ `migrate`, `migrate_unstamped` and `load_file_opts` wrap the C calls, and the 4 CLIs' `migrate` calls the library's.
+	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), and cli-regress `dg6kp` and `dg6kq`.
+	- Branch: `dec5-2026120414400080`
+	- Verified: the new test fails on the unfixed library in Rust, Go, Python, C and the C++ veneer, and passes with the fix. In Go, C and the C++ veneer every row fails both in `migrate` and in the load; Rust and Python stop at the first `migrate` assert. cli-regress `dg6kp` and `dg6kq` fail on an unfixed Rust CLI and pass over the 4 CLIs, with all 720 rows. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), the `SHCL_NO_FILE_IO` veneer build, the Miri build of the Rust test file (`sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'`) check-push-gate, and shell-regress, whose one failure, `dcavz`, is older and filed as 2026120418480700. cppcheck and analyze-c after the `shcl.h` change are left to the round's gate step.
+	- Commit: `4b6d2587`
+	- Acceptance signoff: Self-closed: the fix gives the reading spec.md and the item's expected behavior name, each new test failed without it, and the named gates passed.
+	- Closed: 20261204-184900
+	- Closed reason: Done
 	- 20261204: the C++ interface gives the same (review pass 8 C++, 2026120414001808). `migrate` of the item's text, under `## SHCL format 4.0`, `## SHCL format 3.1` or `##    Format   4`, with `from` `3.0-1f8` to `3.0-a37` or `3`, gives `x: [a, b]` and `t` with the tab's escape name under `##    Format   3.0`, with `current` false, and `migrate_unstamped` rewrites the same lines, where `upgrade` with that `from` says current. `from` `2.0` gives the input back. So the sweep takes `migrate_unstamped` and its twins too.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
@@ -191,7 +223,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A load with migrate and a pin's from converts a file whose stamp names a newer format, where spec.md says it's parsed as it is and upgrade leaves it
 	- ID: 2026120414123149
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261204-141231
@@ -206,6 +238,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg, in the class of 2026120321351036: the load and the upgrade read a value apart, but the save refuses at `TooNew`, so no value changes on disk, and `H006` says the file may use rules this reader doesn't know.
 	- Sweep: `convert` and its 3 twins with a pin's `from`, and every other stamp `upgrade_at` returns early on.
+	- Actual cause: the same as 2026120414400080's. `convert` and its twins ran a pin's step on a file whose stamp names a newer format, since `migrate_text` gave such a file back as it is only on a 2.x step, where `upgrade_at` returns on `names_newer` before it reads `from`.
+	- Actual fix: 2026120414400080's. `migrate_text` and its twins give such a file back as it is on any step, so the load with `migrate` and a pin's `from` parses it as it is, as a plain load does.
+	- Actual effort: Low
+	- Swept: `convert` and its 3 twins, through `migrate_text`. The other early returns in `upgrade_at`: a name no format has, which the load gives `E030` and parses as it is; a step of `Same` or none, which `convert` gives back as it is; and a clean file stamped `3.0` whole with a told `from`, which `told_and_left` covers. A 1.x or 2.0 file's raw body without `from`, which the 2 read apart, is open Avg 2026112914090753.
+	- Test case: `a_pins_from_leaves_a_file_stamped_newer_as_it_is` (Rust `dg6kd`, Go `dg6ke`, Python `dg6kf`, C `dg6kg`, C++ veneer `dg6kh`), shared with 2026120414400080.
+	- Branch: `dec5-2026120414400080`
+	- Verified: with 2026120414400080, whose test covers this load in every row.
+	- Commit: `4b6d2587`
+	- Acceptance signoff: Self-closed: the load reads as a plain load, as the item's expected behavior names, and its test failed without the fix.
+	- Closed: 20261204-184900
+	- Closed reason: Done
 	- 20261204: the load half of High 2026120414400080, which pass 8's Rust write area filed with the same cause. The fix round takes both.
 	- 20261204: Go, C and the C++ interface give the same (review pass 8 format, 2026120414001569). Through `format-savegate-5way`'s 5 drivers, with `from` `3.0-1f8` to `3.0-a37` or the alias `3.0-871`, `x: a,b` under `## SHCL format 3.1`, `p: a,b` under `##    Format   4` or under `## SHCL format 4.0` below a `3.0` stamp, and `x: a, b` with `t: "a\tb"` above `## SHCL format 4.0` each read converted with only `H006`, the same in all 5. `from` `3` does the same on the last, where its line in error makes the tells pick a pin.
 

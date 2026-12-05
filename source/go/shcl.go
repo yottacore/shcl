@@ -4475,7 +4475,8 @@ func stampHint(stamp Read[int]) (Diagnostic, bool) {
 // pair stays as typed and counts in Lost. A name KnownFormat refuses, such as
 // `1.2`, converts nothing and sets BadFrom. A format whose steps rewrite
 // nothing leaves the file untouched, and so does a pin's when the file's stamp names this format
-// whole, which is what a rewrite from a pin names.
+// whole, which is what a rewrite from a pin names. A stamp naming a newer
+// format leaves it untouched too, whatever from names.
 func Migrate(text string, from string) Migration {
 	return migrateFrom(text, from, true)
 }
@@ -4745,7 +4746,8 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 	}
 	named := formatLineRead(text)
 	version, hasVersion := named.Value, named.Status == Good
-	if !pin && hasVersion && (version > FormatMajor || (version == FormatMajor && !beta)) {
+	// A newer stamp leaves the file alone whatever the step, as upgradeAt's early return does, so a pin's from can't rewrite it either (2026120414400080).
+	if namesNewer(named) || (!pin && hasVersion && (version > FormatMajor || (version == FormatMajor && !beta))) {
 		return Migration{Text: whole, Current: true}
 	}
 	st := migrating{rules: lexV2, pin: pinFromA37, fromV2: fromV2 || hasVersion || pin}
