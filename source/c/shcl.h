@@ -907,7 +907,8 @@ typedef struct { char *text; size_t len; int current; size_t ambiguous; size_t l
 // has, such as `1.2`, is no from. A
 // format whose steps rewrite nothing, and a newer one, leave the file
 // untouched, and so does a pin's when the file's stamp names this format
-// whole, which is what a rewrite from a pin names.
+// whole, which is what a rewrite from a pin names. A stamp naming a newer
+// format leaves it untouched too, whatever from names.
 // An allocation failure inside it frees its own working memory before SHCL_OOM
 // runs, so a hook that longjmps out is not left holding the two arenas.
 shcl_migration shcl_migrate(const char *text, size_t len, const char *from);
@@ -4752,7 +4753,8 @@ static ShclStr migrate(ShclMigrateOwn *own, ShclStr text, ShclMigrating *st, int
 	}
 	ShclStamp named = format_line_read(a, sc, text);
 	int64_t version = named.status == SHCL_GOOD ? named.value : -1;
-	if (st->rules != SHCL_LEX_PIN && (version > SHCL_FORMAT_MAJOR || (version == SHCL_FORMAT_MAJOR && !beta))) { *current = 1; return whole; }
+	/* A newer stamp leaves the file alone whatever the step, as upgrade_into's early return does, so a pin's from can't rewrite it either (2026120414400080). */
+	if (names_newer(named) || (st->rules != SHCL_LEX_PIN && (version > SHCL_FORMAT_MAJOR || (version == SHCL_FORMAT_MAJOR && !beta)))) { *current = 1; return whole; }
 	if (version >= 0) st->from_v2 = 1;
 	/* Per line: these rules refuse it (1), it put a 2.x comma list in
 	   brackets (2), or the old rules and these read a raw block apart after
@@ -5410,13 +5412,6 @@ static shcl_migration s_convert(const char *text, size_t len, const char *from, 
 	return m;
 }
 
-/* The first line, counted from 1, where 2 texts with the same lines in the
-   same places differ, line ends aside, or 0. A Format line or stamp in either
-   is skipped, since a save rewrites it anyway. */
-static int s_stamp_line(ShclStr l) {
-	while (l.n && (*l.p == ' ' || *l.p == '\t')) { l.p++; l.n--; }
-	return s_starts(l, SHCL_FORMAT_WORD) || s_starts(l, SHCL_STAMP_WORD);
-}
 /* The next line of *rest, its line end off, into *line; 0 when there is none. */
 static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
 	if (!*more) return 0;
@@ -5431,6 +5426,7 @@ static int s_next_line(ShclStr *rest, int *more, ShclStr *line) {
 static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, int all, size_t **out, size_t *out_n) { // NOLINT(bugprone-easily-swappable-parameters): 2 texts, each with its length
 	if (an >= 3 && memcmp(a, "\xEF\xBB\xBF", 3) == 0) { a += 3; an -= 3; }
 	if (bn >= 3 && memcmp(b, "\xEF\xBB\xBF", 3) == 0) { b += 3; bn -= 3; }
+	size_t sa = stamp_of(a, an).line, sb = stamp_of(b, bn).line;
 	ShclStr x = {a, an}, y = {b, bn}, lx = {a, 0}, ly = {b, 0};
 	int x_more = 1, y_more = 1;
 	size_t found = 0;
@@ -5439,10 +5435,10 @@ static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, 
 		if (!hx && !hy) return found;
 		int differ;
 		if (hx && hy) {
-			differ = !s_eq(lx, ly) && !(s_stamp_line(lx) && s_stamp_line(ly));
+			differ = !s_eq(lx, ly) && !(n == sa && n == sb);
 		} else {
 			ShclStr l = hx ? lx : ly;
-			differ = l.n && !s_stamp_line(l);
+			differ = l.n && n != (hx ? sa : sb);
 		}
 		if (!differ) continue;
 		if (!found) found = n;
@@ -5453,6 +5449,11 @@ static size_t s_lines_apart(const char *a, size_t an, const char *b, size_t bn, 
 		(*out)[(*out_n)++] = n;
 	}
 }
+/* The first line, counted from 1, where 2 texts with the same lines in the
+   same places differ, line ends aside, or 0. The Format line or stamp
+   stamp_of finds in each is skipped, since a save rewrites it anyway. Any
+   other line that looks like one, as in a raw body, is a value no save
+   rewrites, so it counts (2026120415341996). */
 static size_t s_first_line_apart(const char *a, size_t an, const char *b, size_t bn) {
 	return s_lines_apart(a, an, b, bn, 0, NULL, NULL);
 }

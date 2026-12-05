@@ -4475,7 +4475,8 @@ func stampHint(stamp Read[int]) (Diagnostic, bool) {
 // pair stays as typed and counts in Lost. A name KnownFormat refuses, such as
 // `1.2`, converts nothing and sets BadFrom. A format whose steps rewrite
 // nothing leaves the file untouched, and so does a pin's when the file's stamp names this format
-// whole, which is what a rewrite from a pin names.
+// whole, which is what a rewrite from a pin names. A stamp naming a newer
+// format leaves it untouched too, whatever from names.
 func Migrate(text string, from string) Migration {
 	return migrateFrom(text, from, true)
 }
@@ -4745,7 +4746,8 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 	}
 	named := formatLineRead(text)
 	version, hasVersion := named.Value, named.Status == Good
-	if !pin && hasVersion && (version > FormatMajor || (version == FormatMajor && !beta)) {
+	// A newer stamp leaves the file alone whatever the step, as upgradeAt's early return does, so a pin's from can't rewrite it either (2026120414400080).
+	if namesNewer(named) || (!pin && hasVersion && (version > FormatMajor || (version == FormatMajor && !beta))) {
 		return Migration{Text: whole, Current: true}
 	}
 	st := migrating{rules: lexV2, pin: pinFromA37, fromV2: fromV2 || hasVersion || pin}
@@ -5315,7 +5317,7 @@ func UnconvertedLine(text string, mtime *int64) (int, bool) {
 	return 1, true
 }
 
-// firstLineApart is the first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside, or 0. A Format line or stamp in either is skipped, since a save rewrites it anyway.
+// firstLineApart is the first line, counted from 1, where 2 texts with the same lines in the same places differ, line ends aside, or 0. The Format line or stamp ReadFormatVersion finds in each is skipped, since a save rewrites it anyway. Any other line that looks like one, as in a raw body, is a value no save rewrites, so it counts (2026120415341996).
 func firstLineApart(a, b string) int {
 	if apart := linesApart(a, b, true); len(apart) > 0 {
 		return apart[0]
@@ -5325,10 +5327,7 @@ func firstLineApart(a, b string) int {
 
 // linesApart is firstLineApart for every such line in order, or only the first with first.
 func linesApart(a, b string, first bool) []int {
-	stamp := func(l string) bool {
-		l = strings.TrimLeft(l, " \t")
-		return strings.HasPrefix(l, formatWord) || strings.HasPrefix(l, stampWord)
-	}
+	sa, sb := ReadFormatVersion(a).Line, ReadFormatVersion(b).Line
 	al := strings.Split(strings.TrimPrefix(a, "\uFEFF"), "\n")
 	bl := strings.Split(strings.TrimPrefix(b, "\uFEFF"), "\n")
 	var apart []int
@@ -5337,13 +5336,13 @@ func linesApart(a, b string, first bool) []int {
 		switch {
 		case i < len(al) && i < len(bl):
 			x, y := strings.TrimRight(al[i], "\r"), strings.TrimRight(bl[i], "\r")
-			differ = x != y && !(stamp(x) && stamp(y))
+			differ = x != y && !(i+1 == sa && i+1 == sb)
 		case i < len(al):
 			x := strings.TrimRight(al[i], "\r")
-			differ = x != "" && !stamp(x)
+			differ = x != "" && i+1 != sa
 		default:
 			y := strings.TrimRight(bl[i], "\r")
-			differ = y != "" && !stamp(y)
+			differ = y != "" && i+1 != sb
 		}
 		if differ {
 			apart = append(apart, i+1)

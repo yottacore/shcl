@@ -269,7 +269,8 @@ struct Migration {
 // name with a backslash pair stays as written and counts in lost. A name no
 // format has, such as `1.2`, is no from. A format whose steps rewrite
 // nothing, and a newer one, leave the text untouched, and so does a pin's
-// when the text's stamp names this format whole.
+// when the text's stamp names this format whole. A stamp naming a newer
+// format leaves it untouched too, whatever from names.
 Migration migrate(std::string_view text, std::optional<std::string_view> from);
 // migrate() without the version line or the migrated note, for a program that
 // writes GEN_BANNER itself, which includes the version line.
