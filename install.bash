@@ -57,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.7.0"
+installer_version="1.7.1"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -261,7 +261,7 @@ fRemoveLaidDown(){   ## fRemoveLaidDown DEST
 		code/.lib.rs.new code/.shcl.go.new code/.shcl.py.new code/.shcl.h.new code/.shcl.hpp.new \
 		scripts/shcl.bash scripts/shcl.ps1 \
 		man/shcl.1 man/.shcl.1.new \
-		completions/shcl.bash completions/_shcl completions/.shcl.bash.new completions/._shcl.new
+		completions/shcl.bash completions/_shcl completions/.shcl.bash.new completions/._shcl.new .shcl.lock
 }
 
 ## fLinkOwner says what's at the bin path: nothing, our own link, a real file,
@@ -413,7 +413,10 @@ fRmTmp(){
 	if rm --version >/dev/null 2>&1; then oneFs=--one-file-system; else case "$(uname -s)" in Darwin|*BSD) oneFs=-x ;; esac; fi
 	rm -rf ${oneFs} -- "${p}"
 }
-trap 'fRmTmp "${tmp}"' EXIT
+## fLayDown's lock goes too, when a failure or a signal ends the run while it holds it, and only while it still names this run.
+held_lock=""
+fUnlock(){ [[ -n "${held_lock}" && "$(readlink -- "${held_lock}" 2>/dev/null || true)" == "pid $$ on $(uname -n)" ]] && ${asroot} rm -f "${held_lock}"; held_lock=""; }
+trap 'fUnlock; fRmTmp "${tmp}"' EXIT
 ## A 403 from an unauthenticated request is the API's rate limit, and it's
 ## common behind a shared address. "none published yet, or network down" sent
 ## people looking in the wrong place. GITHUB_TOKEN is used when it's set.
@@ -624,7 +627,7 @@ fTopMissing(){
 ## old or new file. It's a function so that the same steps can run on a staged
 ## payload without the downloads in front.
 fLayDown(){
-	local desttop linkdir mandir manowner err f i
+	local desttop linkdir mandir manowner err f i lock me other pid
 	local -a dirs src dst stg
 	man_note=""
 	desttop="$(fTopMissing "${dest}")"
@@ -642,6 +645,18 @@ fLayDown(){
 		for f in "${tmp}"/man/* "${tmp}"/completions/*; do src+=("${f}"); done
 	fi
 	for f in "${src[@]}"; do f="${dest}/${f#"${tmp}"/}"; dst+=("${f}"); stg+=("${f%/*}/.${f##*/}.new"); done
+	err="$(${asroot} mkdir -p "${dest}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
+	## A second run into the same dest stages under the same names, so its cp can write into a file this run is still copying or has just moved in, and the end state was a binary spliced from 2 releases. So only one run lays down at a time. The lock is a symlink whose target names the run, since one ln makes it whole or fails when it's there, and a killed run's lock on this host is taken over once its PID is gone.
+	lock="${dest}/.shcl.lock"; me="pid $$ on $(uname -n)"
+	if ! ${asroot} ln -sn "${me}" "${lock}" 2>/dev/null; then
+		other="$(readlink -- "${lock}" 2>/dev/null || true)"; pid="${other#pid }"; pid="${pid%% *}"
+		# shellcheck disable=SC2016  ## the positional parameter is the inner shell's
+		if [[ "${pid}" =~ ^[0-9]+$ && "${other}" == "pid ${pid} on $(uname -n)" ]] && ! ${asroot} sh -c 'kill -0 "$1"' sh "${pid}" 2>/dev/null && [[ "$(readlink -- "${lock}" 2>/dev/null || true)" == "${other}" ]]; then
+			${asroot} rm -f "${lock}"
+		fi
+		${asroot} ln -sn "${me}" "${lock}" 2>/dev/null || fDie "another install into ${dest} is running (${other:-it just started}), so nothing there was replaced - re-run once it's done, or remove ${lock} if nothing is"
+	fi
+	held_lock="${lock}"
 	err="$(${asroot} mkdir -p "${dirs[@]}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
 	for (( i = 0; i < ${#src[@]}; i++ )); do
 		if [[ -d "${dst[i]}" ]]; then err="${dst[i]} is a folder"
@@ -704,6 +719,8 @@ fLayDown(){
 		moved_note="removed the install in ${olddest}"
 		${asroot} rmdir "${olddest}" 2>/dev/null || moved_note="${moved_note}, and left the folder, since it has files this installer didn't put there"
 	fi
+	[[ "$(readlink -- "${lock}" 2>/dev/null || true)" != "${me}" ]] || ${asroot} rm -f "${lock}"
+	held_lock=""
 }
 
 ## Is DIR on the PATH? It compares by element and ignores a trailing slash on

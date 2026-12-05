@@ -2258,6 +2258,7 @@ if fHave setsid && fHave openssl; then
 		[[ "$("${ud}/shcl" --version)" == "shcl v2.0.0" && "$(cat "${ud}/man/shcl.1" "${ud}/completions/_shcl")" == $'old\nold' ]] \
 			|| fBad "install.bash stopped partway (${how}) and left the old install mixed with the new one"
 		[[ -z "$(find "${ud}" -name '.*.new')" ]] || fBad "install.bash stopped partway (${how}) and left staged files: $(find "${ud}" -name '.*.new' | tr '\n' ' ')"
+		[[ ! -L "${ud}/.shcl.lock" ]] || fBad "install.bash stopped partway (${how}) and left its lock (2026120416572529)"
 	done
 	uh="${ui}/home-half-file"; ud="${uh}/.local/share/shcl"
 	rm -f "${ud}/code"
@@ -2265,6 +2266,33 @@ if fHave setsid && fHave openssl; then
 	out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1 || true)"
 	{ cmp -s "${ud}/shcl" "${ui}/rel/shcl-3.0.0-beta1-linux-x86_64" && cmp -s "${ud}/code/lib.rs" "${ui}/x/source/rust/src/lib.rs" && cmp -s "${ud}/completions/_shcl" "${ui}/x/source/completions/_shcl"; } \
 		|| fBad "install.bash did not lay down the whole release once the cause was fixed: ${out@Q}"
+
+	fTest dg6n5 2026120416572529-install-bash-one-run-at-a-time
+	##	2026120416572529: 2 runs into one target staged under the same names, so one's cp wrote into the file the other was copying or had just moved in, and a binary spliced from 2 releases could stay, at exit 0. A run lays down only while it holds the lock in DEST. A lock naming a live run, or one on another host, stops it before it writes. A killed run's lock, whose PID is gone, is taken over, and a finished run leaves none. The race itself is too slow to run here.
+	uh="${ui}/home-lock"; ud="${uh}/.local/share/shcl"
+	mkdir -p "${ud}" "${uh}/.local/bin"
+	printf '#!/bin/sh\necho "shcl v2.0.0"\n' > "${ud}/shcl"; chmod 755 "${ud}/shcl"; ln -s "${ud}/shcl" "${uh}/.local/bin/shcl"
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	lockHost="$(PATH="${ui}/bin:${PATH}" uname -n)"
+	sleep 60 & lockPid=$!
+	for who in "pid ${lockPid} on ${lockHost}" "pid ${lockPid} on not-${lockHost}"; do
+		ln -sfn "${who}" "${ud}/.shcl.lock"
+		rc=0
+		# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+		out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1)" || rc=$?
+		[[ "${rc}" == 1 && "${out}" == *"install.bash: another install into ${ud} is running (${who}), so nothing there was replaced - re-run once it's done, or remove ${ud}/.shcl.lock if nothing is"* ]] \
+			|| fBad "install.bash did not stop on a lock naming ${who}: exit ${rc}: ${out@Q}"
+		[[ "$("${ud}/shcl" --version)" == "shcl v2.0.0" && ! -e "${ud}/code" && -z "$(find "${ud}" -name '.*.new')" && "$(readlink "${ud}/.shcl.lock")" == "${who}" ]] \
+			|| fBad "install.bash wrote into ${ud} or took the lock while another run held it (${who})"
+	done
+	kill "${lockPid}" 2>/dev/null || true; wait "${lockPid}" 2>/dev/null || true
+	ln -sfn "pid ${lockPid} on ${lockHost}" "${ud}/.shcl.lock"
+	rc=0
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${uh}" PATH="${ui}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --release dev --yes </dev/null 2>&1)" || rc=$?
+	{ [[ "${rc}" == 0 ]] && cmp -s "${ud}/shcl" "${ui}/rel/shcl-3.0.0-beta1-linux-x86_64" && cmp -s "${ud}/code/lib.rs" "${ui}/x/source/rust/src/lib.rs"; } \
+		|| fBad "install.bash did not take over a lock whose run is gone: exit ${rc}: ${out@Q}"
+	[[ ! -e "${ud}/.shcl.lock" && ! -L "${ud}/.shcl.lock" ]] || fBad "install.bash left its lock behind: $(readlink "${ud}/.shcl.lock")"
 
 	fTest df38m 2026110613470322-install-bash-back-to-stable
 	##	2026110613470322: after `--release dev`, a plain run put 2.0.0 over the
