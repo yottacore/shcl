@@ -9042,9 +9042,10 @@ impl Document {
 	}
 
 	/// An `E031` error on each line, kept as typed since it reads 2 ways, and each counts lost.
-	fn kept_2_ways(&mut self, lines: Vec<usize>) {
-		self.lost += lines.len();
-		for line in lines {
+	fn kept_2_ways(&mut self, apart: Vec<usize>) {
+		// Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
+		self.lost += apart.len();
+		for line in apart {
 			let at = self.diags.partition_point(|d| d.line <= line);
 			self.diags.insert(
 				at,

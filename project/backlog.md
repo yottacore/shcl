@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - shell-regress dcavz fails on the lost count kept_2_ways adds outside the funnel, in all 4 bindings
 	- ID: 2026120418480700
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261204-184807
@@ -53,6 +53,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: b6d627ce, by `git blame` on the 4 lines. Confirmed.
 	- Note: High by the severity rule, since a required release gate is red. The code it flags is the one-place count the load's E031 lines need, so the fix is likely the row's allow list, with its reason.
+	- Actual cause: `kept_2_ways` and its twins add each `E031` line to the lost count outside `refuse`, and the scan allowed only 4 writes outside it. The count belongs where it is. Its lines come from the upgrade with the same `from`, after the parse, so the funnel never meets them, as with the load's `mig.lost`.
+	- Actual fix: the scan allows the count as a fifth exception, read as `apart`, and the row's comment says why. Each binding names the parameter `apart` (C `napart` for the count) and says the same at the count. The bait has a `napart` line, so the allowance is pinned.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261205: the allow list, not the funnel. `refuse` runs inside the parse, on the line it refuses. These lines are known only after the parse, from the upgrade's reading of the original text, so a route through the funnel would need a second parse or a funnel that takes lines from outside it. The allowance names the parameter, as `mig.lost` does, rather than the function, so another count inside `kept_2_ways` under another name still fails.
+	- Swept: every `lost +=` and `lost++` outside the funnel in `lib.rs`, `shcl.go`, `shcl.py` and `shcl.h`, by the scan, which reports none now. The allowed ones are the merge, migrate's `st.lost`, the load's `mig.lost`, `kept_2_ways`'s `apart` and the emitter's `tail`. The 2 callers in each binding pass their list as before.
+	- Verified: `dcavz` failed on dec5b with the 4 writes and passes now, through `shell-regress-rows.bash`. With the allowance taken out, the bait counts `2 2` and the row fails. A full shell-regress passes. `--backlog-run-quick rust go python c` with `--skip=check-docs.bash` passed (lint-report CLEAN). The run without the skip failed only check-docs `dcbc2`, which is red on dec5b until main's installer sync lands.
+	- Test case: shell-regress `dcavz`, with its bait line for `napart`.
+	- Branch: `dec5b-2026120418480700`
+	- Commit: `d6cf8402`
+	- Acceptance signoff: Self-closed: `dcavz` failed before and passes now, and the code change is a rename and a comment.
+	- Closed: 20261205-095246
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
