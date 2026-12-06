@@ -1070,6 +1070,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: ff279feb (2026-11-17, stamp on save), in all 4 bindings. No earlier pass saw it. Confirmed.
 	- Note: Low: the bytes differ, but every binding reads the result as the same 3.0 file. A canonical save writes no CR there, so only a save keeping lines reaches it.
 	- Sweep: `stamped_eol` in all 4 bindings, and the C++ save, which wraps C's. `first_line_apart` and its twins trim only spaces and tabs in all 4, so they agree already.
+	- 20261205: since dec5, `first_line_apart` goes by each text's stamp line rather than a trim, so the Sweep line above is out of date (pass 9 Python, 2026120516053911).
 
 - C's load with migrate runs the whole upgrade at every load, where the other bindings run it on the first save, so a program that only reads pays for it
 	- ID: 2026120314592305
