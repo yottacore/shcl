@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A --write to a windows alternate data stream path, such as a.shcl:alt, fails at exit 8 and leaves an empty .a.shcl beside it, in the 4 CLIs
+	- ID: 2026120516471304
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261205-164713
+	- Opened by: me, in review pass 9 (2026120516053883)
+	- Related IDs: 2026120516053883
+	- Target OS: Windows
+	- Test environment: b29w, a short-name TEMP
+	- Version and build: p9 at 94225f19, whose source/ is dev c4894c0f, the dec5b merge. The Rust CLI for x86_64-pc-windows-gnu, the Go CLI with GOOS=windows, the mingw `-static` C CLI, and the Python CLI under the box's Python 3
+	- Steps to reproduce: in a folder holding `a.shcl` with `a: 1`, `shcl set --write a.shcl:alt --set a=2`. The same with no `a.shcl` there, and `shcl fmt --write a.shcl:alt` once the stream holds `b: 2`. `private/claude_simple/tools/winbox-savetests/run-2026120516053883-ads.ps1` runs the 3 through the 4 CLIs and lists what each leaves.
+	- Incorrect behavior: each run exits 8 with `a.shcl:alt: The parameter is incorrect. (os error 87)` (C: `Invalid argument`) and leaves a new zero-byte file `.a.shcl` in the folder. The save's temp name is `.a.shcl:alt.tmpPID.N`, which makes a file `.a.shcl` with a stream on it. The publish of one stream onto another file's stream fails, and the cleanup removes only the stream. `a.shcl` and its stream keep their bytes, so nothing is lost.
+	- Expected behavior: a failed save leaves the folder as it found it. A stream path is either refused before the temp file is made, with a message that names the cause, or written.
+	- Reproduced: Yes, 20261205, on b29w, in all 4 CLIs and all 3 cases.
+	- Possible cause: the temp name is built from the whole last path part, colon included (Rust `write_file_how`), and the failure path removes the temp by that name. A check for a colon past the drive in the last part, or removing the temp's base file when the save made it, would each stop it.
+	- Estimated effort: Low
+	- Origin: older than this round. No earlier pass ran a stream path. Confirmed.
+	- Note: Low, since it is rare and nothing is lost: a stray empty dot file and a failed save with an unclear message.
+	- Sweep: the temp name and its cleanup in Rust, Go, Python and C, the C++ interface over C, and `write_backup` and `upgrade_file`, which name a backup from the same path. Only the CLIs were run.
+
 - A comment above a folded duplicate isn't its field's comment, and fmt leaves it below the field, when a later duplicate follows a kept error line
 	- ID: 2026120516202257
 	- Type: Bug
@@ -186,7 +208,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: Rust write half and CLI
 	- ID: 2026120516053883
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160538
@@ -207,6 +229,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at 94225f19, whose `source/`, `project/conformance/` and `cicd/` are dev c4894c0f's, the dec5b merge. Release builds of the 4 CLIs, `rust-reload-fuzz` and `rust-migrate-save-probe` from `git archive` of that tree in one run dir, and debug builds of the Rust test binaries and CLI for x86_64-pc-windows-gnu from the same tree. The tools named below are in the private tools folder.
+		- Methods new to this area: a real box, b29w, from the Not covered lines of passes 7 and 8: the Rust test binaries' file tests and the Rust CLI's `--write` hand cases under a short-name TEMP. Miri over dec5's 2 Rust save tests, which the full run's Miri skips. Hand cases on dec5's newer stamps and stamp-like raw body lines through the 4 CLIs. A `NEWER=1` mode in `rust-migrate-save-probe`. A line-by-line read of the Windows save code, which only pass 1 read, and of write-half functions no pass named.
+		- Found: Low 2026120516471304. A `--write` to a stream path such as `a.shcl:alt` fails at exit 8 and leaves an empty `.a.shcl`, in the 4 CLIs on b29w. Nothing is lost.
+		- Probed and found clean, a new method, on b29w (`winbox-savetests/run-2026120516053883.ps1`, new): the lib and bin unit tests with `windows_publish` (`dcydq`, `dcydp`, `ddate`), `save_paths`, `upgrade.rs`'s 19 tests and the 132 conformance tests that don't read the corpus pass. The other 14 read the corpus by the Linux path built in, and fail on that. The Rust CLI's `set --write` keeps a read-only file read-only and a hidden one hidden, refuses `NUL`, `CON` and `COM1` at exit 8 with nothing made, and writes `aux.shcl`, `LPT1.shcl` and `nul.txt` as plain files, as that Windows build reads them. It writes through a trailing dot or blank, an 8.3 name and a junction, and refuses the junction itself and a trailing separator as a directory. On a file held open without share-delete it exits 8 and leaves the bytes and no temp file, and with share-delete it writes. `migrate --write` and `upgrade --write`, the second on a read-only file, write their backup and keep the attribute.
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over `dg6mh` and `dg6kd`, which the full run's Miri skips. Both pass with no UB.
+		- Probed and found clean, a new method: `cli-dec5-stamp-hand.py` (new), 1,680 runs through the 4 CLIs. 13 stamp spellings at the top or the end (`3.1-a37`, `3.01`, `99999999999`, `Format 3.1`, `4.0`, a tab-indented `4.0`, `4.0-zz`, `Format 4`, `3.0` above `4.0`, `2.0` above `3.1`, and 3 that aren't stamps: lower case, `4.` and a doubled blank) and 3 files with a stamp-like raw body line, each under `migrate`, `migrate --check`, `migrate --write`, `upgrade`, `upgrade --write`, `fmt --write` and `set --write`, with 8 `from` values and a 2.x-era mtime or none. The 4 agree on exit code, stdout and the bytes left, apart from the second in a backup's name. Every file whose stamp names a newer format is left as it is under every `from`, and `fmt --write` and `set --write` refuse it.
+		- Probed, the save side of dec5's fixes: `rust-migrate-save-probe` with `NEWER=1 CURRENT=1 MEMORY=1` at seeds 91100001 to 91415000, 60,000 documents, 27,877 saves and 16,100 `OldFormat` refusals. `NEWER=1` adds 7 newer stamps, and fences and stamp-like lines among the inserted lines. No find with a `from`, where pass 8 had 18 with an `H006` stamp. The 278 plain-load finds are each undated by `_dated_formats` (`classify-finds.py`), the tells-alone case. The 38 after a load with `migrate` and no `from` are each a file the stamp or mtime puts at 1.0 to 2.0, which `upgrade_dated` calls current, the class of open Avg 2026112914090753.
+		- Probed with `rust-reload-fuzz`, comments left out, at seeds 92100000 to 92460000, in mode pairs no earlier pass ran: 60,000 random-string readbacks at Strict with 8 mutations on the files holding a backtick, 60,000 kept-line checks at Strict after a merge with 30 edits on the files holding `##`, 60,000 merge override checks at Strict with 8 mutations on the files holding `- `, and 60,000 fixpoint and comment-count checks with 40 edits and 8 mutations on the fence files. Every reload read as the edited document. The 6 comment-count finds: 5 are the tool counting the body of an `E005` block that runs to the end of the file as comments, which an edit of that field replaces as its value, and in 1 the text after the edit still has the comment.
+		- Probed and found clean, the 4 CLIs agreeing on exit code, stdout and the written bytes: `cli-mutdiff.py` on 4,500 mutated corpus documents (93100001 to 93300001), and `cli-write-difffuzz-allops.py` on 3,000 (93400001, 93500001).
+		- Read line by line: dec5's `migrate_text` return on `names_newer`, `names_newer`, `stamp_format`, `lines_apart`, `first_line_apart`, `unconverted_line` and `kept_by_stamp`, and dec5b's `kept_2_ways` with both calls in `load_file_any`. The Windows save code: `write_file_how`'s Windows half, `not_a_disk_file` in lib.rs and main.rs, `set_read_only`, `set_attributes`, `create_like`, `publish_file`, `backup_name`, `publish_new_file`, `file_name_start` and `write_target_ok`. Write-half functions no pass named: `emit_all`, `index_refuses`, `written_step` against the parser's `found_step`, `empty_child` and `find_by_value`, `opened_by_kept`, `folded_from`, `commented_body`, `settle_array_run`, `array_kept`, `kept_naming`, `note_lead`, `run_under`, `line_end`, `eol_of`, `fence_reads_back`, `backtick_holds`, and the CLI's `Set::apply` and `push_array`. Nothing looked wrong but the Low above.
+		- Looked at and left alone: `--remove` with a path that can't be read removes nothing and exits 0, as the ops script's `remove` does, since the option means the path is absent after. A setter that comments out a kept line's raw body trims each body line's trailing blanks, which a comment can't hold anyway.
+		- Not covered: the stream case in the Go, Python, C and C++ libraries, and `write_backup` and `upgrade_file` on a stream path. Saves past MAX_PATH are open Avg 2026112914530435.
+	- Progress log: 20261205: filed Low 2026120516471304. No Critical or High in this area.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261205-165942
+	- Closed reason: Done
 
 - Whole-tree review pass 9: Python binding and CLI
 	- ID: 2026120516053911
