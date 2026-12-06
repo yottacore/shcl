@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
+	- ID: 2026120517484212
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261205-174818
+	- Opened by: me, in review pass 9 (2026120516053938)
+	- Related IDs: 2026120516053938, 2026120414400080, 2026120316050686
+	- Version and build: p9 at 054eda56, whose source/ is dev c4894c0f's, the dec5b merge
+	- Steps to reproduce: `printf 't: "a\\tb"\n##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n## SHCL format 3.0\n' > f.shcl; shcl get f.shcl t; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs, at any mtime. In a library, `find_format` of that text, and a load with `migrate` and no `from`, then a read of `t`. The control is the same file with `## SHCL format 3.0` on line 1. `private/claude_simple/tools/format-find-5way/run.bash REPO WORK` shows it at every mtime, in its cases `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`.
+	- Incorrect behavior: `find_format` gives `3.0-1f8` at every mtime. The stamp read keeps the first of the 2 lines, which both read as format 3.0, and `Format 3` names only the major, so the block's Syntax link picks the pin. `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb`, which a plain load reads, to a tab, and `"C:\\x"` to `"C:\x"`. A load with `migrate` reads `t` as a tab, and its save writes that. With the whole stamp on line 1, `upgrade` says nothing to upgrade and the load reads `a\tb`. Under beta1's block (Syntax `v3.0.0-beta1`) the mtime picks a format from 3.0-30d to 3.0 instead. Rust, Go, C, Python and the C++ interface agree, and so do the 4 CLIs.
+	- Expected behavior: the format versions doc's Finding a file's format says a stamp naming a whole format settles it and the other steps don't run, and spec.md's UpgradeFile bullet says a file whose stamp names this format whole isn't written. So, wherever the 2 lines are, `find_format` gives `3.0`, the upgrade leaves the file, and the load reads `a\tb`.
+	- Reproduced: Yes, 20261205, release builds of the 4 CLIs at p9 054eda56, and the 5 libraries through `format-find-5way` and `format-savegate-5way`'s drivers. Found by `format-find-5way` (new), on hand cases from the Finding a file's format bullets.
+	- Possible cause: `format_line_read` and its twins keep the first line on a tie (`v > f`), and `stamp_format` reads `3`, `3.0` and `3.0-a37` all as (3, 0). So the order of the lines, not what they name, decides whether a whole stamp counts. A tie could go to the line that names a whole format.
+	- Estimated effort: Low
+	- Origin: 979468f8 (2026-11-03, the highest Format line decides), with the whole-stamp rule of 2026111912330681. No earlier pass filed it. Confirmed.
+	- Note: High by the reading 2026120414400080 took, since `upgrade --write`, and `UpgradeFile` at a program's start, change values at exit 0 against the file's own whole stamp. The backup keeps the original. It's rare: it needs a pin's or beta1's info block above a hand-added or concatenated whole stamp, and a value the pin reads otherwise. A plain save heals it, since it restamps the first line. The other reading is Avg, for a file only a hand edit makes, given in a `Check:` in questions.md.
+	- Sweep: `format_line_read` in Rust, Go `formatLineRead`, Python `_format_line_read` and C `format_line_read`, and the callers that read a whole stamp off it: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. 2 whole stamps of one minor, as `3.0-a37` above `3.0`, also go by order.
+
 - A --write to a windows alternate data stream path, such as a.shcl:alt, fails at exit 8 and leaves an empty .a.shcl beside it, in the 4 CLIs
 	- ID: 2026120516471304
 	- Type: Bug
@@ -293,7 +313,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: format detection, migrate and upgrade
 	- ID: 2026120516053938
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160539
@@ -314,6 +334,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at 054eda56, whose `source/` and `project/conformance/` are dev c4894c0f's, the dec5b merge. Release builds of the 4 CLIs and of each tool's drivers from `git archive` of that tree in one run dir, and the Go library before dec5 (4b6d2587's parent) to watch the new mode fail. The tools named below are in the private tools folder.
+		- Methods new to this area: `find_format` and `upgrade_dated`'s format through all 5 libraries directly, on hand cases from the format versions doc's Finding a file's format bullets, judged rule by rule; `gen-stampraw.py`'s documents through the Go, C and C++ drivers of the save-gate differential, which the Python area ran in Python and Rust only; those C and C++ drivers under ASan and UBSan; the C libFuzzer harness over the gate seeded with them; a `FUZZ_NEWER` mode in Go's `FuzzSaveGate`; and a line-by-line read of C's `migrate_line`, of the Go, Python and C twins of `value_edits` and the `v2_*` helpers, of Go's and Python's `upgrade_file`, and of Go's `FindFormat` and `pickFormat`, which earlier passes read only in other bindings.
+		- Found: High 2026120517484212. A stamp naming `3.0` whole doesn't settle the format when beta1's `##    Format   3` line, as a pin's or beta1's info block has, comes before it, since the stamp read keeps the first of 2 lines that both read as 3.0. So `upgrade --write` and a load with `migrate` take the file as a pin and change `"a\tb"` to a tab at exit 0, in all 5 libraries and the 4 CLIs. Rare, since only a hand edit or a concatenation makes such a file. A `Check:` in questions.md gives Avg as the other reading.
+		- Pass 8's Not covered line, the Rust and Python libraries and the 4 CLIs on b29w, went to this pass's Rust write and Python areas, which ran the Rust test binaries, the Rust CLI's `--write` cases and the Python library there. Not run again here.
+		- Read line by line against Rust and found the same: dec5's `namesNewer` return in Go `migrateText`, Python `_migrate_text` and C `migrate`. `linesApart`, `_lines_apart` and `s_lines_apart` with each text's own stamp line, C's through `stamp_of` after the BOM is off, both arms past the shorter text's end, and the comments. dec5b's `apart` and `napart` in the 4 `kept_2_ways`. C `migrate_line`, whose Go and Python twins pass 5 read. `value_edits`, `v2_edge_edits`, `v2_array_text`, `v2_split_cuts_pair` and `v2_element_text` in Go, Python and C. Go `UpgradeFile` and Python `upgrade_file`: the same order of the `from` check, the kept-file check, the read, the UTF-8 check, the changed check, the backup and the replace, and the backup's removal when the replace fails with the original still there. Go `FindFormat`, `namedFormats`, `KnownFormat`, `fromFormat`, `pickFormat` and `datedFormats`. The `upgrade` command of the Go, Python and C CLIs against Rust's `do_upgrade`: the same usage and stdin refusals, the read before `--write`, the mtime passed to the text half, the exit codes 7 and 8, and the lines it prints.
+		- Probed and found clean, a new method: `format-savegate-5way` with `GEN=gen-stampraw.py` (a new option), 4,000 documents at seed 9530001, 24,000 files. Go, C, Python and C++ print Rust's bytes for all but 232 files, each a stamp led by a CR in a line-keeping save, open Low 2026120316044622. The gates gave 40,142 writes, 42,946 old-format refusals and 12,912 `TooNew`.
+		- Probed and found clean, a new method: the C and C++ drivers built with ASan, UBSan and leak checks, on the same 24,000 files. No report, and the same bytes as the plain builds.
+		- Probed and found clean, a new method: `c-oldformat-fuzz.c` under ASan and UBSan, seeded with 500 of those files that hold a line like a stamp: 118,158 runs in 201 s on 6 workers, no property failure or report. Watched to fail with `PLANT=1`.
+		- Probed, a new method: `format-find-5way/` (new), 13,600 cases. 20 bodies, one per kind of tell and 4 `init` footers, under 9 stamp shapes at the top or the end (none, beta1's `Format 3`, `3.0`, `3.0-a37`, `2.0`, `2`, `1.2`, `3x`, and `2.0` above `3.0-a37`), at 40 mtimes: a second either side of each format's counted day, the 2026-07-14 floor, 0, -1, 2100 and none. The 5 libraries agree on every case. `judge.py` holds Rust's answers to the bullets: an mtime under the floor is none, a whole stamp settles it, a major alone leaves only its formats and an mtime before them all is ignored, no answer is newer than the mtime allows, and `1.2` and `3x` are no stamp. Its only breaks are the High above, 6 cases under the 2 beta1 footers.
+		- Probed and found clean: Go's `FuzzSaveGate` with `FUZZ_PIN3=1` on this tree, 200,808 runs in 191 s at parallel 6, no find. A new method: `FUZZ_NEWER=1` (new) also holds a file whose stamp names a newer format to a plain load's reading, and adds 4 seeds stamped `3.1`, `4.0` and `Format 4`: 223,774 runs in 191 s, no find. Watched to fail on the Go library before dec5, on a stamp `## SHCL format 100` with `from` `3.0-30d`.
+		- Looked at and left alone: 2 whole stamps of one minor, as `3.0-a37` above `3.0`, go by their order too, and a pin no row has, as `3.0-zzz`, leaves the 8 formats of 3.0. Both are on the High's Sweep line. A plain save of the High's file heals it, since it restamps the first line as `##    Format   3.0`.
+		- Not covered: Windows for this pass's new tools, and Miri, since dec5's Rust changes here open no file.
+	- Progress log: 20261205: 1 High filed, 2026120517484212, and a `Check:` in questions.md.
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261205-180000
+	- Closed reason: Done
 
 - Whole-tree review pass 9: C core and C CLI
 	- ID: 2026120516053966
