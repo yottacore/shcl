@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A failed close of the C upgrade's backup is reported as Success
+	- ID: 2026120518185209
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261205-181852
+	- Opened by: me, in review pass 9 (2026120516053966)
+	- Related IDs: 2026120516053966
+	- Target OS: all
+	- Version and build: p9 at 28909943, whose source/ is dev c4894c0f's, the dec5b merge
+	- Steps to reproduce: build `private/claude_simple/tools/c-fclose-eio.c` as its header says, an LD_PRELOAD shim whose `fclose` closes the file and then fails with EIO for a backup. Then `printf 'x: a, b\ny: 1\n' > f.shcl; touch -d '2026-09-01 12:00 UTC' f.shcl; LD_PRELOAD=./fclose_eio.so shcl upgrade --write f.shcl` with the C CLI. In the library, `shcl_upgrade_file` or `shcl_write_backup` under the same shim.
+	- Incorrect behavior: the C CLI prints `f_backup_<time>_format-v2.shcl: Success` and exits 8. The library's message and `why` come from the errno left before the close, here 0, so `why` is `SHCL_WRITE_OTHER`. The backup is removed and the file is left as it was.
+	- Expected behavior: the message names the close's error, `Input/output error`, and `why` follows it, as the save does, which reads errno after its own `fclose`.
+	- Reproduced: Yes, 20261205, the C CLI built from that tree under the shim. Control: the same shim with the Rust CLI writes at exit 0, since Rust drops the backup's File without checking the close.
+	- Possible cause: `shcl_write_backup` takes `e2 = errno` before `fclose`, so a close that fails reports the errno from before it.
+	- Estimated effort: Low
+	- Origin: 38dcbca1 (2026-10-07), by `git blame` on the 2 lines. Confirmed.
+	- Note: Low, since only the message and `why` are wrong: nothing is written, and the original and the file stay as they were. A close that fails after `fsync` passed is rare.
+	- Sweep: every errno read in `shcl.h` and `main.c` that a later call can fail before, beside `fclose`, `fflush` and the cleanup after a failed write.
+
 - A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120517484212
 	- Type: Bug
@@ -356,7 +377,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: C core and C CLI
 	- ID: 2026120516053966
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160539
@@ -377,6 +398,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at 28909943, whose `source/` is dev c4894c0f's, the dec5b merge. The C CLI built with clang 19's ASan and UBSan at -O0, with stack use-after-return, strict string checks and the pointer compare and subtract checks, recovery off, beside a release Rust CLI and the Go CLI built from the same tree and the Python CLI. The library harnesses built with ASan, UBSan and `SHCL_ARENA_MALLOC`, with stack use-after-return. The mingw `-static` C runner and C CLI on b29w.
+		- Methods no earlier pass used here: ASan's stack use-after-return, strict string checks and pointer-pair checks over the C CLI and the library sweeps; the allocation-failure sweep on dec5's shapes (`c-oom-loadsave.c`, 5 new cases); an `fclose` shim that fails the upgrade's backup (`c-fclose-eio.c`, new); and a line-by-line read of pass 8's not-covered setters, of `shcl_upgrade_file` past its first half with its helpers, and of the `main.c` functions no earlier read named.
+		- The pointer compare check can't run over `shcl.h`. `s_keep`'s test of whether a slice lies in the input copy compares through `uintptr_t` on purpose, and the check reports each such call across 2 allocations. At -O1 it also reported a pair in `parse_opts` on a line with no pointer compare, which -O0 doesn't. So the CLI hand cases ran with it on, and the other probes with it off.
+		- Read line by line, dec5's and dec5b's C changes: `migrate`'s `names_newer` return, `s_lines_apart` and `s_first_line_apart` with `stamp_of`'s line in each text after the BOM is off, and `s_kept_2_ways`'s `apart` and `napart`. They match Rust, as this pass's format area found too. `stamp_of` counts lines as `s_next_line` does, both on `\n`, and gives 0 with no stamp, so a text with none skips no line. The 2 new `stamp_of` calls are a new allocation-failure site (note on 2026113009070085).
+		- Read line by line, pass 8's not covered: `comment_out_kept`, `refile_noted`, `adopt_folded` and `place_folded`, against Rust's. They match: the same misplaced and field tests under a kept line, the same owed count, and `place_folded`'s stack keeps the children whose line is above every earlier one's, so its binary search finds the first child read after the line. The 2 qsorts break ties by `seq`, or not at all where the order can't matter, where Rust's sorts are stable.
+		- Read line by line: `shcl_upgrade_file` past the read (the current, ambiguous and errors-left arms, the changed check, the backup, the replace, and the backup's removal when the original is still there), `shcl_write_backup`, `upgrade_fail`, `upgrade_lines`, `upgrade_holds`, `upgrade_remove`, `upgrade_why` and `s_check_kept_file`. In `main.c`, which no earlier read named: `bad_path`, `strict_gate`, `lower_byte` and `main`. Found Low 2026120518185209, and nothing else looked wrong.
+		- Probed and found clean through the 4 CLIs with that ASan C CLI: `cli-dec5-stamp-hand.py`, 1,680 runs, which agree on exit code, stdout and the bytes left. The tool now takes the second out of a backup's name before it compares. Watched to fail: with a planted line in the C CLI's `upgrade` output, 640 splits. `cli-save-reload.py`, 9,000 documents at seeds 91100001 and 91150001, 7,972 writes at exit 0 read back.
+		- Probed and found clean with stack use-after-return: `c-edit-sweep.c` with `MUT=4 SEED=91200001` and `MUT=8 SEED=91250001`, 259,434 edits and 84,832 read-back checks, and `c-default-diff.py`, 1,500 documents at seed 91300001, 97,044 calls with no disagreement against Python. No report. Watched to fire on a small program that reads a returned frame.
+		- Allocation failure: `c-oom-loadsave.c` on 5 new cases: a `4.0` stamp loaded with `migrate` and from 3.0-1f8, a `3.1` stamp with from 3.0-a37, pass 8's raw body line like a stamp, plain and under a 3.0 stamp with from 2.0, and beta1's `Format 3` line above a 3.0 stamp (open High 2026120517484212's shape). 1,799 failure points in each mode: none crashed, and none gave an answer apart from the clean run's, which gives `H006` and `TooNew` for the newer stamps, and `E031` on line 3 and `OldFormat` for the raw line. With LeakSanitizer: the note on 2026113009070085.
+		- On b29w, under a short-name TEMP: the mingw `-static` C runner, where `dg6kg`, `dg6mm` and all 225 cases pass, exit 0. The mingw C CLI gives the Linux answers on dec5's 2 shapes: `migrate --write --from=3.0-1f8` of a `4.0` file exits 0 and leaves it, and `fmt --write` of the raw-line file dated 2026-11-20 exits 7 and leaves it (`winbox-savetests/run-2026120516053966.ps1`, new).
+		- Found: Low 2026120518185209, and a note on 2026113009070085. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159).
+	- Progress log: 20261205: 1 Low filed and a note on the open Low 2026113009070085. No Critical or High in this area. The C CLI agreed with the other 3 on every dec5 hand case, and the C library with Python on every default setter call.
+	- Test case: n/a, a review. The Bug and the note it filed name their own reproductions.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261205-182403
+	- Closed reason: Done
 
 - Whole-tree review pass 9: Go binding and CLI
 	- ID: 2026120516053993
@@ -1459,6 +1497,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: dec3c's load with `migrate` is a new site of the first kind, and the largest. `s_load_file_any` holds the whole document, with its read buffer, while `s_upgrade_at` and `push_diag` run, and both end in `SHCL_OOM`. `c-oom-loadsave.c` with `SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on `p: a,b`, `k:` and a tab-indented `* x` dated 2026-08-10 (case `e031-11`): 211 of 450 failure points leak the document, 170 the read buffer before the document holds it, through the conversion, and 42 `s_upgrade_at`'s own struct. The save gate's `shcl_unconverted_line` reaches that struct too, 14 of 508 on a 2.0-stamped file (`old20-plain`). With leaks off, nothing crashed (review pass 6, 2026120310164479).
 	- 20261204: dec4's `s_kept_by_stamp` is a new site of the first kind. It runs inside the same window of `s_load_file_any`, and its `SHCL_OOM` calls, and those of the parse and `migrate_text` it calls, leave the document and the read buffer behind. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on case `stamp30-from20` (`p: a, b` above `## SHCL format 3.0`, a load with `migrate` and from 2.0): 187 of 873 failure points run the hook inside `s_kept_by_stamp`, and every one leaks the document, 184 the read buffer too. With leaks off, nothing crashed on the 3 new stamp cases (review pass 7, 2026120323063078).
 	- 20261204: dec4b's `s_told_and_left` arm in `s_convert` is a new site of the first kind. It runs inside the same window of `s_load_file_any`, before the document exists, and its `stamp_of` and the copy `migration_as_is` makes end in `SHCL_OOM` while the load holds its read buffer. By reading, so does the `arena_panic(NULL)` after its parse. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on the new cases `told-left-a37` and `told-left-1f8-crlf`, clean files stamped `3.0` loaded with `migrate` and a pin's `from`: 3 of 456 and 13 of 530 failure points run the hook inside the arm, and each leaks the 64 KB read buffer. With leaks off, nothing crashed (review pass 8, 2026120414001647).
+	- 20261205: dec5's `s_lines_apart` is a new site of the first kind. It now calls `stamp_of` on both texts, whose own recovery point ends in `SHCL_OOM`, where the `s_stamp_line` it replaced allocated nothing. `shcl_unconverted_line` holds the converted text there, and `s_kept_by_stamp` holds it inside the load's window, with the document and the read buffer. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on the new cases `rawstamp20` (a plain load and the save gate) and `rawstamp30-from20` (a load with `migrate` and from 2.0): 7 of 12 hook runs inside `s_lines_apart` leak `migrate_text`'s buffer through `s_convert`, and all 13 in `s_kept_by_stamp` leak the document. With leaks off, and with `SWEEP_ALL=1`, nothing crashed on the 5 new cases (review pass 9, 2026120516053966).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
