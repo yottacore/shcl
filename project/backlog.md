@@ -54,6 +54,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 979468f8 (2026-11-03, the highest Format line decides), with the whole-stamp rule of 2026111912330681. No earlier pass filed it. Confirmed.
 	- Note: High by the reading 2026120414400080 took, since `upgrade --write`, and `UpgradeFile` at a program's start, change values at exit 0 against the file's own whole stamp. The backup keeps the original. It's rare: it needs a pin's or beta1's info block above a hand-added or concatenated whole stamp, and a value the pin reads otherwise. A plain save heals it, since it restamps the first line. The other reading is Avg, for a file only a hand edit makes, given in a `Check:` in questions.md.
 	- Sweep: `format_line_read` in Rust, Go `formatLineRead`, Python `_format_line_read` and C `format_line_read`, and the callers that read a whole stamp off it: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. 2 whole stamps of one minor, as `3.0-a37` above `3.0`, also go by order.
+	- 20261206: JC kept it High as filed, so it holds beta.2 and pass 9 isn't clean.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
