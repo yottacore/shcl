@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Under a file-size limit, a --write in the Rust and C CLIs dies on SIGXFSZ with a core dump, and leaves its temp file, and upgrade's backup, beside the file
+	- ID: 2026120518415760
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261205-184157
+	- Opened by: me, in review pass 9 (2026120516053993)
+	- Related IDs: 2026120516053993, 2026120516471304
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), as a user, ulimit -f 1
+	- Version and build: p9 at 18ec0f0e, whose source/ is dev c4894c0f, the dec5b merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree
+	- Steps to reproduce: `private/claude_simple/tools/cli-efbig-write.bash BIN_DIR OUT_DIR`. By hand: a 2.0 file of about 560 bytes whose upgrade passes 1024, then `bash -c 'ulimit -f 1; exec shcl upgrade --write --from=2.0 t.shcl'`. The same with `fmt --write` and `set --write` on a file whose new text passes 1024 bytes.
+	- Incorrect behavior: the Rust and C CLIs are killed by SIGXFSZ, exit 153 with a core dump, and print nothing of their own. Each leaves its temp file `.t.shcl.tmpPID.0`, cut at 1024 bytes, beside the file, and `upgrade` also leaves `t_backup_..._format-v2.shcl`. The file itself keeps its bytes, so nothing is lost. The Go and Python CLIs exit 8 naming the file and "file too large", and leave nothing, since their runtimes ignore the signal.
+	- Expected behavior: a write that fails exits 8 with a message, which is `--write`'s code for a file it can't write, and removes its temp file and the backup it just made, as the Go and Python CLIs do here and as each write path does on any other write error.
+	- Reproduced: Yes, 20261205, on b23, in all 3 commands, through the release Rust CLI and the C CLI. With SIGXFSZ ignored (`trap '' XFSZ` before the exec, which an exec keeps), all 4 CLIs exit 8, leave nothing, and `upgrade` removes its backup, so the write path's own cleanup is right and the signal alone causes it.
+	- Possible cause: SIGXFSZ's default action ends the process before the write returns EFBIG. Go's runtime and Python ignore it, Rust's std and C don't. Ignoring SIGXFSZ at the start of the Rust and C CLIs' main would give EFBIG, which their write path already handles.
+	- Estimated effort: Low
+	- Origin: older than this round. No earlier pass ran a write under a file-size limit. Confirmed.
+	- Note: Low, since it is rare and nothing is lost: a file-size limit below the new text's size is unusual, and what is left is a hidden temp file and a backup copy of the original. The libraries leave the signal to the program that holds them, so only the CLIs are in reach.
+	- Sweep: the Rust and C CLIs' main. The C++ interface has no CLI of its own. Only the 4 CLIs were run.
+
 - A failed close of the C upgrade's backup is reported as Success
 	- ID: 2026120518185209
 	- Type: Bug
@@ -419,7 +441,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: Go binding and CLI
 	- ID: 2026120516053993
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160539
@@ -440,6 +462,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at 18ec0f0e, whose `source/`, `project/conformance/` and `cicd/` are dev c4894c0f's, the dec5b merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree, with go 1.26.2. Methods new to this area: a coverage profile of the Go suite, with cases and a probe aimed at the save, file and settle blocks it never runs; a write that fails part way, through a file-size limit, in the 4 CLIs; a line-by-line read of file-call functions no pass named; and stdin in odd states through the 4 CLIs. The tools named below are in the private tools folder.
+		- Pass 8's Not covered line: a box with LongPathsEnabled off and the go 1.20 toolchain. Neither ran. vm925w needs its key loaded by hand, the registry setting on b29w is shared, and the hosted `go-floor` job covers go 1.20.
+		- dec5's and dec5b's fixes, read against Rust line by line and found the same: `migrateText`'s return on `namesNewer`, `linesApart` and `firstLineApart` skipping only the line `ReadFormatVersion` finds in each text, and `kept2Ways` with its `apart` parameter and both calls in `loadFileAny`. `linesApart`'s 2 arms for a line past the other text's end, which dec5 changed, ran on no input: every conversion `UnconvertedLine` and `keptByStamp` make is line for line, so neither arm ran over the corpus at 3 mtime eras, counted in an instrumented copy. The install.bash lock isn't in this area.
+		- Probed, a new method: the Go suite's coverage profile at this tree, which passes in 42 s and runs 93.9% of statements. Its unrun blocks in the save, file and settle code were worked as the cases below.
+		- Probed, a new method, which filed Low 2026120518415760: `cli-efbig-write.bash` (new), `upgrade --write`, `fmt --write` and `set --write` under `ulimit -f 1`, so the backup goes through and the new text stops at EFBIG. This runs `UpgradeFile`'s failed-write arm. The Go CLI exits 8 naming the file and "file too large", removes its backup and temp, and leaves the file as it was, as the Python CLI does. The Rust and C CLIs die on SIGXFSZ and leave their temp and backup. With the signal ignored (`IGNORE=1`) all 4 agree, so each write path's cleanup is right.
+		- Probed and found clean, a new method: `go-fence-settle-probe/` (new), 50,000 documents built around one name from empty bindings, stacked lists, bracket arrays, fields and raw blocks, edited by `TryRemove`, `SetEmpty`, `SetRaw`, `SetStacked` and `SetStringArray` after the name index is built, then read against a parse of the canonical and kept-lines text when nothing is lost (seeds 91100001, 91600001). Watched to fail with `FAULT=1`. The join arm of `settleFenceName` it aimed at never ran: `foldListIntoEmpty` can't return true, since its `unstack` clears the star mark, the kept lines among the items and their comments, which is all `stacks` reads. Rust's `fold_list_into_empty` is the same. Dead code, not a defect, so left.
+		- Read against Rust line by line and found the same, none named by an earlier pass: in shcl_windows.go `windowsWriteStatus` (the shared code table, row for row), `windowsCarriedAttrs`, `windowsRestoreAttrs`, `isThere`, `backupName`, `replaceFileW` and `windowsPublishFile`'s retries and backup recovery. In shcl.go `writeFailed`, `osReason`, `writeStatusOf`, `notRegular`, `setReadOnly`, `syncDir`, `publishNewFile`, `writeFileHow`, `loadFileGated`, `loadFileAny`, `kept2Ways`, `seenBytes.unconverted`, `fromFormat`, `keepSource`, `keepLinesText`, `keepLinesStamped`, `canonicalText`, `keptShortfall`, and the 2 read tiers, each `GetX` and `GetXOr` over its `ReadX` as spec.md's Ergonomic tiers table says. In main.go `brokenPipe`, `writeFailed`, `statusCode`, `setOpt.apply`, `kindFromOpt`, `badPath`, `stdinUnattached`, `pathErrReason`, `setBlocking` and `writeTargetOK`, and `isTerminal` in term_linux.go and term_bsd.go.
+		- Probed and found clean, new cases: stdin closed, `/dev/null`, a folder, opened write-only and opened read-write, in `fmt -`, `check -`, `get -`, `set -`, `set --write` with ops on stdin, `count -` and `tokens`, through the 4 CLIs. Go, Rust and C agree but for the system's wording. The Python interpreter refuses a folder as stdin before the CLI runs, at exit 1, which is CPython's own and left.
+		- Probed and found clean at new seeds: `cli-save-reload.py` on the Go CLI, 6,000 documents with 5,333 writes at exit 0 read back (91200001). `go-api-fuzz` in its default mode on 40,000 (91400001), no panic or hang. Its reload mode with error lines and without comments, 262,000 documents and 863,528 edits, at Standard (91700001, 91800001) and at Strict after a merge (91900001). `go-native-fuzz/` `FuzzUpgrade` on dec5's `migrateText`, 885,795 runs in 4 minutes at 4 workers. `cli-mutdiff.py` through the 4 CLIs, 1,946 documents with no disagreement (91300001), stopped there for time. The 15 corpus inputs whose upgrade changes the line count, dated in 3 eras, through `fmt --write` in the 4 CLIs agree on exit, message and bytes. `go vet` passes on both modules for linux and windows.
+		- Examined and left: the reload mode with comments in the view failed 991 times, in 154 of about 13,000 documents (91500001 to 91513059), each on a field's comments alone. A setter turns a kept line of the field's name into a comment with a note, which a reload reads as the field's comment, by design, so it's the comment-placement class the reading notes call Low, which earlier passes left out with `RELOAD_NOCOMMENTS=1`. `windowsPublishFile` gives ReplaceFile a backup name it doesn't create first, so a file left at `.NAME.bakPID.N` by an earlier crashed save of the same file at the same PID is written over. Rust's `backup_name` is the same. `fromFormat`'s arm for a newer `from` can't run, since every caller checks `KnownFormat` first, as in Rust.
+		- Not run: a box with LongPathsEnabled off, and the go 1.20 toolchain. b29w, since `git log 7fbb5668..` names no change to the Windows files since pass 7 ran the Go suite there. `publishNewFile`'s rename on a filesystem with no hard links, since the only one here holds private notes. `UpgradeFile`'s arm for a file changed between the backup and the write, which only a race reaches.
+		- Found: Low 2026120518415760. No Critical or High in this area.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: Avg
+	- Closed: 20261205-191938
+	- Closed reason: Done
+	- Progress log:
+		- 20261205: filed Low 2026120518415760. No Critical or High in this area.
 
 - Whole-tree review pass 9: C++ interface
 	- ID: 2026120516054019
