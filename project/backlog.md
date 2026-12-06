@@ -250,7 +250,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: Python binding and CLI
 	- ID: 2026120516053911
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160539
@@ -271,6 +271,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at b389aaa7, whose `source/` and `project/conformance/` are dev c4894c0f's, the dec5b merge. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a generator that puts lines like a Format line or stamp where dec5's 2 fixes read them, run through the save-gate differential, both save-meaning properties and the 4 CLIs; the save-meaning property after a plain load, on the library itself, where `cli-oldsave-meaning.py` runs it only through the CLIs; and pass 8's Not covered line, b29w and Python 3.9, on dec5's tree.
+		- dec5's and dec5b's fixes, read against Rust line by line and found the same: the `_names_newer` return in `_migrate_text`, `_lines_apart` with each text's own stamp line from `read_format_version`, its 2 arms past the shorter text's end, and `_kept_2_ways`'s `apart`. `lines_of` cuts as `split("\n")` does, and a text with no stamp gives no line that matches.
+		- Probed and found clean, a new method: `format-load-4way/gen-stampraw.py` (new) writes `gen.py`'s documents with lines like a stamp in raw bodies under both fence kinds, 2 stamps at once, a newer stamp beside an older one, and a CR or tab before one, with every pin among the froms. `py-rs-savegate-diff`'s 2 drivers on 60,000 such files (seeds 9120501, 9130501): Python and Rust agree on `unconverted_line`, the 4 loads and the gate, over 106,434 refusals, 100,638 texts and 32,928 `TooNew`. The only splits, 513 texts, are a line-keeping save's stamp led by a CR, already Low 2026120316044622. Watched to fail with `FAULT=1`.
+		- Probed and found clean on the same 60,000 files: `py-migrate-save-meaning.py` with `PIN3=1` and `CURRENT=1`. No save the gate lets through reads apart from the upgrade, and no load with a pin's `from` of a clean `3.0` file reads apart from the plain load. Its 121 `CURRENT-APART` finds are each a clean file found to be 1.0 to 2.0, with no `from`: raw body indents, escapes and comma lists, the class of Avg 2026112914090753.
+		- Probed and found clean, a new method: `py-plain-save-meaning.py` (new), the library twin of `cli-oldsave-meaning.py`. After a plain load, canonical or keeping lines (`KEEP=1`), a save the gate lets through at a lost count of 0 reads as `upgrade_dated` without `from`, or as the file itself where the upgrade says current. On the 48,000 files of seed 9130501, and on 48,000 from `gen.py` (seed 9150501), no find is dated: each is the tells-alone case. Watched to fail with `FAULT=1`.
+		- Probed and found clean through the 4 CLIs: `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1` (new) on 160 of those documents at their era's mtime, from `manifest-hand-cases.py` (new): `fmt --write`, `set --write`, `upgrade --write` with and without a `from`, `migrate --write` with a `from`, `migrate --check` and `check`. All 1,120 commands agree on exit code, stdout, stderr, the bytes and the files beside them.
+		- Probed and found clean, pass 8's Not covered line: `py-win-savegate.py` on b29w, Python 3.14 under a short-name TEMP, 3,000 of those files against Linux, all the same. Watched to fail with the mtimes moved 90 days, which changed 101 of 300. Python 3.9.25 under `-X dev -W error` runs the conformance suite, `dg6kf` and `dg6mk` included, and gives 3.13's output for the save-gate driver and both save-meaning properties on 1,500 files, with nothing on stderr.
+		- Probed and found clean: `py-merge-reload-fuzz.py` at new seeds, 400,000 documents with 377,569 saves read back (91100001 to 91800001, 92100001 to 92400001). `py-spec-file-cases.py` (51 cases) and `py-file-calls-probe.py` on this tree. 10,000 random texts with newer and odd stamps (5,000 digits, an Arabic-Indic digit, NUL, a lone surrogate, a 300-letter pin, LS) through `migrate`, `migrate_unstamped`, `unconverted_line`, `upgrade_dated`, `find_format`, and the load with `migrate` and each `from`, then the gate, raised nothing.
+		- Read against Rust line by line and found the same, from main.py, not named by earlier passes: `write_failed`, `gone_since_read`, `read_regular`, `older_line`, `refusal`, `rewritten_lines`, `say_ambiguous` and `cut_pairs`.
+		- Looked at and left alone: under a single-quoted name ending in a backslash, a raw body line like a 2.0 stamp is the file's stamp to `read_format_version`, since the 2.x rules read it outside a block. So a plain load gives `H007` on a line it reads as a value. The save still refuses, at the name's line. The 4 CLIs' stdout error wording on a full disk is each language's own, as pass 2 recorded.
+		- Found: no new Bug. No Critical or High.
+		- Not covered: the CLI's file calls on b29w, which pass 2 ran.
+	- Progress log: 20261205: no Bug filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, with nothing to file.
+	- Closed: 20261205-173020
+	- Closed reason: Done
 
 - Whole-tree review pass 9: format detection, migrate and upgrade
 	- ID: 2026120516053938
