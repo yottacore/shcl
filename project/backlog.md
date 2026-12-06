@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A comment above a folded duplicate isn't its field's comment, and fmt leaves it below the field, when a later duplicate follows a kept error line
+	- ID: 2026120516202257
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261205-162022
+	- Opened by: me, in review pass 9 (2026120516053857)
+	- Related IDs: 2026120516053857, 2026112911231088
+	- Version and build: p9 at c1e1583e, whose source/ is dev c4894c0f's, the dec5b merge
+	- Steps to reproduce: `printf 'r: 3\n# A\nr: 3\nzq: "x\nr: 3\n' > f.shcl; shcl fmt f.shcl`, and in a library, `read_comments("r")` of that text. The control is the same text without its last line.
+	- Incorrect behavior: fmt writes `r: 3`, `# A`, `zq: "x`, so `# A` sits below `r` rather than above it, and `read_comments("r")` is empty. Without the last `r: 3`, fmt writes `# A` above `r: 3`, and `read_comments("r")` gives `# A`. Every value reads the same, and every line stays in the file. The 4 CLIs write the same bytes.
+	- Expected behavior: spec.md's Comments section says a whole-line comment attaches to the next line that binds a node, which is the second `r: 3`, folded into the first. So `# A` is r's comment and goes above it, whatever follows.
+	- Reproduced: Yes, 20261205, fmt in the 4 CLIs and `read_comments` in the Python library, at p9 c1e1583e. Found by `private/claude_simple/tools/rust-isolation-probe/`: of 386,481 clean documents with malformed lines added at column 0 (seeds 99200001 and 99700001, 400,000 each), 2,440 moved a comment to another field or to none, and none changed a value or a diagnostic. Other shapes there, such as a comment between a field line and its fence, or one set off by a blank above the field after a kept line, weren't cut down.
+	- Possible cause: the parser holds a kept line as pending for the next line that binds, as on 2026112911231088. Here that line is a duplicate that folds into the first instance, so the pending lines and the comment before them follow that fold rather than the first one.
+	- Estimated effort: Avg
+	- Note: Low, since only a comment's owner and place change, and every value and line stays.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -129,7 +147,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: Rust parse and read half
 	- ID: 2026120516053857
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160538
@@ -150,6 +168,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at c1e1583e, whose source/ is dev c4894c0f's, after dec5b's merge. Release builds of the 4 CLIs and of 3 Rust library probes, 2 of them new.
+		- New method, spec.md's Error handling philosophy as a property (`private/claude_simple/tools/rust-isolation-probe/`, new): a corpus document, mutated until it loads with no Error at Loose or Standard, gets 1 to 12 malformed lines of 43 shapes, each with its own name, before it, after it, or between its top-level blocks. Every path and instance path of the document reads the same (kind, string, array, raw, raw info, count, children, line numbers) and keeps its own diagnostics on its own lines. 800,000 seeds at 99200001 and 99700001 gave 386,481 such documents and about 4.1 million paths compared. With `NESTED=1`, garbage also goes between the lines of a block at their indent: 800,000 seeds at 96100001 and 96600001, 387,040 documents. No value, count or diagnostic changed. Only comment owners moved, 2,440 and 3,189 times, filed as Low 2026120516202257. Watched to fail with `FAULT=1`, a garbage line that merges with the first field (919 finds of 970 documents, and 943 of 990 nested).
+		- New method, a 4-CLI differential on documents full of malformed lines: 2,430 of those documents (`DUMP=` at seed 99900001) through `paths`, `fmt`, `check` and Loose `paths` in the 4 CLIs with `cli-files-diff.py`. No disagreement, stderr included.
+		- New method, where a stamp counts against where the parser reads raw bodies (`private/claude_simple/tools/rust-stamp-place-probe/`, new): a stamp naming format 4 at a random line, indent and line end, among inserted fences, refused fence lines and a `3.0` stamp. `read_format_version` takes it exactly when no raw read holds its text. 400,000 documents at seed 97100001: 94,055 with the stamp in a body, 217,669 outside, and 88,276 skipped after a refused fence line, whose body has no raw read. Nothing broke.
+		- New method, hand cases from spec.md's Error handling philosophy, Terminology and Resolved minor items sections, and the Strictness table's rows again, which no pass ran as cases (`private/claude_simple/tools/spec-philosophy-cases.txt`, new, through `cli-hand-batch.py`): 118 commands in 20 cases. They cover the `E015` repair of one clean path, a name that breaks only the bare spelling rule, `E014` with lines under it, malformed lines around a clean section, instances by value and wrapper collapse, trivia outside identity, `field(*)` with a missing sub-path, the `--on-bad` default, `%` at Loose, one currency symbol, the info-string as a label, ASCII-only case folding, Strict on a repair and on a hint, and dec5's newer stamps (`4.0` beside a pin's, `3.01`, `3.1-abc`, one in a raw body). The 4 agree, stderr included, and each answer matches its section.
+		- dec5's fix: read `migrate_text`'s new `names_newer` return, `lines_apart` and `first_line_apart` with the stamp line from `read_format_version`, `kept_by_stamp`, `stamped_eol`, `stamp_hint`, `names_newer`, `names_this` and `stamp_format` line by line. As a property, `rust-migrate-read-probe` has a new `NEWER=1` mode that adds 6 newer stamps to its major 3 ones. With `PIN=1`, 100,000 documents at seed 970010001: 66,489 left by the upgrade, 11,119 saved and loaded again, and none read apart from a plain load. On the library before dec5's fix (81f70ec5's parent) the same mode gives 344 finds in 4,000 documents, where the current one gives none. With old `from` values, 60,000 at seed 971010001: 751 converted, and its 20 finds are the probe's known line-map class, each with the load's `E031` on the lines that read apart (2 read by hand). dec5b's `kept_2_ways` is a rename with a comment, and reads as before. install.bash's lock is outside this area.
+		- Read line by line, which no pass named: `NameIndex::append` and `unlink`, `name_key`, `Fnv` and `PreHashed` in full, `Slot::push`, `first_match` and `remove`, `v2_quotes`, `tokenize_value`, `lex_value`, `is_wsp`, `trim_wsp_end`, `one_line`, `schema_text`, `RawLines::new` and `step`, `opens_raw`, `format_line_read`, `restamp_as`, `restamped_lead`, `repeat_line`, `emit_value_inline`, `names_of`, `expand_mounts` with its cap against `generate`'s `V096`, `PathTrie::new`, `add` and `step`, `SuggestNames::push` and `closest`, `deletion_spellings`, `zone_label`, `test_clock`, `local_clock`, and `Document`'s `Default`, `FromStr` and `Display`. Nothing looked wrong.
+		- Looked at and left alone: a stamp `## SHCL format 3.01` names minor 1, so it's newer, with `H006`, in all 4. `lines_apart` also skips a Format line `read_format_version` finds but can't read, such as `##    Format   2x`, which a save doesn't rewrite. Only a comment line differs there, so no value can change. A line led by a BOM in the middle of a file counts lost rather than kept, as spec.md's Diagnostics and writing section says, so the probes leave it out.
+		- Not covered: Windows, Miri (the unsafe code in lib.rs is OS calls outside this area), the save side of dec5's fixes and the upgrade steps, which are the Rust write and format areas', and the probe's other comment shapes, which 2026120516202257 lists without cutting them down.
+	- Progress log: 20261205: 1 Low filed, 2026120516202257. No Critical or High in this area.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261205-162651
+	- Closed reason: Done
 
 - Whole-tree review pass 9: Rust write half and CLI
 	- ID: 2026120516053883
