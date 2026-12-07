@@ -280,6 +280,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261205: pass 8's 3 Highs are fixed in dec5, and 2026120418480700 in dec5b. Pass 9 is filed as 2026120516053857 to 2026120516054045, the first pass of a new pair.
 	- 20261205: pass 9's format area filed High 2026120517484212, so pass 9 isn't clean. Prereq IDs name it for the next fix round, and a `Check:` asks whether it should be Avg. Pass 9 still finishes its areas.
 	- 20261207: pass 9 closed all 8 areas. It filed 2 Highs, 2026120517484212 and the installers' 2026120709560170, so it isn't clean. Prereq IDs name both for this round's fix step, then passes 10 and 11 as a new pair. The installers High has a `Check:` on its severity.
+	- 20261207: both pass 9 Highs closed in round dec7. Pass 10's 8 areas are 2026120710403195 to 2026120710403388, with the 2 Highs as Prereq IDs, as the first pass of a new pair.
 
 - Whole-tree review pass 9: C++ interface
 	- ID: 2026120516054019
@@ -6591,6 +6592,206 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261202-164700
 	- Closed reason: Done
+
+- Whole-tree review pass 10: Rust parse and read half
+	- ID: 2026120710403195
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104031
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053857, 2026120414001353
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Rust write half and CLI
+	- ID: 2026120710403223
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053883, 2026120414001429
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Python binding and CLI
+	- ID: 2026120710403251
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053911, 2026120414001500
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: format detection, migrate and upgrade
+	- ID: 2026120710403278
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053938, 2026120414001569
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: C core and C CLI
+	- ID: 2026120710403306
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053966, 2026120414001647
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Go binding and CLI
+	- ID: 2026120710403334
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053993, 2026120414001729
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: C++ interface
+	- ID: 2026120710403361
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516054019, 2026120414001808
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: installers
+	- ID: 2026120710403388
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516054045, 2026120414001892
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
