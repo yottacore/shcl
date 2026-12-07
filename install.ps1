@@ -91,7 +91,7 @@ param(
 	Set-StrictMode -Version Latest
 	$ErrorActionPreference = 'Stop'
 
-	$installerVersion = '1.4.2'
+	$installerVersion = '1.4.3'
 
 	## Every run opens with a blank line and ends with one, errors included.
 	Write-Host ''
@@ -470,7 +470,7 @@ installed.
 		$layout = @(
 			@{ Dir = (Join-Path -Path $Dest -ChildPath 'code'); Names = @('lib.rs', 'shcl.go', 'shcl.py', 'shcl.h', 'shcl.hpp', '.lib.rs.new', '.shcl.go.new', '.shcl.py.new', '.shcl.h.new', '.shcl.hpp.new') },
 			@{ Dir = (Join-Path -Path $Dest -ChildPath 'scripts'); Names = @('shcl.ps1', 'shcl.bash') },
-			@{ Dir = $Dest; Names = @('shcl.exe', '.shcl.exe.new', 'code', 'scripts') }
+			@{ Dir = $Dest; Names = @('shcl.exe', '.shcl.exe.new', '.shcl.lock', 'code', 'scripts') }
 		)
 		$stuck = [System.Collections.Generic.List[string]]::new()
 		$foreign = $false
@@ -761,12 +761,15 @@ installed.
 	## State the plan, then confirm.
 	## A plain run after -Release dev goes back to the stable release, and the
 	## plan used to show that as an ordinary update.
+	## The plan, and the drop-in removal after the install, go by this reading. $planned keeps it, so the install can take it again under its lock.
 	$existing = 'new install'
 	$installed = ''
 	$older = $false
-	if (Test-Path -LiteralPath (Join-Path -Path $dest -ChildPath 'shcl.exe')) {
+	$destExe = Join-Path -Path $dest -ChildPath 'shcl.exe'
+	$hadExe = Test-Path -LiteralPath $destExe
+	if ($hadExe) {
 		$existing = 'updates the existing install'
-		$installed = Get-InstalledVersion -Exe (Join-Path -Path $dest -ChildPath 'shcl.exe')
+		$installed = Get-InstalledVersion -Exe $destExe
 		if ($installed -and (Test-OlderVersion -Older $version -Newer $installed)) {
 			$older = $true
 			$existing = "replaces the newer $installed with an older release"
@@ -810,6 +813,7 @@ installed.
 	$tmpParent = [IO.Path]::GetTempPath()
 	$tmp = Join-Path -Path $tmpParent -ChildPath ('shcl-install-' + [IO.Path]::GetRandomFileName())
 	New-Item -ItemType Directory -Path $tmp | Out-Null
+	$lock = $null
 	try {
 		## Download and verify the binary. The signed sums come first, since they
 		## list every asset, so a release without a build for this platform, such
@@ -881,6 +885,29 @@ installed.
 				$files += @{ Src = "$payloadRoot\source\$rel"; Dir = 'code'; Name = (Split-Path -Leaf $rel) }
 			}
 		}
+		## 2 runs into one dest staged under the same names, and a run that finished while this one downloaded or sat at its prompt left its release there, so this run kept that release's drop-ins beside its own binary as files of the same version. So only one run lays down at a time, and one whose reading no longer holds stops before it writes. The lock is a file held open with no sharing, which Windows closes and deletes when the run ends however it ends, so there's no stale lock to take over.
+		$lockPath = Join-Path -Path $dest -ChildPath '.shcl.lock'
+		try {
+			New-Item -ItemType Directory -Force -Path $dest -ErrorAction Stop | Out-Null
+		} catch {
+			Exit-Install "couldn't install into $dest, so nothing there was replaced: $($_.Exception.Message)"
+		}
+		try {
+			$lock = [System.IO.FileStream]::new($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None, 1, [System.IO.FileOptions]::DeleteOnClose)
+		} catch {
+			$ex = $_.Exception
+			while ($ex.InnerException) { $ex = $ex.InnerException }
+			## 32 is a sharing violation, which is what another run's open lock gives.
+			if (($ex.HResult -band 0xFFFF) -eq 32) { Exit-Install "another install into $dest is running, so nothing there was replaced - re-run once it's done" }
+			Exit-Install "couldn't install into $dest, so nothing there was replaced: $($ex.Message)"
+		}
+		$nowExe = Test-Path -LiteralPath $destExe
+		$now = if ($nowExe) { Get-InstalledVersion -Exe $destExe } else { '' }
+		if ($nowExe -ne $hadExe -or $now -cne $installed) {
+			$was = if ($installed) { $installed } else { 'no working shcl' }
+			$is = if ($now) { $now } else { 'no working shcl' }
+			Exit-Install "the install in $dest changed after this run read it ($was then, $is now), so nothing there was replaced - re-run for a plan that matches what's there"
+		}
 		try {
 			Install-ShclFile -Dest $dest -File $files
 		} catch {
@@ -906,6 +933,8 @@ installed.
 			while ($ex.InnerException) { $ex = $ex.InnerException }
 			Exit-Install "can't write $dest - $($ex.Message)"
 		}
+		$lock.Dispose()
+		$lock = $null
 
 		$pathAdded = $false
 		$pathProblem = ''
@@ -959,6 +988,7 @@ installed.
 		foreach ($line in @($smokeOut)) { Write-Host "$line" }
 		Write-Host ''
 	} finally {
+		if ($lock) { $lock.Dispose() }
 		Remove-SafeTree -Parent $tmpParent -Path $tmp -ErrorAction Continue
 	}
 } $Release $Target $Yes $Uninstall $Version $Help ($MyInvocation.MyCommand -is [Management.Automation.ExternalScriptInfo] -and $MyInvocation.MyCommand.Path -eq $PSCommandPath) $PSCommandPath
