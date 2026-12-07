@@ -7444,6 +7444,32 @@ def main():
 				if pl_plain.read_string(pl_path).value != pl_want or pl_again.read_string(pl_path).value != pl_want:
 					raise SystemExit(f"{pl_at}: after save {pl_plain.read_string(pl_path).value!r}, {pl_again.read_string(pl_path).value!r}")
 
+	test_id("dgab2", "a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format")
+	# Of 2 lines naming one format, the one naming it whole decides, wherever it is: beta1's `Format 3` in an info block above a `## SHCL format 3.0` stamp doesn't make the file a pin's, so the upgrade leaves it at any mtime (2026120517484212). Same rows in every runner: text, the line read, its raw name and what find_format gives.
+	ws_block = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n"
+	ws_beta1 = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n##\n"
+	ws_body = 't: "a\\tb"\nw: "C:\\\\x"\n'
+	ws_rows = [
+		(ws_body + ws_block + "## SHCL format 3.0\n", 7, "3.0", "3.0"),
+		(ws_body + ws_beta1 + "## SHCL format 3.0\n", 7, "3.0", "3.0"),
+		("## SHCL format 3.0\n" + ws_body + ws_block, 1, "3.0", "3.0"),
+		("## SHCL format 3.0-a37\n" + ws_body + "## SHCL format 3.0\n", 4, "3.0", "3.0"),
+		(ws_block + ws_body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"),
+		("##    Format   3\n## SHCL format 3.0-a37\n" + ws_body, 2, "3.0-a37", "3.0-a37"),
+		("##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"),
+	]
+	for ws_text, ws_line, ws_raw, ws_want in ws_rows:
+		ws_st = shcl.read_format_version(ws_text)
+		if (ws_st.line, ws_st.raw) != (ws_line, ws_raw):
+			raise SystemExit(f"{ws_text!r}: line {ws_st.line}, {ws_st.raw!r}")
+		for ws_mtime in (None, 1790294400, 1791072000, 1796428800):
+			if shcl.find_format(ws_text, ws_mtime) != ws_want:
+				raise SystemExit(f"{ws_text!r} at {ws_mtime}: {shcl.find_format(ws_text, ws_mtime)!r}")
+			if ws_want == "3.0":
+				ws_up = shcl.upgrade_dated(ws_text, ws_mtime, None, False)
+				if not ws_up.current or ws_up.text != ws_text:
+					raise SystemExit(f"{ws_text!r} at {ws_mtime}: upgraded")
+
 	test_id("dg6kf", "a_pins_from_leaves_a_file_stamped_newer_as_it_is")
 	# A pin's from_ leaves a file whose stamp names a newer format as it is, in migrate and in a load with migrate, as the upgrade with that from_ does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from_ and path.
 	nw_body = 'x: a, b\nt: "a\\tb"\n'

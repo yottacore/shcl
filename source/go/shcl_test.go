@@ -9586,6 +9586,45 @@ func TestAMigrateLoadWithAPinsFromOfACleanFileStamped30ReadsItAsTheUpgradeLeaves
 	}
 }
 
+// Of 2 lines naming one format, the one naming it whole decides, wherever it is: beta1's `Format 3` in an info block above a `## SHCL format 3.0` stamp doesn't make the file a pin's, so the upgrade leaves it at any mtime (2026120517484212). Same rows in every runner: text, the line read, its raw name and what FindFormat gives.
+func TestAWholeStampBeatsAMajorAloneOrAPinOfItsFormat(t *testing.T) {
+	defer testID(t, "dgab1")
+	block := "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n"
+	beta1 := "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n##\n"
+	body := "t: \"a\\tb\"\nw: \"C:\\\\x\"\n"
+	rows := []struct {
+		text      string
+		line      int
+		raw, want string
+	}{
+		{body + block + "## SHCL format 3.0\n", 7, "3.0", "3.0"},
+		{body + beta1 + "## SHCL format 3.0\n", 7, "3.0", "3.0"},
+		{"## SHCL format 3.0\n" + body + block, 1, "3.0", "3.0"},
+		{"## SHCL format 3.0-a37\n" + body + "## SHCL format 3.0\n", 4, "3.0", "3.0"},
+		{block + body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"},
+		{"##    Format   3\n## SHCL format 3.0-a37\n" + body, 2, "3.0-a37", "3.0-a37"},
+		{"##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"},
+	}
+	at := func(v int64) *int64 { return &v }
+	for _, r := range rows {
+		st := ReadFormatVersion(r.text)
+		if st.Line != r.line || st.Raw == nil || *st.Raw != r.raw {
+			t.Fatalf("%q: line %d", r.text, st.Line)
+		}
+		for _, mtime := range []*int64{nil, at(1790294400), at(1791072000), at(1796428800)} {
+			if got, ok := FindFormat(r.text, mtime); !ok || got != r.want {
+				t.Fatalf("%q at %v: %q", r.text, mtime, got)
+			}
+			if r.want == "3.0" {
+				up := UpgradeDated(r.text, mtime, "", false)
+				if !up.Current || up.Text != r.text {
+					t.Fatalf("%q at %v: upgraded", r.text, mtime)
+				}
+			}
+		}
+	}
+}
+
 // A pin's from leaves a file whose stamp names a newer format as it is, in Migrate and in a load with Migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path.
 func TestAPinsFromLeavesAFileStampedNewerAsItIs(t *testing.T) {
 	defer testID(t, "dg6ke")

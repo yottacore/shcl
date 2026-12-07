@@ -1247,6 +1247,8 @@ rows=(
 	## 2026120414400080: a stamp naming a newer format leaves the file as it is whatever --from names, a pin's included.
 	'dg6kp|migrate-from-pin-newer|migrate --from=3.0-1f8 -|x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n|0|x: a, b\nt: "a\\tb"\n## SHCL format 4.0\n|^-: nothing to migrate: the file already names its format$'
 	'dg6kq|migrate-from-pin-newer-minor|migrate --from=3.0-a37 -|## SHCL format 3.1\nx: a,b\n|0|## SHCL format 3.1\nx: a,b\n|^-: nothing to migrate: the file already names its format$'
+	## 2026120517484212: a stamp naming 3.0 whole settles the format below beta1's Format 3 line too, so the upgrade leaves the file.
+	'dgab5|upgrade-whole-stamp-below-format-3|upgrade -|t: "a\\tb"\n##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n## SHCL format 3.0\n|0|t: "a\\tb"\n##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n## SHCL format 3.0\n|^-: nothing to upgrade, left as is$'
 	## The 2.x tab went in as it was, since "C:\temp" was E024 (2026100115323227).
 	## It is the TAB escape since 2026100207032800.
 	#'dcq6r|migrate-from-2x|migrate --from=2.0 %BS%|-|0|p: "C:\\temp"\n##    Format   3\n##    Migrated from SHCL 2.x.\n|-'

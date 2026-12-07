@@ -141,7 +141,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120517484212
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-174818
@@ -158,6 +158,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High by the reading 2026120414400080 took, since `upgrade --write`, and `UpgradeFile` at a program's start, change values at exit 0 against the file's own whole stamp. The backup keeps the original. It's rare: it needs a pin's or beta1's info block above a hand-added or concatenated whole stamp, and a value the pin reads otherwise. A plain save heals it, since it restamps the first line. The other reading is Avg, for a file only a hand edit makes, given in a `Check:` in questions.md.
 	- Sweep: `format_line_read` in Rust, Go `formatLineRead`, Python `_format_line_read` and C `format_line_read`, and the callers that read a whole stamp off it: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. 2 whole stamps of one minor, as `3.0-a37` above `3.0`, also go by order.
 	- 20261206: JC kept it High as filed, so it holds beta.2 and pass 9 isn't clean.
+	- Actual cause: confirmed. `format_line_read` and its twins compared only the major and minor, and kept the first line on a tie. So `##    Format   3` above `## SHCL format 3.0` read as `3`, a major alone, which leaves every 3.0 format to the mtime and the tells, and the info block's Syntax link picked the pin.
+	- Actual fix: of lines naming the same major and minor, one naming the format whole, as `3.0`, decides over a pin's name, and a pin's over a major alone, wherever each line is. The first of equal lines still decides. It's `stamp_rank` in Rust and C, Go `stampRank` and Python `_stamp_rank`, in the one stamp read per binding. The C++ interface wraps the C calls. spec.md, design.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261207: a tie-break rather than the refusal the plan's repeat-High rule asks for in the upgrade class, by the exception in this round's note. The file's own whole stamp says it's current, so a refusal would refuse a file spec.md says to leave as it is. The tie-break is the smaller change, and it closes the class: the order of the lines no longer decides, in the one reading every caller goes through.
+		- me, 20261207: a pin's name beats a major alone, since a pin settles the format and `Format 3` doesn't. 2 different pins of one minor still go by order, as no file but a hand edit holds 2.
+	- Against: 2026110312163203's call that the first of 2 lines naming the same highest format is the one read. It still holds for lines that name one format alike. Lines that name one major and minor in different spellings now go by how fully each names it.
+	- Swept: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read`, the one reader per binding, its `newest` and `found` arms both. Every caller reads the whole stamp off it, so none changed: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp` and `stamped`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line (C's `stamp_of` calls it too). `named_formats` reads only the name it's given. No CLI reads the line itself, and the C++ veneer wraps the C calls.
+	- Test case: `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format` (Rust `dgab0`, Go `dgab1`, Python `dgab2`, C `dgab3`, C++ veneer `dgab4`), and cli-regress `dgab5` (`upgrade-whole-stamp-below-format-3`).
+	- Branch: `dec7-2026120517484212`
+	- Commit: `a65925fe`
+	- Verified: each new test fails with the tie-break taken out (every rank 0) in Rust, Go, Python, C and the C++ veneer, and passes with it. cli-regress `dgab5` fails on a C CLI built that way and passes over the 4 CLIs, with all 721 rows. `format-find-5way` gives `3.0` and current at every mtime for `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`, the 5 libraries agree, and `judge.py` finds nothing. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), crosscheck (24243 comparisons), analyze-c and `analyze-c.bash --ctu`, the Miri build of the Rust test file, the `SHCL_NO_FILE_IO` veneer build and `test-ids.py check`.
+	- Acceptance signoff: Self-closed: the reading is the one spec.md and the format versions doc already gave, each new test failed without the fix, and the named gates passed.
+	- Closed: 20261207-102348
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
