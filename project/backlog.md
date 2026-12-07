@@ -35,159 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- A new system install through sudo under umask 077 that fails or is stopped after install.bash takes its lock leaves the lock, and every rerun stops on "another install is running (it just started)"
-	- ID: 2026120709562818
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-095628
-	- Opened by: me, whole-tree review pass 9 2026120516054045
-	- Related IDs: 2026120416572529, 2026120117321263, 2026120516054045
-	- Target OS: Linux, macOS, FreeBSD
-	- Test environment: a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo and `Defaults !pam_session`, so sudo keeps the caller's umask 077, with `installer-probe.bash` stand-ins. vmKt6m (macOS 15.8), system target as `collierjr` through the stock sudo, which keeps the caller's umask, run by /bin/bash 3.2 with macOS's own tools
-	- Version and build: dec7 at 57780fdf, install.bash 1.7.1
-	- Steps to reproduce: `NOPAM=1 installer-faults-sudo.bash DIR install.bash new fail int kill`, or on a Mac `UMASK=077 installer-faults-mac.bash DIR install.bash new fail` under the host lock's `wrap` for vmKt6m, or by hand: as a user with umask 077 under such a sudo, start `install.bash --target=system --yes` on a box with no /opt/shcl, stop it with Ctrl+C after its "downloading" lines, then run it again.
-	- Incorrect behavior: 71 of the 120 new-install runs, each fault point from the mkdir after the lock to the chmod in fWidenModes, failed, Ctrl+C'd or killed, leave /opt/shcl at 700 root with `.shcl.lock` in it. The plain rerun, and every run after it, downloads and then stops at exit 1 on "another install into /opt/shcl is running (it just started), so nothing there was replaced - re-run once it's done, or remove /opt/shcl/.shcl.lock if nothing is", until the lock is removed with sudo. 2 runs at once into an empty target under the same sudo end whole, but the losing run gives the same "(it just started)" for a live run whose PID it can't read (20 of 30 pairs).
-	- Expected behavior: the EXIT trap removes the lock of a run that fails or is stopped, and a later run takes over a lock whose PID is gone, as in the user target, so the rerun gives the uncut tree, as it did on 1.7.0.
-	- Reproduced: Yes, 20261207, in the container above. The update runs, where /opt/shcl was already 755, all recovered (120). On vmKt6m, 22 of the 40 new-install runs failed at the same points gave the same rerun line. The other 6 there stop on the macOS link of 2026120117321263. Controls: the same fault on install.bash 1.7.0 under `!pam_session`, and on 1.7.1 with Ubuntu's stock PAM session, which gives 022, both recover on the rerun.
-	- Possible cause: fUnlock, the takeover check and fLayDown's own release read the lock with a plain `readlink` as the caller, not through `${asroot}`. A new DEST that sudo makes under umask 077 stays 700 root until fWidenModes, so the read fails. fUnlock then leaves the lock, and the next run finds no owner, so it never checks the PID or takes it over. Reading the lock through `${asroot}` would fix all 3.
-	- Estimated effort: Low
-	- Decisions: me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
-	- Origin: 197b7b6e (dec5, 2026120416572529, install.bash 1.7.1), by `git blame`. Confirmed.
-	- Sweep: every `readlink` of the lock in install.bash: fUnlock, the 2 in the takeover check, and the one at fLayDown's end. macOS's stock sudo keeps the caller's umask, so there any user with umask 077 gets it, with no sudoers change (run on vmKt6m).
-
-- A run of install.bash or install.ps1 that overlaps another keeps the drop-ins by the version it read before its download, so it can leave its binary beside the other release's drop-ins, man page and completions, and a rerun keeps them
-	- ID: 2026120709560170
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-095601
-	- Opened by: me, whole-tree review pass 9 2026120516054045
-	- Related IDs: 2026120416572529, 2026120419204802, 2026120516054045
-	- Target OS: Linux, macOS, FreeBSD, Windows
-	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins. b29w (Windows NT 10.0.26300) under pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
-	- Version and build: dec7 at 57780fdf, install.bash 1.7.1, install.ps1 1.4.2
-	- Steps to reproduce: with `installer-probe.bash`, add 2.0.0 (full, no drop-ins) and 3.0.0-beta1 (pre, drop-ins), and install 2.0.0. Start a plain `install.bash --yes` whose binary download a curl stand-in holds for 4 s, and run `install.bash --release dev --yes` to the end inside that wait. `installer-stale.bash DIR install.bash` does this, with the 2 runs one after the other as the control, and exits 1 on FAIL. The real releases have that shape, since v2.0.0 has no drop-ins asset. For install.ps1, `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51` on b29w does the same with 1.2.0 (no drop-ins) and beta.2. A run left at its `Proceed? [y/N]` prompt while the other run finishes should give the same with no timing at all (read only).
-	- Incorrect behavior: the stable run exits 0 on "installed shcl 2.0.0" and "this release doesn't have a signed drop-in payload, so DEST/code was skipped", and leaves the 2.0.0 binary beside 3.0.0-beta1's drop-ins, man page and completions, with the man1 link on beta1's page. A plain rerun of stable keeps them, since it now reads 2.0.0 installed, its own version, and keeps those as files put there by hand. install.ps1 leaves the 1.2.0 exe beside beta.2's code\ files the same way, under both shells. Run one after the other, the stable run removes them ("note: removed the drop-ins, the man page and completions the 3.0.0-beta1 install had").
-	- Expected behavior: the end state is one release whole, as when the 2 runs go one after the other, and as 2026120416572529 expects of 2 runs at once. fLayDown's comment says a newer release's drop-ins, man page and completions left beside an older binary describe the wrong format.
-	- Reproduced: Yes, 20261207. install.bash on b23 with the 2.0.0 and 3.0.0-beta1 stand-ins, and install.ps1 on b29w under pwsh 7 and 5.1, each with the one-after-the-other control removing the files.
-	- Possible cause: both installers read the installed version when they state the plan, before the downloads, and the lay-down's same-version test (`installed != version` in fLayDown, `$installed -ne $version` in install.ps1) uses that read. install.bash's lock covers only fLayDown. Reading the installed version again once the lock is held, and in install.ps1 just before Install-ShclFile, would close it.
-	- Estimated effort: Low
-	- Origin: ce2a26b9 (install.bash) and 04d690c5 (install.ps1), 2026-11-09, the same-version keep, by `git blame`. Older than the lock, which doesn't reach it. No earlier pass ran 2 runs over an installed release without drop-ins. Confirmed.
-	- Sweep: install.bash fLayDown's `dropped` block (code, man, completions) and the plan's `planDrop` line, install.ps1's `$dropped` block and its plan line, and the `older` note in both, which read the same value.
-	- Decisions:
-		- me, 20261207: High, as JC kept 2026120416572529 High, whose end states included one release's binary beside the other's drop-ins, man page and completions. This one is worse there, since a plain rerun doesn't recover, and the run that leaves it says the drop-ins were skipped. Against it: the binary is one release whole and runs, and it takes 2 runs into one target that overlap, with an installed release that the second run reinstalls and that has no drop-ins. A `Check:` in questions.md gives Avg as the other option.
-		- me, 20261207: a run whose reading of the install no longer holds once it has the lock stops before it writes, rather than reading again and going on, per backlog-plan.md's rule for a repeat High in one class. One check closes the class, since everything the plan and the removals take from that reading is compared at once: the `dropped` blocks, `planDrop`, `older`, and the receipt's notes. The end state departs from the Expected wording: it's the other run's release whole rather than this run's, and the stopped run says to re-run, as 2026120416572529 decided for 2 runs at once.
-		- me, 20261207: install.ps1 gets a lock too, since a reading checked without one can go stale again before Install-ShclFile. It's `DEST\.shcl.lock` held open with no sharing and deleted on close, so Windows lets it go however the run ends, and there's no takeover step as in install.bash. The uninstall takes no lock, as in install.bash, and removes a leftover lock file by name.
-	- Actual cause: both installers read the installed version for the plan, before the downloads, and the lay-down kept same-version drop-ins by that reading. install.bash's lock covered only the lay-down, and install.ps1 had none.
-	- Actual fix: install.bash 1.7.2 and install.ps1 1.4.3. install.bash reads the install again once fLayDown holds its lock (`fReadInstall`), and install.ps1 once it holds its new lock, before Install-ShclFile. When the binary, its version or where it is has changed, the run stops on "the install in DEST changed after this run read it (X then, Y now), so nothing there was replaced - re-run for a plan that matches what's there". A second install.ps1 run while one holds the lock stops on "another install into DEST is running".
-	- Swept: every reader of `installed` and `from` in install.bash (the plan's `existing`, `older` and `planDrop`, fLayDown's 2 `dropped` blocks, and the receipt's `older` and `dropped` notes), and of `$installed` in install.ps1 (the plan's `$older` and drop-in line, the `$dropped` block and the receipt). Each now goes by a reading that held under the lock. The uninstall reads no version.
-	- Test case: shell-regress `dgabn` (the real install.bash, with a curl stand-in that runs a dev install whole while it hands over the 2.0.0 binary: the stable run stops at exit 1 with beta1 whole and no lock left, and a plain rerun ends on 2.0.0 whole). It failed 3 checks on install.bash 1.7.1 and passes on 1.7.2. install.ps1 has no CI run on Windows, so its check is `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51 lock:7 lock:51` on b29w (`win-lock.ps1` is new).
-	- Verified: 20261207, on b23, shell-regress passed every row (220), check-push-gate and check-docs passed, and `installer-stale.bash` (its pass rule now any mixed end state) gave PASS on 1.7.2 and FAIL on 1.7.1. On b29w under pwsh 7 and 5.1, `win-stale.ps1` stopped the reinstall at exit 1 with beta.2 whole, and the plain rerun and the one-after-the-other control ended on 1.2.0 whole with no lock left. `win-lock.ps1` stopped a run while another process held the lock, with nothing written, ran past a lock file nobody held and left none, and the uninstall took a leftover lock file. On install.ps1 1.4.2 under pwsh 7, all 3 `win-lock.ps1` cases failed and `win-stale.ps1` left 1.2.0 beside beta.2's code files. The prompt case was not run; it goes through the same check.
-	- Actual effort: Low
-	- Branch: dec7-2026120709560170
-	- Commit: bb34f727
-	- Acceptance signoff: Self-closed: reproduced, its test fails before the fix and passes after, and Swept answers Sweep.
-	- Closed: 20261207-103917
-	- Closed reason: Done
-
-- fmt with a layer writes the upper file's indented comment under its stamp as an indented first line, which the next fmt moves to column 0
-	- ID: 2026120709335314
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261207-093353
-	- Opened by: me, in review pass 9 (2026120516054019)
-	- Related IDs: 2026120516054019, 2026112820225101, 2026112811200997
-	- Version and build: dec7 at 5c504e66, dev's tree
-	- Steps to reproduce: `printf 'q: 1\n' > a.shcl; printf '## SHCL format 3.0\n\t# note\n\nb: 2\n' > l.shcl; shcl fmt --layer=a.shcl l.shcl > o.shcl; shcl fmt o.shcl`. In a library, parse `q: 1`, merge the second text onto it, take `to_canonical`, then the canonical form of that.
-	- Incorrect behavior: the first fmt writes `\t# note` as line 1, above `q: 1` and `b: 2`, with the stamp moved to the end. The second fmt writes `# note` at column 0, so the first output isn't canonical. The Rust, Go and C CLIs, the Python library and the C++ interface give the same. Without the layer, fmt of the second file keeps the comment indented under its stamp, and a second fmt leaves it.
-	- Expected behavior: fmt's output is canonical, so a second fmt leaves it as it is.
-	- Reproduced: Yes, 20261207: the Rust CLI built 2026-12-06, the Go and C CLIs built 2026-12-04, and the Python library and the C++ interface at dec7 5c504e66. Found by `private/claude_simple/tools/cxx-reload-fuzz.cpp` with `TWICE=1`, seed 93036966 (twice-bytes).
-	- Possible cause: the comment keeps the indent it had under the upper file's stamp line. The merge puts the lower layer's fields first and the stamp at the end, so the comment leads the text at that indent, which a parse then reads as a top-level comment.
-	- Estimated effort: Low
-	- Origin: not bisected. Confirmed.
-	- Note: Low: only a comment's indent changes, as in 2026112820225101 and 2026112811200997. No value or line is lost.
-
-- The veneer smoke's dg4h6 and dg5c4 leave their temp folder with a backup in it, and a rerun under the same PID fails both
-	- ID: 2026120709335289
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261207-093352
-	- Opened by: me, in review pass 9 (2026120516054019)
-	- Related IDs: 2026120516054019, 2026120215010501, 2026120116172612
-	- Version and build: dec7 at 5c504e66, dev's tree
-	- Steps to reproduce: build `source/c/tests/veneer_smoke.cpp` as `cicd/config.bash` does, then run `TMPDIR=DIR unshare -r -p -f ./veneer_smoke` twice.
-	- Incorrect behavior: each run leaves `shcl-veneer-oldsave-PID` and `shcl-veneer-stamp3from-PID` in TMPDIR, each holding the backup its last `upgrade_file` wrote (`f_backup_20261004-001500_format-v2.shcl`, `m_backup_20261004-001500_format-v3.shcl`). Under the same PID, as in the namespace above, the second run fails `dg4h6` and `dg5c4` at their mkdir. The pipeline runs the smoke under its own TMPDIR and removes it, so no gate goes red.
-	- Expected behavior: each row leaves nothing behind, or clears its folder first, as the C runner's `up_dir` does.
-	- Reproduced: Yes, 20261207, on the build box at dec7 5c504e66, and on vmDebARM64 with a static aarch64 build.
-	- Possible cause: the 2 rows end with `upgrade_file` (lines 1069 and 1146), which writes a backup. The cleanup removes only the file, and its `rmdir` fails unchecked.
-	- Estimated effort: Low
-	- Origin: c832f429 (`dg4h6`, dec3c) and b6d627ce (`dg5c4`, dec4). Confirmed.
-	- Note: Low: a test-only leftover, outside the pipeline.
-	- Sweep: the 20 `shcl-veneer-` folders in veneer_smoke.cpp. Only these 2 were left after a run.
-
-- A load with migrate and from 3.0-9ef counts a field beside a - item as lost in a file whose stamp names a newer format, where a plain load counts none
-	- ID: 2026120709333349
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261207-093333
-	- Opened by: me, in review pass 9 (2026120516054019)
-	- Related IDs: 2026120516054019, 2026120414400080, 2026120414123149, 2026120118015517
-	- Version and build: dec7 at 5c504e66, dev's tree
-	- Steps to reproduce: `printf '## SHCL format 4.0\nsrv:\n\t- web\n\tc: 1\np: a,b\n' > n.shcl`, then `shcl::Document::load_file_opts("n.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `3.0-9ef`, and its `lost_count()`. Then the same with no options. In Python, `LoadOptions(migrate=True, from_="3.0-9ef")`. Also `from` `3` with the file dated 2026-10-20, in 3.0-9ef's era.
-	- Incorrect behavior: the load with `from` counts 1 lost, for line 4's `E001`. A plain load of the same file counts 0, and `upgrade_dated` with the same `from` says current and names no line. Status, diagnostics (`H006` and `E001`) and values match the plain load. The C++ interface and the Python library give the same.
-	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the lost count is 0, as the plain load gives.
-	- Reproduced: Yes, 20261207, the C++ interface and the Python library at dec7 5c504e66. Not run in Rust or Go. Found by `private/claude_simple/tools/cxx-newer-stamp-prop.py` over `cxx-migrate-hand --batch` with `PLAIN=1`: 116 of 30,200 cases, each a field beside a `- ` item with `from` `3.0-9ef`, or `3` at a 9ef-era mtime.
-	- Possible cause: `convert` and its twins (C `s_convert`) count `kept_by_9ef` on a Same step named 3.0-9ef before any newer-stamp check. dec5's check is in `migrate_text`, which the Same step never reaches. `upgrade_into` returns on `names_newer` before its own `kept_by_9ef` call.
-	- Estimated effort: Low
-	- Origin: fbd95c16 (dec2, 2026-12-02), which added the count to the Same step. dec5's sweep for 2026120414400080 named `convert` but covered only its `migrate_text` step. Confirmed.
-	- Note: Low. Only the count is off: values and diagnostics match, `H006` is there, and every save refuses with TooNew first. The veneer's `dg6kh` and its twins compare status, diagnostics and one value, not the lost count, and none of their rows uses 3.0-9ef.
-	- Sweep: the Same step in Rust `convert`, Go `convert`, Python `_convert` and C `s_convert`, and the C++ `load_file_opts` over it.
-
-- A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
-	- ID: 2026120517484212
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261205-174818
-	- Opened by: me, in review pass 9 (2026120516053938)
-	- Related IDs: 2026120516053938, 2026120414400080, 2026120316050686
-	- Version and build: p9 at 054eda56, whose source/ is dev c4894c0f's, the dec5b merge
-	- Steps to reproduce: `printf 't: "a\\tb"\n##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n## SHCL format 3.0\n' > f.shcl; shcl get f.shcl t; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs, at any mtime. In a library, `find_format` of that text, and a load with `migrate` and no `from`, then a read of `t`. The control is the same file with `## SHCL format 3.0` on line 1. `private/claude_simple/tools/format-find-5way/run.bash REPO WORK` shows it at every mtime, in its cases `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`.
-	- Incorrect behavior: `find_format` gives `3.0-1f8` at every mtime. The stamp read keeps the first of the 2 lines, which both read as format 3.0, and `Format 3` names only the major, so the block's Syntax link picks the pin. `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb`, which a plain load reads, to a tab, and `"C:\\x"` to `"C:\x"`. A load with `migrate` reads `t` as a tab, and its save writes that. With the whole stamp on line 1, `upgrade` says nothing to upgrade and the load reads `a\tb`. Under beta1's block (Syntax `v3.0.0-beta1`) the mtime picks a format from 3.0-30d to 3.0 instead. Rust, Go, C, Python and the C++ interface agree, and so do the 4 CLIs.
-	- Expected behavior: the format versions doc's Finding a file's format says a stamp naming a whole format settles it and the other steps don't run, and spec.md's UpgradeFile bullet says a file whose stamp names this format whole isn't written. So, wherever the 2 lines are, `find_format` gives `3.0`, the upgrade leaves the file, and the load reads `a\tb`.
-	- Reproduced: Yes, 20261205, release builds of the 4 CLIs at p9 054eda56, and the 5 libraries through `format-find-5way` and `format-savegate-5way`'s drivers. Found by `format-find-5way` (new), on hand cases from the Finding a file's format bullets.
-	- Possible cause: `format_line_read` and its twins keep the first line on a tie (`v > f`), and `stamp_format` reads `3`, `3.0` and `3.0-a37` all as (3, 0). So the order of the lines, not what they name, decides whether a whole stamp counts. A tie could go to the line that names a whole format.
-	- Estimated effort: Low
-	- Origin: 979468f8 (2026-11-03, the highest Format line decides), with the whole-stamp rule of 2026111912330681. No earlier pass filed it. Confirmed.
-	- Note: High by the reading 2026120414400080 took, since `upgrade --write`, and `UpgradeFile` at a program's start, change values at exit 0 against the file's own whole stamp. The backup keeps the original. It's rare: it needs a pin's or beta1's info block above a hand-added or concatenated whole stamp, and a value the pin reads otherwise. A plain save heals it, since it restamps the first line. The other reading is Avg, for a file only a hand edit makes, given in a `Check:` in questions.md.
-	- Sweep: `format_line_read` in Rust, Go `formatLineRead`, Python `_format_line_read` and C `format_line_read`, and the callers that read a whole stamp off it: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. 2 whole stamps of one minor, as `3.0-a37` above `3.0`, also go by order.
-	- 20261206: JC kept it High as filed, so it holds beta.2 and pass 9 isn't clean.
-	- Actual cause: confirmed. `format_line_read` and its twins compared only the major and minor, and kept the first line on a tie. So `##    Format   3` above `## SHCL format 3.0` read as `3`, a major alone, which leaves every 3.0 format to the mtime and the tells, and the info block's Syntax link picked the pin.
-	- Actual fix: of lines naming the same major and minor, one naming the format whole, as `3.0`, decides over a pin's name, and a pin's over a major alone, wherever each line is. The first of equal lines still decides. It's `stamp_rank` in Rust and C, Go `stampRank` and Python `_stamp_rank`, in the one stamp read per binding. The C++ interface wraps the C calls. spec.md, design.md and the format versions doc say so.
-	- Actual effort: Low
-	- Decisions:
-		- me, 20261207: a tie-break rather than the refusal the plan's repeat-High rule asks for in the upgrade class, by the exception in this round's note. The file's own whole stamp says it's current, so a refusal would refuse a file spec.md says to leave as it is. The tie-break is the smaller change, and it closes the class: the order of the lines no longer decides, in the one reading every caller goes through.
-		- me, 20261207: a pin's name beats a major alone, since a pin settles the format and `Format 3` doesn't. 2 different pins of one minor still go by order, as no file but a hand edit holds 2.
-	- Against: 2026110312163203's call that the first of 2 lines naming the same highest format is the one read. It still holds for lines that name one format alike. Lines that name one major and minor in different spellings now go by how fully each names it.
-	- Swept: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read`, the one reader per binding, its `newest` and `found` arms both. Every caller reads the whole stamp off it, so none changed: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp` and `stamped`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line (C's `stamp_of` calls it too). `named_formats` reads only the name it's given. No CLI reads the line itself, and the C++ veneer wraps the C calls.
-	- Test case: `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format` (Rust `dgab0`, Go `dgab1`, Python `dgab2`, C `dgab3`, C++ veneer `dgab4`), and cli-regress `dgab5` (`upgrade-whole-stamp-below-format-3`).
-	- Branch: `dec7-2026120517484212`
-	- Commit: `a65925fe`
-	- Verified: each new test fails with the tie-break taken out (every rank 0) in Rust, Go, Python, C and the C++ veneer, and passes with it. cli-regress `dgab5` fails on a C CLI built that way and passes over the 4 CLIs, with all 721 rows. `format-find-5way` gives `3.0` and current at every mtime for `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`, the 5 libraries agree, and `judge.py` finds nothing. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), crosscheck (24243 comparisons), analyze-c and `analyze-c.bash --ctu`, the Miri build of the Rust test file, the `SHCL_NO_FILE_IO` veneer build and `test-ids.py check`.
-	- Acceptance signoff: Self-closed: the reading is the one spec.md and the format versions doc already gave, each new test failed without the fix, and the named gates passed.
-	- Closed: 20261207-102348
-	- Closed reason: Done
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -282,115 +129,227 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261207: pass 9 closed all 8 areas. It filed 2 Highs, 2026120517484212 and the installers' 2026120709560170, so it isn't clean. Prereq IDs name both for this round's fix step, then passes 10 and 11 as a new pair. The installers High has a `Check:` on its severity.
 	- 20261207: both pass 9 Highs closed in round dec7. Pass 10's 8 areas are 2026120710403195 to 2026120710403388, with the 2 Highs as Prereq IDs, as the first pass of a new pair.
 
-- Whole-tree review pass 9: C++ interface
-	- ID: 2026120516054019
+- Whole-tree review pass 10: Rust parse and read half
+	- ID: 2026120710403195
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261205-160540
+	- Opened: 20261207-104031
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120414400080, 2026120415341996, 2026120416572529, 2026120418480700
-	- Related IDs: 2026120414001808, 2026120323063198
-	- Problem description: one area of the ninth whole-tree review 2026112509394527. Pass 8 filed 3 Highs, 2026120414400080, 2026120415341996 and 2026120416572529, fixed in round dec5, and dec5b fixed High 2026120418480700, a red shell-regress row. So this is the first pass of a new pair. If this pass and pass 10 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053857, 2026120414001353
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Rust write half and CLI
+	- ID: 2026120710403223
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053883, 2026120414001429
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Python binding and CLI
+	- ID: 2026120710403251
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053911, 2026120414001500
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: format detection, migrate and upgrade
+	- ID: 2026120710403278
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104032
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053938, 2026120414001569
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: C core and C CLI
+	- ID: 2026120710403306
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053966, 2026120414001647
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: Go binding and CLI
+	- ID: 2026120710403334
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516053993, 2026120414001729
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 10: C++ interface
+	- ID: 2026120710403361
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-104033
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516054019, 2026120414001808
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec5b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec5's and dec5b's fixes where they reach this area: `migrate_text` and its twins leave a file whose stamp names a newer format as it is on any step, a pin's included; the save gate (`lines_apart` and its twins) skips only each text's own stamp line; install.bash 1.7.1 takes a lock at `DEST/.shcl.lock` before it writes; and `kept_2_ways` and its twins name their parameter `apart` (C `napart`), which shell-regress `dcavz` allows. Pass 8 read dec4b's fix, per its Coverage rows.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
-	- Coverage: dec7 at 5c504e66, whose `source/` and `project/conformance/` are dev's after dec5b. `shcl.hpp` changed since pass 8 only for the `migrate` comment (81f70ec5), and `shcl.h` for dec5's 2 fixes (81f70ec5, f60f040c), its cppcheck fix (7cb87459) and dec5b's rename (e808ef7e). g++ 14.2, aarch64-linux-gnu-g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a real aarch64 box (vmDebARM64), pass 8's first Not covered line; a newer-stamp property over every migrate call, with a plain load as its reference; and the reload fuzz with newer stamps.
-		- Read line by line and found clean, dec5's C that C++ reaches. `migrate`'s new early return tests `names_newer` on the stamp `format_line_read` gives, before the step's own test, and leaves through the exit the old test used, so nothing it holds is skipped. `s_lines_apart` takes `stamp_of` of each text with the BOM off, counts lines from 1 as `format_line_read` does, skips a pair only when both are their own text's stamp on the same line, and a line past the other text's end only when it is its own text's stamp. `stamp_of`'s digits point into the text, not its freed arenas. dec5b's `s_kept_2_ways` change is a rename and a comment. The new `migrate` comment in shcl.hpp says what the calls do. install.bash 1.7.1 takes its lock before it stages the `code/` drop-ins, `shcl.h` and `shcl.hpp` included.
-		- Probed, a new property: `cxx-newer-stamp-prop.py` (new) over `cxx-migrate-hand --batch` with `PLAIN=1` (new: a load with no options, `migrate` and `migrate_unstamped`). 30,200 cases from `cxx-migrate-hand-diff.py` with `NEWER=1` (new: 15 newer stamps, alone or beside an older one, with a BOM, a tab, `3.01`, `03.1` and a number past 32 bits, under 14 `from`s, every pin and the 2.x names among them), 25,200 hand ones and 5,000 random ones from seed 91000000. Each of the 27,240 with `H006` has no unconverted line, an upgrade that says current and gives the text back, `migrate` and `migrate_unstamped` current with the text as it is, no `E031`, and a save and `to_text_keep_lines` that refuse as newer. The load with `migrate` reads as the plain load in all but 116, the lost count of Low 2026120709333349. The same cases on `shcl.h` from before dec5 (41efd69a) fail 12,800, and `FAULT=1` fails all.
-		- Probed and found clean, the differential against the Python library with `NEWER=1`: the 25,200 hand cases at Standard, Strict and Loose, and 10,000 random ones (seed 94000000), print the same. `FAULT=1` went red on 51. Pass 8's `PINS=1` hand cases on this tree: 11,880 the same.
-		- Probed and found clean on a real aarch64 box, a new method: static aarch64 builds (debian:trixie's cross g++ 14.2, the veneer smoke at the pipeline's -Werror flags) run on vmDebARM64. The veneer smoke passes, 27 PASS, and `cxx-migrate-hand --batch` on the 30,200 cases gives the x86-64 build's bytes. So does an x86-64 build with `-funsigned-char`, aarch64's char.
-		- Probed, the reload fuzz at new seeds: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1`, `FROM=1`, `PINS=1`, `TWICE=1` and `NEWER=1` (new: a third of the stamps name a newer format), 100,000 documents (seeds 93000000 to 93099999, 23,617 second loads), 50,000 without pins (seeds from 93500000), and 2,000 under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 93900000, no report). The 5 `gate-meaning` finds are each a clean file found to be 2.0 with no `from`, Avg 2026112914090753, where a note is added. The one `twice-bytes` find (seed 93036966) is a merged comment's indent, Low 2026120709335314.
-		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg6kh` and `dg6mn` included. It leaves 2 folders behind, Low 2026120709335289.
-		- Looked at and left alone: `fLayDown` moves `shcl.h` and `shcl.hpp` in 2 renames, so a build that reads them during an install could pair a new `shcl.h` with an old `shcl.hpp`. The lock is between installs, and the binary has the same window. A doubled BOM and a BOM before a later stamp give Python's `unconverted_line` in C++.
-		- Found: Lows 2026120709333349, 2026120709335289 and 2026120709335314, and a note on Avg 2026112914090753. No new Critical or High.
-		- Not covered: MSVC, whose unpatched build is the open item 2026113012554159. b29w, since dec5's changes are text code with no platform branch, as for pass 8. Rust and Go for Low 2026120709333349, which C++ and Python reproduce.
-	- Progress log: 20261207: 3 Low Bugs filed (2026120709333349, 2026120709335289, 2026120709335314), none Critical or High. A note added on Avg 2026112914090753.
-	- Test case: n/a, a review. Its tools are named on the Coverage row.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261207-093656
-	- Closed reason: Done
 
-- Whole-tree review pass 9: installers
-	- ID: 2026120516054045
+- Whole-tree review pass 10: installers
+	- ID: 2026120710403388
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261205-160540
+	- Opened: 20261207-104033
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120414400080, 2026120415341996, 2026120416572529, 2026120418480700
-	- Related IDs: 2026120414001892, 2026120323063257
-	- Problem description: one area of the ninth whole-tree review 2026112509394527. Pass 8 filed 3 Highs, 2026120414400080, 2026120415341996 and 2026120416572529, fixed in round dec5, and dec5b fixed High 2026120418480700, a red shell-regress row. So this is the first pass of a new pair. If this pass and pass 10 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120517484212, 2026120709560170
+	- Related IDs: 2026120516054045, 2026120414001892
+	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec5b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec5's and dec5b's fixes where they reach this area: `migrate_text` and its twins leave a file whose stamp names a newer format as it is on any step, a pin's included; the save gate (`lines_apart` and its twins) skips only each text's own stamp line; install.bash 1.7.1 takes a lock at `DEST/.shcl.lock` before it writes; and `kept_2_ways` and its twins name their parameter `apart` (C `napart`), which shell-regress `dcavz` allows. Pass 8 read dec4b's fix, per its Coverage rows.
+		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
-	- Coverage: p9 at 57780fdf (dec7), `install.bash` 1.7.1 and `install.ps1` 1.4.2. Since pass 8's f649a86b only install.bash changed, for the lock (197b7b6e), and neither `source/man` nor `source/completions` did. Methods new to this area: 2 runs whose lay-downs don't overlap but whose runs do, one with its download held while the other runs whole, on b23 and on b29w under pwsh 7 and 5.1 (`installer-fixture/win-stale.ps1`, new); install.bash's system target through sudo 2 at once (`installer-race-sudo.bash`, new); the sudo fault set and the macOS fault set rerun on 1.7.1 under umask 077; and install.ps1 under 2 runs at once in the system target and under 5.1 (`win-race.ps1` now takes `-Scope system`, driven by `installer-fixture/win-stale-drive.bash`, new). The tools are in the private tools folder.
-		- Pass 8's Not covered lines: install.bash's system target through sudo, 2 at once in a shcl-cicd-ubuntu container, 45 pairs under the stock PAM umask and 30 under `!pam_session` (077), stable and dev and 2 stables from empty, and stable and dev over 3.0.0: every end state was one release whole, the losing run stopped before it wrote, no lock was left, and the rerun recovered. Under 077 the losing run named no owner, part of 2026120709562818. install.ps1 under 2 runs at once in the system target (pwsh 7, 40 pairs; 5.1, 20) and in the user target under 5.1 (40): noted on 2026120419204802.
-		- Read line by line and found clean, the lock in install.bash 1.7.1: one `ln -sn` makes it or fails, it's taken before any file is copied, a takeover needs this host, a numeric PID that `kill -0` through `${asroot}` finds gone, and the same target read twice, and fLayDown and the EXIT trap remove it only while it names this run. Its one fault is that each read is a plain `readlink`, 2026120709562818.
-		- Read and left alone: a `.shcl.lock` that is a real folder makes `ln -sn` put the link inside it, so no lock is taken, which needs someone to make that folder. On macOS `uname -n` can change with the network, so a killed run's lock can read as another host's, and the line then names the file to remove. The uninstall removes a live run's lock, as 2026120416572529 decided.
-		- Cut runs on 1.7.1, `installer-cut.bash DIR install.bash new upd unin lines`, 2397 runs: every run left the old or the uncut tree. The only flags are the temp folder a cut at lines 397 to 418 leaves, the class noted on 2026112918471358, now 3 lines lower for the trap.
-		- dec5's and dec5b's library fixes don't reach this area. The installers run only `shcl --version`.
-		- Filed: 2026120709560170 (High, an overlapping run keeps the drop-ins by the version it read before its download, so its binary can end beside the other release's drop-ins, man page and completions, and a rerun keeps them, in both installers; a `Check:` in questions.md gives Avg as the other option) and 2026120709562818 (Avg, a new system install through sudo under umask 077 that fails or is stopped after the lock leaves it, and every rerun stops on it, on Linux and macOS). A note on 2026120419204802.
-		- Not covered: b26's real hardware for 2026120709562818, the FreeBSD system target 2 at once, and pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
-	- Progress log:
-		- 20261207: 1 High and 1 Avg filed, and a note on an open installer Avg.
-	- Test case: n/a, a review. The Bugs it filed name their own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed.
-	- Closed: 20261207-100334
-	- Closed reason: Done
 
-- Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
-	- ID: 2026120419204802
+- A new system install through sudo under umask 077 that fails or is stopped after install.bash takes its lock leaves the lock, and every rerun stops on "another install is running (it just started)"
+	- ID: 2026120709562818
 	- Type: Bug
-	- Status: Closed
+	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261204-192048
-	- Opened by: me, 2026120416572529
-	- Related IDs: 2026120416572529, 2026120414001892
-	- Target OS: Windows
-	- Version and build: dec5, install.ps1 1.4.2
-	- Steps to reproduce: `private/claude_simple/tools/installer-fixture/win-race-drive.bash FIX 7:sd,ss:N` on b29w. Not reproduced: pass 8 ran 40 pairs there and every end state was one release whole.
-	- Incorrect behavior: read only. Install-ShclFile stages every file as `.NAME.new` beside its own, the same names in every run, with no lock. Copy-Item -Force overwrites a staged file the other run finished copying and hasn't moved yet, so that run can move in the other release's file, such as a drop-in, beside its own binary. Its catch also removes every staged name, the other run's included.
-	- Expected behavior: a run that finds another one laying down files into the same target stops before it writes, as install.bash does since 2026120416572529.
-	- Reproduced: No. Plausible, from reading. Windows opens a file being copied for exclusive write, which is likely why the 40 pairs ended whole, but a staged file that's finished isn't held.
-	- Possible cause: no lock around Install-ShclFile. install.bash's fix is a lock in DEST made in one step, which a second run's create fails on, taken over once its PID is gone.
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-095628
+	- Opened by: me, whole-tree review pass 9 2026120516054045
+	- Related IDs: 2026120416572529, 2026120117321263, 2026120516054045
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo and `Defaults !pam_session`, so sudo keeps the caller's umask 077, with `installer-probe.bash` stand-ins. vmKt6m (macOS 15.8), system target as `collierjr` through the stock sudo, which keeps the caller's umask, run by /bin/bash 3.2 with macOS's own tools
+	- Version and build: dec7 at 57780fdf, install.bash 1.7.1
+	- Steps to reproduce: `NOPAM=1 installer-faults-sudo.bash DIR install.bash new fail int kill`, or on a Mac `UMASK=077 installer-faults-mac.bash DIR install.bash new fail` under the host lock's `wrap` for vmKt6m, or by hand: as a user with umask 077 under such a sudo, start `install.bash --target=system --yes` on a box with no /opt/shcl, stop it with Ctrl+C after its "downloading" lines, then run it again.
+	- Incorrect behavior: 71 of the 120 new-install runs, each fault point from the mkdir after the lock to the chmod in fWidenModes, failed, Ctrl+C'd or killed, leave /opt/shcl at 700 root with `.shcl.lock` in it. The plain rerun, and every run after it, downloads and then stops at exit 1 on "another install into /opt/shcl is running (it just started), so nothing there was replaced - re-run once it's done, or remove /opt/shcl/.shcl.lock if nothing is", until the lock is removed with sudo. 2 runs at once into an empty target under the same sudo end whole, but the losing run gives the same "(it just started)" for a live run whose PID it can't read (20 of 30 pairs).
+	- Expected behavior: the EXIT trap removes the lock of a run that fails or is stopped, and a later run takes over a lock whose PID is gone, as in the user target, so the rerun gives the uncut tree, as it did on 1.7.0.
+	- Reproduced: Yes, 20261207, in the container above. The update runs, where /opt/shcl was already 755, all recovered (120). On vmKt6m, 22 of the 40 new-install runs failed at the same points gave the same rerun line. The other 6 there stop on the macOS link of 2026120117321263. Controls: the same fault on install.bash 1.7.0 under `!pam_session`, and on 1.7.1 with Ubuntu's stock PAM session, which gives 022, both recover on the rerun.
+	- Possible cause: fUnlock, the takeover check and fLayDown's own release read the lock with a plain `readlink` as the caller, not through `${asroot}`. A new DEST that sudo makes under umask 077 stays 700 root until fWidenModes, so the read fails. fUnlock then leaves the lock, and the next run finds no owner, so it never checks the PID or takes it over. Reading the lock through `${asroot}` would fix all 3.
 	- Estimated effort: Low
-	- Decisions:
-		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
-	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
-	- 20261207: on b29w, `installer-fixture/win-stale-drive.bash FIX race:51:sd,ss:20 race:7:sd,ss:20:system race:51:sd,ss:10:system` (`win-race.ps1`, padded exes, now with `-Scope system`), 97 of 100 pairs ended one release whole with the losing run at exit 1. In 3 pairs from an empty target, 1 each in the user target under 5.1 and the system target under both shells, both runs exited 1 and nothing was installed; under pwsh 7 the system target kept an empty `code` folder. Each plain rerun installed stable whole, the PATH came back as found and no temp folder was left. That's consistent with the catch removing the other run's staged names, and it fails closed, so it isn't the mixed end state this item names. Found by pass 9 (2026120516054045). `win-race.ps1` now gives a 5.1 child its own PSModulePath, since one started from pwsh 7 can't find Get-FileHash.
-	- Actual fix: install.ps1 1.4.3, with 2026120709560170. The lay-down runs only while the run holds `DEST\.shcl.lock`, a file held open with no sharing and deleted on close, and a second run stops before it writes on "another install into DEST is running, so nothing there was replaced - re-run once it's done". Remove-ShclFile's Names has the lock name.
-	- Swept: Install-ShclFile and the drop-in removal after it run under the lock. Remove-ShclFile's Names for the new lock name.
-	- Test case: No suite test, since no suite runs install.ps1 on Windows. `installer-fixture/win-stale-drive.bash FIX lock:7 lock:51` on b29w (`win-lock.ps1`): a run while another process holds the lock stops at exit 1 with nothing written. It failed on install.ps1 1.4.2 under pwsh 7, which installed beside the held lock, and passes on 1.4.3 under pwsh 7 and 5.1. The race itself was not run again, since it never reproduced. No CI row, since install.ps1 has no Windows run in CI.
-	- Actual effort: Low
-	- Branch: dec7-2026120709560170
-	- Commit: bb34f727
-	- Acceptance signoff: Self-closed: pinned by a check that fails on 1.4.2, and the fix is the one Expected behavior names.
-	- Closed: 20261207-103917
-	- Closed reason: Done
+	- Decisions: me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
+	- Origin: 197b7b6e (dec5, 2026120416572529, install.bash 1.7.1), by `git blame`. Confirmed.
+	- Sweep: every `readlink` of the lock in install.bash: fUnlock, the 2 in the takeover check, and the one at fLayDown's end. macOS's stock sudo keeps the caller's umask, so there any user with umask 077 gets it, with no sudoers change (run on vmKt6m).
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
@@ -749,6 +708,65 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- fmt with a layer writes the upper file's indented comment under its stamp as an indented first line, which the next fmt moves to column 0
+	- ID: 2026120709335314
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093353
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026112820225101, 2026112811200997
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: `printf 'q: 1\n' > a.shcl; printf '## SHCL format 3.0\n\t# note\n\nb: 2\n' > l.shcl; shcl fmt --layer=a.shcl l.shcl > o.shcl; shcl fmt o.shcl`. In a library, parse `q: 1`, merge the second text onto it, take `to_canonical`, then the canonical form of that.
+	- Incorrect behavior: the first fmt writes `\t# note` as line 1, above `q: 1` and `b: 2`, with the stamp moved to the end. The second fmt writes `# note` at column 0, so the first output isn't canonical. The Rust, Go and C CLIs, the Python library and the C++ interface give the same. Without the layer, fmt of the second file keeps the comment indented under its stamp, and a second fmt leaves it.
+	- Expected behavior: fmt's output is canonical, so a second fmt leaves it as it is.
+	- Reproduced: Yes, 20261207: the Rust CLI built 2026-12-06, the Go and C CLIs built 2026-12-04, and the Python library and the C++ interface at dec7 5c504e66. Found by `private/claude_simple/tools/cxx-reload-fuzz.cpp` with `TWICE=1`, seed 93036966 (twice-bytes).
+	- Possible cause: the comment keeps the indent it had under the upper file's stamp line. The merge puts the lower layer's fields first and the stamp at the end, so the comment leads the text at that indent, which a parse then reads as a top-level comment.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low: only a comment's indent changes, as in 2026112820225101 and 2026112811200997. No value or line is lost.
+
+- The veneer smoke's dg4h6 and dg5c4 leave their temp folder with a backup in it, and a rerun under the same PID fails both
+	- ID: 2026120709335289
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093352
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026120215010501, 2026120116172612
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: build `source/c/tests/veneer_smoke.cpp` as `cicd/config.bash` does, then run `TMPDIR=DIR unshare -r -p -f ./veneer_smoke` twice.
+	- Incorrect behavior: each run leaves `shcl-veneer-oldsave-PID` and `shcl-veneer-stamp3from-PID` in TMPDIR, each holding the backup its last `upgrade_file` wrote (`f_backup_20261004-001500_format-v2.shcl`, `m_backup_20261004-001500_format-v3.shcl`). Under the same PID, as in the namespace above, the second run fails `dg4h6` and `dg5c4` at their mkdir. The pipeline runs the smoke under its own TMPDIR and removes it, so no gate goes red.
+	- Expected behavior: each row leaves nothing behind, or clears its folder first, as the C runner's `up_dir` does.
+	- Reproduced: Yes, 20261207, on the build box at dec7 5c504e66, and on vmDebARM64 with a static aarch64 build.
+	- Possible cause: the 2 rows end with `upgrade_file` (lines 1069 and 1146), which writes a backup. The cleanup removes only the file, and its `rmdir` fails unchecked.
+	- Estimated effort: Low
+	- Origin: c832f429 (`dg4h6`, dec3c) and b6d627ce (`dg5c4`, dec4). Confirmed.
+	- Note: Low: a test-only leftover, outside the pipeline.
+	- Sweep: the 20 `shcl-veneer-` folders in veneer_smoke.cpp. Only these 2 were left after a run.
+
+- A load with migrate and from 3.0-9ef counts a field beside a - item as lost in a file whose stamp names a newer format, where a plain load counts none
+	- ID: 2026120709333349
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093333
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026120414400080, 2026120414123149, 2026120118015517
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: `printf '## SHCL format 4.0\nsrv:\n\t- web\n\tc: 1\np: a,b\n' > n.shcl`, then `shcl::Document::load_file_opts("n.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `3.0-9ef`, and its `lost_count()`. Then the same with no options. In Python, `LoadOptions(migrate=True, from_="3.0-9ef")`. Also `from` `3` with the file dated 2026-10-20, in 3.0-9ef's era.
+	- Incorrect behavior: the load with `from` counts 1 lost, for line 4's `E001`. A plain load of the same file counts 0, and `upgrade_dated` with the same `from` says current and names no line. Status, diagnostics (`H006` and `E001`) and values match the plain load. The C++ interface and the Python library give the same.
+	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the lost count is 0, as the plain load gives.
+	- Reproduced: Yes, 20261207, the C++ interface and the Python library at dec7 5c504e66. Not run in Rust or Go. Found by `private/claude_simple/tools/cxx-newer-stamp-prop.py` over `cxx-migrate-hand --batch` with `PLAIN=1`: 116 of 30,200 cases, each a field beside a `- ` item with `from` `3.0-9ef`, or `3` at a 9ef-era mtime.
+	- Possible cause: `convert` and its twins (C `s_convert`) count `kept_by_9ef` on a Same step named 3.0-9ef before any newer-stamp check. dec5's check is in `migrate_text`, which the Same step never reaches. `upgrade_into` returns on `names_newer` before its own `kept_by_9ef` call.
+	- Estimated effort: Low
+	- Origin: fbd95c16 (dec2, 2026-12-02), which added the count to the Same step. dec5's sweep for 2026120414400080 named `convert` but covered only its `migrate_text` step. Confirmed.
+	- Note: Low. Only the count is off: values and diagnostics match, `H006` is there, and every save refuses with TooNew first. The veneer's `dg6kh` and its twins compare status, diagnostics and one value, not the lost count, and none of their rows uses 3.0-9ef.
+	- Sweep: the Same step in Rust `convert`, Go `convert`, Python `_convert` and C `s_convert`, and the C++ `load_file_opts` over it.
 
 - Under a file-size limit, a --write in the Rust and C CLIs dies on SIGXFSZ with a core dump, and leaves its temp file, and upgrade's backup, beside the file
 	- ID: 2026120518415760
@@ -2344,6 +2362,188 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A run of install.bash or install.ps1 that overlaps another keeps the drop-ins by the version it read before its download, so it can leave its binary beside the other release's drop-ins, man page and completions, and a rerun keeps them
+	- ID: 2026120709560170
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-095601
+	- Opened by: me, whole-tree review pass 9 2026120516054045
+	- Related IDs: 2026120416572529, 2026120419204802, 2026120516054045
+	- Target OS: Linux, macOS, FreeBSD, Windows
+	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins. b29w (Windows NT 10.0.26300) under pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
+	- Version and build: dec7 at 57780fdf, install.bash 1.7.1, install.ps1 1.4.2
+	- Steps to reproduce: with `installer-probe.bash`, add 2.0.0 (full, no drop-ins) and 3.0.0-beta1 (pre, drop-ins), and install 2.0.0. Start a plain `install.bash --yes` whose binary download a curl stand-in holds for 4 s, and run `install.bash --release dev --yes` to the end inside that wait. `installer-stale.bash DIR install.bash` does this, with the 2 runs one after the other as the control, and exits 1 on FAIL. The real releases have that shape, since v2.0.0 has no drop-ins asset. For install.ps1, `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51` on b29w does the same with 1.2.0 (no drop-ins) and beta.2. A run left at its `Proceed? [y/N]` prompt while the other run finishes should give the same with no timing at all (read only).
+	- Incorrect behavior: the stable run exits 0 on "installed shcl 2.0.0" and "this release doesn't have a signed drop-in payload, so DEST/code was skipped", and leaves the 2.0.0 binary beside 3.0.0-beta1's drop-ins, man page and completions, with the man1 link on beta1's page. A plain rerun of stable keeps them, since it now reads 2.0.0 installed, its own version, and keeps those as files put there by hand. install.ps1 leaves the 1.2.0 exe beside beta.2's code\ files the same way, under both shells. Run one after the other, the stable run removes them ("note: removed the drop-ins, the man page and completions the 3.0.0-beta1 install had").
+	- Expected behavior: the end state is one release whole, as when the 2 runs go one after the other, and as 2026120416572529 expects of 2 runs at once. fLayDown's comment says a newer release's drop-ins, man page and completions left beside an older binary describe the wrong format.
+	- Reproduced: Yes, 20261207. install.bash on b23 with the 2.0.0 and 3.0.0-beta1 stand-ins, and install.ps1 on b29w under pwsh 7 and 5.1, each with the one-after-the-other control removing the files.
+	- Possible cause: both installers read the installed version when they state the plan, before the downloads, and the lay-down's same-version test (`installed != version` in fLayDown, `$installed -ne $version` in install.ps1) uses that read. install.bash's lock covers only fLayDown. Reading the installed version again once the lock is held, and in install.ps1 just before Install-ShclFile, would close it.
+	- Estimated effort: Low
+	- Origin: ce2a26b9 (install.bash) and 04d690c5 (install.ps1), 2026-11-09, the same-version keep, by `git blame`. Older than the lock, which doesn't reach it. No earlier pass ran 2 runs over an installed release without drop-ins. Confirmed.
+	- Sweep: install.bash fLayDown's `dropped` block (code, man, completions) and the plan's `planDrop` line, install.ps1's `$dropped` block and its plan line, and the `older` note in both, which read the same value.
+	- Decisions:
+		- me, 20261207: High, as JC kept 2026120416572529 High, whose end states included one release's binary beside the other's drop-ins, man page and completions. This one is worse there, since a plain rerun doesn't recover, and the run that leaves it says the drop-ins were skipped. Against it: the binary is one release whole and runs, and it takes 2 runs into one target that overlap, with an installed release that the second run reinstalls and that has no drop-ins. A `Check:` in questions.md gives Avg as the other option.
+		- me, 20261207: a run whose reading of the install no longer holds once it has the lock stops before it writes, rather than reading again and going on, per backlog-plan.md's rule for a repeat High in one class. One check closes the class, since everything the plan and the removals take from that reading is compared at once: the `dropped` blocks, `planDrop`, `older`, and the receipt's notes. The end state departs from the Expected wording: it's the other run's release whole rather than this run's, and the stopped run says to re-run, as 2026120416572529 decided for 2 runs at once.
+		- me, 20261207: install.ps1 gets a lock too, since a reading checked without one can go stale again before Install-ShclFile. It's `DEST\.shcl.lock` held open with no sharing and deleted on close, so Windows lets it go however the run ends, and there's no takeover step as in install.bash. The uninstall takes no lock, as in install.bash, and removes a leftover lock file by name.
+	- Actual cause: both installers read the installed version for the plan, before the downloads, and the lay-down kept same-version drop-ins by that reading. install.bash's lock covered only the lay-down, and install.ps1 had none.
+	- Actual fix: install.bash 1.7.2 and install.ps1 1.4.3. install.bash reads the install again once fLayDown holds its lock (`fReadInstall`), and install.ps1 once it holds its new lock, before Install-ShclFile. When the binary, its version or where it is has changed, the run stops on "the install in DEST changed after this run read it (X then, Y now), so nothing there was replaced - re-run for a plan that matches what's there". A second install.ps1 run while one holds the lock stops on "another install into DEST is running".
+	- Swept: every reader of `installed` and `from` in install.bash (the plan's `existing`, `older` and `planDrop`, fLayDown's 2 `dropped` blocks, and the receipt's `older` and `dropped` notes), and of `$installed` in install.ps1 (the plan's `$older` and drop-in line, the `$dropped` block and the receipt). Each now goes by a reading that held under the lock. The uninstall reads no version.
+	- Test case: shell-regress `dgabn` (the real install.bash, with a curl stand-in that runs a dev install whole while it hands over the 2.0.0 binary: the stable run stops at exit 1 with beta1 whole and no lock left, and a plain rerun ends on 2.0.0 whole). It failed 3 checks on install.bash 1.7.1 and passes on 1.7.2. install.ps1 has no CI run on Windows, so its check is `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51 lock:7 lock:51` on b29w (`win-lock.ps1` is new).
+	- Verified: 20261207, on b23, shell-regress passed every row (220), check-push-gate and check-docs passed, and `installer-stale.bash` (its pass rule now any mixed end state) gave PASS on 1.7.2 and FAIL on 1.7.1. On b29w under pwsh 7 and 5.1, `win-stale.ps1` stopped the reinstall at exit 1 with beta.2 whole, and the plain rerun and the one-after-the-other control ended on 1.2.0 whole with no lock left. `win-lock.ps1` stopped a run while another process held the lock, with nothing written, ran past a lock file nobody held and left none, and the uninstall took a leftover lock file. On install.ps1 1.4.2 under pwsh 7, all 3 `win-lock.ps1` cases failed and `win-stale.ps1` left 1.2.0 beside beta.2's code files. The prompt case was not run; it goes through the same check.
+	- Actual effort: Low
+	- Branch: dec7-2026120709560170
+	- Commit: bb34f727
+	- Acceptance signoff: Self-closed: reproduced, its test fails before the fix and passes after, and Swept answers Sweep.
+	- Closed: 20261207-103917
+	- Closed reason: Done
+
+- A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
+	- ID: 2026120517484212
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261205-174818
+	- Opened by: me, in review pass 9 (2026120516053938)
+	- Related IDs: 2026120516053938, 2026120414400080, 2026120316050686
+	- Version and build: p9 at 054eda56, whose source/ is dev c4894c0f's, the dec5b merge
+	- Steps to reproduce: `printf 't: "a\\tb"\n##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n## SHCL format 3.0\n' > f.shcl; shcl get f.shcl t; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs, at any mtime. In a library, `find_format` of that text, and a load with `migrate` and no `from`, then a read of `t`. The control is the same file with `## SHCL format 3.0` on line 1. `private/claude_simple/tools/format-find-5way/run.bash REPO WORK` shows it at every mtime, in its cases `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`.
+	- Incorrect behavior: `find_format` gives `3.0-1f8` at every mtime. The stamp read keeps the first of the 2 lines, which both read as format 3.0, and `Format 3` names only the major, so the block's Syntax link picks the pin. `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb`, which a plain load reads, to a tab, and `"C:\\x"` to `"C:\x"`. A load with `migrate` reads `t` as a tab, and its save writes that. With the whole stamp on line 1, `upgrade` says nothing to upgrade and the load reads `a\tb`. Under beta1's block (Syntax `v3.0.0-beta1`) the mtime picks a format from 3.0-30d to 3.0 instead. Rust, Go, C, Python and the C++ interface agree, and so do the 4 CLIs.
+	- Expected behavior: the format versions doc's Finding a file's format says a stamp naming a whole format settles it and the other steps don't run, and spec.md's UpgradeFile bullet says a file whose stamp names this format whole isn't written. So, wherever the 2 lines are, `find_format` gives `3.0`, the upgrade leaves the file, and the load reads `a\tb`.
+	- Reproduced: Yes, 20261205, release builds of the 4 CLIs at p9 054eda56, and the 5 libraries through `format-find-5way` and `format-savegate-5way`'s drivers. Found by `format-find-5way` (new), on hand cases from the Finding a file's format bullets.
+	- Possible cause: `format_line_read` and its twins keep the first line on a tie (`v > f`), and `stamp_format` reads `3`, `3.0` and `3.0-a37` all as (3, 0). So the order of the lines, not what they name, decides whether a whole stamp counts. A tie could go to the line that names a whole format.
+	- Estimated effort: Low
+	- Origin: 979468f8 (2026-11-03, the highest Format line decides), with the whole-stamp rule of 2026111912330681. No earlier pass filed it. Confirmed.
+	- Note: High by the reading 2026120414400080 took, since `upgrade --write`, and `UpgradeFile` at a program's start, change values at exit 0 against the file's own whole stamp. The backup keeps the original. It's rare: it needs a pin's or beta1's info block above a hand-added or concatenated whole stamp, and a value the pin reads otherwise. A plain save heals it, since it restamps the first line. The other reading is Avg, for a file only a hand edit makes, given in a `Check:` in questions.md.
+	- Sweep: `format_line_read` in Rust, Go `formatLineRead`, Python `_format_line_read` and C `format_line_read`, and the callers that read a whole stamp off it: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. 2 whole stamps of one minor, as `3.0-a37` above `3.0`, also go by order.
+	- 20261206: JC kept it High as filed, so it holds beta.2 and pass 9 isn't clean.
+	- Actual cause: confirmed. `format_line_read` and its twins compared only the major and minor, and kept the first line on a tie. So `##    Format   3` above `## SHCL format 3.0` read as `3`, a major alone, which leaves every 3.0 format to the mtime and the tells, and the info block's Syntax link picked the pin.
+	- Actual fix: of lines naming the same major and minor, one naming the format whole, as `3.0`, decides over a pin's name, and a pin's over a major alone, wherever each line is. The first of equal lines still decides. It's `stamp_rank` in Rust and C, Go `stampRank` and Python `_stamp_rank`, in the one stamp read per binding. The C++ interface wraps the C calls. spec.md, design.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261207: a tie-break rather than the refusal the plan's repeat-High rule asks for in the upgrade class, by the exception in this round's note. The file's own whole stamp says it's current, so a refusal would refuse a file spec.md says to leave as it is. The tie-break is the smaller change, and it closes the class: the order of the lines no longer decides, in the one reading every caller goes through.
+		- me, 20261207: a pin's name beats a major alone, since a pin settles the format and `Format 3` doesn't. 2 different pins of one minor still go by order, as no file but a hand edit holds 2.
+	- Against: 2026110312163203's call that the first of 2 lines naming the same highest format is the one read. It still holds for lines that name one format alike. Lines that name one major and minor in different spellings now go by how fully each names it.
+	- Swept: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read`, the one reader per binding, its `newest` and `found` arms both. Every caller reads the whole stamp off it, so none changed: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left` and `names_this`, `restamp` and `stamped`, and `read_format_version` for `H006`, `H007` and the save gate's stamp line (C's `stamp_of` calls it too). `named_formats` reads only the name it's given. No CLI reads the line itself, and the C++ veneer wraps the C calls.
+	- Test case: `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format` (Rust `dgab0`, Go `dgab1`, Python `dgab2`, C `dgab3`, C++ veneer `dgab4`), and cli-regress `dgab5` (`upgrade-whole-stamp-below-format-3`).
+	- Branch: `dec7-2026120517484212`
+	- Commit: `a65925fe`
+	- Verified: each new test fails with the tie-break taken out (every rank 0) in Rust, Go, Python, C and the C++ veneer, and passes with it. cli-regress `dgab5` fails on a C CLI built that way and passes over the 4 CLIs, with all 721 rows. `format-find-5way` gives `3.0` and current at every mtime for `footer1f8_s30_end`, `footerb1_s30_end` and `footer1f8_a37_end`, the 5 libraries agree, and `judge.py` finds nothing. `--backlog-run-quick rust go python c cli` (lint-report CLEAN), crosscheck (24243 comparisons), analyze-c and `analyze-c.bash --ctu`, the Miri build of the Rust test file, the `SHCL_NO_FILE_IO` veneer build and `test-ids.py check`.
+	- Acceptance signoff: Self-closed: the reading is the one spec.md and the format versions doc already gave, each new test failed without the fix, and the named gates passed.
+	- Closed: 20261207-102348
+	- Closed reason: Done
+
+- Whole-tree review pass 9: C++ interface
+	- ID: 2026120516054019
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261205-160540
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120414400080, 2026120415341996, 2026120416572529, 2026120418480700
+	- Related IDs: 2026120414001808, 2026120323063198
+	- Problem description: one area of the ninth whole-tree review 2026112509394527. Pass 8 filed 3 Highs, 2026120414400080, 2026120415341996 and 2026120416572529, fixed in round dec5, and dec5b fixed High 2026120418480700, a red shell-regress row. So this is the first pass of a new pair. If this pass and pass 10 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec5b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec5's and dec5b's fixes where they reach this area: `migrate_text` and its twins leave a file whose stamp names a newer format as it is on any step, a pin's included; the save gate (`lines_apart` and its twins) skips only each text's own stamp line; install.bash 1.7.1 takes a lock at `DEST/.shcl.lock` before it writes; and `kept_2_ways` and its twins name their parameter `apart` (C `napart`), which shell-regress `dcavz` allows. Pass 8 read dec4b's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: dec7 at 5c504e66, whose `source/` and `project/conformance/` are dev's after dec5b. `shcl.hpp` changed since pass 8 only for the `migrate` comment (81f70ec5), and `shcl.h` for dec5's 2 fixes (81f70ec5, f60f040c), its cppcheck fix (7cb87459) and dec5b's rename (e808ef7e). g++ 14.2, aarch64-linux-gnu-g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a real aarch64 box (vmDebARM64), pass 8's first Not covered line; a newer-stamp property over every migrate call, with a plain load as its reference; and the reload fuzz with newer stamps.
+		- Read line by line and found clean, dec5's C that C++ reaches. `migrate`'s new early return tests `names_newer` on the stamp `format_line_read` gives, before the step's own test, and leaves through the exit the old test used, so nothing it holds is skipped. `s_lines_apart` takes `stamp_of` of each text with the BOM off, counts lines from 1 as `format_line_read` does, skips a pair only when both are their own text's stamp on the same line, and a line past the other text's end only when it is its own text's stamp. `stamp_of`'s digits point into the text, not its freed arenas. dec5b's `s_kept_2_ways` change is a rename and a comment. The new `migrate` comment in shcl.hpp says what the calls do. install.bash 1.7.1 takes its lock before it stages the `code/` drop-ins, `shcl.h` and `shcl.hpp` included.
+		- Probed, a new property: `cxx-newer-stamp-prop.py` (new) over `cxx-migrate-hand --batch` with `PLAIN=1` (new: a load with no options, `migrate` and `migrate_unstamped`). 30,200 cases from `cxx-migrate-hand-diff.py` with `NEWER=1` (new: 15 newer stamps, alone or beside an older one, with a BOM, a tab, `3.01`, `03.1` and a number past 32 bits, under 14 `from`s, every pin and the 2.x names among them), 25,200 hand ones and 5,000 random ones from seed 91000000. Each of the 27,240 with `H006` has no unconverted line, an upgrade that says current and gives the text back, `migrate` and `migrate_unstamped` current with the text as it is, no `E031`, and a save and `to_text_keep_lines` that refuse as newer. The load with `migrate` reads as the plain load in all but 116, the lost count of Low 2026120709333349. The same cases on `shcl.h` from before dec5 (41efd69a) fail 12,800, and `FAULT=1` fails all.
+		- Probed and found clean, the differential against the Python library with `NEWER=1`: the 25,200 hand cases at Standard, Strict and Loose, and 10,000 random ones (seed 94000000), print the same. `FAULT=1` went red on 51. Pass 8's `PINS=1` hand cases on this tree: 11,880 the same.
+		- Probed and found clean on a real aarch64 box, a new method: static aarch64 builds (debian:trixie's cross g++ 14.2, the veneer smoke at the pipeline's -Werror flags) run on vmDebARM64. The veneer smoke passes, 27 PASS, and `cxx-migrate-hand --batch` on the 30,200 cases gives the x86-64 build's bytes. So does an x86-64 build with `-funsigned-char`, aarch64's char.
+		- Probed, the reload fuzz at new seeds: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1`, `FROM=1`, `PINS=1`, `TWICE=1` and `NEWER=1` (new: a third of the stamps name a newer format), 100,000 documents (seeds 93000000 to 93099999, 23,617 second loads), 50,000 without pins (seeds from 93500000), and 2,000 under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 93900000, no report). The 5 `gate-meaning` finds are each a clean file found to be 2.0 with no `from`, Avg 2026112914090753, where a note is added. The one `twice-bytes` find (seed 93036966) is a merged comment's indent, Low 2026120709335314.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg6kh` and `dg6mn` included. It leaves 2 folders behind, Low 2026120709335289.
+		- Looked at and left alone: `fLayDown` moves `shcl.h` and `shcl.hpp` in 2 renames, so a build that reads them during an install could pair a new `shcl.h` with an old `shcl.hpp`. The lock is between installs, and the binary has the same window. A doubled BOM and a BOM before a later stamp give Python's `unconverted_line` in C++.
+		- Found: Lows 2026120709333349, 2026120709335289 and 2026120709335314, and a note on Avg 2026112914090753. No new Critical or High.
+		- Not covered: MSVC, whose unpatched build is the open item 2026113012554159. b29w, since dec5's changes are text code with no platform branch, as for pass 8. Rust and Go for Low 2026120709333349, which C++ and Python reproduce.
+	- Progress log: 20261207: 3 Low Bugs filed (2026120709333349, 2026120709335289, 2026120709335314), none Critical or High. A note added on Avg 2026112914090753.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-093656
+	- Closed reason: Done
+
+- Whole-tree review pass 9: installers
+	- ID: 2026120516054045
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261205-160540
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120414400080, 2026120415341996, 2026120416572529, 2026120418480700
+	- Related IDs: 2026120414001892, 2026120323063257
+	- Problem description: one area of the ninth whole-tree review 2026112509394527. Pass 8 filed 3 Highs, 2026120414400080, 2026120415341996 and 2026120416572529, fixed in round dec5, and dec5b fixed High 2026120418480700, a red shell-regress row. So this is the first pass of a new pair. If this pass and pass 10 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec5b's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec5's and dec5b's fixes where they reach this area: `migrate_text` and its twins leave a file whose stamp names a newer format as it is on any step, a pin's included; the save gate (`lines_apart` and its twins) skips only each text's own stamp line; install.bash 1.7.1 takes a lock at `DEST/.shcl.lock` before it writes; and `kept_2_ways` and its twins name their parameter `apart` (C `napart`), which shell-regress `dcavz` allows. Pass 8 read dec4b's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p9 at 57780fdf (dec7), `install.bash` 1.7.1 and `install.ps1` 1.4.2. Since pass 8's f649a86b only install.bash changed, for the lock (197b7b6e), and neither `source/man` nor `source/completions` did. Methods new to this area: 2 runs whose lay-downs don't overlap but whose runs do, one with its download held while the other runs whole, on b23 and on b29w under pwsh 7 and 5.1 (`installer-fixture/win-stale.ps1`, new); install.bash's system target through sudo 2 at once (`installer-race-sudo.bash`, new); the sudo fault set and the macOS fault set rerun on 1.7.1 under umask 077; and install.ps1 under 2 runs at once in the system target and under 5.1 (`win-race.ps1` now takes `-Scope system`, driven by `installer-fixture/win-stale-drive.bash`, new). The tools are in the private tools folder.
+		- Pass 8's Not covered lines: install.bash's system target through sudo, 2 at once in a shcl-cicd-ubuntu container, 45 pairs under the stock PAM umask and 30 under `!pam_session` (077), stable and dev and 2 stables from empty, and stable and dev over 3.0.0: every end state was one release whole, the losing run stopped before it wrote, no lock was left, and the rerun recovered. Under 077 the losing run named no owner, part of 2026120709562818. install.ps1 under 2 runs at once in the system target (pwsh 7, 40 pairs; 5.1, 20) and in the user target under 5.1 (40): noted on 2026120419204802.
+		- Read line by line and found clean, the lock in install.bash 1.7.1: one `ln -sn` makes it or fails, it's taken before any file is copied, a takeover needs this host, a numeric PID that `kill -0` through `${asroot}` finds gone, and the same target read twice, and fLayDown and the EXIT trap remove it only while it names this run. Its one fault is that each read is a plain `readlink`, 2026120709562818.
+		- Read and left alone: a `.shcl.lock` that is a real folder makes `ln -sn` put the link inside it, so no lock is taken, which needs someone to make that folder. On macOS `uname -n` can change with the network, so a killed run's lock can read as another host's, and the line then names the file to remove. The uninstall removes a live run's lock, as 2026120416572529 decided.
+		- Cut runs on 1.7.1, `installer-cut.bash DIR install.bash new upd unin lines`, 2397 runs: every run left the old or the uncut tree. The only flags are the temp folder a cut at lines 397 to 418 leaves, the class noted on 2026112918471358, now 3 lines lower for the trap.
+		- dec5's and dec5b's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120709560170 (High, an overlapping run keeps the drop-ins by the version it read before its download, so its binary can end beside the other release's drop-ins, man page and completions, and a rerun keeps them, in both installers; a `Check:` in questions.md gives Avg as the other option) and 2026120709562818 (Avg, a new system install through sudo under umask 077 that fails or is stopped after the lock leaves it, and every rerun stops on it, on Linux and macOS). A note on 2026120419204802.
+		- Not covered: b26's real hardware for 2026120709562818, the FreeBSD system target 2 at once, and pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261207: 1 High and 1 Avg filed, and a note on an open installer Avg.
+	- Test case: n/a, a review. The Bugs it filed name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-100334
+	- Closed reason: Done
+
+- Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
+	- ID: 2026120419204802
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261204-192048
+	- Opened by: me, 2026120416572529
+	- Related IDs: 2026120416572529, 2026120414001892
+	- Target OS: Windows
+	- Version and build: dec5, install.ps1 1.4.2
+	- Steps to reproduce: `private/claude_simple/tools/installer-fixture/win-race-drive.bash FIX 7:sd,ss:N` on b29w. Not reproduced: pass 8 ran 40 pairs there and every end state was one release whole.
+	- Incorrect behavior: read only. Install-ShclFile stages every file as `.NAME.new` beside its own, the same names in every run, with no lock. Copy-Item -Force overwrites a staged file the other run finished copying and hasn't moved yet, so that run can move in the other release's file, such as a drop-in, beside its own binary. Its catch also removes every staged name, the other run's included.
+	- Expected behavior: a run that finds another one laying down files into the same target stops before it writes, as install.bash does since 2026120416572529.
+	- Reproduced: No. Plausible, from reading. Windows opens a file being copied for exclusive write, which is likely why the 40 pairs ended whole, but a staged file that's finished isn't held.
+	- Possible cause: no lock around Install-ShclFile. install.bash's fix is a lock in DEST made in one step, which a second run's create fails on, taken over once its PID is gone.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
+	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
+	- 20261207: on b29w, `installer-fixture/win-stale-drive.bash FIX race:51:sd,ss:20 race:7:sd,ss:20:system race:51:sd,ss:10:system` (`win-race.ps1`, padded exes, now with `-Scope system`), 97 of 100 pairs ended one release whole with the losing run at exit 1. In 3 pairs from an empty target, 1 each in the user target under 5.1 and the system target under both shells, both runs exited 1 and nothing was installed; under pwsh 7 the system target kept an empty `code` folder. Each plain rerun installed stable whole, the PATH came back as found and no temp folder was left. That's consistent with the catch removing the other run's staged names, and it fails closed, so it isn't the mixed end state this item names. Found by pass 9 (2026120516054045). `win-race.ps1` now gives a 5.1 child its own PSModulePath, since one started from pwsh 7 can't find Get-FileHash.
+	- Actual fix: install.ps1 1.4.3, with 2026120709560170. The lay-down runs only while the run holds `DEST\.shcl.lock`, a file held open with no sharing and deleted on close, and a second run stops before it writes on "another install into DEST is running, so nothing there was replaced - re-run once it's done". Remove-ShclFile's Names has the lock name.
+	- Swept: Install-ShclFile and the drop-in removal after it run under the lock. Remove-ShclFile's Names for the new lock name.
+	- Test case: No suite test, since no suite runs install.ps1 on Windows. `installer-fixture/win-stale-drive.bash FIX lock:7 lock:51` on b29w (`win-lock.ps1`): a run while another process holds the lock stops at exit 1 with nothing written. It failed on install.ps1 1.4.2 under pwsh 7, which installed beside the held lock, and passes on 1.4.3 under pwsh 7 and 5.1. The race itself was not run again, since it never reproduced. No CI row, since install.ps1 has no Windows run in CI.
+	- Actual effort: Low
+	- Branch: dec7-2026120709560170
+	- Commit: bb34f727
+	- Acceptance signoff: Self-closed: pinned by a check that fails on 1.4.2, and the fix is the one Expected behavior names.
+	- Closed: 20261207-103917
+	- Closed reason: Done
 
 - Whole-tree review pass 9: Rust parse and read half
 	- ID: 2026120516053857
@@ -6592,206 +6792,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261202-164700
 	- Closed reason: Done
-
-- Whole-tree review pass 10: Rust parse and read half
-	- ID: 2026120710403195
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104031
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053857, 2026120414001353
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: Rust write half and CLI
-	- ID: 2026120710403223
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104032
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053883, 2026120414001429
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: Python binding and CLI
-	- ID: 2026120710403251
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104032
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053911, 2026120414001500
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: format detection, migrate and upgrade
-	- ID: 2026120710403278
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104032
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053938, 2026120414001569
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: C core and C CLI
-	- ID: 2026120710403306
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104033
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053966, 2026120414001647
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: Go binding and CLI
-	- ID: 2026120710403334
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104033
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516053993, 2026120414001729
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: C++ interface
-	- ID: 2026120710403361
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104033
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516054019, 2026120414001808
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 10: installers
-	- ID: 2026120710403388
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-104033
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120517484212, 2026120709560170
-	- Related IDs: 2026120516054045, 2026120414001892
-	- Problem description: one area of the tenth whole-tree review 2026112509394527. Pass 9 filed 2 Highs, 2026120517484212 and 2026120709560170, both fixed in round dec7. So this is the first pass of a new pair. If this pass and pass 11 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec7's merge and this item's Prereq IDs. The 2M fuzz, the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec7's fixes where they reach this area: when 2 stamp lines name the same major and minor, a whole format beats a pin, which beats a major alone, wherever each line is (`stamp_rank` and its twins, inside `format_line_read`); install.bash 1.7.2 reads the install again under its lock and stops when it changed since the plan; and install.ps1 1.4.3 takes a lock at `DEST\.shcl.lock` and does the same. Pass 9 read dec5's and dec5b's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
