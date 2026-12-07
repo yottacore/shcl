@@ -2348,6 +2348,33 @@ if fHave setsid && fHave openssl; then
 		|| fBad "install.bash calls a rerun of the same version a move back: ${out@Q}"
 	[[ "${out}" != *"  removes "* && "${out}" == *$'\n'"note: this release doesn't have a signed drop-in payload, so ${bd}/code was skipped"* ]] \
 		|| fBad "install.bash rerun without drop-ins plans a removal, or doesn't say the payload is missing: ${out@Q}"
+
+	fTest dgabn 2026120709560170-install-bash-stale-reading
+	##	2026120709560170: a reinstall of 2.0.0 read 2.0.0 installed before its download, and a dev run finished inside that download. The reinstall then kept beta1's drop-ins, man page and completions beside its 2.0.0 binary as files of its own version, said the drop-ins were skipped, at exit 0, and a plain rerun kept them too. A run whose reading no longer holds once it has the lock stops before it writes. The stand-in curl runs the dev install whole while it hands over the 2.0.0 binary, so the overlap needs no timing.
+	mkdir -p "${bk}/slow"
+	cp "${bk}/bin/openssl" "${bk}/bin/uname" "${bk}/slow/"
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	cat > "${bk}/slow/curl" <<-STUB
+		#!/bin/sh
+		for a in "\$@"; do case "\${a}" in */shcl-2.0.0-linux-x86_64) HOME='${bh}' PATH='${ui}/bin:${PATH}' bash '${repoDir}/install.bash' --release dev --yes </dev/null >/dev/null 2>&1 ;; esac; done
+		exec '${bk}/bin/curl' "\$@"
+	STUB
+	chmod 755 "${bk}/slow/curl"
+	cmp -s "${bd}/shcl" "${bk}/rel/shcl-2.0.0-linux-x86_64" && [[ ! -e "${bd}/code" ]] || fBad "the row above did not leave 2.0.0 alone to start from"
+	rc=0
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${bh}" PATH="${bk}/slow:${PATH}" setsid -w bash "${repoDir}/install.bash" --yes </dev/null 2>&1)" || rc=$?
+	[[ "${rc}" == 1 && "${out}" == *"install.bash: the install in ${bd} changed after this run read it (2.0.0 then, 3.0.0-beta1 now), so nothing there was replaced - re-run for a plan that matches what's there"* ]] \
+		|| fBad "install.bash did not stop on an install that changed after it read it: exit ${rc}: ${out@Q}"
+	{ cmp -s "${bd}/shcl" "${ui}/rel/shcl-3.0.0-beta1-linux-x86_64" && cmp -s "${bd}/code/lib.rs" "${ui}/x/source/rust/src/lib.rs" && [[ -f "${bd}/man/shcl.1" ]]; } \
+		|| fBad "install.bash did not leave the dev run's release whole: $(cat "${bd}/shcl"; ls -A "${bd}")"
+	[[ ! -e "${bd}/.shcl.lock" && ! -L "${bd}/.shcl.lock" && -z "$(find "${bd}" -name '.*.new')" ]] || fBad "install.bash left its lock or a staged file after stopping"
+	##	The rerun reads beta1 and goes back to 2.0.0, as when the 2 runs go one after the other.
+	rc=0
+	# shellcheck disable=SC2031  ## the gate's own PATH, which no subshell above changed for this one
+	out="$(HOME="${bh}" PATH="${bk}/bin:${PATH}" setsid -w bash "${repoDir}/install.bash" --yes </dev/null 2>&1)" || rc=$?
+	{ [[ "${rc}" == 0 ]] && cmp -s "${bd}/shcl" "${bk}/rel/shcl-2.0.0-linux-x86_64" && [[ ! -e "${bd}/code" && ! -e "${bd}/man" && ! -e "${bd}/completions" ]]; } \
+		|| fBad "install.bash's rerun after the stop did not end on 2.0.0 whole: exit ${rc}: ${out@Q}"
 else
 	fTestSkipBlock
 fi
