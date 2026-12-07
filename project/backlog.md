@@ -60,7 +60,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A run of install.bash or install.ps1 that overlaps another keeps the drop-ins by the version it read before its download, so it can leave its binary beside the other release's drop-ins, man page and completions, and a rerun keeps them
 	- ID: 2026120709560170
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-095601
@@ -77,7 +77,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: ce2a26b9 (install.bash) and 04d690c5 (install.ps1), 2026-11-09, the same-version keep, by `git blame`. Older than the lock, which doesn't reach it. No earlier pass ran 2 runs over an installed release without drop-ins. Confirmed.
 	- Sweep: install.bash fLayDown's `dropped` block (code, man, completions) and the plan's `planDrop` line, install.ps1's `$dropped` block and its plan line, and the `older` note in both, which read the same value.
-	- Decisions: me, 20261207: High, as JC kept 2026120416572529 High, whose end states included one release's binary beside the other's drop-ins, man page and completions. This one is worse there, since a plain rerun doesn't recover, and the run that leaves it says the drop-ins were skipped. Against it: the binary is one release whole and runs, and it takes 2 runs into one target that overlap, with an installed release that the second run reinstalls and that has no drop-ins. A `Check:` in questions.md gives Avg as the other option.
+	- Decisions:
+		- me, 20261207: High, as JC kept 2026120416572529 High, whose end states included one release's binary beside the other's drop-ins, man page and completions. This one is worse there, since a plain rerun doesn't recover, and the run that leaves it says the drop-ins were skipped. Against it: the binary is one release whole and runs, and it takes 2 runs into one target that overlap, with an installed release that the second run reinstalls and that has no drop-ins. A `Check:` in questions.md gives Avg as the other option.
+		- me, 20261207: a run whose reading of the install no longer holds once it has the lock stops before it writes, rather than reading again and going on, per backlog-plan.md's rule for a repeat High in one class. One check closes the class, since everything the plan and the removals take from that reading is compared at once: the `dropped` blocks, `planDrop`, `older`, and the receipt's notes. The end state departs from the Expected wording: it's the other run's release whole rather than this run's, and the stopped run says to re-run, as 2026120416572529 decided for 2 runs at once.
+		- me, 20261207: install.ps1 gets a lock too, since a reading checked without one can go stale again before Install-ShclFile. It's `DEST\.shcl.lock` held open with no sharing and deleted on close, so Windows lets it go however the run ends, and there's no takeover step as in install.bash. The uninstall takes no lock, as in install.bash, and removes a leftover lock file by name.
+	- Actual cause: both installers read the installed version for the plan, before the downloads, and the lay-down kept same-version drop-ins by that reading. install.bash's lock covered only the lay-down, and install.ps1 had none.
+	- Actual fix: install.bash 1.7.2 and install.ps1 1.4.3. install.bash reads the install again once fLayDown holds its lock (`fReadInstall`), and install.ps1 once it holds its new lock, before Install-ShclFile. When the binary, its version or where it is has changed, the run stops on "the install in DEST changed after this run read it (X then, Y now), so nothing there was replaced - re-run for a plan that matches what's there". A second install.ps1 run while one holds the lock stops on "another install into DEST is running".
+	- Swept: every reader of `installed` and `from` in install.bash (the plan's `existing`, `older` and `planDrop`, fLayDown's 2 `dropped` blocks, and the receipt's `older` and `dropped` notes), and of `$installed` in install.ps1 (the plan's `$older` and drop-in line, the `$dropped` block and the receipt). Each now goes by a reading that held under the lock. The uninstall reads no version.
+	- Test case: shell-regress `dgabn` (the real install.bash, with a curl stand-in that runs a dev install whole while it hands over the 2.0.0 binary: the stable run stops at exit 1 with beta1 whole and no lock left, and a plain rerun ends on 2.0.0 whole). It failed 3 checks on install.bash 1.7.1 and passes on 1.7.2. install.ps1 has no CI run on Windows, so its check is `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51 lock:7 lock:51` on b29w (`win-lock.ps1` is new).
+	- Verified: 20261207, on b23, shell-regress passed every row (220), check-push-gate and check-docs passed, and `installer-stale.bash` (its pass rule now any mixed end state) gave PASS on 1.7.2 and FAIL on 1.7.1. On b29w under pwsh 7 and 5.1, `win-stale.ps1` stopped the reinstall at exit 1 with beta.2 whole, and the plain rerun and the one-after-the-other control ended on 1.2.0 whole with no lock left. `win-lock.ps1` stopped a run while another process held the lock, with nothing written, ran past a lock file nobody held and left none, and the uninstall took a leftover lock file. On install.ps1 1.4.2 under pwsh 7, all 3 `win-lock.ps1` cases failed and `win-stale.ps1` left 1.2.0 beside beta.2's code files. The prompt case was not run; it goes through the same check.
+	- Actual effort: Low
+	- Branch: dec7-2026120709560170
+	- Commit: bb34f727
+	- Acceptance signoff: Self-closed: reproduced, its test fails before the fix and passes after, and Swept answers Sweep.
+	- Closed: 20261207-103917
+	- Closed reason: Done
 
 - fmt with a layer writes the upper file's indented comment under its stamp as an indented first line, which the next fmt moves to column 0
 	- ID: 2026120709335314
@@ -349,7 +363,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
 	- ID: 2026120419204802
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261204-192048
@@ -367,6 +381,15 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
 	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
 	- 20261207: on b29w, `installer-fixture/win-stale-drive.bash FIX race:51:sd,ss:20 race:7:sd,ss:20:system race:51:sd,ss:10:system` (`win-race.ps1`, padded exes, now with `-Scope system`), 97 of 100 pairs ended one release whole with the losing run at exit 1. In 3 pairs from an empty target, 1 each in the user target under 5.1 and the system target under both shells, both runs exited 1 and nothing was installed; under pwsh 7 the system target kept an empty `code` folder. Each plain rerun installed stable whole, the PATH came back as found and no temp folder was left. That's consistent with the catch removing the other run's staged names, and it fails closed, so it isn't the mixed end state this item names. Found by pass 9 (2026120516054045). `win-race.ps1` now gives a 5.1 child its own PSModulePath, since one started from pwsh 7 can't find Get-FileHash.
+	- Actual fix: install.ps1 1.4.3, with 2026120709560170. The lay-down runs only while the run holds `DEST\.shcl.lock`, a file held open with no sharing and deleted on close, and a second run stops before it writes on "another install into DEST is running, so nothing there was replaced - re-run once it's done". Remove-ShclFile's Names has the lock name.
+	- Swept: Install-ShclFile and the drop-in removal after it run under the lock. Remove-ShclFile's Names for the new lock name.
+	- Test case: `installer-fixture/win-stale-drive.bash FIX lock:7 lock:51` on b29w (`win-lock.ps1`): a run while another process holds the lock stops at exit 1 with nothing written. It failed on install.ps1 1.4.2 under pwsh 7, which installed beside the held lock, and passes on 1.4.3 under pwsh 7 and 5.1. The race itself was not run again, since it never reproduced. No CI row, since install.ps1 has no Windows run in CI.
+	- Actual effort: Low
+	- Branch: dec7-2026120709560170
+	- Commit: bb34f727
+	- Acceptance signoff: Self-closed: pinned by a check that fails on 1.4.2, and the fix is the one Expected behavior names.
+	- Closed: 20261207-103917
+	- Closed reason: Done
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
