@@ -21,8 +21,9 @@
 ##		whatever the program defines before the include. The analyzer follows
 ##		each call into the library across that line. The programs that reach
 ##		into the library's own types and static functions can't be split, and
-##		are listed. That's the C CLI, the corpus runner, mem_bounds and the C++
-##		veneer smoke, so no C++ is left for this. A bait only the cross-file
+##		are listed. That's the C CLI, the corpus runner, mem_bounds, oom_recover
+##		(it builds the CLI in) and the C++ veneer smoke, so no C++ is left for
+##		this. A bait only the cross-file
 ##		mode sees proves it reaches.
 ##		Any finding fails. A false one is suppressed at its line with the reason
 ##		beside it: SHCL_VOLATILE_OWNER_BEGIN/END or SHCL_ANALYZER_SKIP in C, and
@@ -141,9 +142,8 @@ tidyChecks='-*,clang-analyzer-*,bugprone-*'
 ## A header finding is reported only when its path matches this. It is
 ## anchored at the end, so the bait's copy under the scratch dir matches too.
 tidyHeaders='source/c/shcl\.(h|hpp)$'
-## --ctu: the programs that use the library's own types and static
-## functions, so its code can't go in a file of its own.
-ctuWhole=(source/c/cmd/shcl/main.c source/c/tests/conformance.c source/c/tests/mem_bounds.c)
+## --ctu: the programs that use the library's own types and static functions, so its code can't go in a file of its own. oom_recover builds main.c in.
+ctuWhole=(source/c/cmd/shcl/main.c source/c/tests/conformance.c source/c/tests/mem_bounds.c source/c/tests/oom_recover.c)
 
 ## Jobs in the background, CAP at a time, each with its log and exit code in
 ## the scratch dir. GROUP is the test a job counts toward.
