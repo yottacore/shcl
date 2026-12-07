@@ -2415,6 +2415,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced, its test fails before the fix and passes after, and Swept answers Sweep.
 	- Closed: 20261207-103917
 	- Closed reason: Done
+	- 20261207: JC kept it High, answering the Check on its severity.
 
 - A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120517484212
@@ -2451,6 +2452,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: the reading is the one spec.md and the format versions doc already gave, each new test failed without the fix, and the named gates passed.
 	- Closed: 20261207-102348
 	- Closed reason: Done
+	- 20261207: JC OK'd the tie-break in place of the plan's refusal.
 
 - Whole-tree review pass 9: C++ interface
 	- ID: 2026120516054019
