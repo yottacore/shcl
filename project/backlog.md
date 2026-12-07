@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A new system install through sudo under umask 077 that fails or is stopped after install.bash takes its lock leaves the lock, and every rerun stops on "another install is running (it just started)"
+	- ID: 2026120709562818
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-095628
+	- Opened by: me, whole-tree review pass 9 2026120516054045
+	- Related IDs: 2026120416572529, 2026120117321263, 2026120516054045
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: a shcl-cicd-ubuntu container, as `ubuntu` with passwordless sudo and `Defaults !pam_session`, so sudo keeps the caller's umask 077, with `installer-probe.bash` stand-ins. vmKt6m (macOS 15.8), system target as `collierjr` through the stock sudo, which keeps the caller's umask, run by /bin/bash 3.2 with macOS's own tools
+	- Version and build: dec7 at 57780fdf, install.bash 1.7.1
+	- Steps to reproduce: `NOPAM=1 installer-faults-sudo.bash DIR install.bash new fail int kill`, or on a Mac `UMASK=077 installer-faults-mac.bash DIR install.bash new fail` under the host lock's `wrap` for vmKt6m, or by hand: as a user with umask 077 under such a sudo, start `install.bash --target=system --yes` on a box with no /opt/shcl, stop it with Ctrl+C after its "downloading" lines, then run it again.
+	- Incorrect behavior: 71 of the 120 new-install runs, each fault point from the mkdir after the lock to the chmod in fWidenModes, failed, Ctrl+C'd or killed, leave /opt/shcl at 700 root with `.shcl.lock` in it. The plain rerun, and every run after it, downloads and then stops at exit 1 on "another install into /opt/shcl is running (it just started), so nothing there was replaced - re-run once it's done, or remove /opt/shcl/.shcl.lock if nothing is", until the lock is removed with sudo. 2 runs at once into an empty target under the same sudo end whole, but the losing run gives the same "(it just started)" for a live run whose PID it can't read (20 of 30 pairs).
+	- Expected behavior: the EXIT trap removes the lock of a run that fails or is stopped, and a later run takes over a lock whose PID is gone, as in the user target, so the rerun gives the uncut tree, as it did on 1.7.0.
+	- Reproduced: Yes, 20261207, in the container above. The update runs, where /opt/shcl was already 755, all recovered (120). On vmKt6m, 22 of the 40 new-install runs failed at the same points gave the same rerun line. The other 6 there stop on the macOS link of 2026120117321263. Controls: the same fault on install.bash 1.7.0 under `!pam_session`, and on 1.7.1 with Ubuntu's stock PAM session, which gives 022, both recover on the rerun.
+	- Possible cause: fUnlock, the takeover check and fLayDown's own release read the lock with a plain `readlink` as the caller, not through `${asroot}`. A new DEST that sudo makes under umask 077 stays 700 root until fWidenModes, so the read fails. fUnlock then leaves the lock, and the next run finds no owner, so it never checks the PID or takes it over. Reading the lock through `${asroot}` would fix all 3.
+	- Estimated effort: Low
+	- Decisions: me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
+	- Origin: 197b7b6e (dec5, 2026120416572529, install.bash 1.7.1), by `git blame`. Confirmed.
+	- Sweep: every `readlink` of the lock in install.bash: fUnlock, the 2 in the takeover check, and the one at fLayDown's end. macOS's stock sudo keeps the caller's umask, so there any user with umask 077 gets it, with no sudoers change (run on vmKt6m).
+
+- A run of install.bash or install.ps1 that overlaps another keeps the drop-ins by the version it read before its download, so it can leave its binary beside the other release's drop-ins, man page and completions, and a rerun keeps them
+	- ID: 2026120709560170
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-095601
+	- Opened by: me, whole-tree review pass 9 2026120516054045
+	- Related IDs: 2026120416572529, 2026120419204802, 2026120516054045
+	- Target OS: Linux, macOS, FreeBSD, Windows
+	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins. b29w (Windows NT 10.0.26300) under pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
+	- Version and build: dec7 at 57780fdf, install.bash 1.7.1, install.ps1 1.4.2
+	- Steps to reproduce: with `installer-probe.bash`, add 2.0.0 (full, no drop-ins) and 3.0.0-beta1 (pre, drop-ins), and install 2.0.0. Start a plain `install.bash --yes` whose binary download a curl stand-in holds for 4 s, and run `install.bash --release dev --yes` to the end inside that wait. `installer-stale.bash DIR install.bash` does this, with the 2 runs one after the other as the control, and exits 1 on FAIL. The real releases have that shape, since v2.0.0 has no drop-ins asset. For install.ps1, `installer-fixture/win-stale-drive.bash FIX stale:7 stale:51` on b29w does the same with 1.2.0 (no drop-ins) and beta.2. A run left at its `Proceed? [y/N]` prompt while the other run finishes should give the same with no timing at all (read only).
+	- Incorrect behavior: the stable run exits 0 on "installed shcl 2.0.0" and "this release doesn't have a signed drop-in payload, so DEST/code was skipped", and leaves the 2.0.0 binary beside 3.0.0-beta1's drop-ins, man page and completions, with the man1 link on beta1's page. A plain rerun of stable keeps them, since it now reads 2.0.0 installed, its own version, and keeps those as files put there by hand. install.ps1 leaves the 1.2.0 exe beside beta.2's code\ files the same way, under both shells. Run one after the other, the stable run removes them ("note: removed the drop-ins, the man page and completions the 3.0.0-beta1 install had").
+	- Expected behavior: the end state is one release whole, as when the 2 runs go one after the other, and as 2026120416572529 expects of 2 runs at once. fLayDown's comment says a newer release's drop-ins, man page and completions left beside an older binary describe the wrong format.
+	- Reproduced: Yes, 20261207. install.bash on b23 with the 2.0.0 and 3.0.0-beta1 stand-ins, and install.ps1 on b29w under pwsh 7 and 5.1, each with the one-after-the-other control removing the files.
+	- Possible cause: both installers read the installed version when they state the plan, before the downloads, and the lay-down's same-version test (`installed != version` in fLayDown, `$installed -ne $version` in install.ps1) uses that read. install.bash's lock covers only fLayDown. Reading the installed version again once the lock is held, and in install.ps1 just before Install-ShclFile, would close it.
+	- Estimated effort: Low
+	- Origin: ce2a26b9 (install.bash) and 04d690c5 (install.ps1), 2026-11-09, the same-version keep, by `git blame`. Older than the lock, which doesn't reach it. No earlier pass ran 2 runs over an installed release without drop-ins. Confirmed.
+	- Sweep: install.bash fLayDown's `dropped` block (code, man, completions) and the plan's `planDrop` line, install.ps1's `$dropped` block and its plan line, and the `older` note in both, which read the same value.
+	- Decisions: me, 20261207: High, as JC kept 2026120416572529 High, whose end states included one release's binary beside the other's drop-ins, man page and completions. This one is worse there, since a plain rerun doesn't recover, and the run that leaves it says the drop-ins were skipped. Against it: the binary is one release whole and runs, and it takes 2 runs into one target that overlap, with an installed release that the second run reinstalls and that has no drop-ins. A `Check:` in questions.md gives Avg as the other option.
+
 - fmt with a layer writes the upper file's indented comment under its stamp as an indented first line, which the next fmt moves to column 0
 	- ID: 2026120709335314
 	- Type: Bug
@@ -250,7 +294,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: installers
 	- ID: 2026120516054045
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160540
@@ -271,6 +315,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p9 at 57780fdf (dec7), `install.bash` 1.7.1 and `install.ps1` 1.4.2. Since pass 8's f649a86b only install.bash changed, for the lock (197b7b6e), and neither `source/man` nor `source/completions` did. Methods new to this area: 2 runs whose lay-downs don't overlap but whose runs do, one with its download held while the other runs whole, on b23 and on b29w under pwsh 7 and 5.1 (`installer-fixture/win-stale.ps1`, new); install.bash's system target through sudo 2 at once (`installer-race-sudo.bash`, new); the sudo fault set and the macOS fault set rerun on 1.7.1 under umask 077; and install.ps1 under 2 runs at once in the system target and under 5.1 (`win-race.ps1` now takes `-Scope system`, driven by `installer-fixture/win-stale-drive.bash`, new). The tools are in the private tools folder.
+		- Pass 8's Not covered lines: install.bash's system target through sudo, 2 at once in a shcl-cicd-ubuntu container, 45 pairs under the stock PAM umask and 30 under `!pam_session` (077), stable and dev and 2 stables from empty, and stable and dev over 3.0.0: every end state was one release whole, the losing run stopped before it wrote, no lock was left, and the rerun recovered. Under 077 the losing run named no owner, part of 2026120709562818. install.ps1 under 2 runs at once in the system target (pwsh 7, 40 pairs; 5.1, 20) and in the user target under 5.1 (40): noted on 2026120419204802.
+		- Read line by line and found clean, the lock in install.bash 1.7.1: one `ln -sn` makes it or fails, it's taken before any file is copied, a takeover needs this host, a numeric PID that `kill -0` through `${asroot}` finds gone, and the same target read twice, and fLayDown and the EXIT trap remove it only while it names this run. Its one fault is that each read is a plain `readlink`, 2026120709562818.
+		- Read and left alone: a `.shcl.lock` that is a real folder makes `ln -sn` put the link inside it, so no lock is taken, which needs someone to make that folder. On macOS `uname -n` can change with the network, so a killed run's lock can read as another host's, and the line then names the file to remove. The uninstall removes a live run's lock, as 2026120416572529 decided.
+		- Cut runs on 1.7.1, `installer-cut.bash DIR install.bash new upd unin lines`, 2397 runs: every run left the old or the uncut tree. The only flags are the temp folder a cut at lines 397 to 418 leaves, the class noted on 2026112918471358, now 3 lines lower for the trap.
+		- dec5's and dec5b's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120709560170 (High, an overlapping run keeps the drop-ins by the version it read before its download, so its binary can end beside the other release's drop-ins, man page and completions, and a rerun keeps them, in both installers; a `Check:` in questions.md gives Avg as the other option) and 2026120709562818 (Avg, a new system install through sudo under umask 077 that fails or is stopped after the lock leaves it, and every rerun stops on it, on Linux and macOS). A note on 2026120419204802.
+		- Not covered: b26's real hardware for 2026120709562818, the FreeBSD system target 2 at once, and pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log:
+		- 20261207: 1 High and 1 Avg filed, and a note on an open installer Avg.
+	- Test case: n/a, a review. The Bugs it filed name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-100334
+	- Closed reason: Done
 
 - Two install.ps1 runs at once into one target stage under the same names, so one run can move the other's staged drop-ins in beside its own binary
 	- ID: 2026120419204802
@@ -292,6 +350,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261204: Avg, not High. It's read only, and 40 pairs on b29w ended whole. It goes to High if a run reproduces it, as 2026120416572529 is.
 	- Sweep: Install-ShclFile, and Remove-ShclFile's Names for a new lock name.
+	- 20261207: on b29w, `installer-fixture/win-stale-drive.bash FIX race:51:sd,ss:20 race:7:sd,ss:20:system race:51:sd,ss:10:system` (`win-race.ps1`, padded exes, now with `-Scope system`), 97 of 100 pairs ended one release whole with the losing run at exit 1. In 3 pairs from an empty target, 1 each in the user target under 5.1 and the system target under both shells, both runs exited 1 and nothing was installed; under pwsh 7 the system target kept an empty `code` folder. Each plain rerun installed stable whole, the PATH came back as found and no temp folder was left. That's consistent with the catch removing the other run's staged names, and it fails closed, so it isn't the mixed end state this item names. Found by pass 9 (2026120516054045). `win-race.ps1` now gives a 5.1 child its own PSModulePath, since one started from pwsh 7 can't find Get-FileHash.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
