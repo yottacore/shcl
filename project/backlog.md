@@ -35,6 +35,65 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- fmt with a layer writes the upper file's indented comment under its stamp as an indented first line, which the next fmt moves to column 0
+	- ID: 2026120709335314
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093353
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026112820225101, 2026112811200997
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: `printf 'q: 1\n' > a.shcl; printf '## SHCL format 3.0\n\t# note\n\nb: 2\n' > l.shcl; shcl fmt --layer=a.shcl l.shcl > o.shcl; shcl fmt o.shcl`. In a library, parse `q: 1`, merge the second text onto it, take `to_canonical`, then the canonical form of that.
+	- Incorrect behavior: the first fmt writes `\t# note` as line 1, above `q: 1` and `b: 2`, with the stamp moved to the end. The second fmt writes `# note` at column 0, so the first output isn't canonical. The Rust, Go and C CLIs, the Python library and the C++ interface give the same. Without the layer, fmt of the second file keeps the comment indented under its stamp, and a second fmt leaves it.
+	- Expected behavior: fmt's output is canonical, so a second fmt leaves it as it is.
+	- Reproduced: Yes, 20261207: the Rust CLI built 2026-12-06, the Go and C CLIs built 2026-12-04, and the Python library and the C++ interface at dec7 5c504e66. Found by `private/claude_simple/tools/cxx-reload-fuzz.cpp` with `TWICE=1`, seed 93036966 (twice-bytes).
+	- Possible cause: the comment keeps the indent it had under the upper file's stamp line. The merge puts the lower layer's fields first and the stamp at the end, so the comment leads the text at that indent, which a parse then reads as a top-level comment.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low: only a comment's indent changes, as in 2026112820225101 and 2026112811200997. No value or line is lost.
+
+- The veneer smoke's dg4h6 and dg5c4 leave their temp folder with a backup in it, and a rerun under the same PID fails both
+	- ID: 2026120709335289
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093352
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026120215010501, 2026120116172612
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: build `source/c/tests/veneer_smoke.cpp` as `cicd/config.bash` does, then run `TMPDIR=DIR unshare -r -p -f ./veneer_smoke` twice.
+	- Incorrect behavior: each run leaves `shcl-veneer-oldsave-PID` and `shcl-veneer-stamp3from-PID` in TMPDIR, each holding the backup its last `upgrade_file` wrote (`f_backup_20261004-001500_format-v2.shcl`, `m_backup_20261004-001500_format-v3.shcl`). Under the same PID, as in the namespace above, the second run fails `dg4h6` and `dg5c4` at their mkdir. The pipeline runs the smoke under its own TMPDIR and removes it, so no gate goes red.
+	- Expected behavior: each row leaves nothing behind, or clears its folder first, as the C runner's `up_dir` does.
+	- Reproduced: Yes, 20261207, on the build box at dec7 5c504e66, and on vmDebARM64 with a static aarch64 build.
+	- Possible cause: the 2 rows end with `upgrade_file` (lines 1069 and 1146), which writes a backup. The cleanup removes only the file, and its `rmdir` fails unchecked.
+	- Estimated effort: Low
+	- Origin: c832f429 (`dg4h6`, dec3c) and b6d627ce (`dg5c4`, dec4). Confirmed.
+	- Note: Low: a test-only leftover, outside the pipeline.
+	- Sweep: the 20 `shcl-veneer-` folders in veneer_smoke.cpp. Only these 2 were left after a run.
+
+- A load with migrate and from 3.0-9ef counts a field beside a - item as lost in a file whose stamp names a newer format, where a plain load counts none
+	- ID: 2026120709333349
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-093333
+	- Opened by: me, in review pass 9 (2026120516054019)
+	- Related IDs: 2026120516054019, 2026120414400080, 2026120414123149, 2026120118015517
+	- Version and build: dec7 at 5c504e66, dev's tree
+	- Steps to reproduce: `printf '## SHCL format 4.0\nsrv:\n\t- web\n\tc: 1\np: a,b\n' > n.shcl`, then `shcl::Document::load_file_opts("n.shcl", shcl::Strictness::Standard, o)` with `o.migrate` and `o.from` `3.0-9ef`, and its `lost_count()`. Then the same with no options. In Python, `LoadOptions(migrate=True, from_="3.0-9ef")`. Also `from` `3` with the file dated 2026-10-20, in 3.0-9ef's era.
+	- Incorrect behavior: the load with `from` counts 1 lost, for line 4's `E001`. A plain load of the same file counts 0, and `upgrade_dated` with the same `from` says current and names no line. Status, diagnostics (`H006` and `E001`) and values match the plain load. The C++ interface and the Python library give the same.
+	- Expected behavior: spec.md's LoadFileOpts bullet says a file naming a newer format is parsed as it is, and its UpgradeFile bullet says such a stamp leaves the file alone whatever `from` says. So the lost count is 0, as the plain load gives.
+	- Reproduced: Yes, 20261207, the C++ interface and the Python library at dec7 5c504e66. Not run in Rust or Go. Found by `private/claude_simple/tools/cxx-newer-stamp-prop.py` over `cxx-migrate-hand --batch` with `PLAIN=1`: 116 of 30,200 cases, each a field beside a `- ` item with `from` `3.0-9ef`, or `3` at a 9ef-era mtime.
+	- Possible cause: `convert` and its twins (C `s_convert`) count `kept_by_9ef` on a Same step named 3.0-9ef before any newer-stamp check. dec5's check is in `migrate_text`, which the Same step never reaches. `upgrade_into` returns on `names_newer` before its own `kept_by_9ef` call.
+	- Estimated effort: Low
+	- Origin: fbd95c16 (dec2, 2026-12-02), which added the count to the Same step. dec5's sweep for 2026120414400080 named `convert` but covered only its `migrate_text` step. Confirmed.
+	- Note: Low. Only the count is off: values and diagnostics match, `H006` is there, and every save refuses with TooNew first. The veneer's `dg6kh` and its twins compare status, diagnostics and one value, not the lost count, and none of their rows uses 3.0-9ef.
+	- Sweep: the Same step in Rust `convert`, Go `convert`, Python `_convert` and C `s_convert`, and the C++ `load_file_opts` over it.
+
 - A stamp naming 3.0 whole doesn't settle the format when beta1's Format 3 line comes before it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120517484212
 	- Type: Bug
@@ -151,7 +210,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 9: C++ interface
 	- ID: 2026120516054019
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261205-160540
@@ -172,6 +231,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: dec7 at 5c504e66, whose `source/` and `project/conformance/` are dev's after dec5b. `shcl.hpp` changed since pass 8 only for the `migrate` comment (81f70ec5), and `shcl.h` for dec5's 2 fixes (81f70ec5, f60f040c), its cppcheck fix (7cb87459) and dec5b's rename (e808ef7e). g++ 14.2, aarch64-linux-gnu-g++ 14.2, Python 3.13. The tools named below are in the private tools folder. Methods new to this area: a real aarch64 box (vmDebARM64), pass 8's first Not covered line; a newer-stamp property over every migrate call, with a plain load as its reference; and the reload fuzz with newer stamps.
+		- Read line by line and found clean, dec5's C that C++ reaches. `migrate`'s new early return tests `names_newer` on the stamp `format_line_read` gives, before the step's own test, and leaves through the exit the old test used, so nothing it holds is skipped. `s_lines_apart` takes `stamp_of` of each text with the BOM off, counts lines from 1 as `format_line_read` does, skips a pair only when both are their own text's stamp on the same line, and a line past the other text's end only when it is its own text's stamp. `stamp_of`'s digits point into the text, not its freed arenas. dec5b's `s_kept_2_ways` change is a rename and a comment. The new `migrate` comment in shcl.hpp says what the calls do. install.bash 1.7.1 takes its lock before it stages the `code/` drop-ins, `shcl.h` and `shcl.hpp` included.
+		- Probed, a new property: `cxx-newer-stamp-prop.py` (new) over `cxx-migrate-hand --batch` with `PLAIN=1` (new: a load with no options, `migrate` and `migrate_unstamped`). 30,200 cases from `cxx-migrate-hand-diff.py` with `NEWER=1` (new: 15 newer stamps, alone or beside an older one, with a BOM, a tab, `3.01`, `03.1` and a number past 32 bits, under 14 `from`s, every pin and the 2.x names among them), 25,200 hand ones and 5,000 random ones from seed 91000000. Each of the 27,240 with `H006` has no unconverted line, an upgrade that says current and gives the text back, `migrate` and `migrate_unstamped` current with the text as it is, no `E031`, and a save and `to_text_keep_lines` that refuse as newer. The load with `migrate` reads as the plain load in all but 116, the lost count of Low 2026120709333349. The same cases on `shcl.h` from before dec5 (41efd69a) fail 12,800, and `FAULT=1` fails all.
+		- Probed and found clean, the differential against the Python library with `NEWER=1`: the 25,200 hand cases at Standard, Strict and Loose, and 10,000 random ones (seed 94000000), print the same. `FAULT=1` went red on 51. Pass 8's `PINS=1` hand cases on this tree: 11,880 the same.
+		- Probed and found clean on a real aarch64 box, a new method: static aarch64 builds (debian:trixie's cross g++ 14.2, the veneer smoke at the pipeline's -Werror flags) run on vmDebARM64. The veneer smoke passes, 27 PASS, and `cxx-migrate-hand --batch` on the 30,200 cases gives the x86-64 build's bytes. So does an x86-64 build with `-funsigned-char`, aarch64's char.
+		- Probed, the reload fuzz at new seeds: `cxx-reload-fuzz.cpp` with `MIGRATE`, `GATE=1`, `FROM=1`, `PINS=1`, `TWICE=1` and `NEWER=1` (new: a third of the stamps name a newer format), 100,000 documents (seeds 93000000 to 93099999, 23,617 second loads), 50,000 without pins (seeds from 93500000), and 2,000 under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 93900000, no report). The 5 `gate-meaning` finds are each a clean file found to be 2.0 with no `from`, Avg 2026112914090753, where a note is added. The one `twice-bytes` find (seed 93036966) is a merged comment's indent, Low 2026120709335314.
+		- Rerun on this tree and found clean under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`: the veneer smoke, `dg6kh` and `dg6mn` included. It leaves 2 folders behind, Low 2026120709335289.
+		- Looked at and left alone: `fLayDown` moves `shcl.h` and `shcl.hpp` in 2 renames, so a build that reads them during an install could pair a new `shcl.h` with an old `shcl.hpp`. The lock is between installs, and the binary has the same window. A doubled BOM and a BOM before a later stamp give Python's `unconverted_line` in C++.
+		- Found: Lows 2026120709333349, 2026120709335289 and 2026120709335314, and a note on Avg 2026112914090753. No new Critical or High.
+		- Not covered: MSVC, whose unpatched build is the open item 2026113012554159. b29w, since dec5's changes are text code with no platform branch, as for pass 8. Rust and Go for Low 2026120709333349, which C++ and Python reproduce.
+	- Progress log: 20261207: 3 Low Bugs filed (2026120709333349, 2026120709335289, 2026120709335314), none Critical or High. A note added on Avg 2026112914090753.
+	- Test case: n/a, a review. Its tools are named on the Coverage row.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-093656
+	- Closed reason: Done
 
 - Whole-tree review pass 9: installers
 	- ID: 2026120516054045
@@ -402,6 +476,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: the 2 calls part on a stamped file's comma list too (review pass 6, 2026120310164079). `printf '## SHCL format 2.0\np: a,b\nq: x\n' > s.shcl`: `upgrade` without `from` says current, so a plain load after it reads `p` as the one string `a,b`, and a load with `migrate` and no `from` reads `[a, b]` with only `H007`. spec.md's LoadFileOpts bullet says such a clean 1.x or 2.0 file reads by these rules. The save after either load writes what it read, so nothing is lost. Rust, at p6 593a928a, with `private/claude_simple/tools/rust-migrate-save-probe/src/bin/hand.rs`.
 	- 20261204: the C++ interface gives the same (review pass 7 C++, 2026120323063198). 2 of the 20 finds of `cxx-reload-fuzz.cpp` with `FROM=1` (seeds 77413331 and 77437750) are a raw body's shared indent in a clean file dated in 2.0's era, with no `from`, which the load with `migrate` reads apart from a plain load while `upgrade_dated` says current. Python reads each the same.
 	- 20261204: the 2 calls part on a backslash pair in quotes in a file stamped 2.x too (review pass 8 Python, 2026120414001500). `printf "k: 'C:\\\\temp'\nt: \"x\\\\ty\"\n##    Format   2\n" > s.shcl`: `upgrade_dated` without `from` says current, so a plain load reads `C:\temp` and `x\ty`. A load with `migrate` and no `from` reads a tab in each, as v2.0.0 does, and `save_file` writes `k: "C:◉TAB◉emp"` at Ok. `py-migrate-save-meaning.py` with `CURRENT=1` found 63 of 48,000 files (seed 81300001), each a clean file found to be 1.0 to 2.0 by its stamp or mtime, with no `from`: raw body indents, escapes and backticks. Python and Rust print the same for all 63.
+	- 20261207: the C++ interface gives the same on a file stamped 2.x (review pass 9 C++, 2026120516054019). A corpus file stamped `##    Format   2` with `path: "C:\temp"` and `tags: a,b`, dated in 3.0-a37's era, loads clean with `H007`. `upgrade_dated` without `from` says current, and a load with `migrate` and no `from` reads a tab and `[a, b]`, and its save writes them at Ok. All 5 finds of `cxx-reload-fuzz.cpp` with `FROM=1` in 150,000 documents (seeds 93003659, 93016805, 93089015, 93529922 and 93542428) are this class: a clean file found to be 2.0 by its stamp, mtime or tells, with no `from`.
 
 - upgrade rewrites a `*` item that 2.x refused into a `-` item, which then reads
 	- ID: 2026112914022852
