@@ -3316,6 +3316,15 @@ fn stamp_format(n: &str) -> Option<(u32, u32)> {
 	Some((major.parse().unwrap_or(u32::MAX), minor_v))
 }
 
+/// How fully a stamp's format, as stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone.
+fn stamp_rank(n: &str) -> u8 {
+	match (n.contains('.'), n.contains('-')) {
+		(false, _) => 0,
+		(true, true) => 1,
+		(true, false) => 2,
+	}
+}
+
 /// The stamp names a newer format than this reader's: a newer major, or a
 /// newer minor of this one, whose added syntax these rules don't know. A save
 /// of it would write those lines by these rules, so none does.
@@ -3860,6 +3869,8 @@ fn lines_of(text: &str) -> impl Iterator<Item = &str> {
 /// decides: the stamp `migrate` adds comes after an older one, and the next
 /// run has to see it. A line that names no number counts where either rule
 /// set reads it outside a block, and only when no line names one.
+///
+/// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212).
 fn format_line_read(text: &str) -> Read<u32> {
 	// Most documents have no Format line, and every load asks.
 	if !text.contains(FORMAT_WORD) && !text.contains(STAMP_WORD) {
@@ -3895,11 +3906,12 @@ fn format_line_read(text: &str) -> Read<u32> {
 			}
 			continue;
 		};
+		let k = (v, stamp_rank(n));
 		if v.0 >= FORMAT_MAJOR {
-			if current.is_some() && newest.is_none_or(|(f, _, _)| v > f) {
+			if current.is_some() && newest.is_none_or(|(f, _, m)| k > (f, stamp_rank(m))) {
 				newest = Some((v, i + 1, n));
 			}
-		} else if old.is_some() && found.is_none_or(|(f, _, _)| v > f) {
+		} else if old.is_some() && found.is_none_or(|(f, _, m)| k > (f, stamp_rank(m))) {
 			found = Some((v, i + 1, n));
 		}
 	}

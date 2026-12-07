@@ -10184,6 +10184,40 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dgab3", "a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format");
+	{
+		/* Of 2 lines naming one format, the one naming it whole decides, wherever it is: beta1's `Format 3` in an info block above a `## SHCL format 3.0` stamp doesn't make the file a pin's, so the upgrade leaves it at any mtime (2026120517484212). Same rows in every runner: text and what shcl_find_format gives. */
+		const char *at = "a whole stamp beats a major alone or a pin";
+#define WS_BLOCK "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n"
+#define WS_BETA1 "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n##\n"
+#define WS_BODY "t: \"a\\tb\"\nw: \"C:\\\\x\"\n"
+		const struct { const char *text; const char *want; } rows[] = {
+			{WS_BODY WS_BLOCK "## SHCL format 3.0\n", "3.0"},
+			{WS_BODY WS_BETA1 "## SHCL format 3.0\n", "3.0"},
+			{"## SHCL format 3.0\n" WS_BODY WS_BLOCK, "3.0"},
+			{"## SHCL format 3.0-a37\n" WS_BODY "## SHCL format 3.0\n", "3.0"},
+			{WS_BLOCK WS_BODY "## SHCL format 3.0-1f8\n", "3.0-1f8"},
+			{"##    Format   3\n## SHCL format 3.0-a37\n" WS_BODY, "3.0-a37"},
+			{"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
+		};
+#undef WS_BLOCK
+#undef WS_BETA1
+#undef WS_BODY
+		const int64_t mtimes[] = {1790294400, 1791072000, 1796428800};
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			const char *text = rows[i].text;
+			size_t tn = strlen(text);
+			for (size_t k = 0; k <= sizeof mtimes / sizeof mtimes[0]; k++) {
+				const int64_t *mtime = k ? &mtimes[k - 1] : NULL;
+				const char *got = shcl_find_format(text, tn, mtime);
+				if (!got || strcmp(got, rows[i].want) != 0) fail(at, text);
+				if (strcmp(rows[i].want, "3.0") != 0) continue;
+				shcl_upgraded up = shcl_upgrade_dated(text, tn, mtime, NULL, 0);
+				if (!up.current || up.len != tn || memcmp(up.text, text, tn) != 0) fail(at, text);
+				shcl_upgraded_free(&up);
+			}
+		}
+	}
 	test_id("dg6kg", "a_pins_from_leaves_a_file_stamped_newer_as_it_is");
 	{
 		/* A pin's from leaves a file whose stamp names a newer format as it is, in shcl_migrate and in a load with migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path. */

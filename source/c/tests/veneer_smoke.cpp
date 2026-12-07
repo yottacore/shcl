@@ -243,6 +243,35 @@ static int reads_from_several_threads() {
 	return test_id_end(fails);
 }
 
+// Of 2 lines naming one format, the one naming it whole decides, wherever it is: beta1's `Format 3` in an info block above a `## SHCL format 3.0` stamp doesn't make the file a pin's, so the upgrade leaves it at any mtime (2026120517484212). The C runner's rows, through the veneer.
+static int a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format() {
+	test_id("dgab4", "a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format");
+	const std::string block = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n";
+	const std::string beta1 = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n##\n";
+	const std::string body = "t: \"a\\tb\"\nw: \"C:\\\\x\"\n";
+	struct Row { std::string text; std::string want; };
+	const Row rows[] = {
+		{body + block + "## SHCL format 3.0\n", "3.0"},
+		{body + beta1 + "## SHCL format 3.0\n", "3.0"},
+		{"## SHCL format 3.0\n" + body + block, "3.0"},
+		{"## SHCL format 3.0-a37\n" + body + "## SHCL format 3.0\n", "3.0"},
+		{block + body + "## SHCL format 3.0-1f8\n", "3.0-1f8"},
+		{"##    Format   3\n## SHCL format 3.0-a37\n" + body, "3.0-a37"},
+		{"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
+	};
+	const std::optional<std::int64_t> mtimes[] = {std::nullopt, 1790294400, 1791072000, 1796428800};
+	for (const auto &r : rows) {
+		for (const auto &mtime : mtimes) {
+			CHECK(shcl::find_format(r.text, mtime) == r.want);
+			if (r.want == "3.0") {
+				const shcl::Upgrade up = shcl::upgrade_dated(r.text, mtime, std::nullopt, false);
+				CHECK(up.current && up.text == r.text);
+			}
+		}
+	}
+	return test_id_end(fails);
+}
+
 // A text's format comes from its stamp, then its mtime, and the newest format
 // they leave. Some of the C runner's rows, through the veneer.
 static int a_file_format_comes_from_its_stamp_and_mtime() {
@@ -2320,6 +2349,8 @@ int main() {
 	fails = 0;
 	const int found = a_file_format_comes_from_its_stamp_and_mtime();
 	fails = 0;
+	const int whole = a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format();
+	fails = 0;
 	const int upconv = an_upgrade_converts_from_the_format_its_mtime_gives();
 	fails = 0;
 	const int told = a_caller_names_the_format_with_from();
@@ -2363,8 +2394,8 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return threads | stamped | no_text | found | whole | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }

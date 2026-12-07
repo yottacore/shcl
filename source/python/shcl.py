@@ -3496,6 +3496,13 @@ def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:
 	return _fields_beside_items(text) if fmt == "3.0-9ef" else []
 
 
+def _stamp_rank(n: str) -> int:
+	"""How fully a stamp's format, as _stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone."""
+	if "." not in n:
+		return 0
+	return 1 if "-" in n else 2
+
+
 def _format_line_read(text: str) -> Read[int]:
 	"""read_format_version() on text with the BOM already off. Digits that do
 	not fit 32 bits read as the largest number that does: a format newer than
@@ -3510,14 +3517,16 @@ def _format_line_read(text: str) -> Read[int]:
 	naming this format on any line has nothing to migrate, so the highest line
 	decides: the stamp migrate adds comes after an older one, and the next run
 	has to see it. A line that names no number counts where either rule set
-	reads it outside a block, and only when no line names one."""
+	reads it outside a block, and only when no line names one.
+
+	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212)."""
 	# Most documents have no Format line, and every load asks.
 	if _FORMAT_WORD not in text and _STAMP_WORD not in text:
 		return Read(0, Status.NotFound, None)
 	now = _RawLines(_Lex.Current)
 	then = _RawLines(_Lex.V2)
-	found: tuple[tuple[int, int], Read[int]] | None = None
-	newest: tuple[tuple[int, int], Read[int]] | None = None
+	found: tuple[tuple[tuple[int, int], int], Read[int]] | None = None
+	newest: tuple[tuple[tuple[int, int], int], Read[int]] | None = None
 	unread: Read[int] | None = None
 	for i, line in enumerate(text.split("\n")):
 		current = now.step(line)
@@ -3538,11 +3547,12 @@ def _format_line_read(text: str) -> Read[int]:
 			if unread is None:
 				unread = Read(0, Status.BadType if n else Status.Empty, n)._at(i + 1, None)
 			continue
+		k = (v, _stamp_rank(n))
 		if v[0] >= FORMAT_MAJOR:
-			if current is not None and (newest is None or v > newest[0]):
-				newest = (v, Read(v[0], Status.Good, n)._at(i + 1, None))
-		elif old is not None and (found is None or v > found[0]):
-			found = (v, Read(v[0], Status.Good, n)._at(i + 1, None))
+			if current is not None and (newest is None or k > newest[0]):
+				newest = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
+		elif old is not None and (found is None or k > found[0]):
+			found = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
 	if newest is not None:
 		return newest[1]
 	if found is not None:

@@ -4340,6 +4340,12 @@ static int s_has(ShclStr text, ShclStr needle) {
 	return 0;
 }
 
+/* How fully a stamp's format, as stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone. */
+static int stamp_rank(ShclStr n) {
+	if (!memchr(n.p, '.', n.n)) return 0;
+	return memchr(n.p, '-', n.n) ? 1 : 2;
+}
+
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
    not fit 32 bits read as the largest number that does: a format newer than
    this one, so the file is left alone like any other newer one.
@@ -4352,13 +4358,15 @@ static int s_has(ShclStr text, ShclStr needle) {
    format on any line has nothing to migrate, so the highest line decides: the
    stamp migrate adds comes after an older one, and the next run has to see it.
    A line that names no number counts where either rule set reads it outside a
-   block, and only when no line names one. */
+   block, and only when no line names one.
+   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
 	/* Most documents have no Format line, and every load asks. */
 	if (!s_has(text, s_lit(SHCL_FORMAT_WORD)) && !s_has(text, s_lit(SHCL_STAMP_WORD))) return none;
 	ShclStamp found = none, newest = none, unread = none;
+	int found_rank = 0, newest_rank = 0;
 	ShclRawLines now, then;
 	raw_lines_init(&now, SHCL_LEX_CURRENT);
 	raw_lines_init(&then, SHCL_LEX_V2);
@@ -4384,12 +4392,13 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			if (!unread.line) { unread.status = n.n ? SHCL_BAD_TYPE : SHCL_EMPTY; unread.line = lineno; }
 			continue;
 		}
+		int rank = stamp_rank(n);
 		if (v >= SHCL_FORMAT_MAJOR) {
-			if (in_now && (!newest.line || v > newest.value || (v == newest.value && minor > newest.minor))) {
-				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n;
+			if (in_now && (!newest.line || v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && rank > newest_rank))))) {
+				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_rank = rank;
 			}
-		} else if (in_then && (!found.line || v > found.value || (v == found.value && minor > found.minor))) {
-			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n;
+		} else if (in_then && (!found.line || v > found.value || (v == found.value && (minor > found.minor || (minor == found.minor && rank > found_rank))))) {
+			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank;
 		}
 	}
 	if (newest.line) return newest;

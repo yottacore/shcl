@@ -8591,6 +8591,48 @@ fn a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_u
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Of 2 lines naming one format, the one naming it whole decides, wherever it is: beta1's `Format 3` in an info block above a `## SHCL format 3.0` stamp doesn't make the file a pin's, so the upgrade leaves it at any mtime (2026120517484212). Same rows in every runner: text, the line read, its raw name and what find_format gives.
+#[test]
+fn a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format() {
+	let _id = test_id("dgab0");
+	use shcl::{find_format, read_format_version, upgrade_dated};
+	let block = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n##\n";
+	let beta1 = "##\n##    Format   3\n##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n##\n";
+	let body = "t: \"a\\tb\"\nw: \"C:\\\\x\"\n";
+	#[rustfmt::skip]
+	let rows: [(String, usize, &str, &str); 7] = [
+		(format!("{body}{block}## SHCL format 3.0\n"), 7, "3.0", "3.0"),
+		(format!("{body}{beta1}## SHCL format 3.0\n"), 7, "3.0", "3.0"),
+		(format!("## SHCL format 3.0\n{body}{block}"), 1, "3.0", "3.0"),
+		(format!("## SHCL format 3.0-a37\n{body}## SHCL format 3.0\n"), 4, "3.0", "3.0"),
+		(format!("{block}{body}## SHCL format 3.0-1f8\n"), 7, "3.0-1f8", "3.0-1f8"),
+		(format!("##    Format   3\n## SHCL format 3.0-a37\n{body}"), 2, "3.0-a37", "3.0-a37"),
+		("##    Format   2\nx: 1\n## SHCL format 2.0\n".to_string(), 3, "2.0", "2.0"),
+	];
+	for (text, line, raw, want) in &rows {
+		let st = read_format_version(text);
+		assert_eq!(
+			(st.line, st.raw.as_deref()),
+			(*line, Some(*raw)),
+			"{text:?}"
+		);
+		for mtime in [
+			None,
+			Some(1_790_294_400),
+			Some(1_791_072_000),
+			Some(1_796_428_800),
+		] {
+			let at = format!("{text:?} at {mtime:?}");
+			assert_eq!(find_format(text, mtime), Some(*want), "{at}");
+			if *want == "3.0" {
+				let up = upgrade_dated(text, mtime, None, false);
+				assert!(up.current, "{at}");
+				assert_eq!(&up.text, text, "{at}");
+			}
+		}
+	}
+}
+
 /// A pin's `from` leaves a file whose stamp names a newer format as it is, in `migrate` and in a load with `migrate`, as the upgrade with that `from` does, so the load reads as a plain load, `H006` included (2026120414400080, 2026120414123149). Same rows in every runner: text, `from` and path.
 #[test]
 #[cfg_attr(miri, ignore)]

@@ -170,6 +170,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 2 install.bash runs at once into one target staged their files under the same names, so they could leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins, and one of them could exit 0 on it. A run lays down its files only while it holds a lock in the install folder. A second run stops before it writes and says another install is running. A lock left by a killed run is taken over once that run is gone.
 
+- An install.bash or install.ps1 run that another run finished ahead of, while it downloaded or waited at its prompt, kept the other release's drop-ins, man page and completions beside its own older binary, said the drop-ins were skipped, and exited 0. A plain rerun kept them too. Such a run now stops before it writes and says the install changed after it was read, so the other release stays whole and a rerun plans from what's there. install.ps1 also lays down its files only while it holds a lock in the install folder, as install.bash does.
+
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 
 - When a document was loaded through `nodir/../f.shcl` while `nodir` wasn't there, its save wrote over a file another program made there since. The check compared 2 paths that were resolved at 2 different times. Now it compares bytes.

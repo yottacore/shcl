@@ -57,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.7.1"
+installer_version="1.7.2"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -453,14 +453,20 @@ fIsOlder(){   ## fIsOlder A B
 	[[ "$(printf '%s\n%s\n' "$1" "$2" | sed 's/-/~/' | sort -V | head -n1 | sed 's/~/-/')" == "$1" ]]
 }
 
+## Where the install is and the version it reports, which the plan and fLayDown's removals go by. planned keeps the reading, so fLayDown can take it again under its lock.
+fReadInstall(){
+	from="${dest}"; installed=""
+	[[ ! -e "${dest}/shcl" && -n "${olddest:-}" && -e "${olddest}/shcl" ]] && from="${olddest}"
+	[[ -e "${from}/shcl" ]] && installed="$(fInstalledVersion "${from}/shcl")"
+	planned="$([[ -e "${from}/shcl" ]] && echo bin || true) ${installed} ${from}"
+	return 0
+}
 ## State the plan. Abort is the default when there's no tty to confirm on.
 ## A plain run after `--release dev` goes back to the stable release, and the
 ## plan used to show that as an ordinary update.
 existing="new install"
-installed=""
 older=0
-from="${dest}"
-[[ ! -e "${dest}/shcl" && -n "${olddest}" && -e "${olddest}/shcl" ]] && from="${olddest}"
+fReadInstall
 if [[ -e "${from}/shcl" ]]; then
 	existing="updates the existing install"
 	[[ "${from}" == "${dest}" ]] || existing="moves the existing install from ${from}"
@@ -627,7 +633,7 @@ fTopMissing(){
 ## old or new file. It's a function so that the same steps can run on a staged
 ## payload without the downloads in front.
 fLayDown(){
-	local desttop linkdir mandir manowner err f i lock me other pid
+	local desttop linkdir mandir manowner err f i lock me other pid was wasVersion
 	local -a dirs src dst stg
 	man_note=""
 	desttop="$(fTopMissing "${dest}")"
@@ -657,6 +663,12 @@ fLayDown(){
 		${asroot} ln -sn "${me}" "${lock}" 2>/dev/null || fDie "another install into ${dest} is running (${other:-it just started}), so nothing there was replaced - re-run once it's done, or remove ${lock} if nothing is"
 	fi
 	held_lock="${lock}"
+	## The plan, and the removals below, go by what was installed before the downloads. A run that finished in between, or while this one sat at its prompt, left its release there, and this run kept that release's drop-ins, man page and completions beside its own binary as files of the same version, and a rerun kept them too. So a run whose reading no longer holds stops here, under the lock and before it writes. A lifted fLayDown with no plan in front has nothing to compare.
+	if [[ -n "${planned+x}" ]]; then
+		was="${planned}"; wasVersion="${installed:-}"
+		fReadInstall
+		[[ "${planned}" == "${was}" ]] || fDie "the install in ${dest} changed after this run read it (${wasVersion:-no working shcl} then, ${installed:-no working shcl} now), so nothing there was replaced - re-run for a plan that matches what's there"
+	fi
 	err="$(${asroot} mkdir -p "${dirs[@]}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
 	for (( i = 0; i < ${#src[@]}; i++ )); do
 		if [[ -d "${dst[i]}" ]]; then err="${dst[i]} is a folder"
