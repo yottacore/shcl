@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- cargo deny fails on RUSTSEC-2026-0649 in serde_json 1.0.154, a dev dependency through dhat, so the merge gate refuses every push to main
+	- ID: 2026120712031908
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-120319
+	- Opened by: me
+	- Problem description: The merge gate's cargo deny step failed on the instsync8 push to main on 2026-12-07, on a new advisory against serde_json 1.0.154. Only dhat 0.3.3, a dev dependency, pulls it in, so no released binary has it. main and dev have the same Cargo.lock, so every push to main and the cut were blocked. High by the severity rule, since a required release gate is red.
+	- Steps to reproduce: cargo deny --manifest-path source/rust/Cargo.toml --all-features check
+	- Closed reason: Done
+	- Cause: RUSTSEC-2026-0649, published after the last green merge gate, names serde_json below 1.0.157.
+	- Fix: cargo update -p serde_json, 1.0.154 to 1.0.157 in source/rust/Cargo.lock. Nothing else in the lock moved.
+	- Test case: No new test, since the merge gate's own cargo deny step is the check. It failed on 1.0.154 and passes on 1.0.157, beside the Rust conformance suite and a cargo check of every target with all features.
+	- Closed: 20261207-120359
+	- 20261207: fixed in the round dec7's follow-up branch deny, and the same lock bump goes to main with instsync8.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
