@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Miri skips the Rust load test dfsj7 for a reason that doesn't hold, since the Miri runs turn isolation off
+	- ID: 2026120717170603
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-171706
+	- Opened by: me, in review pass 10 (2026120710403278)
+	- Related IDs: 2026120710403278, 2026111016205702
+	- Version and build: p10 at bf3819f4, whose source/ is dev e698b571's
+	- Steps to reproduce: `grep -n "isolation refuses" source/rust/tests/upgrade.rs` names `a_load_converts_around_a_comma_that_cuts_a_pair` (`dfsj7`), marked `#[cfg_attr(miri, ignore = "reads a file, which Miri's isolation refuses")]`. `sanitize-rust.bash` runs Miri with `-Zmiri-disable-isolation`, so the reason is stale. `cargo +nightly-2026-10-16 miri test --test upgrade -- --include-ignored --exact a_load_converts_around_a_comma_that_cuts_a_pair`, with `MIRIFLAGS=-Zmiri-disable-isolation`, passes in about 2 s.
+	- Incorrect behavior: the full run's Miri and `--miri-all` skip dfsj7, the only Rust test of a load with `migrate` around a comma that cuts a pair, so its file read and conversion never run under Miri.
+	- Expected behavior: dfsj7 runs under Miri as the other file-reading tests in upgrade.rs do, such as `upgrade_file_backs_up_then_rewrites`.
+	- Reproduced: Yes, 20261207, by reading the attribute and running the test under Miri with isolation off: it passes, with no report.
+	- Possible cause: the ignore came with f692c12d (2026-11-25). Isolation was already off in sanitize-rust.bash since dbc30738 (2026-10-17). Removing the attribute would let it run.
+	- Estimated effort: Low
+	- Origin: f692c12d, by `git log -L`. Confirmed.
+
 - A `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120716044615
 	- Type: Bug
@@ -54,6 +72,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 3320dfd4 (dec7, `stamp_rank`), which closed the major-alone and pin cases of 2026120517484212 and left this spelling to the order, as it was since 979468f8. No earlier pass filed it. Confirmed.
 	- Sweep: `stamp_rank` in Rust and C, Go `stampRank`, Python `_stamp_rank`, and the callers that read a whole stamp off `format_line_read`: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, `stamped_eol` and `restamp`. A pin no row has, as `3.0-zzz` or `03.0-a37`, above a real pin also goes by order, which 2026120517484212's Decisions allow for 2 pins.
 	- Note: High by the reading JC kept on 2026120517484212, since `upgrade --write` changes values at exit 0 against a whole stamp in the file. The backup keeps the original. It's rarer: no shcl writes `3.00` or `03.0`, so it takes a hand-typed stamp above the real one, and an old mtime or beta1's block. The other reading is Avg, given in a `Check:` in questions.md.
+	- 20261207: `## SHCL format 3.000` and `0003.0` above `## SHCL format 3.0` do the same, at a 2026-10-05 mtime, in all 5 libraries (format versions review 2026120710403278). 38 other spellings go the same way in either order, among them `3.0.0`, `3.0.1`, `3.0-`, `3.0-A37`, `3.0-1F8`, `+3.0`, `3,0`, `3. 0`, `3.0x`, `3.0e0`, `3.0-2317df56`, `3.0-beta1`, a `#` after the number, NBSP, and Arabic-Indic or fullwidth digits. So the fix needs to cover any number of leading or trailing zeros, not only one.
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
@@ -314,7 +333,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: format detection, migrate and upgrade
 	- ID: 2026120710403278
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104032
@@ -335,6 +354,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at bf3819f4, whose `source/`, `project/conformance/` and `cicd/` are dev e698b571's, after dec7's merge. Release builds of the 4 CLIs, format-find-5way's drivers, the C upgrade fuzz harness under ASan and UBSan, and a release Rust CLI from each of the 23 tags and pins, from `git archive` into one run dir, and the Rust, Go and C CLIs for Windows. The tools named below are in the private tools folder.
+		- Methods new to this area: `find_format` on bodies that mix several tells, with their order and a doubled body as properties; `find_format`'s mtime as a monotone property; the 4 CLIs reading their own file's mtime at fractions of a second around each format's day, on b23 and on b29w; the era-read check on the mixed bodies; stamp spellings by hand beside `3.0`; hand cases of spec.md's raw-block rule for the Format line through `migrate`; Miri on the upgrade test that Miri skips; and a line-by-line read of `do_migrate` in the Go, Python and C CLIs and of the C++ interface's format calls.
+		- Found: Low 2026120717170603, dfsj7 is skipped under Miri for a reason that no longer holds. A line on High 2026120716044615: `3.000` and `0003.0` go by order too. No new Critical or High. Pass 10 was already not clean, by 2026120716044615.
+		- Pass 9's Not covered line: Windows, by the b29w mtime run below, since pass 9's tools take the text and the mtime as numbers, and Windows reaches this area only through the file's mtime. Miri, by dfsj7 below.
+		- Probed and found clean, a new method: `format-find-combos/gen.py` (new), 1 to 7 lines from 32 kinds of tell, under 8 stamp shapes and 3 footers, at mtimes around each format's day, 18,000 cases at seeds 10330001 and 10340001. Each has 3 variants: the lines shuffled, reversed, and the body twice with the names renamed. Through format-find-5way's drivers, 72,000 files: the 5 libraries print the same `find_format` and `upgrade_dated` format and current, each variant finds what its original finds, no find is newer than the mtime allows, and a stamp's major holds (`check.py`). Watched to fail with a Rust library that counts only the first 2 tell lines: 60 variant breaks.
+		- Probed and found clean, a new method: `format-find-combos/mono.py` (new), 4,000 of those texts at 34 mtimes from the floor to past 3.0. A later mtime never gives an older format, once the mtime counts. Rust, Go, C and C++ print the same on all 136,000. Watched to fail with a Rust library that ignores an mtime leaving one format: 2,930 breaks.
+		- Probed and found clean, a new method: `cli-mtime-edge.py` (new), `upgrade` and `upgrade --write` through the 4 CLIs on files whose own mtime is 2 s, 1 s, a nanosecond or half a second either side of each format's counted day, 440 cases on b23. The CLIs agree on exit code, stdout, stderr and the files left, and a fraction past a second gives what that second gives. Watched to fail with `FAULT=1`. On b29w, `winbox-mtime-edge/run.ps1` (new) ran it over the Rust, Go and C CLIs for Windows and the Python CLI under Python 3.14, 165 cases at 100 ns steps under a short-name TEMP, with no break.
+		- Probed, a new method: `format-load-vs-era.py` with `TEXTS=` (new) on 1,500 of those texts, 9,000 cases against the old CLI of the format found. No `UPBAD`. The 74 `BAD` are each a recorded rule: a clean file found to be 1.0 to 2.0 with no `from` is left as it is, and a clean file naming major 3 is left under a 1.x or 2.x `from`, since `from` takes such a file only when it loads with an error.
+		- Probed and found clean: `c-upgrade-era-fuzz.c` under ASan and UBSan, seeded with 3,000 of those texts, 214,835 runs in 200 s at fork 6, with no property failure or report. `PLANT=1` still fails it.
+		- Hand cases: 40 stamp spellings above and below `## SHCL format 3.0`, with and without beta1's block, through the 5 libraries. Only `3.000` and `0003.0` go by order, the High's class. 13 files with a Format line inside or beside a raw block that 2.x and these rules find differently, as after `'C:\': ~~~`, through `migrate`, `migrate --check` and `upgrade` in the 4 CLIs: they agree, and a line counts only outside the blocks these rules find, as spec.md's `migrate` paragraph says.
+		- Read line by line against Rust and found the same: `do_migrate` in the Go, Python and C CLIs, the Python one unread before. The C++ interface's `find_format`, `known_format`, `format_version`, `read_format_version`, `unconverted_line`, `migrate`, `migrate_unstamped`, `upgrade`, `upgrade_dated`, `upgrade_file`, `write_backup` and `from_c`. `stamp_rank` in all 4. Each CLI and library takes the file's mtime in whole seconds, rounded down, C through `shcl_win_stat` on Windows.
+		- format-find-5way at this tree: the 5 agree on its 13,600 cases, and `judge.py` finds no break, so 2026120517484212's cases hold.
+		- Not covered: the mtime read on macOS and FreeBSD, and the era-read check through the Go, C and Python CLIs, which it runs through Rust's only.
+	- Progress log: 20261207: 1 Low filed, 2026120717170603, and a line on High 2026120716044615. Pass 10 isn't clean, by that High.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-172052
+	- Closed reason: Done
 
 - Whole-tree review pass 10: C core and C CLI
 	- ID: 2026120710403306
