@@ -257,7 +257,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: C++ interface
 	- ID: 2026120721441024
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214410
@@ -278,6 +278,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at 9779d781 on round dec8b, whose `source/`, `project/conformance/` and `cicd/` are dev ad7ad28e's, after dec8's merge. `shcl.hpp` is unchanged since pass 9 (81f70ec5), and `shcl.h` changed only for dec8's `stamp_rank` and `named_formats` (de0e8d36). g++ 14.2, clang 19 against libstdc++ 14, and the Rust library from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a differential of the C++ interface against the Rust library over every stamp spelling up to 5 characters, through the file calls as well as the text ones (`cxx-rs-stamp-load-diff/`, new); a stamp-order property over sets of 4 to 6 lines (`cxx-stamp-order4.cpp`, new), from pass 10's Not covered line; and a check of `format_version`'s comment both ways, its last.
+		- Read line by line, dec8's C that C++ reaches: `stamp_rank` and both compares in `format_line_read`, under `find_format`, `read_format_version`, `unconverted_line`, `upgrade_dated`, `migrate` and the load and save gate, and `named_formats`' `whole` under `s_step_of` and `from_format`. The veneer passes each text to C as a pointer and a length, so an odd spelling reaches `stamp_rank` byte for byte. `snprintf` into the 48-byte buffer compiles clean as C++ at the pipeline's -Werror flags with g++ and clang++. The veneer smoke's new `dgay5` reads the same rows as the C runner's.
+		- `cxx-rs-stamp-load-diff`: 419,584 cases from c-rs-stamp-diff's generator at MAXLEN 5 (seeds 2026120821 to 2026120828), with `MULTI=1` (new: per name, one set of 3 to 5 lines in a random order), and 36,432 at MAXLEN 3 (seeds 2026120841 to 2026120856). Each goes through the 5 text calls, then as a file at its mtime through a plain keep-lines load, a keep-lines load with `migrate` and the case's `from`, and `upgrade_file`, comparing status, lost count, diagnostic codes and lines, the canonical text, `to_text_keep_lines`' answer and line, and `upgrade_file`'s answer, backup and bytes. The C++ interface and Rust give the same line on every case. 11,286 more under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 2026120831) gave no report. On every case, a plain load's `old_format_line()` and `to_text_keep_lines` name the line `unconverted_line` gives at the file's mtime. Watched to fail: the C++ side built on `shcl.h` and `shcl.hpp` from before dec8 differs on 62 of 11,286.
+		- `cxx-stamp-order4.cpp`: 123,000 sets of 4 to 6 lines from 25 spellings of every rank, beta1's info block among them, each line on a random side of one of 6 bodies, in 2 random orders, at 5 mtimes (seeds 11400001, 11400011 and 11400012), and 4,000 under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 11400021). `find_format`, `upgrade_dated` and `migrate` with no `from` give the same format and values in both orders, and `unconverted_line` names a line in both or neither. It leaves out 2 pins of one minor, by 2026120517484212's Decisions, and names no format has, High 2026120723083867. Watched to fail: on the header from before dec8, 157 of 5,000, and `FAULT=1`, 215 of 300.
+		- `format_version`'s comment, that `migrate` hands a text back untouched exactly when it reads 3 or more: on every case above, `migrate` with no `from` is current exactly when `format_version` is 3 or more. The text also comes back as it was, with current false, when every change reads 2 ways and the text has no stamp that reads (46 cases, as `##    Format   ` or `## SHCL format  3.0` above `t: "a\tb"` and `q: a,b`). That is the `ambiguous` and `unfinished` case `Migration`'s comment gives, so nothing is filed.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, and with clang++ at C++20 and the pipeline's -Werror flags, 29 PASS with `dgay5`.
+		- The open High 2026120723083867 reproduces through the veneer as filed: with a `## SHCL format 2.1` line beside the `2.0` stamp at a recent mtime, `save_file` writes the 3.0 stamp and `q` then reads `a,b`, and without it `save_file` is OldFormat naming line 2. The differential shows C++ reads every such pair as Rust does, so nothing new is filed in its class.
+		- Looked at and left alone: a stamp line led by a CR, which Low 2026120316044622 holds, C++ included by its Sweep.
+		- Found: no Bug. No Critical or High in this area.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. b29w and aarch64, since dec8 changed no path, save or platform code. The differential's generator has a newer stamp in most of its cases, so 80,648 of them reach the older-format paths.
+	- Progress log: 20261208: no Bug filed. No Critical or High in this area. The C++ interface agreed with Rust on every stamp case through the file calls, and the order of 4 to 6 stamp lines never decided.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding to file.
+	- Closed: 20261208-082800
+	- Closed reason: Done
 
 - Whole-tree review pass 11: installers
 	- ID: 2026120721441055
