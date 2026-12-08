@@ -183,6 +183,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261205: pass 9's format area filed High 2026120517484212, so pass 9 isn't clean. Prereq IDs name it for the next fix round, and a `Check:` asks whether it should be Avg. Pass 9 still finishes its areas.
 	- 20261207: pass 9 closed all 8 areas. It filed 2 Highs, 2026120517484212 and the installers' 2026120709560170, so it isn't clean. Prereq IDs name both for this round's fix step, then passes 10 and 11 as a new pair. The installers High has a `Check:` on its severity.
 	- 20261207: both pass 9 Highs closed in round dec7. Pass 10's 8 areas are 2026120710403195 to 2026120710403388, with the 2 Highs as Prereq IDs, as the first pass of a new pair.
+	- 20261207: pass 10's Rust read 2026120710403195 filed High 2026120716044615 (a 3.00 or 03.0 stamp above a 3.0 stamp wins the tie), so pass 10 isn't clean. It's the second High in the stamp tie class after 2026120517484212, so its fix is a refusal by the plan's repeat-High rule unless JC sets it Avg.
 
 - Whole-tree review pass 10: Rust parse and read half
 	- ID: 2026120710403195
