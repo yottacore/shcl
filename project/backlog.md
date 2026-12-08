@@ -190,6 +190,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261207: pass 9 closed all 8 areas. It filed 2 Highs, 2026120517484212 and the installers' 2026120709560170, so it isn't clean. Prereq IDs name both for this round's fix step, then passes 10 and 11 as a new pair. The installers High has a `Check:` on its severity.
 	- 20261207: both pass 9 Highs closed in round dec7. Pass 10's 8 areas are 2026120710403195 to 2026120710403388, with the 2 Highs as Prereq IDs, as the first pass of a new pair.
 	- 20261207: pass 10's Rust read 2026120710403195 filed High 2026120716044615 (a 3.00 or 03.0 stamp above a 3.0 stamp wins the tie), so pass 10 isn't clean. It's the second High in the stamp tie class after 2026120517484212, so its fix is a refusal by the plan's repeat-High rule unless JC sets it Avg.
+	- 20261207: pass 10's High 2026120716044615 is fixed in round dec8, by a ranking (its Decisions row). Pass 11 is the first of a new pair, filed as 2026120721440501 to 2026120721441055.
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
@@ -7141,6 +7142,206 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261202-164700
 	- Closed reason: Done
+
+- Whole-tree review pass 11: Rust parse and read half
+	- ID: 2026120721440501
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214405
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403195, 2026120516053857
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: Rust write half and CLI
+	- ID: 2026120721440878
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214408
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403223, 2026120516053883
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: Python binding and CLI
+	- ID: 2026120721440909
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403251, 2026120516053911
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: format detection, migrate and upgrade
+	- ID: 2026120721440938
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403278, 2026120516053938
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: C core and C CLI
+	- ID: 2026120721440966
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403306, 2026120516053966
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: Go binding and CLI
+	- ID: 2026120721440995
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403334, 2026120516053993
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: C++ interface
+	- ID: 2026120721441024
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214410
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403361, 2026120516054019
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: installers
+	- ID: 2026120721441055
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214410
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403388, 2026120516054045
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
