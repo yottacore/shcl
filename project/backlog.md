@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A system update under a umask such as 077 leaves shcl unrunnable by other users from its binary's rename until fLayDown widens the modes at its end
+	- ID: 2026120719151825
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-191518
+	- Opened by: me, whole-tree review pass 10 2026120710403388
+	- Related IDs: 2026120117321263, 2026120709562818, 2026120221233589, 2026120710403388
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: vmFreeBSD (15.1), system target as `collierjr` through its passwordless sudo, which keeps the caller's umask, with `installer-probe.bash` stand-ins padded to 8 MB
+	- Version and build: p10 at 9191c93b, install.bash 1.7.2, the same as dev's
+	- Steps to reproduce: `UMASK=077 installer-race-bsd.bash DIR install.bash sudo uu 6` under the host lock's `wrap` for vmFreeBSD, where a loop runs `/usr/local/bin/shcl --version` as `collierjr` through each update from 2.9.0 to 3.0.0. By hand: as a user with umask 077 under a sudo that keeps it, install a release in the system target, then update it with `install.bash --target=system --yes` while another user runs `shcl --version` in a loop.
+	- Incorrect behavior: in all 15 update pairs the loop got "/usr/local/bin/shcl: Permission denied" during the update, though each update ended whole at 755 and 644. The staged binary is copied in as root under 077, so it's 700 from its rename until fWidenModes runs at the end of fLayDown. The drop-ins, man page and completions are 600 for the same span.
+	- Expected behavior: fLayDown's comment says a running copy only ever sees the complete old or new file. Someone who could run the old binary can run the new one at every moment of the update.
+	- Reproduced: Yes, 20261207, 15 of 15 update pairs on vmFreeBSD. Control: the same pairs under umask 022 gave no denied run (0 of 6).
+	- Possible cause: each `${asroot} cp` into a staged name takes its mode from the umask, and only fWidenModes, after every rename, widens it. Setting each staged file's mode before its rename would close it.
+	- Estimated effort: Low
+	- Decisions: me, 20261207: Low. The span runs from the binary's rename to the end of the lay-down, under a second here, and only under a umask that reaches root's file commands. A run that fails there works on a retry.
+	- Origin: 40fcd05f (2026-08-30, the system install widened at the end), by `git log -S`. No earlier pass ran a reader through a system update under 077. Confirmed.
+	- Sweep: every `${asroot} cp` into a staged name in fLayDown (binary, drop-ins, man page, completions), and the folders its `mkdir -p` makes in an update, which are 700 until widened too.
+
+- A run of install.bash or install.ps1 that stops because an uninstall ran during its download leaves an empty install folder behind
+	- ID: 2026120719150600
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-191506
+	- Opened by: me, whole-tree review pass 10 2026120710403388
+	- Related IDs: 2026120709560170, 2026120709562818, 2026120710403388
+	- Target OS: Linux, macOS, FreeBSD, Windows
+	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins. vmFreeBSD (15.1), system target as root. b29w (Windows NT 10.0.26300) under pwsh 7 and 5.1, user target, an `installer-fixture/build.bash` tree
+	- Version and build: p10 at 9191c93b, install.bash 1.7.2 and install.ps1 1.4.3, the same as dev's
+	- Steps to reproduce: with 2.0.0 installed, start `install.bash --yes` with its binary download held 4 s, and run `install.bash --uninstall --yes` to the end inside that wait. `installer-overlap3.bash DIR install.bash` does this in its `uninstall-in-wait` case. On vmFreeBSD, `installer-race-bsd.bash DIR install.bash root ui 15` under the host lock's `wrap`. For install.ps1, `installer-fixture/win-stale-drive.bash FIX ov3:7 ov3:51` on b29w.
+	- Incorrect behavior: the uninstall ends on "removed". Then the held run stops at exit 1 on "the install in DEST changed after this run read it (2.0.0 then, no working shcl now), so nothing there was replaced", and DEST is there again, empty. That's `~/.local/share/shcl` on b23, a root `/usr/local/shcl` at 755 in 14 of 15 FreeBSD pairs, and `%LOCALAPPDATA%\Programs\Shcl` under both Windows shells. Through sudo under umask 077 the folder is 700 and still holds the lock, which is 2026120709562818.
+	- Expected behavior: a run that stops before it writes leaves the target as it found it, so after the uninstall nothing of shcl is left.
+	- Reproduced: Yes, 20261207, on b23, vmFreeBSD and b29w as above. install.bash 1.7.1 had no stop there. Its run went on and installed, so the end state was one release whole.
+	- Possible cause: fLayDown makes DEST with `mkdir -p` to hold its lock before it reads the install again, and install.ps1 makes it with `New-Item -Force` before it opens `DEST\.shcl.lock`. Neither stop removes a folder the run made. fLayDown's `desttop` already names the shallowest folder it had to make.
+	- Estimated effort: Low
+	- Decisions: me, 20261207: Low. Nothing is lost, nothing wrong runs, and the next run reads the empty folder as a new install. It takes an uninstall that runs while an install downloads.
+	- Origin: 3dc2f96c (dec7, 2026120709560170), the stop after the second read, by `git blame`. The mkdir before the lock is 197b7b6e, but until dec7 no stop followed it while the folder was new. Confirmed.
+	- Sweep: fLayDown's other stops between its first mkdir and the first copy, and install.ps1's stops between its `New-Item` and `Install-ShclFile`.
+
 - The Go CLI built with go 1.20 or 1.21, the floor its go.mod names, exits 8 on a closed stdout, where cli-regress dbzbh expects 0
 	- ID: 2026120718122828
 	- Type: Bug
@@ -570,7 +614,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: installers
 	- ID: 2026120710403388
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104033
@@ -591,6 +635,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at 9191c93b, `install.bash` 1.7.2 and `install.ps1` 1.4.3, the same as dev 4118484e's. Since pass 9's 57780fdf only dec7's 3dc2f96c changed them, and neither `source/man` nor `source/completions` changed. Methods new to this area: the FreeBSD system target with 2 runs at once on vmFreeBSD, as root and through sudo under umask 077, with a loop running the link and a run held inside its lay-down (`installer-race-bsd.bash`, new). Overlaps the stale tools didn't run, on b23 and b29w: a run left at its prompt, A B A, an uninstall inside a held download, a held dev run that a stable run overtakes, and the same new install twice (`installer-overlap3.bash` and `installer-fixture/win-overlap3.ps1`, new, run by `win-stale-drive.bash ov3:SH`). 2 processes racing on a lock opened as install.ps1 opens it, on b29w. A line-by-line read of dec7's diff. The tools are in the private tools folder.
+		- Pass 9's Not covered lines: b26's real hardware for 2026120709562818 ran, as noted there. The FreeBSD system target 2 at once ran 60 pairs as root (ss, sd, uu, ui) and 60 through sudo under 077. Every ss, sd and uu end state was one release whole, the losing run stopped before it wrote, no lock was left, and the rerun recovered. A run held in its lay-down stopped a second run on "another install into /usr/local/shcl is running (pid N on vmFreeBSD)". Once it was killed, a third run took the lock over and installed whole. So BSD's `ln -sn`, `readlink --`, `kill -0` and `uname -n` work as the lock needs. The ui pairs gave 2026120719150600, and under 077 the note on 2026120709562818. The loop gave 2026120719151825.
+		- dec7's fix, run: `installer-stale.bash` on b23, and `win-stale-drive.bash` with `stale:7 lock:7 lock:51` on b29w, pass on 1.7.2 and 1.4.3. On vmFreeBSD the stale case stopped the held run with beta1 whole, as root and through sudo. A run left at its prompt while dev ran whole stopped on "(2.0.0 then, 3.0.0-beta1 now)" with beta1 whole, so the case with no timing that 2026120709560170 gave as read only holds too. A B A ended 2.0.0 whole at exit 0 (1.2.0 on b29w, under pwsh 7 and 5.1), since the second read matches. A held dev run that a stable run overtook stopped, and its rerun gave beta1 whole. The same new install twice stops the held one on "no working shcl then, 2.0.0 now" at exit 1, with one release whole.
+		- The lock race on b29w: 2 processes took and closed a lock opened with install.ps1's FileShare None and DeleteOnClose for 15 s, about 55,000 times under each shell. The only failure was HResult 32, which install.ps1 reads as another install running. No access-denied from a file pending delete showed, so 2 runs that only race don't reach its other message.
+		- Read line by line and found clean, install.bash 1.7.2: fReadInstall sets `from`, `installed` and `planned` the same way for the plan and under the lock. Nothing the run does between the plan and the lock changes what it reads, since the `mkdir -p` of DEST doesn't make `shcl`. The stop is under the lock and before the first copy, and the EXIT trap's fUnlock removes the lock on it. `planned` keeps `from`, so a move from olddest that another run finished meanwhile stops too. The uninstall exits before the plan, so it never sets `planned`.
+		- Read line by line and found clean, install.ps1 1.4.3: the lock opens with OpenOrCreate, FileShare None and DeleteOnClose after `Test-InstallTarget`, the downloads and the smoke run. The second read compares the exe's presence and version case-sensitively. The drop-in removal and `Remove-OldWrapper` stay under the lock, the lock goes before the PATH edit, and `finally` disposes it on every way out. `Get-InstalledVersion` returns '' alike on both reads, so a binary that doesn't run doesn't read as a change.
+		- Read and left alone: install.ps1's plan comment says "$planned keeps it", but install.ps1 keeps `$hadExe` and `$installed` and has no `$planned`. install.bash's plan reads the installed version twice, in fReadInstall and again 4 lines later, so the binary runs once more than it needs to.
+		- Filed: 2026120719150600 (Low, a run that an uninstall overtakes stops and leaves an empty install folder, in both installers) and 2026120719151825 (Low, a system update under umask 077 leaves shcl unrunnable by other users until the modes are widened). A note on 2026120709562818. No Critical or High. Pass 10 was already not clean, by 2026120716044615.
+		- Not covered: install.ps1's system target under the new lock, since only the user target ran here. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, since no box has them.
+	- Progress log: 20261207: 2 Low Bugs filed, and a note on an open installer Avg. No Critical or High.
+	- Test case: n/a, a review. The Bugs it filed name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261207-191544
+	- Closed reason: Done
 
 - A new system install through sudo under umask 077 that fails or is stopped after install.bash takes its lock leaves the lock, and every rerun stops on "another install is running (it just started)"
 	- ID: 2026120709562818
@@ -613,6 +671,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
 	- Origin: 197b7b6e (dec5, 2026120416572529, install.bash 1.7.1), by `git blame`. Confirmed.
 	- Sweep: every `readlink` of the lock in install.bash: fUnlock, the 2 in the takeover check, and the one at fLayDown's end. macOS's stock sudo keeps the caller's umask, so there any user with umask 077 gets it, with no sudoers change (run on vmKt6m).
+	- 20261207: pass 10 (2026120710403388) ran it on b26's real hardware (macOS 15.8) on install.bash 1.7.2, with `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill`. 45 of the 80 new-install runs, failed or killed at each point from the mkdir after the lock to the lock's own rm, leave the lock, and the rerun stops on "(it just started)". 10 more stop on the macOS link of 2026120117321263. Since 1.7.2 there's another way in: a held install that an uninstall overtakes makes DEST at 700, takes the lock, stops on the second read and leaves both. That was 15 of 15 `ui` pairs on vmFreeBSD through sudo under 077 (`UMASK=077 installer-race-bsd.bash DIR install.bash sudo ui 15`). Reading the lock through `${asroot}` covers that path too. The empty folder it leaves is 2026120719150600.
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960
