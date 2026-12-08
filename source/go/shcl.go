@@ -4217,6 +4217,11 @@ func stampRank(n string, major, minor int) int {
 	return 0
 }
 
+// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867).
+func stampNames(n string, major, minor int) bool {
+	return major > FormatMajor || (major == FormatMajor && minor > FormatMinor) || namedFormats(n) != 0
+}
+
 // formatLineRead is ReadFormatVersion on text with the BOM already off.
 // Digits that do not fit 32 bits read as the largest number that does: a
 // format newer than this one, so the file is left alone like any other newer
@@ -4233,7 +4238,7 @@ func stampRank(n string, major, minor int) int {
 // A line that names no number counts where either rule set reads it outside a
 // block, and only when no line names one.
 //
-// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615).
+// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867).
 func formatLineRead(text string) Read[int] {
 	// Most documents have no Format line, and every load asks.
 	if !strings.Contains(text, formatWord) && !strings.Contains(text, stampWord) {
@@ -4244,6 +4249,8 @@ func formatLineRead(text string) Read[int] {
 	var found, newest, unread Read[int]
 	// The minors and ranks of found and newest, which decide between equal majors.
 	var foundMinor, newestMinor, foundRank, newestRank int
+	// Whether found and newest name a format, which decides first.
+	var foundNames, newestNames bool
 	// Cut a line at a time, as the reference does, and keep n off the heap
 	// until a line names a format: a list of the lines, and an n per line,
 	// each cost a blank line 16 bytes.
@@ -4281,14 +4288,15 @@ func formatLineRead(text string) Read[int] {
 			continue
 		}
 		rank := stampRank(n, v, minor)
+		names := stampNames(n, v, minor)
 		if v >= FormatMajor {
-			if inNow && (newest.Line == 0 || v > newest.Value || (v == newest.Value && (minor > newestMinor || (minor == newestMinor && rank > newestRank)))) {
+			if inNow && (newest.Line == 0 || (names && !newestNames) || (names == newestNames && (v > newest.Value || (v == newest.Value && (minor > newestMinor || (minor == newestMinor && rank > newestRank)))))) {
 				newest = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}
-				newestMinor, newestRank = minor, rank
+				newestMinor, newestRank, newestNames = minor, rank, names
 			}
-		} else if inThen && (found.Line == 0 || v > found.Value || (v == found.Value && (minor > foundMinor || (minor == foundMinor && rank > foundRank)))) {
+		} else if inThen && (found.Line == 0 || (names && !foundNames) || (names == foundNames && (v > found.Value || (v == found.Value && (minor > foundMinor || (minor == foundMinor && rank > foundRank)))))) {
 			found = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}
-			foundMinor, foundRank = minor, rank
+			foundMinor, foundRank, foundNames = minor, rank, names
 		}
 	}
 	if newest.Line != 0 {

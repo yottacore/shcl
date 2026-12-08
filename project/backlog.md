@@ -77,7 +77,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A `## SHCL format 2.1` line beside a file's `## SHCL format 2.0` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120723083867
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-230818
@@ -94,6 +94,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `format_line_read` in Rust and C, Go `formatLineRead`, Python `_format_line_read`, and the callers that read the format off the line it picks: `find_format`, `unconverted_line`, `from_format`, `step_of`, `stamped_eol`, `restamp` and `stamp_hint`.
 	- Note: High by the reading JC kept on 2026120215010501, a save that writes the 3.0 stamp over lines the upgrade converts, and on 2026120716044615, a hand-typed line beside the real stamp. It takes a hand-typed line naming no format, higher than the file's real stamp, a recent mtime, and a line the current rules refuse, since a clean 1.x or 2.0 file saves anyway (Avg 2026112914090753). The other reading is Avg, given in a `Check:` in questions.md.
 	- 20261208: JC kept it High for beta.2, answering the `Check:` on Avg.
+	- Actual cause: confirmed. `format_line_read` and its twins ranked stamp lines by major, minor and spelling only, so a line naming no format outranked a real stamp with a lower number, and its name then counted as no stamp.
+	- Actual fix: a line naming a format shcl has, or a newer one, ranks above a line naming none, wherever each is (`stamp_key` in Rust and Python, `stampNames` in Go, `stamp_names` in C, inside the one stamp read per binding). A line naming none still counts when no line names a format. The C++ interface wraps the C calls. design.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261208: counted in the stamp ranking class, as the third High where a hand-typed stamp line outranks the real one. A rank rather than the repeat-High rule's refusal, by the exception in JC's round prompt: a refusal would refuse a file with a `3.0` stamp and a stray `2.1` line, which spec.md says to leave, and limited to the files the rank fixes it adds a refusal kind where the save gate already refuses them as older. The other option is under design.md's Decided against line.
+		- me, 20261208: a newer format's name counts as naming one, so `3.1` beside `2.0` still gives `H006` and `TooNew`.
+	- Verified: before the fix, the 5 new tests failed on the Rust, Go, Python and C libraries and the C++ interface, and cli-regress `dgbn3` failed on a C CLI built from the old header. After it, all pass, and the issue's steps refuse at exit 7 through the 4 CLIs for `2.1`, `2.01`, `2.5`, `1.2`, `1.10`, `2` beside `2.1`, `2.1` beside `1.1`, and the 2 lines swapped. `py-rs-stamp-pairs` at seed 11100001 (50,430 files): Python and Rust agree on every file, 712 more save refusals than pass 11, and `order.py` gives the same 258 pin splits only. The quick run over all 6 areas, cli-regress and crosscheck with the 4 CLIs rebuilt, and Miri's `format_version_caps_at_32_bits` passed.
+	- Test case: `dgbmy` (Rust), `dgbmz` (Go), `dgbn0` (Python), `dgbn1` (C), `dgbn2` (C++ interface), `dgbn3` (cli-regress)
+	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` all go through. `from_format` reads a caller's `from` through `named_formats`, not a stamp line, so it's unchanged. The C++ interface has no stamp read of its own, and none of the 4 CLIs reads a stamp line itself (grep for the 2 heads in each `main`).
+	- Branch: dec8b-2026120723083867
+	- Commit: f5ee5b99
+	- Acceptance signoff: Self-closed: the 6 tests failed before and pass after, and the call is recorded per JC's round prompt.
+	- Closed: 20261208-091000
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

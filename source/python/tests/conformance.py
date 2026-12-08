@@ -7517,6 +7517,63 @@ def main():
 			if (ow_doc.read_string("t").value, ow_doc.read_string("p").value) != (ow_plain.read_string("t").value, ow_plain.read_string("p").value) or ow_plain.read_string("t").value != "a\\tb":
 				raise SystemExit(f"{ow_text!r}: load with migrate {ow_doc.read_string('t').value!r} {ow_doc.read_string('p').value!r}")
 
+	test_id("dgbn0", "a_stamp_naming_no_format_never_outranks_a_real_one")
+	# A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
+	ns_body = "l: a, b\nq: a,b\n"
+	ns_recent = 1796428800
+	ns_rows = (
+		("2.0", shcl.STAMP_HEAD, "2.1", "2.0"),
+		("2.0", shcl.STAMP_HEAD, "2.01", "2.0"),
+		("2.0", shcl.STAMP_HEAD, "2.5", "2.0"),
+		("2.0", shcl.STAMP_HEAD, "02.1", "2.0"),
+		("2.0", shcl.FORMAT_LINE_HEAD, "2.1", "2.0"),
+		("2", shcl.STAMP_HEAD, "2.1", "2.0"),
+		("1.1", shcl.STAMP_HEAD, "1.2", "1.1"),
+		("1.1", shcl.FORMAT_LINE_HEAD, "1.2", "1.1"),
+		("1.0", shcl.STAMP_HEAD, "1.10", "1.0"),
+		("1.1", shcl.STAMP_HEAD, "2.1", "1.1"),
+	)
+	for ns_real, ns_head, ns_odd, ns_want in ns_rows:
+		ns_control = f"## SHCL format {ns_real}\n{ns_body}"
+		for ns_real_first in (True, False):
+			ns_text = f"## SHCL format {ns_real}\n{ns_body}{ns_head}{ns_odd}\n" if ns_real_first else f"{ns_head}{ns_odd}\n{ns_body}## SHCL format {ns_real}\n"
+			ns_st = shcl.read_format_version(ns_text)
+			if (ns_st.line, ns_st.raw) != (1 if ns_real_first else 4, ns_real):
+				raise SystemExit(f"{ns_text!r}: line {ns_st.line}, {ns_st.raw!r}")
+			for ns_m in (None, ns_recent):
+				if shcl.find_format(ns_text, ns_m) != ns_want:
+					raise SystemExit(f"{ns_text!r} at {ns_m}: {shcl.find_format(ns_text, ns_m)!r}")
+			if shcl.unconverted_line(ns_text, ns_recent) != 2:
+				raise SystemExit(f"{ns_text!r}: unconverted {shcl.unconverted_line(ns_text, ns_recent)!r}")
+			ns_up, ns_was = shcl.upgrade_dated(ns_text, ns_recent, None, False), shcl.upgrade_dated(ns_control, ns_recent, None, False)
+			ns_vu = [ns_l for ns_l in ns_up.text.split("\n") if not ns_l.startswith("#")]
+			ns_vw = [ns_l for ns_l in ns_was.text.split("\n") if not ns_l.startswith("#")]
+			if ns_up.current or ns_vu != ns_vw:
+				raise SystemExit(f"{ns_text!r}: upgraded {ns_up.text!r}, control {ns_was.text!r}")
+	for ns_odd in ("2.1", "1.2", "1.10"):
+		ns_text = f"{ns_body}## SHCL format {ns_odd}\n"
+		if shcl.read_format_version(ns_text).raw != ns_odd or shcl.unconverted_line(ns_text, ns_recent) is not None:
+			raise SystemExit(f"{ns_text!r}: alone")
+	for ns_text in (f"## SHCL format 2.0\n{ns_body}## SHCL format 3.1\n", f"## SHCL format 3.1\n{ns_body}## SHCL format 2.0\n"):
+		if shcl.read_format_version(ns_text).raw != "3.1" or shcl.find_format(ns_text, None) is not None:
+			raise SystemExit(f"{ns_text!r}: not newer")
+	with tempfile.TemporaryDirectory() as ns_dir:
+		ns_f = os.path.join(ns_dir, "n.shcl")
+		ns_text = f"## SHCL format 2.0\n{ns_body}## SHCL format 2.1\n"
+		with open(ns_f, "w", encoding="utf-8", newline="") as fh:
+			fh.write(ns_text)
+		os.utime(ns_f, (ns_recent, ns_recent))
+		ns_doc, _ = shcl.Document.load_file(ns_f)
+		try:
+			ns_doc.save_file(ns_f)
+			raise SystemExit(f"{ns_text!r}: save wrote")
+		except shcl.SaveOldFormat as e:
+			if e.line != 2 or e.path != ns_f:
+				raise SystemExit(f"{ns_text!r}: save {e}") from e
+		with open(ns_f, encoding="utf-8", newline="") as fh:
+			if fh.read() != ns_text:
+				raise SystemExit(f"{ns_text!r}: file changed")
+
 	test_id("dg6kf", "a_pins_from_leaves_a_file_stamped_newer_as_it_is")
 	# A pin's from_ leaves a file whose stamp names a newer format as it is, in migrate and in a load with migrate, as the upgrade with that from_ does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from_ and path.
 	nw_body = 'x: a, b\nt: "a\\tb"\n'

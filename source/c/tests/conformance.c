@@ -10311,6 +10311,73 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
+	{
+		/* A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner. */
+		const char *at = "a stamp naming no format never outranks a real one";
+#define NS_BODY "l: a, b\nq: a,b\n"
+		const int64_t recent = 1796428800;
+		const struct { const char *real; const char *head; const char *odd; const char *want; } rows[] = {
+			{"2.0", SHCL_STAMP_HEAD, "2.1", "2.0"},
+			{"2.0", SHCL_STAMP_HEAD, "2.01", "2.0"},
+			{"2.0", SHCL_STAMP_HEAD, "2.5", "2.0"},
+			{"2.0", SHCL_STAMP_HEAD, "02.1", "2.0"},
+			{"2.0", SHCL_FORMAT_LINE_HEAD, "2.1", "2.0"},
+			{"2", SHCL_STAMP_HEAD, "2.1", "2.0"},
+			{"1.1", SHCL_STAMP_HEAD, "1.2", "1.1"},
+			{"1.1", SHCL_FORMAT_LINE_HEAD, "1.2", "1.1"},
+			{"1.0", SHCL_STAMP_HEAD, "1.10", "1.0"},
+			{"1.1", SHCL_STAMP_HEAD, "2.1", "1.1"},
+		};
+		char text[256], control[256], vu[256], vw[256];
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			snprintf(control, sizeof control, "## SHCL format %s\n" NS_BODY, rows[i].real);
+			for (int real_first = 1; real_first >= 0; real_first--) {
+				if (real_first) snprintf(text, sizeof text, "## SHCL format %s\n" NS_BODY "%s%s\n", rows[i].real, rows[i].head, rows[i].odd);
+				else snprintf(text, sizeof text, "%s%s\n" NS_BODY "## SHCL format %s\n", rows[i].head, rows[i].odd, rows[i].real);
+				size_t tn = strlen(text);
+				shcl_read_i64 st = shcl_read_format_version(text, tn);
+				if (st.status != SHCL_GOOD || st.value != rows[i].real[0] - '0') fail(at, text);
+				for (int k = 0; k < 2; k++) {
+					const char *got = shcl_find_format(text, tn, k ? &recent : NULL);
+					if (!got || strcmp(got, rows[i].want) != 0) fail(at, text);
+				}
+				if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
+				shcl_upgraded up = shcl_upgrade_dated(text, tn, &recent, NULL, 0), was = shcl_upgrade_dated(control, strlen(control), &recent, NULL, 0);
+				values_of(up.text, up.len, vu, sizeof vu);
+				values_of(was.text, was.len, vw, sizeof vw);
+				if (up.current || strcmp(vu, vw) != 0) fail(at, text);
+				shcl_upgraded_free(&up);
+				shcl_upgraded_free(&was);
+			}
+		}
+		const char *alone[] = {"2.1", "1.2", "1.10"};
+		for (size_t i = 0; i < 3; i++) {
+			snprintf(text, sizeof text, NS_BODY "## SHCL format %s\n", alone[i]);
+			if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
+		}
+		const char *newer[] = {"## SHCL format 2.0\n" NS_BODY "## SHCL format 3.1\n", "## SHCL format 3.1\n" NS_BODY "## SHCL format 2.0\n"};
+		for (size_t i = 0; i < 2; i++) {
+			shcl_read_i64 st = shcl_read_format_version(newer[i], strlen(newer[i]));
+			if (st.value != 3 || shcl_find_format(newer[i], strlen(newer[i]), NULL)) fail(at, newer[i]);
+		}
+		const char *saved = "## SHCL format 2.0\n" NS_BODY "## SHCL format 2.1\n";
+#undef NS_BODY
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "nostamp");
+		snprintf(f, sizeof f, "%s/n.shcl", fdir);
+		put_file(f, saved);
+		pin_mtime(f, recent);
+		shcl_file_status fst;
+		shcl_doc *doc = shcl_load_file(f, &fst);
+		if (!doc) fail(at, "load");
+		else {
+			if (shcl_old_format_line(doc) != 2 || shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, saved);
+			if (!file_is(f, saved)) fail(at, "a refused save wrote the file");
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
+	}
 	test_id("dg6kg", "a_pins_from_leaves_a_file_stamped_newer_as_it_is");
 	{
 		/* A pin's from leaves a file whose stamp names a newer format as it is, in shcl_migrate and in a load with migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path. */

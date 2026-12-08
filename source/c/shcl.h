@@ -4349,6 +4349,12 @@ static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
 	return n.p[len] == '-' ? 1 : 0;
 }
 
+/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). */
+static uint32_t named_formats(ShclStr name);
+static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
+	return major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR) || named_formats(n) != 0;
+}
+
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
    not fit 32 bits read as the largest number that does: a format newer than
    this one, so the file is left alone like any other newer one.
@@ -4362,14 +4368,14 @@ static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
    stamp migrate adds comes after an older one, and the next run has to see it.
    A line that names no number counts where either rule set reads it outside a
    block, and only when no line names one.
-   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). */
+   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
 	/* Most documents have no Format line, and every load asks. */
 	if (!s_has(text, s_lit(SHCL_FORMAT_WORD)) && !s_has(text, s_lit(SHCL_STAMP_WORD))) return none;
 	ShclStamp found = none, newest = none, unread = none;
-	int found_rank = 0, newest_rank = 0;
+	int found_rank = 0, newest_rank = 0, found_names = 0, newest_names = 0;
 	ShclRawLines now, then;
 	raw_lines_init(&now, SHCL_LEX_CURRENT);
 	raw_lines_init(&then, SHCL_LEX_V2);
@@ -4396,12 +4402,13 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			continue;
 		}
 		int rank = stamp_rank(n, v, minor);
+		int names = stamp_names(n, v, minor);
 		if (v >= SHCL_FORMAT_MAJOR) {
-			if (in_now && (!newest.line || v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && rank > newest_rank))))) {
-				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_rank = rank;
+			if (in_now && (!newest.line || (names && !newest_names) || (names == newest_names && (v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && rank > newest_rank))))))) {
+				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_rank = rank; newest_names = names;
 			}
-		} else if (in_then && (!found.line || v > found.value || (v == found.value && (minor > found.minor || (minor == found.minor && rank > found_rank))))) {
-			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank;
+		} else if (in_then && (!found.line || (names && !found_names) || (names == found_names && (v > found.value || (v == found.value && (minor > found.minor || (minor == found.minor && rank > found_rank))))))) {
+			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank; found_names = names;
 		}
 	}
 	if (newest.line) return newest;

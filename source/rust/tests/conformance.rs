@@ -8749,6 +8749,97 @@ fn a_whole_stamp_beats_another_spelling_of_its_format() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_stamp_naming_no_format_never_outranks_a_real_one() {
+	let _id = test_id("dgbmy");
+	use shcl::{find_format, read_format_version, unconverted_line, upgrade_dated};
+	use std::time::{Duration, UNIX_EPOCH};
+	let body = "l: a, b\nq: a,b\n";
+	let recent = 1_796_428_800;
+	let rows = [
+		("2.0", STAMP_HEAD, "2.1", "2.0"),
+		("2.0", STAMP_HEAD, "2.01", "2.0"),
+		("2.0", STAMP_HEAD, "2.5", "2.0"),
+		("2.0", STAMP_HEAD, "02.1", "2.0"),
+		("2.0", FORMAT_LINE_HEAD, "2.1", "2.0"),
+		("2", STAMP_HEAD, "2.1", "2.0"),
+		("1.1", STAMP_HEAD, "1.2", "1.1"),
+		("1.1", FORMAT_LINE_HEAD, "1.2", "1.1"),
+		("1.0", STAMP_HEAD, "1.10", "1.0"),
+		("1.1", STAMP_HEAD, "2.1", "1.1"),
+	];
+	let values = |t: &str| {
+		t.split('\n')
+			.filter(|l| !l.starts_with('#'))
+			.map(str::to_string)
+			.collect::<Vec<_>>()
+	};
+	for (real, head, odd, want) in rows {
+		let control = format!("## SHCL format {real}\n{body}");
+		for real_first in [true, false] {
+			let text = if real_first {
+				format!("## SHCL format {real}\n{body}{head}{odd}\n")
+			} else {
+				format!("{head}{odd}\n{body}## SHCL format {real}\n")
+			};
+			let st = read_format_version(&text);
+			assert_eq!(
+				(st.line, st.raw.as_deref()),
+				(if real_first { 1 } else { 4 }, Some(real)),
+				"{text:?}"
+			);
+			for m in [None, Some(recent)] {
+				assert_eq!(find_format(&text, m), Some(want), "{text:?} at {m:?}");
+			}
+			assert_eq!(unconverted_line(&text, Some(recent)), Some(2), "{text:?}");
+			let (up, was) = (
+				upgrade_dated(&text, Some(recent), None, false),
+				upgrade_dated(&control, Some(recent), None, false),
+			);
+			assert!(!up.current, "{text:?}");
+			assert_eq!(values(&up.text), values(&was.text), "{text:?}");
+		}
+	}
+	for odd in ["2.1", "1.2", "1.10"] {
+		let text = format!("{body}## SHCL format {odd}\n");
+		assert_eq!(read_format_version(&text).raw.as_deref(), Some(odd));
+		assert_eq!(unconverted_line(&text, Some(recent)), None, "{text:?}");
+	}
+	for text in [
+		format!("## SHCL format 2.0\n{body}## SHCL format 3.1\n"),
+		format!("## SHCL format 3.1\n{body}## SHCL format 2.0\n"),
+	] {
+		assert_eq!(
+			read_format_version(&text).raw.as_deref(),
+			Some("3.1"),
+			"{text:?}"
+		);
+		assert_eq!(find_format(&text, None), None, "{text:?}");
+	}
+	let dir = std::env::temp_dir().join(format!("shcl-nostamp-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("n.shcl").to_str().unwrap().to_string();
+	let text = format!("## SHCL format 2.0\n{body}## SHCL format 2.1\n");
+	std::fs::write(&f, &text).unwrap();
+	let file = std::fs::File::options().write(true).open(&f).unwrap();
+	file.set_modified(UNIX_EPOCH + Duration::from_secs(recent as u64))
+		.unwrap();
+	drop(file);
+	let (mut doc, _) = Document::load_file(&f);
+	assert_eq!(
+		doc.save_file(&f).map(|_| ()),
+		Err(SaveError::OldFormat {
+			path: f.clone(),
+			line: 2
+		})
+	);
+	assert_eq!(std::fs::read_to_string(&f).unwrap(), text);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A pin's `from` leaves a file whose stamp names a newer format as it is, in `migrate` and in a load with `migrate`, as the upgrade with that `from` does, so the load reads as a plain load, `H006` included (2026120414400080, 2026120414123149). Same rows in every runner: text, `from` and path.
 #[test]
 #[cfg_attr(miri, ignore)]
