@@ -1030,6 +1030,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: fbd95c16 (dec2, 2026-12-02), which added the count to the Same step. dec5's sweep for 2026120414400080 named `convert` but covered only its `migrate_text` step. Confirmed.
 	- Note: Low. Only the count is off: values and diagnostics match, `H006` is there, and every save refuses with TooNew first. The veneer's `dg6kh` and its twins compare status, diagnostics and one value, not the lost count, and none of their rows uses 3.0-9ef.
 	- Sweep: the Same step in Rust `convert`, Go `convert`, Python `_convert` and C `s_convert`, and the C++ `load_file_opts` over it.
+	- 20261207: pass 10's C++ area 2026120710403361 found Rust and Go give the same wrong lost count of 1, so all 5 libraries share it.
 
 - Under a file-size limit, a --write in the Rust and C CLIs dies on SIGXFSZ with a core dump, and leaves its temp file, and upgrade's backup, beside the file
 	- ID: 2026120518415760
