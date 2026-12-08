@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - spec.md says the highest minor decides between Format lines of one major, so `2.1` beside a `2.0` stamp would be the line read, where the library reads `2.0`
 	- ID: 2026120810303149
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-103031
@@ -53,6 +53,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: 427233d3 (dec8b), which changed the format versions doc, design.md and the comments in the 4 bindings, but not spec.md. Confirmed.
 	- Note: Low, a docs gap on a hand-typed line. Beta.2 is the first release with the new rule, so it targets beta.2, where the timing matters.
+	- Closed reason: Done
+	- Actual cause: confirmed. spec.md's Format line sentences were left out of 427233d3.
+	- Actual fix: spec.md's Migrating from 2.x section now says a line naming a format shcl has, or a newer one, ranks above a line naming none, wherever each is, and a line naming none counts only where no line names a format. The highest minor decides among lines that name a format. Worded as the format versions doc and design.md say it.
+	- Actual effort: Low
+	- Test case: none, a spec.md wording fix. The behavior is pinned by dgbmy to dgbn3 (2026120723083867).
+	- Acceptance signoff: Self-closed: mechanical, the wording copies the format versions doc.
+	- Closed: 20261208-103306
+	- Branch: dec8b-2026120810303149
 
 - A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
 	- ID: 2026120810301438
