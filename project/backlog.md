@@ -905,6 +905,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Low. No value changes and nothing is lost. Only a line number read off the old file, such as one in the messages printed above it, names the wrong line in the fresh one.
 	- Origin: e36effc7 (2026-10-28), the spec.md sentence beside the older removal from 2d5276b7. No earlier pass filed it. Confirmed.
+	- 20261207: a stamp further down comes off the same way, since `swap_banner` takes it from any field's leading lines (review pass 11, 2026120721440878). A selector line right under the stamp, as `s(p).h: 1`, then comes out as `s: p` with `h: 1` under it, and a later `s: p` line's children move up beside it. Lines elsewhere stay as typed, and every value reads the same. `printf 'a:    1\nq: a, b\n## SHCL format 2.0\ns(p).h: 1\nr:   2\n' > f.shcl; touch -d 2026-08-12T12:00:00Z f.shcl; shcl upgrade f.shcl`, through the 4 CLIs, which agree. With `s(p).h: 1` below `r`, it stays as typed.
 
 - A single-value read of a wildcard path that matches one node or none says Multiple, where spec.md says Multiple is more than one and a path that matches nothing is NotFound
 	- ID: 2026120414124207
@@ -7188,7 +7189,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: Rust write half and CLI
 	- ID: 2026120721440878
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214408
@@ -7209,6 +7210,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at 5c52f3be, round dec8's tree with its fix de0e8d36, which stands in for dev after dec8's merge. Release builds of the 4 CLIs and `rust-migrate-save-probe` from `git archive` of that tree in one run dir, and the Rust CLI and the probe again on the tree before dec8's fix (de0e8d36's parent). The tools named below are in the private tools folder.
+		- Methods new to this area: every `from` against stamp spellings of each rank, with `--write` and a second run, through the 4 CLIs. spec.md's new sentence that another spelling acts as the major alone, as a property through the 4 CLIs under 5 commands. An `ODD=1` mode in `rust-migrate-save-probe` with dec8's spellings at the save gate.
+		- Read line by line: dec8's `stamp_rank`, its 3 calls in `format_line_read`, and the new `whole` in `named_formats`, against each caller that takes their answer: `find_format`, `from_format`, `step_of`, `unconverted_line`, `names_this`, `stamped_eol`, the check in `restamp_as` that the written line is the one read, `told_and_left` and `upgrade_at`. Also the CLI's `older_line`, `file_mtime`, `load_from`, `load_layered_from` and the gate in `write_back`. Nothing looked wrong.
+		- Probed and found clean, a new method: `cli-from-stamp-grid.py` (new), 6,000 cases at seeds 11100001 and 11200001 through the 4 CLIs. 1 to 3 Format or stamp lines from 26 spellings, as `3.00`, `03.0-a37`, `1.00`, `01.1`, `2.0-zz` and a bare line, some with an indent or a CR, among 4 bodies that read apart by era, at 5 mtimes, with one of 16 `from` values or none, in every order. Each order goes through `migrate` and `upgrade --write`, then a second `upgrade` with the same `from` and with none, and `fmt --write`. The 4 agree on every exit code, output, and the bytes and backup left. A second upgrade leaves every written file, and no `fmt --write` refuses one. Orders of the same lines leave files that read the same, but for 1 set of 2 pins of one minor (`3.0-a37` and `3.0-a370`), which 2026120517484212's Decisions leave to order. 34 sets read the same but are laid out apart, each a selector line right under a stamp the info block takes off, put on Low 2026120414585083. Watched to fail with `FAULT=1` and `FAULT=2`.
+		- Probed and found clean, a new method: `cli-stamp-spelling-equiv.py` (new), spec.md's sentence as a property. A file stamped another spelling, as `3.00`, `03.0-a37`, `01.0`, `02` or `1.01`, acts as one stamped `3`, `1`, `2` or `1.1` under `upgrade`, `migrate`, `fmt --write`, `set --write` and `upgrade --write`, by exit code, output and the bytes left. 3,500 cases at seeds 12200001 and 12300001 through the 4 CLIs, over 19 pairs, 14 `from` values and 8 mtimes, half of the second seed's with a `## SHCL format 3.0` line too. No find. Watched to fail: on the Rust CLI before dec8's fix, 300 cases with the `3.0` line give 12 finds, each `3.00`, `3.000` or `03.0` beside `3.0`, High 2026120716044615's class, and with `FAULT=1`.
+		- Probed, a new method: `rust-migrate-save-probe` with `ODD=1 TIES=1 CURRENT=1 MEMORY=1` at seeds 111100001 to 111500001, 205,000 documents, 119,646 saves and 84,681 `OldFormat` refusals. `ODD=1` (new) adds a second stamp spelled another way, as `3.00` or `01.1`, to half of them. The 101 finds after a load with `migrate` are each a file found to be 1.0 to 2.0 with no `from`, the class of open Avg 2026112914090753, `1.00` and `02.0` stamps included. The 1,662 plain-load finds are each undated (`classify-finds.py`). Watched to fail: on the library before dec8's fix, seeds 111200001 and 111300001 give 270 more finds, each an odd spelling beside a pin or a `3.0` stamp, where a save wrote at Ok what the upgrade converts or refuses.
+		- Probed and found clean: `set --write` and `fmt --write` with `--layer` holding an old-format layer stop at exit 1 in the 4 CLIs, so no layer's lines reach FILE past the gate.
+		- Looked at and left alone: of 2 lines naming a newer format by a number past 32 bits, only one spelled as the cap, as `4294967295.0`, ranks whole, so `check` names it in `H006` on line 3 where the build before dec8's fix named `99999999999.0` on line 2. `fmt --write` refuses at exit 7 either way, so nothing is written. Also Miri over `dgay1`, which is string code with no file or OS call.
+		- Not covered: the stream case in the Go, Python, C and C++ libraries called directly on b29w, which is those areas' and the class of open Lows 2026120516471304 and 2026112914411028. Saves past MAX_PATH are open Avg 2026112914530435.
+	- Progress log: 20261207: no Critical or High in this area. One finding, put on Low 2026120414585083.
+	- Test case: n/a, a review. Its finding names its own reproduction on the item it went on, and its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261207-223828
+	- Closed reason: Done
 
 - Whole-tree review pass 11: Python binding and CLI
 	- ID: 2026120721440909
