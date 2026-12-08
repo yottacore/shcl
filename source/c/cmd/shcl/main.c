@@ -1830,7 +1830,8 @@ static int do_upgrade(const Opts *o) {
 		shcl_upgrade_error e = shcl_upgrade_file(file, o->from, 1, &up, &why, NULL);
 		if (e != SHCL_UPGRADE_OK) {
 			shcl_upgraded found = shcl_upgrade_dated(text, len, mtime, o->from, 1);
-			say_diagnostics_from("", found.diagnostics);
+			// NULL for a current file. A read that found the file and an upgrade that didn't reach this with one (2026120813203719).
+			if (found.diagnostics) say_diagnostics_from("", found.diagnostics);
 			size_t count = found.ambiguous;
 			shcl_upgraded_free(&found);
 			if (e == SHCL_UPGRADE_AMBIGUOUS) say_ambiguous(file, count, cut_pairs(o, text, len, mtime, count), "nothing written");

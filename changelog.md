@@ -164,13 +164,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - install.bash passed `GITHUB_TOKEN` to curl or wget on the command line, where any local user could read it while the API call ran. curl reads the header from stdin now, and wget from a copy of the user's wgetrc that only they can read.
 
-- Both installers put the new binary in place before the drop-ins, so an install that failed partway, such as on a file where `code/` goes, left the new binary beside the old version's files, on a raw error. Every file is copied in beside its own before any of them replaces what's there, so a failure leaves the old install whole, and one line says waht failed.
+- Both installers put the new binary in place before the drop-ins, so an install that failed partway, such as on a file where `code/` goes, left the new binary beside the old version's files, on a raw error. Every file is copied in beside its own before any of them replaces what's there, so a failure leaves the old install whole, and one line says what failed.
 
 - install.bash refused to update its own install when `HOME` ended in a slash, and its uninstall left the `~/.local/bin/shcl` link behind. A link into the install counts as its own however `HOME` is written.
 
 - 2 install.bash runs at once into one target staged their files under the same names, so they could leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins, and one of them could exit 0 on it. A run lays down its files only while it holds a lock in the install folder. A second run stops before it writes and says another install is running. A lock left by a killed run is taken over once that run is gone.
 
 - An install.bash or install.ps1 run that another run finished ahead of, while it downloaded or waited at its prompt, kept the other release's drop-ins, man page and completions beside its own older binary, said the drop-ins were skipped, and exited 0. A plain rerun kept them too. Such a run now stops before it writes and says the install changed after it was read, so the other release stays whole and a rerun plans from what's there. install.ps1 also lays down its files only while it holds a lock in the install folder, as install.bash does.
+
+- A new install.bash system install through sudo under a umask such as 077 that failed or was stopped partway left its lock in the install folder, and every rerun stopped on "another install into /opt/shcl is running (it just started)" until the lock was removed by hand. The lock is read as root now, so a run that fails or is stopped removes it, and a later run takes over a lock whose run is gone.
 
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 
@@ -195,6 +197,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A capped parse of a file of blank lines takes about half the memory it did: 16 times the file in Rust, Go and C, and 8 times in Python, where it took 17 to 48. The list of lines was held twice in Rust, grown by doubling in C, and copied for line ends in Python, and Go's stamp reading made a second list.
 
 - On Windows, a Go save to a drive-relative path such as `C:cfg.shcl` made its temp file in the root of the drive, rather than in the drive's current folder beside the file. The save failed for a user who can't write there. The dangling-link walk joined such a path the same way. The temp now goes beside the file, as in the other 3.
+
+- On Windows, a Go or C save to a `\\?\` path with a `.` or `..` part, such as `\\?\C:\cfg\.\a.shcl`, wrote over the file named by the path with those parts taken out, though the save's own checks found nothing there. A save from a parse, or `shcl set --write`, replaced that file at exit 0, and the C CLI's `get` and `fmt` read it. Windows takes neither part out in such a path, so it names no file. Every binding now finds nothing there and the save fails, as in Rust and Python, and the C CLI's `upgrade --write` no longer crashes on it.
+
+- In Go, a save to an empty path said it was a directory, or with `create` that a file was there. It fails as not found now, as in the other 3.
 
 - In Go and C, a duration or size read of a bare number given a unit outside the constants, such as `DurationUnit(99)` in Go, read as 0 with `Good`. It's `BadType` now, as with no unit. A value with its own unit, or a field name that gives one, reads as before.
 

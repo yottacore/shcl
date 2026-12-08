@@ -4349,10 +4349,16 @@ static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
 	return n.p[len] == '-' ? 1 : 0;
 }
 
-/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). */
+/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676). */
 static uint32_t named_formats(ShclStr name);
 static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
-	return major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR) || named_formats(n) != 0;
+	if (major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR)) return 1;
+	if (stamp_rank(n, major, minor) == 1) {
+		int known = 0;
+		for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) known = known || s_eq(n, s_lit(shcl_format_names[k][0]));
+		if (!known) return 0;
+	}
+	return named_formats(n) != 0;
 }
 
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
@@ -4368,7 +4374,7 @@ static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
    stamp migrate adds comes after an older one, and the next run has to see it.
    A line that names no number counts where either rule set reads it outside a
    block, and only when no line names one.
-   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867). */
+   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
@@ -4411,7 +4417,8 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank; found_names = names;
 		}
 	}
-	if (newest.line) return newest;
+	/* A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676). */
+	if (newest.line && (newest_names || !found.line || !found_names)) return newest;
 	if (found.line) return found;
 	return unread;
 }
@@ -16969,6 +16976,17 @@ static int shcl_not_a_disk_file(const char *path) {
 	return n > 0 && n < MAX_PATH
 	       && full[0] == L'\\' && full[1] == L'\\' && full[2] == L'.' && full[3] == L'\\' && !drive;
 }
+// A `.` or `..` part in a \\?\ path P. Windows doesn't fold them there, so such a path names nothing.
+static int s_win_dot_part(const wchar_t *p) {
+	for (const wchar_t *s = p + 4; *s;) {
+		const wchar_t *e = s;
+		while (*e && *e != L'\\') e++;
+		size_t n = (size_t)(e - s);
+		if ((n == 1 && s[0] == L'.') || (n == 2 && s[0] == L'.' && s[1] == L'.')) return 1;
+		s = *e ? e + 1 : e;
+	}
+	return 0;
+}
 // A path with nothing at it, spelled as a file there would be: its folder's
 // final path plus the name, as the reference canonicalizes the parent. The
 // full path alone keeps a short name such as RUNNER~1, where a file that is
@@ -17017,6 +17035,7 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 	wchar_t *w = shcl_widen(file);
 	if (!w) return NULL;
 	wchar_t *full = NULL;
+	int dotted = 0;
 	HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 	                       NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 	if (h != INVALID_HANDLE_VALUE) {
@@ -17061,15 +17080,18 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 		} else {
 			// Not there yet (or not openable): build the long-path spelling from
 			// the full path instead. \\server\share becomes \\?\UNC\server\share.
-			DWORD need = GetFullPathNameW(w, 0, NULL, NULL);
+			// A \\?\ path with a `.` or `..` part stays as given, as Rust's resolve leaves it. GetFullPathNameW, the folder's final path and the plain name below each fold them, where every other call takes them as names, so a read and a save reached a file the checks found nothing at (2026120813203719).
+			dotted = w[0] == L'\\' && w[1] == L'\\' && w[2] == L'?' && w[3] == L'\\' && s_win_dot_part(w);
+			DWORD need = dotted ? (DWORD)wcslen(w) + 1 : GetFullPathNameW(w, 0, NULL, NULL);
 			if (!need) { free(w); errno = shcl_errno_from_win32(GetLastError()); return NULL; }
 			wchar_t *fp = (wchar_t *)malloc((size_t)need * sizeof *fp);
 			if (!fp) { free(w); errno = ENOMEM; return NULL; }
-			if (!GetFullPathNameW(w, need, fp, NULL)) {
+			if (dotted) wmemcpy(fp, w, need);
+			else if (!GetFullPathNameW(w, need, fp, NULL)) {
 				DWORD e = GetLastError();
 				free(fp); free(w); errno = shcl_errno_from_win32(e); return NULL;
 			}
-			full = s_win_final_parent(fp);
+			full = dotted ? NULL : s_win_final_parent(fp);
 			if (!full) {
 				// Already prefixed (`\\?\` or `\\.\`): it is the spelling a caller
 				// reaches for past MAX_PATH, and prefixing it again built
@@ -17099,7 +17121,7 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 	// prefix stays on anything near the limit, not only over it. Below that it
 	// comes off, so an ordinary save writes the plain name it always did.
 	size_t on = strlen(out);
-	if (on + 48 < MAX_PATH) {
+	if (on + 48 < MAX_PATH && !dotted) {
 		if (!strncmp(out, "\\\\?\\UNC\\", 8)) { memmove(out + 2, out + 8, on - 8 + 1); }
 		else if (!strncmp(out, "\\\\?\\", 4)) memmove(out, out + 4, on - 4 + 1);
 	}

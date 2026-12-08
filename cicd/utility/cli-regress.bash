@@ -2863,6 +2863,7 @@ fSaveSetup() {
 		set-9ef-old-format) printf 'srv:\n\t- web\nsrv(0).tls: on\nb: 1\n' > f.shcl; touch -d 2026-10-20T12:00:00 f.shcl; cp f.shcl ../oldfmt9ef.shcl ;;
 		set-old-format-clean) printf '## SHCL format 2.0\na: x\nb: 1\n' > f.shcl ;;
 		fmt-no-format-stamp) printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl; cp f.shcl ../nostamp.shcl ;;
+		fmt-major3-no-format-stamp) printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 3.0-zzz\n' > f.shcl; cp f.shcl ../nostamp3.shcl ;;
 		upgrade-from-2x-left) printf '"k\xe2\x97\x89Q\xe2\x97\x89": 1\n\x27C:\\\x27: ~~~\n\tx\n\t~~~\nport: 8\xe3\x80\x80080\n' > f.shcl; cp f.shcl ../left.shcl ;;
 	esac
 }
@@ -2968,6 +2969,8 @@ saveCases=(
 	'dg4hk|set-9ef-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt9ef.shcl && grep -qxF "f.shcl: refusing to rewrite: line 3 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err"'
 	## A stamp line naming no format, as 2.1 beside the file's 2.0, ranks below the real stamp, so the save still refuses and upgrade still converts (2026120723083867).
 	'dgbn3|fmt-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
+	## A pin no row has, as 3.0-zzz beside the file's 2.0, ranks below the real stamp across majors too (2026120814031676).
+	'dgbzn|fmt-major3-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp3.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
 	'dg4hm|set-old-format-clean|set --write --set b=2 f.shcl|0|cmp -s f.shcl <(printf "## SHCL format 3.0\na: x\nb: 2\n")'
 	'dg2be|upgrade-fold-selector|upgrade --write f.shcl|7|cmp -s f.shcl ../foldsel.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed -e "s/^port: \(.*\)\$/port: \"\1\"/" -e "2s/\\\\/&&/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'

@@ -57,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.7.2"
+installer_version="1.7.3"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -413,9 +413,9 @@ fRmTmp(){
 	if rm --version >/dev/null 2>&1; then oneFs=--one-file-system; else case "$(uname -s)" in Darwin|*BSD) oneFs=-x ;; esac; fi
 	rm -rf ${oneFs} -- "${p}"
 }
-## fLayDown's lock goes too, when a failure or a signal ends the run while it holds it, and only while it still names this run.
+## fLayDown's lock goes too, when a failure or a signal ends the run while it holds it, and only while it still names this run. Every read of the lock goes through asroot, since sudo under a umask such as 077 makes a new DEST that only root can enter until fWidenModes, and a read as the caller saw no lock there, so the lock stayed and the next run found no owner to take it over from.
 held_lock=""
-fUnlock(){ [[ -n "${held_lock}" && "$(readlink -- "${held_lock}" 2>/dev/null || true)" == "pid $$ on $(uname -n)" ]] && ${asroot} rm -f "${held_lock}"; held_lock=""; }
+fUnlock(){ [[ -n "${held_lock}" && "$(${asroot} readlink -- "${held_lock}" 2>/dev/null || true)" == "pid $$ on $(uname -n)" ]] && ${asroot} rm -f "${held_lock}"; held_lock=""; }
 trap 'fUnlock; fRmTmp "${tmp}"' EXIT
 ## A 403 from an unauthenticated request is the API's rate limit, and it's
 ## common behind a shared address. "none published yet, or network down" sent
@@ -655,9 +655,9 @@ fLayDown(){
 	## A second run into the same dest stages under the same names, so its cp can write into a file this run is still copying or has just moved in, and the end state was a binary spliced from 2 releases. So only one run lays down at a time. The lock is a symlink whose target names the run, since one ln makes it whole or fails when it's there, and a killed run's lock on this host is taken over once its PID is gone.
 	lock="${dest}/.shcl.lock"; me="pid $$ on $(uname -n)"
 	if ! ${asroot} ln -sn "${me}" "${lock}" 2>/dev/null; then
-		other="$(readlink -- "${lock}" 2>/dev/null || true)"; pid="${other#pid }"; pid="${pid%% *}"
+		other="$(${asroot} readlink -- "${lock}" 2>/dev/null || true)"; pid="${other#pid }"; pid="${pid%% *}"
 		# shellcheck disable=SC2016  ## the positional parameter is the inner shell's
-		if [[ "${pid}" =~ ^[0-9]+$ && "${other}" == "pid ${pid} on $(uname -n)" ]] && ! ${asroot} sh -c 'kill -0 "$1"' sh "${pid}" 2>/dev/null && [[ "$(readlink -- "${lock}" 2>/dev/null || true)" == "${other}" ]]; then
+		if [[ "${pid}" =~ ^[0-9]+$ && "${other}" == "pid ${pid} on $(uname -n)" ]] && ! ${asroot} sh -c 'kill -0 "$1"' sh "${pid}" 2>/dev/null && [[ "$(${asroot} readlink -- "${lock}" 2>/dev/null || true)" == "${other}" ]]; then
 			${asroot} rm -f "${lock}"
 		fi
 		${asroot} ln -sn "${me}" "${lock}" 2>/dev/null || fDie "another install into ${dest} is running (${other:-it just started}), so nothing there was replaced - re-run once it's done, or remove ${lock} if nothing is"
@@ -731,7 +731,7 @@ fLayDown(){
 		moved_note="removed the install in ${olddest}"
 		${asroot} rmdir "${olddest}" 2>/dev/null || moved_note="${moved_note}, and left the folder, since it has files this installer didn't put there"
 	fi
-	[[ "$(readlink -- "${lock}" 2>/dev/null || true)" != "${me}" ]] || ${asroot} rm -f "${lock}"
+	[[ "$(${asroot} readlink -- "${lock}" 2>/dev/null || true)" != "${me}" ]] || ${asroot} rm -f "${lock}"
 	held_lock=""
 }
 

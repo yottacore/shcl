@@ -9714,6 +9714,40 @@ func TestAWholeStampBeatsAnotherSpellingOfItsFormat(t *testing.T) {
 	}
 }
 
+// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+func TestAMajor3StampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
+	defer testID(t, "dgbzj")
+	body := "l: a, b\nq: a,b\n"
+	recent := int64(1796428800)
+	for _, real := range []string{"2.0", "1.1", "3.0-a37"} {
+		for _, odd := range []string{"3.0-zzz", "3.0-a99", "3.0-1"} {
+			for _, realFirst := range []bool{true, false} {
+				text := "## SHCL format " + odd + "\n" + body + "## SHCL format " + real + "\n"
+				line := 4
+				if realFirst {
+					text = "## SHCL format " + real + "\n" + body + "## SHCL format " + odd + "\n"
+					line = 1
+				}
+				st := ReadFormatVersion(text)
+				if st.Line != line || st.Raw == nil || *st.Raw != real {
+					t.Errorf("%q: line %d", text, st.Line)
+				}
+				if got, ok := FindFormat(text, &recent); !ok || got != real {
+					t.Errorf("%q: find %q", text, got)
+				}
+				if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
+					t.Errorf("%q: unconverted %d %v", text, at, ok)
+				}
+			}
+		}
+	}
+	text := body + "## SHCL format 3.0-zzz\n"
+	st := ReadFormatVersion(text)
+	if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != "3.0-zzz" || ok {
+		t.Errorf("%q: lone pin no row has", text)
+	}
+}
+
 // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
 	defer testID(t, "dgbmz")
@@ -11121,4 +11155,75 @@ func TestSetStackedWritesTheListStacked(t *testing.T) {
 	s := Parse("k:\n\t- 1\n\t# note\n\t- 2\n")
 	expect("off loaded", s.SetStacked("k", false) == SetOk)
 	expect("off loaded text", s.ToCanonical() == withStamp("# note\nk: [1, 2]\n"))
+}
+
+// A `\\?\` path with a `.` or `..` part names no file on Windows, which folds neither there, so every save to it fails and the file beside it keeps its bytes, as in Rust. EvalSymlinks folded them as text, so the write went over a file the changed check never saw (2026120813202613). Windows only, since elsewhere the kernel folds them too.
+func TestASaveToAVerbatimPathWithADotPartWritesNothing(t *testing.T) {
+	defer testID(t, "dgbya")
+	if runtime.GOOS != "windows" {
+		t.Skip(`a \\?\ path is windows only`)
+	}
+	const was = "a: 1\nb: x\n"
+	for _, sp := range []string{`\.\`, `\sub\..\`} {
+		d := t.TempDir()
+		if err := os.Mkdir(filepath.Join(d, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "a.shcl")
+		if err := os.WriteFile(f, []byte(was), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := `\\?\` + d + sp + "a.shcl"
+		loaded, st := LoadFile(p)
+		if st == FileClean {
+			t.Fatalf("%s: load read a file", sp)
+		}
+		loaded.SetString("c", "2")
+		saves := map[string]func() error{
+			"parse":        func() error { return Parse("c: 2\n").SaveFile(p) },
+			"load":         func() error { return loaded.SaveFile(p) },
+			"force":        func() error { _, err := Parse("c: 2\n").SaveFileWith(p, SaveOptions{Force: true}); return err },
+			"create":       func() error { _, err := Parse("c: 2\n").SaveFileWith(p, SaveOptions{Create: true}); return err },
+			"keep lines":   func() error { _, err := Parse("c: 2\n").SaveFileKeepLines(p); return err },
+			"atomic":       func() error { return WriteFileAtomic(p, "c: 2\n") },
+			"upgrade":      func() error { _, err := UpgradeFile(p, "", true); return err },
+			"write backup": func() error { _, err := WriteBackup(p, was, 0); return err },
+		}
+		for name, save := range saves {
+			if err := save(); err == nil {
+				t.Errorf("%s %s: no error", sp, name)
+			}
+			if b, err := os.ReadFile(f); err != nil || string(b) != was {
+				t.Fatalf("%s %s: a.shcl now %q", sp, name, b)
+			}
+		}
+		if names, _ := os.ReadDir(d); len(names) != 2 {
+			t.Errorf("%s: left %d entries", sp, len(names))
+		}
+	}
+}
+
+// An empty path names no file, so a save to it fails as not found and writes nothing, as in the other 3. The resolve took EvalSymlinks' `.` for it, so a create-only save said a file was there and the CLI's set --write said it was a directory (2026120812405958).
+func TestASaveToAnEmptyPathFindsNoFile(t *testing.T) {
+	defer testID(t, "dgbyc")
+	dir := t.TempDir()
+	back, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(back) }()
+	_, err = Parse("a: 1\n").SaveFileWith("", SaveOptions{Create: true})
+	var exists *SaveExists
+	if err == nil || errors.As(err, &exists) || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("create-only: %v", err)
+	}
+	if _, err := Parse("a: 1\n").SaveFileWith("", SaveOptions{Force: true}); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("force: %v", err)
+	}
+	if names, _ := os.ReadDir(dir); len(names) != 0 {
+		t.Errorf("left %d entries", len(names))
+	}
 }

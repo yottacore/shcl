@@ -9098,6 +9098,49 @@ int main(int argc, char **argv) {
 		}
 #endif
 	}
+	test_id("dgbyb", "a_verbatim_path_with_a_dot_part_names_no_file");
+	{
+		/* A \\?\ path with a `.` or `..` part names no file on windows, which folds neither there, so a read and every save to it fail and the file beside it keeps its bytes, as in Rust. The resolve took GetFullPathNameW's answer, which folds them, so the read and the write reached a file the checks found nothing at, and the CLI's upgrade --write crashed (2026120813203719). Elsewhere the kernel folds them too. */
+#ifdef _WIN32
+		const char *at = "verbatim_dot";
+		const char *sp[] = {"\\.\\", "\\sub\\..\\"};
+		for (int k = 0; k < 2; k++) {
+			char d[600], sub[640], f[640], p[700];
+			snprintf(d, sizeof d, "%s/shcl-vd%d-%ld", tmp_root(), k, (long)getpid());
+			for (char *c = d; *c; c++) if (*c == '/') *c = '\\';
+			snprintf(sub, sizeof sub, "%s\\sub", d);
+			snprintf(f, sizeof f, "%s\\a.shcl", d);
+			snprintf(p, sizeof p, "\\\\?\\%s%sa.shcl", d, sp[k]);
+			nk_mkdir(d); nk_mkdir(sub);
+			nk_put(f, "a: 1\nb: x\n");
+			shcl_file_status st = SHCL_FILE_CLEAN;
+			shcl_doc *ld = shcl_load_file(p, &st);
+			if (st == SHCL_FILE_CLEAN) fail(at, "load read a file");
+			size_t rn = 0;
+			char *rt = shcl_read_file(p, 0, &rn, NULL);
+			if (rt) fail(at, "read_file read a file");
+			free(rt);
+			shcl_doc *doc = shcl_parse("c: 2\n", 5);
+			shcl_save_options how[3];
+			memset(how, 0, sizeof how);
+			how[1].force = 1;
+			how[2].create = 1;
+			for (int i = 0; i < 3; i++)
+				if (shcl_save_file_with(doc, p, how[i], NULL, NULL) == SHCL_SAVE_OK) fail(at, "a save went through");
+			if (ld && shcl_save_file(ld, p, NULL) == SHCL_SAVE_OK) fail(at, "a save of the load went through");
+			if (shcl_write_file_atomic(p, "c: 2\n", 5, NULL)) fail(at, "write_file_atomic went through");
+			shcl_upgraded up; char *uwhy = NULL;
+			if (shcl_upgrade_file(p, NULL, 1, &up, &uwhy, NULL) == SHCL_UPGRADE_OK) fail(at, "upgrade_file found a file");
+			if (up.backup) nk_remove(up.backup);
+			shcl_upgraded_free(&up);
+			free(uwhy);
+			if (!file_is(f, "a: 1\nb: x\n")) fail(at, sp[k]);
+			shcl_free(doc);
+			shcl_free(ld);
+			nk_remove(f); nk_remove(sub); nk_remove(d);
+		}
+#endif
+	}
 	test_id("dffw1", "a_newer_format_document_gives_no_text");
 	{
 		/* The line-keeping text call refuses a document from a newer format,
@@ -10310,6 +10353,29 @@ int main(int argc, char **argv) {
 			shcl_free(doc);
 		}
 		dir_clear(fdir);
+	}
+	test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+	{
+		/* A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner. */
+		const char *at = "a major 3 stamp naming no format never outranks a real one";
+		const int64_t recent = 1796428800;
+		const char *reals[] = {"2.0", "1.1", "3.0-a37"}, *odds[] = {"3.0-zzz", "3.0-a99", "3.0-1"};
+		char text[256];
+		for (size_t i = 0; i < 3; i++) {
+			for (size_t j = 0; j < 3; j++) {
+				for (int real_first = 1; real_first >= 0; real_first--) {
+					snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n## SHCL format %s\n", real_first ? reals[i] : odds[j], real_first ? odds[j] : reals[i]);
+					size_t tn = strlen(text);
+					shcl_read_i64 st = shcl_read_format_version(text, tn);
+					if (st.status != SHCL_GOOD || st.value != reals[i][0] - '0') fail(at, text);
+					const char *got = shcl_find_format(text, tn, &recent);
+					if (!got || strcmp(got, reals[i]) != 0) fail(at, text);
+					if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
+				}
+			}
+		}
+		snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format 3.0-zzz\n");
+		if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
 	}
 	test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
 	{

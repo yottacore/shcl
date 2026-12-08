@@ -374,6 +374,26 @@ static int a_stamp_naming_no_format_never_outranks_a_real_one() {
 	return test_id_end(fails);
 }
 
+// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too. Alone it still counts (2026120814031676). The C runner's rows, through the veneer.
+static int a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {
+	test_id("dgbzp", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+	const std::string body = "l: a, b\nq: a,b\n";
+	const std::int64_t recent = 1796428800;
+	for (const std::string real : {"2.0", "1.1", "3.0-a37"}) {
+		for (const std::string odd : {"3.0-zzz", "3.0-a99", "3.0-1"}) {
+			for (const bool real_first : {true, false}) {
+				const std::string text = "## SHCL format " + (real_first ? real : odd) + "\n" + body + "## SHCL format " + (real_first ? odd : real) + "\n";
+				const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
+				CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(real[0] - '0'));
+				CHECK(shcl::find_format(text, recent) == real);
+				CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
+			}
+		}
+	}
+	CHECK(!shcl::unconverted_line(body + "## SHCL format 3.0-zzz\n", recent));
+	return test_id_end(fails);
+}
+
 // A text's format comes from its stamp, then its mtime, and the newest format
 // they leave. Some of the C runner's rows, through the veneer.
 static int a_file_format_comes_from_its_stamp_and_mtime() {
@@ -2456,6 +2476,7 @@ int main() {
 	const int odd_spelling = a_whole_stamp_beats_another_spelling_of_its_format();
 	fails = 0;
 	const int no_format = a_stamp_naming_no_format_never_outranks_a_real_one();
+	const int no_format3 = a_major_3_stamp_naming_no_format_never_outranks_a_real_one();
 	fails = 0;
 	const int upconv = an_upgrade_converts_from_the_format_its_mtime_gives();
 	fails = 0;
@@ -2500,8 +2521,8 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | no_format3 | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return threads | stamped | no_text | found | whole | odd_spelling | no_format | no_format3 | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }
