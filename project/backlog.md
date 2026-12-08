@@ -622,7 +622,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A new system install through sudo under umask 077 that fails or is stopped after install.bash takes its lock leaves the lock, and every rerun stops on "another install is running (it just started)"
 	- ID: 2026120709562818
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-095628
@@ -637,10 +637,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261207, in the container above. The update runs, where /opt/shcl was already 755, all recovered (120). On vmKt6m, 22 of the 40 new-install runs failed at the same points gave the same rerun line. The other 6 there stop on the macOS link of 2026120117321263. Controls: the same fault on install.bash 1.7.0 under `!pam_session`, and on 1.7.1 with Ubuntu's stock PAM session, which gives 022, both recover on the rerun.
 	- Possible cause: fUnlock, the takeover check and fLayDown's own release read the lock with a plain `readlink` as the caller, not through `${asroot}`. A new DEST that sudo makes under umask 077 stays 700 root until fWidenModes, so the read fails. fUnlock then leaves the lock, and the next run finds no owner, so it never checks the PID or takes it over. Reading the lock through `${asroot}` would fix all 3.
 	- Estimated effort: Low
-	- Decisions: me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
+	- Decisions:
+		- me, 20261207: Avg. It fails closed, the old install isn't touched, and the line names the file to remove. It needs umask 077 under a sudo that keeps it, and a new install that fails or is stopped after the lock. Target beta.2, since the lock is new in this cycle and install.bash 1.7.1 is already on main.
+		- me, 20261208: install.ps1 doesn't change. Its lock is a file it holds open with DeleteOnClose, so it never reads the lock back, and Windows closes it when the run ends however it ends.
 	- Origin: 197b7b6e (dec5, 2026120416572529, install.bash 1.7.1), by `git blame`. Confirmed.
 	- Sweep: every `readlink` of the lock in install.bash: fUnlock, the 2 in the takeover check, and the one at fLayDown's end. macOS's stock sudo keeps the caller's umask, so there any user with umask 077 gets it, with no sudoers change (run on vmKt6m).
 	- 20261207: pass 10 (2026120710403388) ran it on b26's real hardware (macOS 15.8) on install.bash 1.7.2, with `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill`. 45 of the 80 new-install runs, failed or killed at each point from the mkdir after the lock to the lock's own rm, leave the lock, and the rerun stops on "(it just started)". 10 more stop on the macOS link of 2026120117321263. Since 1.7.2 there's another way in: a held install that an uninstall overtakes makes DEST at 700, takes the lock, stops on the second read and leaves both. That was 15 of 15 `ui` pairs on vmFreeBSD through sudo under 077 (`UMASK=077 installer-race-bsd.bash DIR install.bash sudo ui 15`). Reading the lock through `${asroot}` covers that path too. The empty folder it leaves is 2026120719150600.
+	- Actual cause: confirmed. Every read of the lock was a plain `readlink` as the caller. A new DEST made through sudo under umask 077 is 700 root until fWidenModes, so the read came back empty: fUnlock and fLayDown's end left the lock, and the takeover check saw no owner.
+	- Actual fix: install.bash 1.7.3. fUnlock, both reads in the takeover check and the release at fLayDown's end read the lock through `${asroot}`.
+	- Swept: `grep -n readlink install.bash`. The other 2 are fLinkOwner's reads of the bin and man links, which are outside DEST and are 2026120117321263. The uninstall removes the lock inside fRemoveLaidDown's one root shell already.
+	- Test case: shell-regress `dgc02` (lifted fLayDown and fUnlock, with a DEST the caller can't enter and asroot can, as `dc47a` does: a dead run's lock is taken over and none is left, a live run's lock names its owner, and a run that fails after the lock leaves none through the EXIT trap). It fails all 4 checks on install.bash 1.7.2 and passes on 1.7.3. It skips as root, which enters the folder anyway.
+	- Verified: 20261208, `NOPAM=1 installer-faults-sudo.bash DIR install.bash new fail int kill` in a shcl-cicd-ubuntu container on 1.7.3: all 120 runs recovered on the rerun, 0 flags. Control: fault point 20 in each mode on 1.7.2 flagged all 3 (rerun at exit 1). shell-regress `dgc02`, `dc3b5`, `dfz3a`, `dc47a` and the `ddpcx` block (`dg6n5`, `dfz38`, `dgabn`), shellcheck and `test-ids.py check` passed.
+	- Note: not run on macOS or FreeBSD. The change is the same `readlink --` the lock already used there, run through sudo.
+	- Branch: dec8c-2026120709562818
+	- Commit: e4920675
+	- Acceptance signoff: Self-closed: the cause was confirmed, and the regression test failed before the fix and passes after.
+	- Closed: 20261208-144322
+	- Closed reason: Done
 
 - Python: the 5 set_*_array_default setters write an empty list at Ok when handed a generator or other one-pass iterable
 	- ID: 2026120215461960

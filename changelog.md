@@ -164,13 +164,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - install.bash passed `GITHUB_TOKEN` to curl or wget on the command line, where any local user could read it while the API call ran. curl reads the header from stdin now, and wget from a copy of the user's wgetrc that only they can read.
 
-- Both installers put the new binary in place before the drop-ins, so an install that failed partway, such as on a file where `code/` goes, left the new binary beside the old version's files, on a raw error. Every file is copied in beside its own before any of them replaces what's there, so a failure leaves the old install whole, and one line says waht failed.
+- Both installers put the new binary in place before the drop-ins, so an install that failed partway, such as on a file where `code/` goes, left the new binary beside the old version's files, on a raw error. Every file is copied in beside its own before any of them replaces what's there, so a failure leaves the old install whole, and one line says what failed.
 
 - install.bash refused to update its own install when `HOME` ended in a slash, and its uninstall left the `~/.local/bin/shcl` link behind. A link into the install counts as its own however `HOME` is written.
 
 - 2 install.bash runs at once into one target staged their files under the same names, so they could leave a binary spliced from 2 releases, or one release's binary beside the other's drop-ins, and one of them could exit 0 on it. A run lays down its files only while it holds a lock in the install folder. A second run stops before it writes and says another install is running. A lock left by a killed run is taken over once that run is gone.
 
 - An install.bash or install.ps1 run that another run finished ahead of, while it downloaded or waited at its prompt, kept the other release's drop-ins, man page and completions beside its own older binary, said the drop-ins were skipped, and exited 0. A plain rerun kept them too. Such a run now stops before it writes and says the install changed after it was read, so the other release stays whole and a rerun plans from what's there. install.ps1 also lays down its files only while it holds a lock in the install folder, as install.bash does.
+
+- A new install.bash system install through sudo under a umask such as 077 that failed or was stopped partway left its lock in the install folder, and every rerun stopped on "another install into /opt/shcl is running (it just started)" until the lock was removed by hand. The lock is read as root now, so a run that fails or is stopped removes it, and a later run takes over a lock whose run is gone.
 
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 
