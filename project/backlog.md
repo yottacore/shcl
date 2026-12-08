@@ -7291,7 +7291,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: format detection, migrate and upgrade
 	- ID: 2026120721440938
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214409
@@ -7312,6 +7312,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at ecbcf386 on round dec8, whose `source/`, `project/conformance/` and `cicd/` are dec8's after its fix de0e8d36. Release builds of the 4 CLIs from `git archive` of that tree and a release Rust CLI from each of the 23 tags and pins, in one run dir, and the Go library before dec8's fix (ca39af86) as the control. The tools named below are in the private tools folder.
+		- Methods new to this area: the era-read check through the Go, C and Python CLIs; Go's `FuzzUpgrade` seeded with dec8's spellings, with a new stamp-order property; the C upgrade fuzz harness under ASan and UBSan seeded with them; and the write probe with 11 more spellings.
+		- Pass 10's Not covered line: the era-read check through the Go, C and Python CLIs is below. The mtime read on macOS and FreeBSD was read, not run. Each binding and CLI reads it through `std::fs::metadata`, `os.Stat`, `os.stat` or `stat`, with no branch but Windows', in whole seconds rounded down, and a time before 1970 counts as none. Pass 9's Not covered line, Windows and Miri, was pass 10's.
+		- Read line by line against Rust and found the same: dec8's `stamp_rank`, its calls in `format_line_read`, and the new `whole` in `named_formats`, in Go, Python and C. `stamp_format` and `stamp_number` in all 4, so the name printed back is compared after the same cap at 32 bits. C `s_step_of`, which takes 3.0-a37's own step only when `named_formats` leaves that pin alone, so `03.0-a37` gets the step shared with 3.0-f8e. Go and Python `stamped_eol` and `restamp_as`: the same, but for the head test, where Rust trims any blank and Go and Python only spaces and tabs, so a stamp led by a CR gets another head, open Low 2026120316044622. The tests `dgay1` to `dgay6`.
+		- Probed and found clean, a new method: `format-load-vs-era.py` with `CUR=go`, `CUR=c` or `CUR=py` (new option), which runs the current `get` and `upgrade` through that CLI. 1,900 documents through Go, 1,900 through C and 650 through Python, 26,700 cases at seeds 11410001 to 11460001, against the old CLI of the format found, with Rust's CLI on the same seeds as the control. No `UPBAD`, and each CLI gives Rust's tally. The 25 `BAD` are each a recorded rule: a clean file found to be 1.0 to 2.0 with no `from` is left as it is, a clean file naming major 3 is left under a 1.x or 2.x `from`, and a file naming a newer format is left.
+		- Probed and found clean, a new method: `go-native-fuzz` `FuzzUpgrade` with `FUZZ_ODD=1` (new). It adds 400 seeds of 1 to 3 stamp lines from 25 spellings, as `3.00`, `03.0-a37`, `1.00`, `01.1` and `1.10`, some under beta1's block. It checks that the text with its stamp lines in reverse order upgrades the same: current, ambiguous, lost, errors left, and the values written. It leaves out a text with a raw fence, 2 pins of one minor, and a name no format has, open High 2026120723083867. 2,234,579 runs in 201 s at parallel 6, no find. Watched to fail: on the Go library before dec8's fix, 2 seeds, `03.0` above `3.0` among them, and with `FUZZ_ODD_FAULT=1`, 38 seeds.
+		- Probed and found clean, a new method: `c-upgrade-era-fuzz.c` under ASan and UBSan, seeded with 256 files of 2 or 3 stamp lines in dec8's spellings, some under beta1's block or with CRLF. 565,895 runs in 207 s at fork 6, with no property failure or report. `PLANT=1` still fails it.
+		- Probed and found clean: `cli-stamp-write-probe.py` with `MORE=1` (new), 11 more spellings, 300 cases at seed 11490001 through the 4 CLIs' `upgrade --write`, `set --write` and `migrate --write`. The 4 agree, and the 5 order splits are each 2 pins of one minor. `py-rs-stamp-odd` at seed 11500001, 3,000 documents and 18,000 files: Python gives Rust's answers but for 103 files, each a stamp led by a CR, open Low 2026120316044622.
+		- Not covered: a run of the mtime read on macOS and FreeBSD, and the CLIs on b29w, since dec8 changed no path code.
+		- Found: nothing. No Critical or High.
+	- Progress log: 20261207: nothing filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261207-232843
+	- Closed reason: Done
 
 - Whole-tree review pass 11: C core and C CLI
 	- ID: 2026120721440966
