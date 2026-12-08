@@ -9714,6 +9714,89 @@ func TestAWholeStampBeatsAnotherSpellingOfItsFormat(t *testing.T) {
 	}
 }
 
+// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
+func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
+	defer testID(t, "dgbmz")
+	body := "l: a, b\nq: a,b\n"
+	recent := int64(1796428800)
+	rows := []struct{ real, head, odd, want string }{
+		{"2.0", StampHead, "2.1", "2.0"},
+		{"2.0", StampHead, "2.01", "2.0"},
+		{"2.0", StampHead, "2.5", "2.0"},
+		{"2.0", StampHead, "02.1", "2.0"},
+		{"2.0", FormatLineHead, "2.1", "2.0"},
+		{"2", StampHead, "2.1", "2.0"},
+		{"1.1", StampHead, "1.2", "1.1"},
+		{"1.1", FormatLineHead, "1.2", "1.1"},
+		{"1.0", StampHead, "1.10", "1.0"},
+		{"1.1", StampHead, "2.1", "1.1"},
+	}
+	values := func(text string) string {
+		out := ""
+		for _, l := range strings.Split(text, "\n") {
+			if !strings.HasPrefix(l, "#") {
+				out += l + "\n"
+			}
+		}
+		return out
+	}
+	for _, r := range rows {
+		control := "## SHCL format " + r.real + "\n" + body
+		for _, realFirst := range []bool{true, false} {
+			text, line := "## SHCL format "+r.real+"\n"+body+r.head+r.odd+"\n", 1
+			if !realFirst {
+				text, line = r.head+r.odd+"\n"+body+"## SHCL format "+r.real+"\n", 4
+			}
+			st := ReadFormatVersion(text)
+			if st.Line != line || st.Raw == nil || *st.Raw != r.real {
+				t.Fatalf("%q: line %d", text, st.Line)
+			}
+			for _, m := range []*int64{nil, &recent} {
+				if got, ok := FindFormat(text, m); !ok || got != r.want {
+					t.Fatalf("%q at %v: %q", text, m, got)
+				}
+			}
+			if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
+				t.Fatalf("%q: unconverted %d %v", text, at, ok)
+			}
+			up, was := UpgradeDated(text, &recent, "", false), UpgradeDated(control, &recent, "", false)
+			if up.Current || values(up.Text) != values(was.Text) {
+				t.Fatalf("%q: upgraded %q, control %q", text, up.Text, was.Text)
+			}
+		}
+	}
+	for _, odd := range []string{"2.1", "1.2", "1.10"} {
+		text := body + "## SHCL format " + odd + "\n"
+		st := ReadFormatVersion(text)
+		if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != odd || ok {
+			t.Fatalf("%q: alone", text)
+		}
+	}
+	for _, text := range []string{"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"} {
+		st := ReadFormatVersion(text)
+		if _, ok := FindFormat(text, nil); st.Raw == nil || *st.Raw != "3.1" || ok {
+			t.Fatalf("%q: not newer", text)
+		}
+	}
+	f := filepath.Join(t.TempDir(), "n.shcl")
+	text := "## SHCL format 2.0\n" + body + "## SHCL format 2.1\n"
+	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mt := time.Unix(recent, 0)
+	if err := os.Chtimes(f, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := LoadFile(f)
+	var old *SaveOldFormat
+	if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != 2 || old.Path != f {
+		t.Fatalf("save %v", err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != text {
+		t.Fatalf("file now %q", b)
+	}
+}
+
 // A pin's from leaves a file whose stamp names a newer format as it is, in Migrate and in a load with Migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path.
 func TestAPinsFromLeavesAFileStampedNewerAsItIs(t *testing.T) {
 	defer testID(t, "dg6ke")

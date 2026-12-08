@@ -322,6 +322,58 @@ static int a_whole_stamp_beats_another_spelling_of_its_format() {
 	return test_id_end(fails);
 }
 
+// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). The C runner's rows but the load, through the veneer.
+static int a_stamp_naming_no_format_never_outranks_a_real_one() {
+	test_id("dgbn2", "a_stamp_naming_no_format_never_outranks_a_real_one");
+	const std::string body = "l: a, b\nq: a,b\n";
+	const std::int64_t recent = 1796428800;
+	struct Row {
+		std::string real;
+		std::string_view head;
+		std::string odd, want;
+	};
+	const Row rows[] = {
+		{"2.0", shcl::STAMP_HEAD, "2.1", "2.0"},
+		{"2.0", shcl::STAMP_HEAD, "2.01", "2.0"},
+		{"2.0", shcl::STAMP_HEAD, "2.5", "2.0"},
+		{"2.0", shcl::STAMP_HEAD, "02.1", "2.0"},
+		{"2.0", shcl::FORMAT_LINE_HEAD, "2.1", "2.0"},
+		{"2", shcl::STAMP_HEAD, "2.1", "2.0"},
+		{"1.1", shcl::STAMP_HEAD, "1.2", "1.1"},
+		{"1.1", shcl::FORMAT_LINE_HEAD, "1.2", "1.1"},
+		{"1.0", shcl::STAMP_HEAD, "1.10", "1.0"},
+		{"1.1", shcl::STAMP_HEAD, "2.1", "1.1"},
+	};
+	const auto values = [](const std::string &t) {
+		std::string out;
+		std::size_t i = 0;
+		while (i < t.size()) {
+			std::size_t e = t.find('\n', i);
+			e = e == std::string::npos ? t.size() : e + 1;
+			if (t[i] != '#') out += t.substr(i, e - i);
+			i = e;
+		}
+		return out;
+	};
+	for (const Row &r : rows) {
+		const std::string control = "## SHCL format " + r.real + "\n" + body;
+		for (const bool real_first : {true, false}) {
+			const std::string odd = std::string(r.head) + r.odd + "\n";
+			const std::string text = real_first ? control + odd : odd + body + "## SHCL format " + r.real + "\n";
+			const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
+			CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(r.real[0] - '0'));
+			CHECK(shcl::find_format(text, std::nullopt) == r.want);
+			CHECK(shcl::find_format(text, recent) == r.want);
+			CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
+			const shcl::Upgrade up = shcl::upgrade_dated(text, recent, std::nullopt, false), was = shcl::upgrade_dated(control, recent, std::nullopt, false);
+			CHECK(!up.current && values(up.text) == values(was.text));
+		}
+	}
+	for (const char *odd : {"2.1", "1.2", "1.10"}) CHECK(!shcl::unconverted_line(body + "## SHCL format " + odd + "\n", recent));
+	for (const std::string &text : {"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"}) CHECK(!shcl::find_format(text, std::nullopt));
+	return test_id_end(fails);
+}
+
 // A text's format comes from its stamp, then its mtime, and the newest format
 // they leave. Some of the C runner's rows, through the veneer.
 static int a_file_format_comes_from_its_stamp_and_mtime() {
@@ -2403,6 +2455,8 @@ int main() {
 	fails = 0;
 	const int odd_spelling = a_whole_stamp_beats_another_spelling_of_its_format();
 	fails = 0;
+	const int no_format = a_stamp_naming_no_format_never_outranks_a_real_one();
+	fails = 0;
 	const int upconv = an_upgrade_converts_from_the_format_its_mtime_gives();
 	fails = 0;
 	const int told = a_caller_names_the_format_with_from();
@@ -2446,8 +2500,8 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | whole | odd_spelling | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }
