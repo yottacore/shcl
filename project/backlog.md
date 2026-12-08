@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A `## SHCL format 2.1` line beside a file's `## SHCL format 2.0` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120723083867
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-230818
+	- Opened by: me, in review pass 11 (2026120721440909)
+	- Related IDs: 2026120721440909, 2026120215010501, 2026120716044615
+	- Version and build: p11 at 570ee0ab on round dec8, whose source/ is dec8's after its fix de0e8d36
+	- Steps to reproduce: `printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl; shcl fmt --write f.shcl; shcl upgrade f.shcl; shcl get f.shcl q`, through the 4 CLIs, at any mtime after 2026-11-04. The control is the same file without the `2.1` line. `2.01` or `2.5` in place of `2.1`, the 2 lines swapped, `1.2` beside a `1.1` stamp, `1.10` beside `1.0`, and `2.1` beside `1.1` give the same. In a library, a plain load and `save_file`.
+	- Incorrect behavior: `fmt --write` exits 0, writes `q: "a,b"`, and turns the `2.1` line into `## SHCL format 3.0`. Before the save, `upgrade` and a load with `migrate` read `q` as `[a, b]`. After it, `upgrade` says nothing to upgrade, and `q` reads `a,b` for good. Without the `2.1` line, `fmt --write` refuses at exit 7, naming line 2 and `upgrade`. The 4 CLIs agree, and so does the Python library's save. Only an `E026` on line 2 and an `H007` quoting `2.1` are printed.
+	- Expected behavior: spec.md's older-format bullet says no save writes a document loaded from a file found to be an older format by its stamp. The format versions doc says a stamp naming a whole format settles it, and a name no format has, such as `1.2`, counts as no stamp. So the `2.0` stamp decides, and the save refuses as it does without the `2.1` line.
+	- Reproduced: Yes, 20261207, release builds of the 4 CLIs at 570ee0ab, and the Python library at ca39af86, before dec8's fix.
+	- Possible cause: `format_line_read` and its twins take the line with the highest major and minor before asking whether it names a format, so `2.1` beats `2.0`. `named_formats("2.1")` is then 0, no stamp, and at a recent mtime `unconverted_line`'s dated step leaves 3.0, so the save gate lets it through. Passing over a line whose name no format has, where another line names one, would let the `2.0` stamp decide.
+	- Estimated effort: Low
+	- Origin: c832f429 (dec3c, the save gate that reads the stamp through `named_formats`), with the 20261119 call that a name no format has counts as no stamp. Pass 6's 2026120310164479 looked at a lone `1.2` or `2.1` and left it as the undated case. No pass put one beside a real stamp. Confirmed.
+	- Sweep: `format_line_read` in Rust and C, Go `formatLineRead`, Python `_format_line_read`, and the callers that read the format off the line it picks: `find_format`, `unconverted_line`, `from_format`, `step_of`, `stamped_eol`, `restamp` and `stamp_hint`.
+	- Note: High by the reading JC kept on 2026120215010501, a save that writes the 3.0 stamp over lines the upgrade converts, and on 2026120716044615, a hand-typed line beside the real stamp. It takes a hand-typed line naming no format, higher than the file's real stamp, a recent mtime, and a line the current rules refuse, since a clean 1.x or 2.0 file saves anyway (Avg 2026112914090753). The other reading is Avg, given in a `Check:` in questions.md.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -7228,7 +7248,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: Python binding and CLI
 	- ID: 2026120721440909
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214409
@@ -7249,6 +7269,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at 570ee0ab on round dec8, whose `source/`, `project/conformance/` and `cicd/` are dev's after dec8's merge. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Pass 10's Not covered line names the Go and C libraries on odd stamps, which are their own areas'. Their CLIs ran this pass's stamp sets, below. Pass 9's, the CLI's file calls on b29w, pass 10 ran, and dec8 changed no file call.
+		- Methods new to this area: every pair of stamp spellings in both orders, and triples in every order, as an order property on the Python library and a Python against Rust differential; those files through the 4 CLIs; and odd `--from` spellings through the 4 CLIs.
+		- dec8's fix, read against Rust line by line and found the same: `_stamp_rank` with the `v` that `_stamp_format` reads, the rank in both arms of `_format_line_read`'s loop, and `_named_formats`' new `whole`. Both print the number back after the same 32-bit cap. A name `_stamp_format` doesn't read, as `3.0.0` or `3,0`, never ranks. `dgay3`'s 2 name lists match the Rust, Go and C runners'.
+		- Probed and found clean, a new method: `py-rs-stamp-pairs/` (new). Its `gen.py` takes 47 names: whole, pin-spelled and other spellings of majors 1 to 4, as `1.00`, `01.1`, `1.01`, `1.10`, `1.0-zzz`, `03.0-a37` and `3.00-a37`, plus a newer minor, 32-bit overflow, names no format has, and 4 that read no number. Every pair in both orders, under 3 bodies that read 2 ways, in 5 mtime eras, a quarter under beta1's info block, and 3,000 triples in all 6 orders: 50,430 files in 19,215 sets (seed 11100001).
+			- `order.py` (new) holds every order of a set to one `find_format`, one `upgrade_dated` with and without a random `from` (format, current, ambiguous, lost and the values), one load with `migrate`, one `unconverted_line` and one save gate. Only 258 sets split, each with 2 pins of one minor that name different formats, which spec.md leaves to the first line. Watched to fail with `FAULT=1`, 646 sets.
+			- py-rs-stamp-odd's and py-rs-savegate-diff's drivers on the same files: Python and Rust agree on all 50,430, on the stamp read, `find_format`, both upgrades, `unconverted_line`, the 4 loads and the gate, over 70,402 refusals, 58,982 texts and 72,336 `TooNew`.
+		- Probed and found clean through the 4 CLIs: `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1` on 220 of those documents, from `manifest-hand-cases.py` (seed 11200001). All 1,540 commands agree on exit code, stdout, stderr, the bytes and the files beside them. 14 `--from` spellings, as `1.00`, `01`, `3.00`, `03.0`, `3.0-A37`, `3.0-a37x`, `1.1.` and `2.0.0`, by `upgrade` and `migrate` on 4 stamps: all 4 refuse each name `known_format` doesn't take at exit 1, with the same message.
+		- Probed and found clean: py-rs-stamp-odd's `run.bash` at a new seed, 18,000 files (11300001). Python and Rust agree but for 18 upgrades and 157 texts, each a stamp led by a CR, Low 2026120316044622. Python 3.9.25 under `-X dev -W error` runs the conformance suite (225 cases, `dgay3` and `dgab2` included). `py-merge-reload-fuzz.py` at new seeds, 160,000 documents with 151,038 saves read back (111100001 to 111800001). `py-api-exc-fuzz.py`, 160,000 documents (112100001 to 112800001).
+		- Read against Rust line by line and found the same, not named by earlier passes: `_write_status_of` with its Windows table, `_save_text`, `_after_create_check`, `_restamp_leads`, and `_stamped`'s choice of head.
+		- Found: 2026120723083867 (High, all 4 CLIs and the Python library): a `## SHCL format 2.1` line beside a file's `## SHCL format 2.0` stamp outranks it, since the higher number wins before the read asks whether it names a format. So at a recent mtime `fmt --write` exits 0 and writes the 3.0 stamp over lines the upgrade converts, where the file alone refuses at exit 7. It's older than dec8. So this pass isn't clean.
+		- Looked at and left alone: a file stamped `1.00`, `01.1` or `2.0` that loads clean, with `q: a,b`, is left by `upgrade` and saved by `fmt --write` as the string `a,b`, where `upgrade --from=1.1` gives an array, in all 4 CLIs. That's Avg 2026112914090753's class, a clean 1.x or 2.0 file without a `from`. Of 2 lines that read no number, whichever comes first gives the status, Empty or BadType.
+		- Not covered: the Go and C libraries on the pair files, which are their own areas'; and b29w, since dec8 changed no file call.
+	- Progress log: 20261207: 1 High filed, 2026120723083867, found by a hand case beside its control. Pass 11 isn't clean.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261207-230913
+	- Closed reason: Done
 
 - Whole-tree review pass 11: format detection, migrate and upgrade
 	- ID: 2026120721440938
