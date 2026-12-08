@@ -173,7 +173,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: C core and C CLI
 	- ID: 2026120721440966
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214409
@@ -194,6 +194,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at fba12c95 on round dec8b, whose `source/`, `project/conformance/` and `cicd/` are dev ad7ad28e's, after dec8's merge. `main.c` is unchanged since pass 10, and `shcl.h` changed only for dec8's `stamp_rank` (de0e8d36). The C CLI built with clang 19's ASan and UBSan at -O1, recovery off, and with `-ftrivial-auto-var-init=pattern` and `=zero`, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a differential of the C library against the Rust library over every stamp spelling up to 5 characters (`c-rs-stamp-diff/`, new); the C runner and the C CLI built with `-ftrivial-auto-var-init=pattern` against `=zero`, where a read of an unset local would split them; and hand cases from spec.md's Format line bullets through the 4 CLIs.
+		- Read line by line, dec8's C change: `stamp_rank`, both compares in `format_line_read`, and `named_formats`' `whole`, against Rust's `stamp_rank` and `named_formats`. They rank the same: a name that starts with the major and minor `stamp_format` read, printed plainly, ranks 2 when it ends there and 1 when a `-` follows, else 0. The 48-byte buffer holds 2 capped numbers and the dot. `stamp_format` caps both numbers at 32 bits as Rust's `unwrap_or(u32::MAX)` does, so the 2 agree on a capped number too. `stamp_rank` has no other caller and allocates nothing, so it adds no allocation-failure site. `from_format` reaches `named_formats` only after `shcl_known_format`, which takes exact names.
+		- Read line by line, pass 10's Not covered: the `w_reads_*` and `w_sets_*` default dispatch with `w_set_default`, `w_replace_default` and `w_default_probe`; the `triv_*` and `lead_*` accessors; `instances_in`; `index_drop` with `index_reserve`, `index_append`, `index_unlink`, `name_index`, `children_named`, and the index updates in `w_collapse_dup` and in the fold of an empty binding; and the generate gates `g_must_exist`, `g_has_wild`, `g_why_unwritable`, `g_cannot_satisfy`, `g_default_text`, `v007_sanctioned` and `g_expand_mounts`. They match Rust's. `w_collapse_dup` takes the moved children before the fold, and Rust takes the survivor's new tail after it, which are the same nodes. `g_expand_mounts` stops the whole walk at the field cap, where Rust's recursion returns level by level, and neither pushes after it. `v007_sanctioned` reads the digits up to the first non-digit, where Rust parses the text before `..`. The bound is a `u64` the schema read, so they agree. In `main.c`, `do_migrate` and `older_line`. Nothing looked wrong.
+		- `c-rs-stamp-diff`: 400,512 cases from 8 seeds (2026120801 to 2026120808). Each name up to 5 characters over `0123.-a` that reads as a stamp, plus 51 hand spellings such as `2.1`, `1.10`, `3.000`, `4294967296.0` and a 20-digit major, sits beside 11 anchors in both orders, under either head, in 3 bodies and 3 places, some with beta1's info block, a BOM or CRLF, at 5 mtimes and 4 froms. `find_format`, `read_format_version`, `upgrade_dated`, `unconverted_line` and `migrate` give the same answers in C as in Rust, built with clang's ASan and UBSan, and with gcc's at -O3 with `-funsigned-char` and `_FORTIFY_SOURCE=3`. No sanitizer report. Watched to fail: C built on `shcl.h` from before dec8 differs on 36 of 10,773.
+		- Probed and found clean through the 4 CLIs with the ASan C CLI: `cli-stamp-write-probe.py`, 1,500 sets at seed 11110001, whose only order finds hold 2 pins of one minor, by design; `cli-mutdiff.py`, 1,500 documents at seed 11120001, with no disagreement; `cli-stamp-order-probe.py` with `RICH=1` on the C CLI, 2,000 at seed 11160001, whose only finds hold 2 pins; and `cli-oldsave-meaning.py` with the C, Rust and Go CLIs, 1,500 at seed 11150001, with no disagreement. Its 18 finds are all undated, the recorded case (Avg 2026112914090753), and none is DATED.
+		- Hand cases from spec.md's Format line bullets: 24 files through `check` and `upgrade` in the 4 CLIs, which agree on exit code, stdout and stderr. They hold a 5,000-digit major, a 4,000-letter pin, a minor with 3,000 leading zeros, a 900-character bad number, the Format head with 1, 2 and 4 blanks, a tab after the stamp head, both heads empty, `0`, `0.0`, a NUL after the number, CRLF, a BOM inside the text, and the 32-bit edge.
+		- Pattern against zero: the C runner passes all 408 tests and 225 cases both ways, with the same log. `cli-mutdiff.py`, 2,000 documents at seed 11130001 through both C CLIs and Rust, and `cli-write-difffuzz-allops.py`, 1,500 at seed 11140001 through both C CLIs, Rust and Go: no disagreement. Not watched to fail.
+		- The open High 2026120723083867 reproduces in the C CLI as filed, and the differential shows the C library reads every such pair as Rust does, so nothing new is filed in its class.
+		- Found: no Bug. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), and a b29w run, since dec8 changed no path or save code.
+	- Progress log: 20261208: no Bug filed. No Critical or High in this area. The C library agreed with Rust on every stamp case, and the C CLI with the other 3 on every probe.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding to file.
+	- Closed: 20261208-073857
+	- Closed reason: Done
 
 - Whole-tree review pass 11: Go binding and CLI
 	- ID: 2026120721440995
