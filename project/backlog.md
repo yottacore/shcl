@@ -293,7 +293,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: Python binding and CLI
 	- ID: 2026120809423293
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094232
@@ -314,6 +314,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 at 656d78e3 on round dec8c, whose `source/`, `project/conformance/` and `cicd/` are dev 1e06ae17's, after dec8b's merge. Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Pass 11's Not covered line names the Go and C libraries on the pair files, which are their own areas', and b29w. dec8b changed no file call, so b29w stays as pass 10 left it.
+		- Methods new to this area: an insertion property of the stamp read on the Python library, with a plain comment in the same place as the control; its files through the 4 CLIs; hand cases from spec.md's stamp paragraph through the 4 CLIs; and a line-by-line read of code no pass named.
+		- dec8b's fix, read against Rust line by line and found the same: `_stamp_key`, its 2 calls in `_format_line_read`'s loop, and the `_named_formats` answer it takes. Every name of major 3 or more names a 3.0 format or a newer one, so only the 1.x and 2.x group can hold a line naming none.
+		- Probed and found clean, a new method: `py-stamp-insert-prop.py` (new). A document with a stamp naming a format (18 spellings, as `2`, `01.1`, `1.0-zzz` and `3.00-a37`) gets one more line naming none (16 spellings, as `2.1`, `1.10`, `0.0`, `2.01` and `1.4294967296`), at a random line, head and indent. The read still picks the real stamp. `find_format`, `upgrade_dated` with and without a random `from`, `unconverted_line`, a plain load and 2 loads with `migrate`, each with its gate and reads, match the same document with `# c` in that place. A fifth of the cases add a newer format's line instead, and where the read picks it, `find_format` is None and every save is `TooNew`. 42,469 cases and 8,443 newer ones at seed 12200001, in 5 mtime eras and none. Watched to fail with `FAULT=1`, which puts back the rank before the fix: 375 of 1,421.
+		- Probed and found clean through the 4 CLIs: `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1` on 250 of that probe's files (seed 12300001, picked by `manifest-hand-cases.py` at 12400001). All 1,750 commands agree on exit code, stdout, stderr, the bytes and the files beside them, with 669 save refusals at exit 7. `cli-nostamp-probe.bash`'s 10 pairs agree in all 4.
+		- Probed and found clean, a new method: `cli-p12-stamp-hand.txt` (new), 14 hand cases from spec.md's stamp paragraph through the 4 CLIs: a lone line naming none, in 2 eras; a newer major past 32 bits and a minor past 32 bits beside `2.0`; a line naming none inside a raw body, and the real stamp inside one; a 300-digit name alone and beside `2.0`; `3.1` beside `2.0`; CRLF; a BOM; a pin beside `2.1`; and a clean `2.0` file with a stray `2.1`, saved and read back. All 45 commands agree, and each refuses or writes as the paragraph says.
+		- Probed and found clean at new seeds: `py-api-exc-fuzz.py`, 240,000 documents (121500001 to 124500001). `py-merge-reload-fuzz.py`, 120,000 documents with 113,428 saves read back (121600001 to 124600001).
+		- Read against Rust line by line and found the same, not named by earlier passes: `_stamp_hint`, `_upgrade_text`, `_reads_same` and `_opens_raw`, whose `rest[0]` never meets an empty string, since its one caller passes a line holding a fence run. In main.py, read for exceptions that escape: `_BestEffort`, `write_failed`, `load_doc_from`, `read_regular`, `load_layered`, `load_layered_from`, `do_enum`, `do_children`, `do_paths`, `json_line` and `push_json`. In shcl.py: `_read_schema_file`, `_something_at`, `_set_read_only` and `_not_a_disk_file`, with `read_named_schema` run on a NUL, a folder, `/dev/zero`, `/proc/self/fd/0`, `/proc/self/status`, an unreadable file and a 5,000-byte name.
+		- Looked at and left alone: the upgrade takes off a stamp line that names no format, as it does every stamp line. So an error line can pair with the line after it there, where a plain comment in its place keeps them apart. The reads are the same, and this pass's Rust write area left the same. A lone line naming no format still gets `H007` saying the file names that format, as before dec8b.
+		- Not covered: the Go and C libraries on the insertion files, which are their own areas', and b29w.
+	- Progress log: 20261208: no Critical or High in this area, and nothing filed.
+	- Test case: n/a, a review that found nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Actual effort: Avg
+	- Closed: 20261208-115755
+	- Closed reason: Done
 
 - Whole-tree review pass 12: format detection, migrate and upgrade
 	- ID: 2026120809423322
