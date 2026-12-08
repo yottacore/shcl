@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.ps1's uninstall, run while an install holds its lock, removes the binary and drop-ins, then stops naming the lock file and a running shcl as the cause
+	- ID: 2026120808370014
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-083700
+	- Opened by: me, whole-tree review pass 11 2026120721441055
+	- Related IDs: 2026120721441055, 2026120419204802, 2026120416572529
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300), pwsh 7 in the system target and Windows PowerShell 5.1 in the user target, an `installer-fixture/build.bash` tree
+	- Version and build: p11 on dec8b at 5f6251be, install.ps1 1.4.3, the same as dev's
+	- Steps to reproduce: install a release, hold `DEST\.shcl.lock` open with FileShare None as a run in its lay-down does, and run `install.ps1 -Uninstall -Yes`. `installer-fixture/win-stale-drive.bash FIX lock:7:system lock:51` runs it as the info case of `win-lock.ps1`.
+	- Incorrect behavior: the uninstall removes shcl.exe and the 5 drop-ins, then stops at exit 1 on "couldn't remove DEST\.shcl.lock - close any running shcl and run the uninstall again", and leaves the PATH entry. No shcl is running. Another install is, and the line doesn't say so. Once that run lets go, a second uninstall removes the rest.
+	- Expected behavior: the uninstall says another install into DEST is running, as the install's own stop does, and either stops before it removes anything or names what it removed.
+	- Reproduced: Yes, 20261208, on b29w under both shells, in the system and user targets.
+	- Possible cause: the uninstall takes no lock, as install.bash's doesn't (2026120416572529's Decisions). Remove-ShclFile lists `.shcl.lock` among its own names, so a lock that another run holds lands in Stuck, and the Stuck line's advice is written for a locked shcl.exe.
+	- Estimated effort: Low
+	- Decisions: me, 20261208: Low. It takes an uninstall run while an install lays down. Nothing wrong runs, and a rerun of either finishes. By reading, the install that holds the lock either puts its files in after the removals, or stops on its own line when the uninstall took one of its staged files. Only the line is wrong. Whether the uninstall should take the lock is left to 2026120416572529's call, which this doesn't reopen.
+	- Sweep: Remove-ShclFile's Stuck line, and install.bash's uninstall, which removes a held lock by decision.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -298,7 +319,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: installers
 	- ID: 2026120721441055
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214410
@@ -319,6 +340,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 on dec8b at 5f6251be, `install.bash` 1.7.2 and `install.ps1` 1.4.3, unchanged since pass 10's 9191c93b, and neither `source/man` nor `source/completions` changed. Methods new to this area: a differential run of the 2 installers' release pick and older-than test on random tag lists at new seeds, through install.bash's own fPickTag and fIsOlder and install.ps1's own Select-ReleaseTag and Test-OlderVersion, lifted out of its parse tree. Hand cases against both signature checks and both anchored sums matches. install.ps1's system target under its lock on b29w, and an uninstall while the lock is held. The tools are `installer-tagpick-diff.bash` and `installer-verify-hand.ps1` (new), and `win-lock.ps1` and `win-stale.ps1` now take `-Scope system`.
+		- Pass 10's Not covered lines: install.ps1's system target under the lock ran on b29w, elevated, against a `build.bash` tree with padded exes. `win-lock.ps1` under pwsh 7 and 5.1: a run while another process holds the lock stops at exit 1 on "another install into C:\Program Files\Shcl is running", a lock file nobody holds doesn't stop a run and is gone after it, and the uninstall takes a leftover lock file. `win-stale.ps1` under both: a reinstall of 1.2.0 held in its download stops on "(1.2.0 then, 3.0.0-beta.2 now)" with beta.2 whole, and its rerun gives 1.2.0. `win-race.ps1`, 2 runs at once: 30 pairs under pwsh 7 and 20 under 5.1 in the system target, and 20 under each in the user target. Every end state was one release whole, the losing run exited 1, every rerun gave stable whole, no temp folder was left, and the machine and user PATH came back as found. So the race that 2026120419204802 didn't run again holds on 1.4.3. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM weren't reached, since no box has them.
+		- The differential: 3400 random lists at seeds 3, 7 and 20261208, with ties, leading zeros, dots, dashes, letters, and tags the filter drops, in both channels. Every pick agreed, and so did every older-than answer on 3400 pairs. With install.ps1's `~` rank broken in a copy, 2 picks and 61 answers of 400 differed, so the run sees a fault there.
+		- Signature hand cases, with a throwaway 4096-bit key: both installers take the good signature and refuse a changed byte, a newline or CRLF added to the sums, a signature 1 byte short or with a 0 byte before it, an empty or missing file, SHA-1, SHA-512 and PSS signatures, another key's signature, and a bare digest with no DigestInfo. One difference: install.bash's `openssl dgst -verify` reads only as many signature bytes as the key has, so a good signature with bytes after it passes there and fails in install.ps1. That's harmless, since the extra bytes are ignored.
+		- Sums hand cases: both take the anchored line and skip a longer name on either side, and both refuse a binary-mode `*` line and a leading blank. install.ps1 also takes a tab separator and CRLF, which install.bash doesn't. On the same name twice, install.ps1 takes the first, and install.bash fails closed on a mismatch. install.bash's grep reads each dot in the asset name as any character, so a line for `shcl-9x9x9-...` matches `shcl-9.9.9-...`. All of these need a signed sums file that the release pipeline doesn't write.
+		- Read line by line and found clean, install.ps1's download side, which pass 4's read didn't name: `Save-ReleaseAsset` and `Get-HttpStatus`, the API call with 5.1's redirect off, `Select-ReleaseTag`'s filter and compare, `Test-ReleaseSignature`, which returns false on any throw, the sums fetched and verified before any hash is read out of them, the anchored `$want` and `$wantSrc` matches, the hash compare before tar, and the smoke run before the lock. Read again, install.bash's 2 fetch arms, fSha256 and the openssl line, unchanged since pass 4's read.
+		- Read and left alone: install.ps1's tag filter is `-match`, so it takes a capital `V` tag that install.bash drops, and `TrimStart('v')` keeps the `V`. Only a tag the project doesn't push reaches it.
+		- dec8's fix doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120808370014 (Low, install.ps1's uninstall while an install holds the lock removes the binary and drop-ins, then names the lock file and a running shcl as the cause). No Critical or High.
+		- Not covered: install.ps1's uninstall inside a real lay-down rather than beside a held lock, since nothing holds a run there. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261208: 1 Low Bug filed. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-083751
+	- Closed reason: Done
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
