@@ -35,6 +35,44 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Go CLI's set --write on an empty FILE says it is a directory, where the other 3 CLIs say no such file
+	- ID: 2026120812405958
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-124059
+	- Opened by: me, in review pass 12 (2026120809423122)
+	- Related IDs: 2026120809423122
+	- Version and build: p12 on dec8c, whose source/ is dev 1e06ae17's
+	- Steps to reproduce: `shcl set --write --set=a=2 ''` through the 4 CLIs.
+	- Incorrect behavior: the Go CLI prints `: is a directory` at exit 8. Its `fmt`, `fmt --write` and `upgrade --write` on the same name say `no such file or directory`.
+	- Expected behavior: `: No such file or directory` at exit 8, as the C, Rust and Python CLIs print for all 4 commands.
+	- Reproduced: Yes, 20261208, the 4 CLIs built from dec8c's source/. Found by the C area's save-outcome hand cases.
+	- Possible cause: not looked at. `namesADirectory` gives false for an empty name, so the create path's later resolve of `''` likely lands on the working folder. Whether the Go library's own save reports `IsDirectory` for it wasn't checked.
+	- Estimated effort: Low
+	- Note: Low, since the exit code is the same and nothing is written. Only the message names the wrong cause.
+
+- The C file tier opens a save's temp file, the file it reads and the save's folder without close-on-exec, so a program another thread starts during a save or a read inherits them
+	- ID: 2026120812352780
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261208-123527
+	- Opened by: me, in review pass 12 (2026120809423122)
+	- Related IDs: 2026120809423122
+	- Target OS: Linux, macOS, FreeBSD and Windows
+	- Version and build: p12 on dec8c, whose source/ is dev 1e06ae17's
+	- Steps to reproduce: build `c-cloexec-leak.c` from the private tools folder as its first line says and run `c-cloexec-leak DIR 3000`. One thread saves and reads `DIR/f.shcl` through `shcl_write_file_atomic` and `shcl_read_file` in a loop, while the main thread forks and execs a program that lists the descriptors it inherited. `strace -e trace=openat` on `shcl set --write --set=a=2 f.shcl` shows the same flags in the C CLI.
+	- Incorrect behavior: of 3,000 children, 764 held the temp file open for writing, which the rename then makes the config, 819 held the config open for reading, and 1,298 held the folder. strace shows `O_WRONLY|O_CREAT|O_EXCL` on the temp file and plain `O_RDONLY` on the read and the folder, with no `O_CLOEXEC`.
+	- Expected behavior: no descriptor the library opens outlives an exec, as in the other 3 bindings. strace shows `O_CLOEXEC` on every open by the Rust, Go and Python CLIs in the same save. The C library already asks for it in `s_fopen_regular` and `s_read_schema_file`.
+	- Reproduced: Yes, 20261208, the library at dec8c's source/ built with gcc 14 at -O1. Control: the same program on a copy of shcl.h with `O_CLOEXEC` on the 3 opens and `"rbe"` on the read gave 0 of 3,000 for all 3.
+	- Possible cause: `shcl_fopen_rb` calls `fopen(path, "rb")`, `s_write_file_atomic` opens the temp file and `shcl_sync_dir` the folder with no `O_CLOEXEC`. `shcl_write_backup` opens the upgrade's backup the same way. On Windows, `_wfopen` with `rb` and `_wopen` without `_O_NOINHERIT` make inheritable handles (read, not run).
+	- Estimated effort: Low
+	- Note: Avg by the reading note that a secret only another account on the same box can read is Avg: a child that drops its privileges keeps a read descriptor on a private config and a write descriptor on the temp file that replaces it. It takes a program that starts other programs from another thread while it saves or reads. No value changes, and nothing is lost.
+	- Sweep: every open in `shcl.h` and `main.c`: `shcl_fopen_rb` (both arms), the temp file in `s_write_file_atomic` (both arms, `shcl_create_like` sets bInheritHandle FALSE already), `shcl_sync_dir`, `shcl_write_backup`, and the CLI's own probe and read in `main.c`, which start no program, so only for parity.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -153,7 +191,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: C core and C CLI
 	- ID: 2026120809423122
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094231
@@ -174,6 +212,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 at a9716a66 on round dec8c, whose `source/`, `project/conformance/` and `cicd/` are dev 1e06ae17's, after dec8b's merge. `main.c` is unchanged since pass 10, and `shcl.h` changed only for dec8b's `stamp_names` (427233d3). The C CLI built with clang 19's ASan and UBSan at -O1, recovery off, with gcc 14 at -O0 and `-fno-strict-aliasing`, and with gcc 14 and clang 19 at -O3 with LTO and `-march=native`, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: the C CLI and the C runner at -O0 without strict aliasing against -O3 with LTO, where code that leans on behavior the sanitizers don't see, such as a type-punned read, would split them; clang's `-Weverything` over the CLI and the header; the descriptors a child process inherits while the library saves and reads (`c-cloexec-leak.c`, new), which found 2026120812352780; the file calls of a save under strace in the 4 CLIs; the C CLI under a small `ulimit -s` with 600-level documents; save outcomes by hand through the 4 CLIs; and `c-rs-stamp-diff` with `MULTI=1` and a wider alphabet on dec8b's rank.
+		- Read line by line, dec8b's C change: `stamp_names` and both compares in `format_line_read`, against Rust's `stamp_key`. They rank the same: naming first, then major and minor, then `stamp_rank`. Every major-3 spelling `stamp_format` reads names a format, since `named_formats` gives a major alone or another spelling of minor 0 every 3.0 row, and a newer one names by its number. So the `newest` arm always holds a naming line, and returning it before `found` loses nothing. `stamp_names` allocates nothing, and `stamp_hint`'s `H006` and `H007` read the same pick.
+		- Read line by line, which no pass named: in `main.c`, `say_diagnostics_from`, `layered_push_text`, `layered_push_doc`, `layered_free` and the op value gates `g_i64`, `g_f64`, `g_ci_eq` and `g_bool` (`main` pins the C locale before `strtod` runs). In `shcl.h`, the file tier's `shcl_sync_dir`, both arms' `shcl_publish_file` and `shcl_publish_new_file`, `shcl_backup_name`, `shcl_create_like`, `shcl_errno_from_win32`, `shcl_fopen_rb`, `s_link_at`, `s_write_status_of`, `s_fopen_regular`, `s_read_file`, `s_read_schema_file`, `shcl_read_named_schema`, `s_join_n`, `s_schema_refuse`, `s_read_schema_ref_at` with `schema_line_ref` (the reference it returns points into the caller's text, not into the arenas it frees), and `shcl_load_and_validate_with` with `load_release` and `schema_load_fault`. Also `most_legal`, `line_tells`, `value_reads_back`, `shcl_utf8_valid`, `quote_with`, `emit_repeated_leaf_hints`, `upgrade_fail`, `w_dup_value`, `w_clone_trivia`, `shcl_paths`, `shcl_read_lines`, `shcl_read_children`, `scan_piece`, and `parse_date_part` against Rust's. Nothing looked wrong but the descriptors above. On Windows, `shcl_publish_file` keeps the temp file when the target is gone and the save didn't move it away, which its comment allows.
+		- `-Weverything`, padding and C++ compatibility aside: 35 warnings, all read. They are missing switch defaults, 2 `-Wconditional-uninitialized` where the value is set on every path that reads it (`restamp`'s text in `migrate`, `w_write_target`'s index in `shcl_set_stacked`), the exact float compare in the validator's allowed-values check, and format strings passed through. None is a defect.
+		- Optimization levels: the C runner passes all 409 tests and 225 cases at -O0 and at -O3 with LTO, with the same log, and gcc's `-Wstrict-aliasing=1` gives nothing at -O3. `cli-mutdiff.py` 1,500 documents at seed 12260001 and `cli-write-difffuzz-allops.py` 2,000 at seed 12270001 through the 3 C builds and Rust: no disagreement. Not watched to fail.
+		- `c-rs-stamp-diff` with `MULTI=1`: 419,584 cases at MAXLEN 5 and seeds 21 to 28, and 156,684 over the alphabet `0123459.-az` at MAXLEN 4 and seeds 31 and 32. C, under ASan and UBSan, and Rust agree on every case. Watched to fail: C built on the header from before dec8b (`427233d3^`) differs on 284 of 11,286.
+		- Probed and found clean with the ASan C CLI: `cli-mutdiff.py` 2,000 documents at seed 12210001 through the 4 CLIs, `cli-write-difffuzz-allops.py` 2,000 at seed 12220001 with Rust and Go, `cli-save-reload.py` 4,000 at seed 12230001 with 3,552 writes at exit 0 read back, `cli-schema-difffuzz.py` 2,000 cases at seed 12240001 through the 4 CLIs, `cli-print-write-diff.py` 1,500 at seed 12250001 with Rust and Go, and `cli-layer-difffuzz.py` 1,500 at seed 12280001 with Rust and Go. No disagreement and no sanitizer report.
+		- Save outcomes by hand through the 4 CLIs, 20 cases: a plain save, a read-only file, a read-only folder, a setgid mode, a hard link, a relative link into another folder, a dangling link, a link loop, an empty name, `f/.` and `f/..`, a FIFO under `fmt --write` and `set --write`, a file that isn't UTF-8, a folder, `/dev/null`, an unreadable file, a path through a file, a missing folder, and `upgrade --write` in a read-only folder. They agree on exit code and on the bytes and modes left, and differ only in the system's error words. Go names an empty FILE a folder under `set --write`, filed as Low 2026120812405958 for the Go area.
+		- Stack: a one-line document and 600-level ones, nested, dotted and through selectors, all need the same 96 KB under `ulimit -s` in a -O2 C CLI through `fmt`, `paths --json`, `check`, `tokens`, `upgrade` and `migrate`. The CLI's stack doesn't grow with depth.
+		- Found: 2026120812352780 (Avg) in this area, and Low 2026120812405958 in Go's. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), and a b29w run, so the Windows half of 2026120812352780, the `_wfopen` and `_wopen` handles, is read only.
+	- Progress log: 20261208: filed 2026120812352780 (Avg), and Low 2026120812405958 for the Go area. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261208-130430
+	- Closed reason: Done
 
 - Whole-tree review pass 12: Go binding and CLI
 	- ID: 2026120809423151
