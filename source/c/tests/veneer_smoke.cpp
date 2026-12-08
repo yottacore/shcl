@@ -272,6 +272,56 @@ static int a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format() {
 	return test_id_end(fails);
 }
 
+// A stamp's number ranks as naming the format whole, or a pin, only spelled as it reads, so `3.00` or `03.0` beside a `3.0` stamp ranks as a major alone, and the order of a file's format lines never decides, but for 2 pins (2026120716044615). A newer format's name still wins either way. The C runner's rows but the load, through the veneer.
+static int a_whole_stamp_beats_another_spelling_of_its_format() {
+	test_id("dgay5", "a_whole_stamp_beats_another_spelling_of_its_format");
+	const std::string body = "t: \"a\\tb\"\np: \"C:\\\\x\"\n";
+	const std::optional<std::int64_t> mtimes[] = {std::nullopt, 1790294400, 1791201600, 1796428800};
+	for (const char *odd : {"3.00", "03.0", "3.000", "0003.0", "03.00", "3.00-a37", "03.0-a37"}) {
+		for (const std::string_view head : {shcl::STAMP_HEAD, shcl::FORMAT_LINE_HEAD}) {
+			for (const bool below : {false, true}) {
+				const std::string line = std::string(head) + odd + "\n";
+				const std::string text = below ? body + "## SHCL format 3.0\n" + line : body + line + "## SHCL format 3.0\n";
+				for (const auto &mtime : mtimes) {
+					CHECK(shcl::find_format(text, mtime) == "3.0");
+					const shcl::Upgrade up = shcl::upgrade_dated(text, mtime, std::nullopt, false);
+					CHECK(up.current && up.text == text);
+				}
+			}
+		}
+	}
+	const std::vector<std::string> spell = {"3", "3.0", "3.00", "03.0", "0003.0", "3.0-a37", "03.0-a37", "3.00-a37", "3.0-1f8", "3.1", "03.1", "1", "1.00", "01.0", "1.1", "1.01", "2", "2.0", "02.0"};
+	const auto values = [](const std::string &t) {
+		std::string out;
+		std::size_t i = 0;
+		while (i < t.size()) {
+			std::size_t e = t.find('\n', i);
+			e = e == std::string::npos ? t.size() : e + 1;
+			if (t[i] != '#') out += t.substr(i, e - i);
+			i = e;
+		}
+		return out;
+	};
+	for (std::size_t i = 0; i < spell.size(); i++) {
+		for (std::size_t j = i + 1; j < spell.size(); j++) {
+			if (spell[i] == "3.0-a37" && spell[j] == "3.0-1f8") continue;
+			const std::string x = "## SHCL format " + spell[i] + "\n" + body + "## SHCL format " + spell[j] + "\n";
+			const std::string y = "## SHCL format " + spell[j] + "\n" + body + "## SHCL format " + spell[i] + "\n";
+			for (const auto &mtime : mtimes) {
+				const shcl::Upgrade ux = shcl::upgrade_dated(x, mtime, std::nullopt, false), uy = shcl::upgrade_dated(y, mtime, std::nullopt, false);
+				CHECK(shcl::find_format(x, mtime) == shcl::find_format(y, mtime));
+				CHECK(ux.current == uy.current && values(ux.text) == values(uy.text));
+			}
+		}
+	}
+	for (const std::string &text : {body + "## SHCL format 3.1\n## SHCL format 3.0\n", body + "## SHCL format 3.0\n## SHCL format 3.1\n"}) {
+		CHECK(!shcl::find_format(text, std::nullopt));
+		CHECK(shcl::Document::parse(text).newer_format());
+		CHECK(std::get<0>(shcl::Document::parse_keep_lines(text, shcl::Strictness::Standard).to_text_keep_lines()) == shcl::SaveResult::TooNew);
+	}
+	return test_id_end(fails);
+}
+
 // A text's format comes from its stamp, then its mtime, and the newest format
 // they leave. Some of the C runner's rows, through the veneer.
 static int a_file_format_comes_from_its_stamp_and_mtime() {
@@ -2351,6 +2401,8 @@ int main() {
 	fails = 0;
 	const int whole = a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format();
 	fails = 0;
+	const int odd_spelling = a_whole_stamp_beats_another_spelling_of_its_format();
+	fails = 0;
 	const int upconv = an_upgrade_converts_from_the_format_its_mtime_gives();
 	fails = 0;
 	const int told = a_caller_names_the_format_with_from();
@@ -2394,8 +2446,8 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | whole | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return threads | stamped | no_text | found | whole | odd_spelling | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }

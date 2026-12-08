@@ -9625,6 +9625,95 @@ func TestAWholeStampBeatsAMajorAloneOrAPinOfItsFormat(t *testing.T) {
 	}
 }
 
+// A stamp's number ranks as naming the format whole, or a pin, only spelled as it reads, so `3.00` or `03.0` beside a `3.0` stamp ranks as a major alone, and the order of a file's format lines never decides, but for 2 pins (2026120716044615). A newer format's name still wins either way. Same rows in every runner.
+func TestAWholeStampBeatsAnotherSpellingOfItsFormat(t *testing.T) {
+	defer testID(t, "dgay2")
+	body := "t: \"a\\tb\"\np: \"C:\\\\x\"\n"
+	at := func(v int64) *int64 { return &v }
+	times := []*int64{nil, at(1790294400), at(1791201600), at(1796428800)}
+	for _, odd := range []string{"3.00", "03.0", "3.000", "0003.0", "03.00", "3.00-a37", "03.0-a37"} {
+		for _, head := range []string{StampHead, FormatLineHead} {
+			for _, below := range []bool{false, true} {
+				text, line := body+head+odd+"\n## SHCL format 3.0\n", 4
+				if below {
+					text, line = body+"## SHCL format 3.0\n"+head+odd+"\n", 3
+				}
+				st := ReadFormatVersion(text)
+				if st.Line != line || st.Raw == nil || *st.Raw != "3.0" {
+					t.Fatalf("%q: line %d", text, st.Line)
+				}
+				for _, m := range times {
+					up := UpgradeDated(text, m, "", false)
+					if got, ok := FindFormat(text, m); !ok || got != "3.0" || !up.Current || up.Text != text {
+						t.Fatalf("%q at %v: %q, upgraded", text, m, got)
+					}
+				}
+			}
+		}
+	}
+	names := []string{"3", "3.0", "3.00", "03.0", "0003.0", "3.0-a37", "03.0-a37", "3.00-a37", "3.0-1f8", "3.1", "03.1", "1", "1.00", "01.0", "1.1", "1.01", "2", "2.0", "02.0"}
+	values := func(text string) string {
+		out := ""
+		for _, l := range strings.Split(text, "\n") {
+			if !strings.HasPrefix(l, "#") {
+				out += l + "\n"
+			}
+		}
+		return out
+	}
+	for i, a := range names {
+		for _, b := range names[i+1:] {
+			if a == "3.0-a37" && b == "3.0-1f8" {
+				continue
+			}
+			x := "## SHCL format " + a + "\n" + body + "## SHCL format " + b + "\n"
+			y := "## SHCL format " + b + "\n" + body + "## SHCL format " + a + "\n"
+			for _, m := range times {
+				fx, okx := FindFormat(x, m)
+				fy, oky := FindFormat(y, m)
+				ux, uy := UpgradeDated(x, m, "", false), UpgradeDated(y, m, "", false)
+				if fx != fy || okx != oky || ux.Current != uy.Current || values(ux.Text) != values(uy.Text) {
+					t.Fatalf("%s and %s at %v: %q %q, swapped %q %q", a, b, m, fx, values(ux.Text), fy, values(uy.Text))
+				}
+			}
+		}
+	}
+	for _, text := range []string{body + "## SHCL format 3.1\n## SHCL format 3.0\n", body + "## SHCL format 3.0\n## SHCL format 3.1\n"} {
+		st := ReadFormatVersion(text)
+		if _, ok := FindFormat(text, nil); st.Raw == nil || *st.Raw != "3.1" || ok || !Parse(text).NewerFormat() {
+			t.Fatalf("%q: not newer", text)
+		}
+		kept, err := ParseKeepLines(text, Standard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tooNew *SaveTooNew
+		if _, _, err := kept.ToTextKeepLines(); !errors.As(err, &tooNew) {
+			t.Fatalf("%q: %v", text, err)
+		}
+	}
+	f := filepath.Join(t.TempDir(), "o.shcl")
+	for _, text := range []string{body + "## SHCL format 3.00\n## SHCL format 3.0\n", body + "## SHCL format 3.0\n## SHCL format 3.00\n"} {
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.Unix(1791201600, 0)
+		if err := os.Chtimes(f, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		plain, _ := LoadFile(f)
+		doc, _, _ := LoadFileOpts(f, Standard, LoadOptions{Migrate: true})
+		if plain.ReadString("t").Value != "a\\tb" {
+			t.Fatalf("%q: plain %q", text, plain.ReadString("t").Value)
+		}
+		for _, path := range []string{"t", "p"} {
+			if got, want := doc.ReadString(path).Value, plain.ReadString(path).Value; got != want {
+				t.Fatalf("%q %s: load with migrate %q, plain %q", text, path, got, want)
+			}
+		}
+	}
+}
+
 // A pin's from leaves a file whose stamp names a newer format as it is, in Migrate and in a load with Migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path.
 func TestAPinsFromLeavesAFileStampedNewerAsItIs(t *testing.T) {
 	defer testID(t, "dg6ke")

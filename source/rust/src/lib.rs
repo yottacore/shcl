@@ -3316,12 +3316,12 @@ fn stamp_format(n: &str) -> Option<(u32, u32)> {
 	Some((major.parse().unwrap_or(u32::MAX), minor_v))
 }
 
-/// How fully a stamp's format, as stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone.
-fn stamp_rank(n: &str) -> u8 {
-	match (n.contains('.'), n.contains('-')) {
-		(false, _) => 0,
-		(true, true) => 1,
-		(true, false) => 2,
+/// How fully a stamp's format `n`, which stamp_format() reads as `v`, names one: 2 for a whole format spelled as `v` is, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615).
+fn stamp_rank(n: &str, v: (u32, u32)) -> u8 {
+	match n.strip_prefix(format!("{}.{}", v.0, v.1).as_str()) {
+		Some("") => 2,
+		Some(pin) if pin.starts_with('-') => 1,
+		_ => 0,
 	}
 }
 
@@ -3383,7 +3383,7 @@ pub fn find_format(text: &str, mtime: Option<i64>) -> Option<&'static str> {
 
 /// The formats of `FORMAT_DAYS` a stamp naming `name` leaves, as bits: the
 /// one a whole format's or a pin's name gives, or every format of a major
-/// named alone, or of a minor whose pin no row has. 0 for a name no format
+/// named alone or as minor 0 spelled another way, as `1.00`, or of a minor whose pin no row has. 0 for a name no format
 /// has, such as `1.2`.
 fn named_formats(name: &str) -> u32 {
 	let at = |f: &str| FORMAT_DAYS.iter().position(|(d, _)| *d == f);
@@ -3395,7 +3395,8 @@ fn named_formats(name: &str) -> u32 {
 		return 1 << i;
 	}
 	let named = stamp_format(name);
-	let whole = name.contains('.');
+	// `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
+	let whole = named.is_some_and(|v| v.1 != 0 || stamp_rank(name, v) > 0);
 	let mut left = 0;
 	for (i, (f, _)) in FORMAT_DAYS.iter().enumerate() {
 		let fv = stamp_format(f);
@@ -3870,7 +3871,7 @@ fn lines_of(text: &str) -> impl Iterator<Item = &str> {
 /// run has to see it. A line that names no number counts where either rule
 /// set reads it outside a block, and only when no line names one.
 ///
-/// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212).
+/// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615).
 fn format_line_read(text: &str) -> Read<u32> {
 	// Most documents have no Format line, and every load asks.
 	if !text.contains(FORMAT_WORD) && !text.contains(STAMP_WORD) {
@@ -3906,12 +3907,12 @@ fn format_line_read(text: &str) -> Read<u32> {
 			}
 			continue;
 		};
-		let k = (v, stamp_rank(n));
+		let k = (v, stamp_rank(n, v));
 		if v.0 >= FORMAT_MAJOR {
-			if current.is_some() && newest.is_none_or(|(f, _, m)| k > (f, stamp_rank(m))) {
+			if current.is_some() && newest.is_none_or(|(f, _, m)| k > (f, stamp_rank(m, f))) {
 				newest = Some((v, i + 1, n));
 			}
-		} else if old.is_some() && found.is_none_or(|(f, _, m)| k > (f, stamp_rank(m))) {
+		} else if old.is_some() && found.is_none_or(|(f, _, m)| k > (f, stamp_rank(m, f))) {
 			found = Some((v, i + 1, n));
 		}
 	}

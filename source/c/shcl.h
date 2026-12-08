@@ -4340,10 +4340,13 @@ static int s_has(ShclStr text, ShclStr needle) {
 	return 0;
 }
 
-/* How fully a stamp's format, as stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone. */
-static int stamp_rank(ShclStr n) {
-	if (!memchr(n.p, '.', n.n)) return 0;
-	return memchr(n.p, '-', n.n) ? 1 : 2;
+/* How fully a stamp's format n, which stamp_format() reads as major and minor, names one: 2 for a whole format spelled as they are, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615). */
+static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
+	char whole[48];
+	int len = snprintf(whole, sizeof whole, "%lld.%lld", (long long)major, (long long)minor);
+	if (len <= 0 || (size_t)len >= sizeof whole || n.n < (size_t)len || memcmp(n.p, whole, (size_t)len) != 0) return 0;
+	if (n.n == (size_t)len) return 2;
+	return n.p[len] == '-' ? 1 : 0;
 }
 
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
@@ -4359,7 +4362,7 @@ static int stamp_rank(ShclStr n) {
    stamp migrate adds comes after an older one, and the next run has to see it.
    A line that names no number counts where either rule set reads it outside a
    block, and only when no line names one.
-   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). */
+   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
@@ -4392,7 +4395,7 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			if (!unread.line) { unread.status = n.n ? SHCL_BAD_TYPE : SHCL_EMPTY; unread.line = lineno; }
 			continue;
 		}
-		int rank = stamp_rank(n);
+		int rank = stamp_rank(n, v, minor);
 		if (v >= SHCL_FORMAT_MAJOR) {
 			if (in_now && (!newest.line || v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && rank > newest_rank))))) {
 				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_rank = rank;
@@ -5801,8 +5804,8 @@ const char *shcl_find_format(const char *text, size_t len, const int64_t *mtime)
 
 /* The formats of shcl_format_days a stamp naming name leaves, as bits: the
    one a whole format's or a pin's name gives, or every format of a major
-   named alone, or of a minor whose pin no row has. 0 for a name no format
-   has, such as `1.2`. */
+   named alone or as minor 0 spelled another way, as `1.00`, or of a minor
+   whose pin no row has. 0 for a name no format has, such as `1.2`. */
 static uint32_t named_formats(ShclStr name) {
 	size_t count = sizeof shcl_format_days / sizeof shcl_format_days[0];
 	for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) {
@@ -5813,7 +5816,8 @@ static uint32_t named_formats(ShclStr name) {
 	}
 	int64_t minor, fminor;
 	int64_t major = stamp_format(name, &minor);
-	int whole = name.n && memchr(name.p, '.', name.n) != NULL;
+	/* `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615). */
+	int whole = major >= 0 && (minor != 0 || stamp_rank(name, major, minor) > 0);
 	uint32_t left = 0;
 	for (size_t k = 0; k < count; k++) {
 		int64_t fmajor = stamp_format(s_lit(shcl_format_days[k].name), &fminor);

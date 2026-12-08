@@ -3599,8 +3599,8 @@ func FindFormat(text string, mtime *int64) (string, bool) {
 
 // namedFormats is the formats of formatDays a stamp naming name leaves, as
 // bits: the one a whole format's or a pin's name gives, or every format of a
-// major named alone, or of a minor whose pin no row has. 0 for a name no
-// format has, such as `1.2`.
+// major named alone or as minor 0 spelled another way, as `1.00`, or of a
+// minor whose pin no row has. 0 for a name no format has, such as `1.2`.
 func namedFormats(name string) uint32 {
 	for _, row := range FormatNames {
 		if row[0] == name {
@@ -3612,7 +3612,8 @@ func namedFormats(name string) uint32 {
 		}
 	}
 	major, minor, ok := stampFormat(name)
-	whole := strings.Contains(name, ".")
+	// `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
+	whole := ok && (minor != 0 || stampRank(name, major, minor) > 0)
 	left := uint32(0)
 	for i, f := range formatDays {
 		fmaj, fmin, fok := stampFormat(f.name)
@@ -4202,15 +4203,18 @@ func keptBy9ef(text, format string, ok bool) []int {
 	return nil
 }
 
-// stampRank is how fully a stamp's format, as stampFormat reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone.
-func stampRank(n string) int {
+// stampRank is how fully a stamp's format n, which stampFormat reads as major and minor, names one: 2 for a whole format spelled as they are, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615).
+func stampRank(n string, major, minor int) int {
+	rest, ok := strings.CutPrefix(n, strconv.Itoa(major)+"."+strconv.Itoa(minor))
 	switch {
-	case !strings.Contains(n, "."):
+	case !ok:
 		return 0
-	case strings.Contains(n, "-"):
+	case rest == "":
+		return 2
+	case strings.HasPrefix(rest, "-"):
 		return 1
 	}
-	return 2
+	return 0
 }
 
 // formatLineRead is ReadFormatVersion on text with the BOM already off.
@@ -4229,7 +4233,7 @@ func stampRank(n string) int {
 // A line that names no number counts where either rule set reads it outside a
 // block, and only when no line names one.
 //
-// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212).
+// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615).
 func formatLineRead(text string) Read[int] {
 	// Most documents have no Format line, and every load asks.
 	if !strings.Contains(text, formatWord) && !strings.Contains(text, stampWord) {
@@ -4276,7 +4280,7 @@ func formatLineRead(text string) Read[int] {
 			}
 			continue
 		}
-		rank := stampRank(n)
+		rank := stampRank(n, v, minor)
 		if v >= FormatMajor {
 			if inNow && (newest.Line == 0 || v > newest.Value || (v == newest.Value && (minor > newestMinor || (minor == newestMinor && rank > newestRank)))) {
 				newest = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}

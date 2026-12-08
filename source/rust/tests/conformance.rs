@@ -8633,6 +8633,122 @@ fn a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format() {
 	}
 }
 
+/// A stamp's number ranks as naming the format whole, or a pin, only spelled as it reads, so `3.00` or `03.0` beside a `3.0` stamp ranks as a major alone, and the order of a file's format lines never decides, but for 2 pins (2026120716044615). A newer format's name still wins either way. Same rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_whole_stamp_beats_another_spelling_of_its_format() {
+	let _id = test_id("dgay1");
+	use shcl::{LoadOptions, find_format, read_format_version, upgrade_dated};
+	use std::time::{Duration, UNIX_EPOCH};
+	let body = "t: \"a\\tb\"\np: \"C:\\\\x\"\n";
+	let times = [
+		None,
+		Some(1_790_294_400),
+		Some(1_791_201_600),
+		Some(1_796_428_800),
+	];
+	for odd in [
+		"3.00", "03.0", "3.000", "0003.0", "03.00", "3.00-a37", "03.0-a37",
+	] {
+		for head in [STAMP_HEAD, FORMAT_LINE_HEAD] {
+			for below in [false, true] {
+				let text = if below {
+					format!("{body}## SHCL format 3.0\n{head}{odd}\n")
+				} else {
+					format!("{body}{head}{odd}\n## SHCL format 3.0\n")
+				};
+				let st = read_format_version(&text);
+				assert_eq!(
+					(st.line, st.raw.as_deref()),
+					(if below { 3 } else { 4 }, Some("3.0")),
+					"{text:?}"
+				);
+				for m in times {
+					let up = upgrade_dated(&text, m, None, false);
+					assert_eq!(find_format(&text, m), Some("3.0"), "{text:?} at {m:?}");
+					assert!(up.current && up.text == text, "{text:?} at {m:?}");
+				}
+			}
+		}
+	}
+	let names = [
+		"3", "3.0", "3.00", "03.0", "0003.0", "3.0-a37", "03.0-a37", "3.00-a37", "3.0-1f8", "3.1",
+		"03.1", "1", "1.00", "01.0", "1.1", "1.01", "2", "2.0", "02.0",
+	];
+	let values = |t: &str| {
+		t.split('\n')
+			.filter(|l| !l.starts_with('#'))
+			.map(str::to_string)
+			.collect::<Vec<_>>()
+	};
+	for (i, a) in names.iter().enumerate() {
+		for b in &names[i + 1..] {
+			if [*a, *b] == ["3.0-a37", "3.0-1f8"] {
+				continue;
+			}
+			let x = format!("## SHCL format {a}\n{body}## SHCL format {b}\n");
+			let y = format!("## SHCL format {b}\n{body}## SHCL format {a}\n");
+			for m in times {
+				let (ux, uy) = (
+					upgrade_dated(&x, m, None, false),
+					upgrade_dated(&y, m, None, false),
+				);
+				assert_eq!(
+					(find_format(&x, m), ux.current, values(&ux.text)),
+					(find_format(&y, m), uy.current, values(&uy.text)),
+					"{a} and {b} at {m:?}"
+				);
+			}
+		}
+	}
+	for text in [
+		format!("{body}## SHCL format 3.1\n## SHCL format 3.0\n"),
+		format!("{body}## SHCL format 3.0\n## SHCL format 3.1\n"),
+	] {
+		assert_eq!(
+			read_format_version(&text).raw.as_deref(),
+			Some("3.1"),
+			"{text:?}"
+		);
+		assert_eq!(find_format(&text, None), None, "{text:?}");
+		assert!(Document::parse(&text).newer_format(), "{text:?}");
+		let kept = Document::parse_keep_lines(&text, Strictness::Standard).unwrap();
+		assert!(
+			matches!(kept.to_text_keep_lines(), Err(SaveError::TooNew { .. })),
+			"{text:?}"
+		);
+	}
+	let dir = std::env::temp_dir().join(format!("shcl-oddstamp-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("o.shcl").to_str().unwrap().to_string();
+	for text in [
+		format!("{body}## SHCL format 3.00\n## SHCL format 3.0\n"),
+		format!("{body}## SHCL format 3.0\n## SHCL format 3.00\n"),
+	] {
+		std::fs::write(&f, &text).unwrap();
+		let file = std::fs::OpenOptions::new().write(true).open(&f).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(1_791_201_600))
+			.unwrap();
+		drop(file);
+		let (plain, _) = Document::load_file(&f);
+		let opts = LoadOptions {
+			migrate: true,
+			..LoadOptions::default()
+		};
+		let (doc, _) = Document::load_file_opts(&f, Strictness::Standard, &opts).unwrap();
+		assert_eq!(plain.read_string("t").value, "a\\tb", "{text:?}");
+		for path in ["t", "p"] {
+			assert_eq!(
+				doc.read_string(path).value,
+				plain.read_string(path).value,
+				"{text:?} {path}"
+			);
+		}
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A pin's `from` leaves a file whose stamp names a newer format as it is, in `migrate` and in a load with `migrate`, as the upgrade with that `from` does, so the load reads as a plain load, `H006` included (2026120414400080, 2026120414123149). Same rows in every runner: text, `from` and path.
 #[test]
 #[cfg_attr(miri, ignore)]
