@@ -253,7 +253,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: Rust write half and CLI
 	- ID: 2026120809423265
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094232
@@ -274,6 +274,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 at 1e06ae17, dev after dec8b's merge. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, and the Rust CLI again on the tree before dec8b's fix (427233d3^) as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 10 and 11 name the stream case in the Go, Python, C and C++ libraries and saves past MAX_PATH. Those are other areas' and open Lows 2026120516471304 and 2026112914411028 and Avg 2026112914530435, so this pass left them. Pass 12's read area left the upgrade and save steps and Miri to this one.
+		- Methods new to this area: dec8b's rule at the save and upgrade steps through the 4 CLIs, with a misspelled head as the oracle, in place of a copy of the ranking rule. Miri over dec8b's `dgbmy`, which the full run's Miri skips. A file that changes while `set --write` waits for its ops on stdin.
+		- Probed and found clean, a new method: `cli-stamp-noname-save.py` (new). Text A has a line naming a format and 1 or 2 lines naming none (15 spellings, as `2.1`, `1.10`, `0`, `2.01` and `1.2-a37`), anywhere, with either head. Text B is the same with those lines' head spelled `formax`, so no reader takes them as stamps. Bodies with tells, a closed raw block (one holding a stamp-like line), beta1's block in a quarter and CRLF in some, at one of 8 mtimes or the time of the run, with one of 8 `from` values or none. Each through `upgrade`, `migrate`, `fmt`, `check`, `fmt --write`, `set --write`, `upgrade --write` and `migrate --write`, comparing the exit code, stdout, stderr and the bytes and backups left, with B's head put back. 2,000 cases at seed 13200001 through the 4 CLIs: no CLI differs from the others, and no command acts apart on A and B but the upgrade. The upgrade's banner takes a lone stamp line off whatever it names, a no-name one included, and with extra stamp lines writes the canonical form rather than kept lines. Both read the same after `fmt`. That is the layout pass 12's read area left to the format area. `LAYER=1` puts the text in a layer under a small base and the other way round, through `fmt`, `get`, `check`, `fmt --write` and `set --write` with `--layer`: 1,000 cases at seed 13400001, no find. The only gap is the merge's print, which drops a footer stamp line of the top file whatever it names, as for a real stamp (`repeat_line`). Watched to fail: on the Rust CLI before dec8b's fix, 300 cases give 120 finds and 200 layer cases give 84, and `FAULT=1` gives 29 in 100.
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over `dgbmy`, dec8b's Rust test, mtimes and the save included. It passes in 356 s with no UB.
+		- Probed and found clean, a new method: `cli-stdin-wait-race.bash` (new), spec.md's `set --write` bullets while the CLI waits for its ops on stdin. A file that turns up, or bytes that change, a swap to a link or a folder, or a swap to an older-format file all exit 8 with the new bytes left. A file moved away is written fresh at exit 0, as the save rules say for a file deleted since the load, and the same bytes put back write at 0. The 4 CLIs agree. A socket as FILE exits 8 in all 4, under `set --write`, `fmt --write`, `upgrade --write`, `migrate --write`, `fmt` and `check`.
+		- Read line by line: dec8b's `stamp_key` and its 2 calls in `format_line_read`, against the write side that takes their answer: `stamped_eol`, `restamp_as`'s check that the written line is the one read, `restamp_leads`, the top block rewrite in `swap_banner`, `lines_apart` with each text's read line, `unconverted_line`, `kept_by_stamp`, the merge's footer stamp pop and `repeat_line`, and the CLI's `format_version` calls in `migrate --write` and its backup name. The C, Go and Python twins in dec8b's diff rank the same way: naming first, then the numbers, then the spelling. Also, no item named them before: `load_file_gated`, the array setters `set_float_array`, `set_bool_array` and `set_datetime_array`, and the CLI's `Set::apply`, whose `--remove` takes only a path the option parser already checked. Nothing looked wrong.
+		- Looked at and left alone: the upgrade's banner and the merge's print take off a stamp line that names no format, as any stamp line. No value changes, and the read area left the same layout to the format area.
+		- Not covered: Windows, and the stream case and MAX_PATH above.
+	- Progress log: 20261208: no Critical or High in this area, and nothing filed.
+	- Test case: n/a, a review that found nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Actual effort: Avg
+	- Closed: 20261208-113619
+	- Closed reason: Done
 
 - Whole-tree review pass 12: Python binding and CLI
 	- ID: 2026120809423293
