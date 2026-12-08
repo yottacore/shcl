@@ -214,7 +214,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 11: Go binding and CLI
 	- ID: 2026120721440995
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-214409
@@ -235,6 +235,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p11 at ca50d109 on round dec8b, whose `source/`, `project/conformance/` and `cicd/` are dev ad7ad28e's, after dec8's merge. `main.go` and `shcl_windows.go` are unchanged since pass 10, and `shcl.go` changed only for dec8's `stampRank` and `namedFormats` (de0e8d36). The Go library and CLI built with go 1.26.2, the Go suite also run under go 1.20.14, and the Rust library beside them. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a differential of the Go library against the Rust library over every stamp spelling up to 5 characters (`go-rs-stamp-diff/`, new); coverage-guided fuzz of the typed reads and their setters (`go-native-fuzz` `FuzzTyped`, new); and coverage-guided fuzz of `Generate`, `Validate` and `LoadAndValidateWith` from the corpus schemas (`go-native-fuzz` `FuzzSchema`, new).
+		- Pass 10's Not covered line, a box with LongPathsEnabled off: not run. The setting on b29w is shared and vm925w needs its key loaded by hand, and dec8 changed no path code. Pass 5's `nolongpath` probe still stands in.
+		- Read line by line, dec8's Go change: `stampRank`, both compares in `formatLineRead`, and `namedFormats`' `whole`, against Rust's `stamp_rank`, `format_line_read` and `named_formats`. They rank the same: a name that starts with the major and minor `stampFormat` read, printed plainly, ranks 2 when it ends there and 1 when a `-` follows, else 0. `stampNumber` caps at 32 bits as Rust's `unwrap_or(u32::MAX)` does, and `strings.CutPrefix` is in go 1.20, where `go vet` and the Go suite pass.
+		- `go-rs-stamp-diff`: 400,512 cases from c-rs-stamp-diff's generator at 8 new seeds (2026120911 to 2026120918), and 200,592 more over the alphabet `0124.-b` (2026120921 to 2026120924), with its 51 hand spellings such as `2.1`, `1.10`, `3.000` and `4294967296.0`. `FindFormat`, `ReadFormatVersion`, `UpgradeDated`, `UnconvertedLine` and `Migrate` give the same answers in Go as in Rust on every case. Watched to fail: Go on `de0e8d36^` differs on 38 of 10,773.
+		- `FuzzTyped`, 10,710,370 runs in 8 minutes at 6 workers: a value in 6 shapes, under names that carry a unit, through every typed read at 3 levels. No panic, the canonical text reloads with the same typed reads, and an int, float, bool, datetime or int array read Good sets back and reads the same, before and after a reload. Watched to fail on both arms (`FUZZ_FAULT=1` and `2`).
+		- `FuzzSchema`, 19,808,491 runs in 7 minutes at 6 workers. No panic, `Generate` gives the same answer twice, and a starter it gives with no error loads and validates against its schema with no error. Its first find was a `repeat` lower bound of 2 written once, a `V007` shortfall that spec.md's init section documents, so it's exempt and not filed. Watched to fail with `FUZZ_FAULT=1`.
+		- Probed and found clean at a new seed: `go-api-fuzz` with `RACE=1`, 3,000 documents read from 8 goroutines each under the race detector (11950001).
+		- Read against Rust line by line and found the same, none named by an earlier pass: in shcl.go `seenBytes.unconverted`, `tellRun`, `uniqueSorted`, `errorLines`, `sortedHas`, `splice`, `readsSame`, `readsCleanNow`, `quotedNameNow`, `v2FenceClose`, `whiteSpace` with `inRanges`, `v2EdgeEdits`, `rawLines.step`, `opensRaw` and `writtenStep`. The only `panic` in the Go code is `mustCount`'s, by design (2026112812433082), and no type assertion goes unchecked.
+		- The open High 2026120723083867 reproduces in the Go CLI as filed, and the differential shows the Go library reads every such pair as Rust does, so nothing new is filed in its class.
+		- Not covered: a b29w run, since dec8 changed no path or save code, and `Generate` against Rust past the corpus, which the CLI schema differentials cover.
+		- Found: no Bug. No Critical or High in this area.
+	- Progress log: 20261208: no Bug filed. No Critical or High in this area. The Go library agreed with Rust on every stamp case, and the 2 new fuzz targets found nothing past a documented shortfall.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding to file.
+	- Actual effort: Avg
+	- Closed: 20261208-080845
+	- Closed reason: Done
 
 - Whole-tree review pass 11: C++ interface
 	- ID: 2026120721441024
