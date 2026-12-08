@@ -35,6 +35,72 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Go CLI built with go 1.20 or 1.21, the floor its go.mod names, exits 8 on a closed stdout, where cli-regress dbzbh expects 0
+	- ID: 2026120718122828
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-181228
+	- Opened by: me, in review pass 10 (2026120710403334)
+	- Related IDs: 2026120710403334
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), go 1.20.14 fetched by GOTOOLCHAIN into a temp module cache
+	- Version and build: p10 at 10c19486, whose source/ is dev e698b571's, after dec7's merge
+	- Steps to reproduce: build `source/go/cmd/shcl` with `GOTOOLCHAIN=go1.20.14`, then `shcl fmt f.shcl >&-`, or `cicd/utility/cli-regress.bash 'go120|PATH'`.
+	- Incorrect behavior: exit 8 and "stdout: write /dev/stdout: bad file descriptor". The same CLI built with go 1.26.2 exits 0, as Rust, C and Python do, and cli-regress `dbzbh` fails only on the go 1.20 build. Its other checks pass, but for `dcvdw`, which failed for Rust too, since the archived tree had no completions file. Crosscheck over the corpus agrees with Rust on 8,081 comparisons, and the Go suite and `go vet` pass under go 1.20.14.
+	- Expected behavior: exit 0 with no output, as the row and the other 3 CLIs give, whatever toolchain the go.mod floor allows.
+	- Reproduced: Yes, 20261207, on b23.
+	- Possible cause: from go 1.22 the runtime opens /dev/null on a closed fd 0, 1 or 2 at start (golang/go issue 60641), so a write to a closed stdout succeeds. go 1.21's source still ties that to secure mode, so 1.21 should act as 1.20 (not run). Before it the write fails with EBADF, and `writeFailed` takes only EPIPE as a reader that left. The hosted `go-floor` job vets the CLI module but doesn't run it.
+	- Estimated effort: Low
+	- Origin: `writeFailed`, older than this round, and the floor's runtime. No earlier pass built the CLI at the floor. Confirmed.
+	- Note: Low, since the Go CLI isn't distributed and drives only the differential checks, and the library doesn't write to stdout.
+	- Sweep: Go `writeFailed` and `brokenPipe`, the only stdout write path. The library has no stdout writes.
+
+- Under a TZ set to a POSIX rule, such as IST-5:30, or to a zone the system lacks, the Go library stamps setter notes and backup names in UTC, where the other 3 use the local time TZ gives
+	- ID: 2026120718122799
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261207-181227
+	- Opened by: me, in review pass 10 (2026120710403334)
+	- Related IDs: 2026120710403334
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), as a user
+	- Version and build: p10 at 10c19486, whose source/ is dev e698b571's, after dec7's merge. The release Rust CLI and the Go, C and Python CLIs from `git archive` of that tree, go 1.26.2
+	- Steps to reproduce: `private/claude_simple/tools/go-review-p10/hand-cases.bash tz OUT RS GO C PY`. By hand: `printf 'a: x\n' > f.shcl; printf 'int-default\ta\t1\n' | TZ=IST-5:30 shcl set f.shcl`, and `TZ=IST-5:30 shcl upgrade --write` on a 2.x file.
+	- Incorrect behavior: the Go CLI's note reads "2026-12-08 02:00:41 UTC" where Rust, C and Python read "2026-12-08 07:30:41 IST", and its backup is `f_backup_20261208-020101_format-v2.shcl` where Rust's is `..._20261208-073100_...`. The same for `<+0545>-5:45`, `EST5EDT,M3.2.0,M11.1.0` and a missing zone such as `Europe/Nonexistent`, which the other 3 label `Europe`. Named zones agree in all 4.
+	- Expected behavior: `BackupFileName` and the setter's note say local time, which the other 3 read from the C library's `localtime`, so the 4 give the same time and label.
+	- Reproduced: Yes, 20261207, on b23, through the 4 CLIs.
+	- Possible cause: Go's `time.Local` reads TZ only as a zoneinfo file name, and falls back to UTC for anything else (golang/go issue 64659). `localClock` takes `time.Now().Zone()` as it is.
+	- Estimated effort: Low
+	- Origin: `localClock`, older than this round. No earlier pass set TZ. Confirmed.
+	- Note: Low, since only a comment's time and a backup's name are off, and the backup is still made with an exclusive create. A POSIX rule in TZ is rare outside embedded and container setups.
+	- Sweep: Go `localClock`, the one clock read for `noteStamp` and `BackupFileName`. Also seen: under `<+053045>-5:30:45`, an offset with seconds, Rust and C label it UTC+05:31 or UTC+05:30 by the second, since they take the offset from the minute fields, and Python UTC+05:30. No zone in tzdata has such an offset today, so left.
+
+- In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
+	- ID: 2026120718120366
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261207-181203
+	- Opened by: me, in review pass 10 (2026120710403334)
+	- Related IDs: 2026120710403334
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300), a sync root registered through the Cloud Files API in the work folder, and a config made a full, in-sync placeholder (tag 0x9000601a), the kind of file OneDrive's Files On-Demand keeps
+	- Version and build: p10 at 10c19486, whose source/ is dev e698b571's, after dec7's merge. The Go library and CLI cross-built with go 1.26.2
+	- Steps to reproduce: `private/claude_simple/tools/winbox-go-review/run-cloudph.ps1`, built as `go-review-p10/readme.txt` says, on b29w under the host lock. By hand: in a sync root, a file made a placeholder with `CfConvertToPlaceholder`, then a Go program that calls `RtlSetProcessPlaceholderCompatibilityMode(2)` (exposed), and `LoadFile`, `SetInt` and `SaveFile` on it, or `UpgradeFile`.
+	- Incorrect behavior: with placeholders exposed, `os.Stat` gives `ModeIrregular`, and `SaveFile` and `UpgradeFile` fail with "PATH: not a regular file" and write nothing. The load reads it clean. The same at a go.mod `go` line of 1.20 and of 1.23. With the process's mode as launched, which was 1 (disguised) for the probe and for the Go CLI started from ssh and from cmd.exe, the reparse point is hidden and the save goes through.
+	- Expected behavior: a placeholder whose data is on the disk saves like any regular file, since the save rules refuse only what isn't a regular file, as the Rust library does: with placeholders exposed it sees the reparse point (attributes 0x420), `is_file` is true, and `upgrade_file` and `save_file` go through.
+	- Reproduced: Yes, 20261207, on b29w, with the Go library at go.mod lines 1.20 and 1.23, exposed and as launched. The control is the Rust library on the same kind of file, exposed and as launched, which saves each time.
+	- Possible cause: since Go 1.21, `os.Stat` on Windows gives `ModeIrregular` for a reparse point that isn't a link, a socket or a dedup file, under both `winsymlink` settings. `writeFileHow`, `checkKeptFile`, `readRegular` and the schema read take only `IsRegular()`. A Windows check that takes a cloud tag (the `IO_REPARSE_TAG_CLOUD` family) as a regular file would close it.
+	- Estimated effort: Low
+	- Origin: the IsRegular checks are older than this round. Go's change came with the toolchain (go 1.21, restic hit it for OneDrive files). No earlier pass ran a placeholder. Confirmed.
+	- Note: Avg, since the save says why and writes nothing. Whether a Go program sees placeholders exposed is Windows' choice per process: Microsoft's docs say most applications do, and a Go exe with no manifest was disguised here. A Go GUI program with a Windows 10 manifest is the likely case, unverified.
+	- Sweep: Go `writeFileHow`, `checkKeptFile`, `readRegular`, the schema read's `regular`, and the CLI's 3 `IsRegular()` checks in main.go. C's Windows write checks the path for a reparse point, so its twin needs the same run. Python wasn't run with placeholders exposed. Rust was, and saves.
+
 - Miri skips the Rust load test dfsj7 for a reason that doesn't hold, since the Miri runs turn isolation off
 	- ID: 2026120717170603
 	- Type: Bug
@@ -418,7 +484,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: Go binding and CLI
 	- ID: 2026120710403334
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104033
@@ -439,6 +505,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at 10c19486, whose `source/`, `project/conformance/` and `cicd/` are dev e698b571's, after dec7's merge. Release builds of the 4 CLIs from `git archive` of that tree into one run dir, the Go CLI also built with go 1.20.14, and the Rust and Go CLIs for Windows (x86_64-pc-windows-gnu, GOOS=windows). The tools named below are in the private tools folder, most under `go-review-p10/`.
+		- Methods new to this area: pass 9's Not covered lines (a filesystem with no hard links, `UpgradeFile`'s arm for a file changed after the backup, and the go 1.20 toolchain, here with the CLI built and run); a Cloud Files placeholder on b29w; TZ values through the 4 CLIs; hand cases from spec.md's datetime and number rules; and a line-by-line read of the main.go helpers no pass named.
+		- Pass 9's Not covered line, a filesystem with no hard links, on an encfs volume in paranoia mode, which refuses `link`. `review_nolink_test.go`: a create-only save, a second one refused with `SaveExists`, and a plain save over it. A file that turns up between the save's check and its publish, with and without create, is refused, with that file left as it was and no temp left, on that volume and on a plain one. `nolink-cli.bash` through the 4 CLIs: `set --write` creating a file, again, and through a dangling link, `upgrade --write` of a 2.x file and `fmt --write` leave the same bytes, modes and files as on a plain filesystem.
+		- Pass 9's Not covered line, `UpgradeFile`'s failed write after the backup, through a `createTemp` hook (`review_hook_test.go`). When the file changed meanwhile, the error names the backup and keeps it, and the file keeps the other bytes. When it didn't, the backup goes and the file is as it was. Rust's `upgrade_file` has the same 2 arms.
+		- The go 1.20 toolchain, from the Not covered lines of passes 8 and 9: the Go suite and `go vet` (linux and windows) pass under go 1.20.14. cli-regress over the go 1.20 CLI passes but for `dbzbh`, Low 2026120718122828, and `dcvdw`, which failed for Rust too, since the archive had no completions file. Crosscheck over the corpus agrees with Rust on 8,081 comparisons. `go-api-fuzz` in reload mode built with go 1.20.14, 60,000 documents and 210,092 edits at seed 10340001, found nothing.
+		- Probed, a new method, which filed Avg 2026120718120366: on b29w, a sync root registered through the Cloud Files API in the work folder, and a config made a full placeholder, as OneDrive keeps files. A Go program as launched sees a regular file, since Windows disguises placeholders for it. With placeholders exposed, `os.Stat` gives `ModeIrregular`, and `SaveFile` and `UpgradeFile` refuse it as not a regular file. The Rust library saves in both modes. The Go and Rust CLIs, started from ssh and from cmd.exe, saw it disguised and wrote it.
+		- Probed, a new method, which filed Low 2026120718122799: a setter's note and a backup name under 11 TZ values through the 4 CLIs (`hand-cases.bash tz`). Named zones agree. A POSIX rule or a missing zone gives UTC in Go. On b29w the Go and Rust CLIs both ignore TZ, since Windows has its own zone setting.
+		- Probed and found clean, a new method: `hand-cases.bash datetime`, 54 values from spec.md's datetime rules (leap days, years 0 and 9999, 24:00, a leap second, an offset of a day, a fraction past 9 digits, a lowercase `t` and `z`, fullwidth digits), through `get --datetime` at 3 levels and a datetime op, 216 results. `hand-cases.bash number`, 83 values (int64 edges in each radix, floats past range and below the smallest, thousands, currency, `inf`, units and unit clashes), through `get --int`, `--float`, `--duration`, `--size` and `--int --array` at 3 levels, 1,245 results. The 4 CLIs agree on every exit code and output.
+		- dec7's fix: Go `stampRank` and the rank in both arms of `formatLineRead`, read against Rust's `stamp_rank` and found the same. Every stamp read in shcl.go goes through `formatLineRead`, by grep, so the rank reaches each caller. Earlier areas ran stamp-order probes on Go, so none ran here. install.bash and install.ps1 are outside this area.
+		- Read against Rust line by line and found the same, none named by an earlier pass: in main.go `outf`, `outs`, `buildSuffix`, `was`, `asciiLower`, `noteClash`, `editDistance`, `suggest`, `commandNames`, `optionNames`, `optionHint`, `helpTopic`, `helpFor`, `sayDiagnostics`, `sayDiagnosticsFrom` and `writeShown`. In shcl.go `noteStamp`, `clockNow`, `testClock`, `zoneLabel`, `localClock`, `BackupFileName`, `fileNameStart`, `mustCount`, `fileMtime`, `publishNewFile`, `restampedLead`, `majorityEol`, `currentFooter` and `writeTarget`.
+		- Probed and found clean at new seeds: `go-api-fuzz` in its default mode, 40,000 documents at 10350001, no panic or hang. `go-native-fuzz` `FuzzSaveGate` with `FUZZ_PIN3=1 FUZZ_NEWER=1 FUZZ_STAMPED2=1`, 183,359 runs in 200 s at 6 workers.
+		- Not run: a box with LongPathsEnabled off, which pass 5's `nolongpath` probe stands in for with the process bit cleared. C and Python with placeholders exposed, which are their areas, named in 2026120718120366's Sweep.
+		- Found: Avg 2026120718120366, and Lows 2026120718122799 and 2026120718122828. No Critical or High in this area. Pass 10 was already not clean, by High 2026120716044615.
+	- Progress log: 20261207: filed Avg 2026120718120366 and Lows 2026120718122799 and 2026120718122828. No Critical or High in this area.
+	- Test case: n/a, a review. Its Bugs name their own reproductions, and its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Actual effort: Avg
+	- Closed: 20261207-181730
+	- Closed reason: Done
 
 - Whole-tree review pass 10: C++ interface
 	- ID: 2026120710403361
