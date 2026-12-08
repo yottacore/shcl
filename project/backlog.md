@@ -35,6 +35,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- spec.md says the highest minor decides between Format lines of one major, so `2.1` beside a `2.0` stamp would be the line read, where the library reads `2.0`
+	- ID: 2026120810303149
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-103031
+	- Opened by: me, in review pass 12 (2026120809423236)
+	- Related IDs: 2026120723083867
+	- Version and build: p12 on dec8b at 27b42d81
+	- Steps to reproduce: `printf '## SHCL format 2.0\nq: 1\n## SHCL format 2.1\n' > s.shcl; shcl check --schema=/dev/null s.shcl`, through the 4 CLIs, against the Format line sentences in spec.md's Migrating from 2.x section.
+	- Incorrect behavior: spec.md says "Where lines name the same major, the highest minor decides", and that `ReadFormatVersion` gives that line. The 4 CLIs give `H007` naming `2.0`, and `read_format_version` reads line 1, by the fix of 2026120723083867.
+	- Expected behavior: spec.md says what the format versions doc and design.md say since that fix: a line naming a format shcl has, or a newer one, decides over a line naming none, wherever each is, and a line naming none counts only where no line names a format.
+	- Reproduced: Yes, 20261208, release builds of the 4 CLIs at 27b42d81.
+	- Possible cause: spec.md was left out of the fix commit.
+	- Estimated effort: Low
+	- Origin: 427233d3 (dec8b), which changed the format versions doc, design.md and the comments in the 4 bindings, but not spec.md. Confirmed.
+	- Note: Low, a docs gap on a hand-typed line. Beta.2 is the first release with the new rule, so it targets beta.2, where the timing matters.
+
+- A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
+	- ID: 2026120810301438
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-103014
+	- Opened by: me, in review pass 12 (2026120809423236)
+	- Related IDs: 2026120723083867, 2026120809423322
+	- Version and build: p12 on dec8b at 27b42d81, after the fix of 2026120723083867
+	- Steps to reproduce: `printf '## SHCL format 1.2\nq: a,b\n' > b.shcl; shcl migrate b.shcl`, and the same file without its first line. Also `` printf '## SHCL format 1.10\nk[x].c: 1\nr: `x`\n' > e.shcl; touch -d '2026-07-20 12:00 UTC' e.shcl; shcl upgrade e.shcl ``, and the same without its first line. Through the 4 CLIs. In a library, `migrate` and `upgrade_dated` on the same texts, or `private/claude_simple/tools/rust-stamp-noname-probe/` (its U property).
+	- Incorrect behavior: without the line, `migrate` exits 7 and leaves `q: a,b`, which reads 2 ways. With `1.2` it writes `q: [a, b]` at exit 0, as a real `1.1` stamp does. Without the line, the upgrade names `r` as reading 2 ways and writes nothing. With `1.10` it converts the file and writes ``r: "`x`"``. A file with only a line naming no format, at a 3.0-30d mtime, is rewritten to restamp that line, where without it the upgrade leaves the file. `find_format` gives the same format with the line and without. The 4 CLIs agree.
+	- Expected behavior: the format versions doc and spec.md say a name no format has counts as no stamp, so the file reads as one without the line. spec.md says too that the major a Format line names decides for `migrate`, so the 2 sentences leave such a line unclear there.
+	- Reproduced: Yes, 20261208, release builds of the 4 CLIs at 27b42d81. The probe gives about 170,000 such finds in 533,000 runs at seeds 12100001 to 12400001, all in `migrate` and `upgrade_dated`, none in `find_format`.
+	- Possible cause: `migrate_text` takes any Format line that reads as the file saying it is 2.x (`from_v2`), and `upgrade_at` restamps any such line under major 3 as an older Format line. Neither asks `named_formats`. The twins in C, Go and Python look the same, by the CLIs.
+	- Estimated effort: Low
+	- Note: Low, since the conversion follows the major the line names, and for the upgrade the format the mtime gives. A value changes against what the file meant only for a 3.0 file with a hand-typed line naming no format and no real stamp. The same class as 2026120723083867: a line naming no format counts in one path and not another.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -253,7 +290,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: Rust parse and read half
 	- ID: 2026120809423236
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094232
@@ -274,6 +311,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 at 27b42d81 on dec8b, whose source/ is dec8b's after its fix 427233d3. Release builds of the 4 CLIs and of 1 new Rust library probe, with the same probe on the library before dec8b's fix (427233d3^) as the control.
+		- The Not covered lines of passes 10 and 11 name Windows, the upgrade and save steps, and Miri on `dgay1`. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. dec8b's `dgbmy` is ignored under Miri for its mtimes, as `dgay1` is, so Miri adds nothing here.
+		- New method, stamp lines as no-ops (`private/claude_simple/tools/rust-stamp-noname-probe/`, new). Pass 11's spelling probe ranked lines by its own copy of the rule, so it took the High as right. This oracle never ranks lines. It says only which added line can't change the answer. N: 1 or 2 lines naming no format (83 spellings, as `2.1`, `1.10`, `1.2-a37` and `0`), anywhere, with either head, in a text with a line naming a format. L: a line naming a real format below the highest the text names. U: a line naming none in a text with no line naming one. 5 bodies with tells, a third with beta1's block, a fifth with CRLF, at 5 mtimes. N and L compare `read_format_version`'s status and name, `find_format`, `upgrade_dated` with and without the banner, `migrate`, `unconverted_line`'s line, and a parse's diagnostics and `newer_format`. 480,000 cases at seeds 12100001 to 12400001 made 800,000 N runs and 759,655 L runs. Nothing broke. On the library before dec8b's fix, N gives 6,615 finds in 50,000 runs, its High.
+		- U found 2026120810301438 (Low): a lone line naming no format makes `migrate` and the upgrade read the file as 2.x, though `find_format` gives the same format with it or without.
+		- Those pairs through the 4 CLIs (`cli-stamp-pairs-diff.py`, 1,297 N and L pairs the probe wrote with `DUMP=`): no file differs between the CLIs, stderr included. 13 pairs per CLI read apart in the upgrade's text, all by layout: with extra stamp lines the upgrade with the banner writes the canonical form rather than kept lines. After `fmt`, all 13 read the same, so the probe compares that upgrade by its canonical form.
+		- dec8b's fix: read `stamp_key`, `named_formats` and the loop in `format_line_read` line by line. Every name of major 3 or more ranks as naming a format, so the key changes only the pick among lines below major 3, which the 2.x rules read. A line of major 3 or more still beats those wherever it is. `stamp_key` and `names_newer` agree on a newer minor of major 3. The C, Go and Python twins were checked through the CLI pairs only.
+		- spec.md's Format line sentences still say the highest minor of one major decides, which dec8b didn't change: 2026120810303149 (Low).
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 12700001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 12710001) and `cli-schema-difffuzz.py` (300 at 12720001). No disagreement.
+		- Read line by line, the lib.rs functions no item named: `NameIndex::append`, `Tokens::clear` (every field but `cap`, which its doc keeps across calls), `PreHashed`'s `finish`, `write` and `write_u64`, `tell_run` against `TELL_RUNS` (every name is a `FORMAT_DAYS` row), `note_stamp`, `clock_now` and `spot_mut`. Nothing looked wrong.
+		- Found: 2026120810301438 (Low) and 2026120810303149 (Low). No Critical or High.
+		- Looked at and left alone: the upgrade's layout with extra stamp lines, above, which changes no value and is the format area's.
+		- Not covered: Windows, Miri, and the upgrade and save steps.
+	- Progress log: 20261208: 2 Lows filed, 2026120810301438 and 2026120810303149. No Critical or High in this area.
+	- Test case: n/a, a review. Each Bug names its own reproduction, and the probe is in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-103051
+	- Closed reason: Done
 
 - Whole-tree review pass 12: Rust write half and CLI
 	- ID: 2026120809423265
