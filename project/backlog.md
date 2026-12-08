@@ -35,6 +35,48 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On Windows, a C++ or C save to a new file through a `\??\` path refuses as Changed, where Rust writes it, and a `\??\` path with a `.` part reads as Unreadable
+	- ID: 2026120814032864
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261208-140328
+	- Opened by: me, in review pass 12 (2026120809423180)
+	- Related IDs: 2026120809423180, 2026120813203719
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: p12 on dec8c at 99b7ad7d. The C++ interface built with msys2 mingw64 g++ 16.2 on b29w, and the Rust library cross-built for x86_64-pc-windows-gnu
+	- Steps to reproduce: in a folder D, `shcl::Document::parse("n: 1\n").save_file("\\??\\D\\new.shcl")`, and the same through `save_file_with` with `force`. The control is Rust's `save_file_with` on the same path, and the `\\?\` and plain spellings. `winbox-cxx-review/cxx-win-dotpath.cpp` in the private tools folder and its Rust twin `rs-win-dotpath/` run 14 calls on 7 spellings through `run-dotpath.ps1`, and `dotpath-diff.bash` compares the 2.
+	- Incorrect behavior: C++ gives Changed, and Failed with Other under `force`, and writes nothing. Rust writes `new.shcl`. With a `.` part, as `\??\D\.\a.shcl`, C++ reads Unreadable where Rust says NotFound, and a save of a loaded document, a create-only save and a save-as give Changed where Rust gives Failed with Other. No call wrote or changed a file in either.
+	- Expected behavior: the C++ interface gives Rust's answers, so a save-as through `\??\` writes the file, and a path with nothing at it reads as NotFound.
+	- Reproduced: Yes, 20261208, on b29w, from a long-named and a short-named folder.
+	- Possible cause: not confirmed. `shcl_resolve_path` has no case for `\??\`. For a path with nothing at it, `GetFullPathNameW` likely reads it as rooted on the current drive, so the read and the write get a name with `?` in it. `s_file_holds` counts that error as a change. A file that is there opens through the prefix, so loads and saves over it work.
+	- Estimated effort: Low
+	- Origin: not blamed. The fix of 2026120813203719 says a `\??\` path with a dot part wasn't run. Confirmed.
+	- Sweep: the C CLI's `--write` commands on a `\??\` path to a new file, and Go and Python on the same spellings. Not run.
+	- Note: Avg: a wrong answer with nothing written, for a rare spelling, with the `\\?\` or plain spelling as a workaround.
+
+- A stamp line naming no format with major 3, as `## SHCL format 3.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120814031676
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-140316
+	- Opened by: me, in review pass 12 (2026120809423180)
+	- Related IDs: 2026120809423180, 2026120723083867, 2026120716044615
+	- Version and build: p12 on dec8c at 99b7ad7d, whose source/ is dev 1e06ae17's with this round's fixes, after the fix of 2026120723083867 (427233d3)
+	- Steps to reproduce: `printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 3.0-zzz\n' > f.shcl`, then through the C++ interface a plain `load_file` and `save_file` at any mtime after 2026-11-04, then `upgrade_file`. The control is the same file without its last line. `3.0-a99` or `3.0-1` in place of `3.0-zzz`, the line above the stamp, and a `1.1` stamp in place of `2.0` give the same. `cxx-p12-major3-noname.cpp` in the private tools folder prints 42 cases, and its Rust twin `rs-p12-major3-noname/` prints the same lines.
+	- Incorrect behavior: `save_file` is Ok. It writes `q: "a,b"` and turns the `3.0-zzz` line into `## SHCL format 3.0`, beside the `2.0` line. Before the save, a load with `migrate` reads `q` as `[a, b]`. After it, `upgrade_file` says current, and `q` reads `a,b` for good. `find_format` gives `3.0-a37` and `unconverted_line` none. Without the line, `save_file` is OldFormat. The Rust library gives the same. With a `3.0-a37` stamp, a `3.0-zzz` line above it makes `unconverted_line` none and the save Ok, and below it the save is OldFormat naming line 2, so the order of 2 stamp lines decides.
+	- Expected behavior: design.md's 20261208 bullet and the format versions doc say a line naming a format ranks above a line naming none, wherever each is, and a line naming none counts only where no line names a format. So the `2.0` stamp decides, and the save refuses as it does without the line.
+	- Reproduced: Yes, 20261208, on dec8c at 99b7ad7d: the C++ interface, and the Rust, Python, Go and C libraries, each with a plain load and save of the file. The C CLI's `fmt --write` exits 0 and writes the same, printing only `E026` on line 2 and no `H007`, then `upgrade` says nothing to upgrade. Without the line it exits 7.
+	- Possible cause: `format_line_read` keeps major-3 lines apart from older ones and returns the best major-3 line whenever there is one. The names rank from 427233d3 compares lines only inside each group, so a major-3 line naming no format still beats an older line naming one. The C++ interface has no stamp read of its own. The order case with a pin stamp was not looked at.
+	- Estimated effort: Low
+	- Origin: not blamed. 427233d3 (dec8b) ranked by names inside each group only. Pass 11's order property left out names no format has, and pass 12's no-name probes used lines of major 2 or less, as `2.1`, `1.10` and `0.0`. Confirmed.
+	- Sweep: `format_line_read` in Rust and C, Go `formatLineRead`, Python `_format_line_read`, and every caller that reads a stamp through them. All 4 libraries give the bug. The 4 CLIs go through them, and only the C CLI was run.
+	- Note: High by the reading JC kept on 2026120723083867, the same effect from a line of major 3. It counts in the stamp ranking class, its fourth High, so the repeat-High rule applies.
+
 - On Windows, the C CLI's `upgrade --write` crashes on a `\\?\` path with a `.` part to a current file
 	- ID: 2026120813203719
 	- Type: Bug
@@ -355,7 +397,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: C++ interface
 	- ID: 2026120809423180
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094231
@@ -376,6 +418,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 on dec8c at 99b7ad7d, whose `source/` is dev 1e06ae17's with this round's fixes. `shcl.hpp` is unchanged since pass 9 (81f70ec5), and `shcl.h` changed since pass 11 for dec8b's `stamp_names` (427233d3) and this round's `\\?\` dot-part fix (99b7ad7d). g++ 14.2, msys2 mingw64 g++ 16.2 on b29w, and the Rust library from the same tree, for Linux and cross-built for Windows. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a differential of the C++ interface against the Rust library on b29w, over every file call and 7 spellings of one path (`winbox-cxx-review/cxx-win-dotpath.cpp`, `rs-win-dotpath/`, `run-dotpath.ps1` and `dotpath-diff.bash`, new), from pass 11's b29w Not covered line, since 99b7ad7d changed path code; and stamp lines naming no format with major 3 beside an older real stamp (`cxx-p12-major3-noname.cpp` and its Rust twin `rs-p12-major3-noname/`, new), which pass 11's order property and pass 12's no-name probes left out.
+		- Read line by line: dec8b's `stamp_names` and both compares in `format_line_read`. Each compare ranks by names inside its own group only, and the major-3 group is returned whenever it has a line, which is High 2026120814031676. 99b7ad7d's `s_win_dot_part` and the `dotted` branch of `shcl_resolve_path`: the copy takes the terminator, and a dotted path skips the final-parent lookup and the prefix strip. The veneer hands every path to C as given, after its NUL check, and `detail::upgraded` skips NULL diagnostics, so the C CLI's crash in 2026120813203719 has no C++ twin.
+		- `cxx-win-dotpath` on b29w: 14 calls (`read_file`, `load_file`, a load with `migrate`, saves of a loaded document plain, forced and create-only, a forced save of a parse, `upgrade_file` with and without the banner, `write_file_atomic`, `write_backup`, a save-as plain and forced, and a load through the spelling saved through the real name) on a current file and a `2.0` one, through the plain, `\\?\`, plain with `\.\`, `\\?\` with `\.\` and `\sub\..\`, `\??\` with `\.\`, and `\??\` spellings, from a long-named and a short-named folder under a short-name TEMP. Every `\\?\` spelling with a dot part finds nothing, writes nothing and leaves the folder as it was, and C++ gives Rust's answer on every call for it and for the plain and `\\?\` spellings. The `\??\` spellings differ, which is Avg 2026120814032864. No call on any spelling wrote over `a.shcl` or left a stray file.
+		- `cxx-p12-major3-noname`: 42 cases, 3 stamps (`2.0`, `1.1`, `3.0-a37`) beside `# c`, `2.1`, `3.0-zzz`, `3.0-a99`, `3.0-1`, `3.0` and `3.1`, above and below the body, through `find_format`, `unconverted_line`, `upgrade_dated`, and a plain load and `save_file` of the file at a recent mtime. C++ and Rust print the same lines, and the Python, Go and C libraries and the C CLI give the same on the High's steps. The `# c` and `2.1` rows refuse as OldFormat, as dec8b's fix meant. The major-3 lines naming no format let the save write, which is High 2026120814031676.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, 30 PASS with `dgbn2`.
+		- Found: 1 High, 2026120814031676, and 1 Avg, 2026120814032864.
+		- Not covered: Go and Python on the Avg, and the CLIs but C on the High. MSVC's unpatched build, the open item 2026113012554159. aarch64, since nothing since pass 9 changed platform code there. A `\??\` path past MAX_PATH, and the C CLI on `\??\` paths.
+	- Progress log: 20261208: filed High 2026120814031676, a major-3 stamp line naming no format outranks a file's older real stamp, so a plain save writes the 3.0 stamp over lines the upgrade converts. Filed Avg 2026120814032864, `\??\` paths on Windows. So pass 12 isn't clean.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, findings filed.
+	- Actual effort: Avg
+	- Closed: 20261208-140456
+	- Closed reason: Done
 
 - Whole-tree review pass 12: installers
 	- ID: 2026120809423209
