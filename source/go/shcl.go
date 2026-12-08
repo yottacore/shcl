@@ -12488,9 +12488,12 @@ func linkAt(file string) bool {
 // points. A path that is no link at all is a plain create at the path as given.
 // A link cycle is an error: silently creating a regular file in its place
 // would be the exact replacement the symlink walk exists to avoid.
+// EvalSymlinks only when the path as given is there: it folds `.` and `..` as text, and Windows doesn't in a `\\?\` path, so the changed check found nothing where the write found a file and wrote over it (2026120813202613). It turns an empty path into `.` too (2026120812405958).
 func resolveTarget(file string) (string, error) {
-	if p, err := filepath.EvalSymlinks(file); err == nil {
-		return p, nil
+	if _, serr := os.Stat(file); serr == nil {
+		if p, err := filepath.EvalSymlinks(file); err == nil {
+			return p, nil
+		}
 	}
 	p := file
 	for hop := 0; hop < 40; hop++ {

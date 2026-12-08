@@ -16969,6 +16969,17 @@ static int shcl_not_a_disk_file(const char *path) {
 	return n > 0 && n < MAX_PATH
 	       && full[0] == L'\\' && full[1] == L'\\' && full[2] == L'.' && full[3] == L'\\' && !drive;
 }
+// A `.` or `..` part in a \\?\ path P. Windows doesn't fold them there, so such a path names nothing.
+static int s_win_dot_part(const wchar_t *p) {
+	for (const wchar_t *s = p + 4; *s;) {
+		const wchar_t *e = s;
+		while (*e && *e != L'\\') e++;
+		size_t n = (size_t)(e - s);
+		if ((n == 1 && s[0] == L'.') || (n == 2 && s[0] == L'.' && s[1] == L'.')) return 1;
+		s = *e ? e + 1 : e;
+	}
+	return 0;
+}
 // A path with nothing at it, spelled as a file there would be: its folder's
 // final path plus the name, as the reference canonicalizes the parent. The
 // full path alone keeps a short name such as RUNNER~1, where a file that is
@@ -17017,6 +17028,7 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 	wchar_t *w = shcl_widen(file);
 	if (!w) return NULL;
 	wchar_t *full = NULL;
+	int dotted = 0;
 	HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 	                       NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 	if (h != INVALID_HANDLE_VALUE) {
@@ -17061,15 +17073,18 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 		} else {
 			// Not there yet (or not openable): build the long-path spelling from
 			// the full path instead. \\server\share becomes \\?\UNC\server\share.
-			DWORD need = GetFullPathNameW(w, 0, NULL, NULL);
+			// A \\?\ path with a `.` or `..` part stays as given, as Rust's resolve leaves it. GetFullPathNameW, the folder's final path and the plain name below each fold them, where every other call takes them as names, so a read and a save reached a file the checks found nothing at (2026120813203719).
+			dotted = w[0] == L'\\' && w[1] == L'\\' && w[2] == L'?' && w[3] == L'\\' && s_win_dot_part(w);
+			DWORD need = dotted ? (DWORD)wcslen(w) + 1 : GetFullPathNameW(w, 0, NULL, NULL);
 			if (!need) { free(w); errno = shcl_errno_from_win32(GetLastError()); return NULL; }
 			wchar_t *fp = (wchar_t *)malloc((size_t)need * sizeof *fp);
 			if (!fp) { free(w); errno = ENOMEM; return NULL; }
-			if (!GetFullPathNameW(w, need, fp, NULL)) {
+			if (dotted) wmemcpy(fp, w, need);
+			else if (!GetFullPathNameW(w, need, fp, NULL)) {
 				DWORD e = GetLastError();
 				free(fp); free(w); errno = shcl_errno_from_win32(e); return NULL;
 			}
-			full = s_win_final_parent(fp);
+			full = dotted ? NULL : s_win_final_parent(fp);
 			if (!full) {
 				// Already prefixed (`\\?\` or `\\.\`): it is the spelling a caller
 				// reaches for past MAX_PATH, and prefixing it again built
@@ -17099,7 +17114,7 @@ static char *shcl_resolve_path(const char *file, int for_save) {
 	// prefix stays on anything near the limit, not only over it. Below that it
 	// comes off, so an ordinary save writes the plain name it always did.
 	size_t on = strlen(out);
-	if (on + 48 < MAX_PATH) {
+	if (on + 48 < MAX_PATH && !dotted) {
 		if (!strncmp(out, "\\\\?\\UNC\\", 8)) { memmove(out + 2, out + 8, on - 8 + 1); }
 		else if (!strncmp(out, "\\\\?\\", 4)) memmove(out, out + 4, on - 4 + 1);
 	}

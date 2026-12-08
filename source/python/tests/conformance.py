@@ -8843,6 +8843,45 @@ def main():
 	if fails:
 		raise SystemExit("\n".join(f"FAIL {f}" for f in fails))
 
+	test_id("dgbyd", "a_verbatim_path_with_a_dot_part_names_no_file")
+	# A \\?\ path with a `.` or `..` part names no file on windows, which folds neither there, so a load finds nothing and every save to it fails, with the file beside it left as it was, as in Rust. Go and C folded them for the write and wrote over that file (2026120813202613, 2026120813203719). Elsewhere the kernel folds them too.
+	if os.name == "nt":
+		was = "a: 1\nb: x\n"
+		for sp in ("\\.\\", "\\sub\\..\\"):
+			with tempfile.TemporaryDirectory() as vd:
+				os.mkdir(os.path.join(vd, "sub"))
+				vf = os.path.join(vd, "a.shcl")
+				with open(vf, "w", encoding="utf-8", newline="") as fh:
+					fh.write(was)
+				vp = "\\\\?\\" + os.path.abspath(vd) + sp + "a.shcl"
+				vdoc, vst = shcl.Document.load_file(vp)
+				if vst == shcl.FileStatus.Clean:
+					raise SystemExit(f"{sp}: load read a file")
+				vdoc.set_string("c", "2")
+				vcalls = (
+					("parse", lambda vp=vp: shcl.Document.parse("c: 2\n").save_file(vp)),
+					("load", lambda vp=vp, vdoc=vdoc: vdoc.save_file(vp)),
+					("force", lambda vp=vp: shcl.Document.parse("c: 2\n").save_file_with(vp, shcl.SaveOptions(force=True))),
+					("create", lambda vp=vp: shcl.Document.parse("c: 2\n").save_file_with(vp, shcl.SaveOptions(create=True))),
+					("keep lines", lambda vp=vp: shcl.Document.parse("c: 2\n").save_file_keep_lines(vp)),
+					("atomic", lambda vp=vp: shcl.write_file_atomic(vp, "c: 2\n")),
+					("upgrade", lambda vp=vp: shcl.upgrade_file(vp, None, True)),
+				)
+				for vname, vcall in vcalls:
+					try:
+						vcall()
+					except (shcl.SaveError, shcl.UpgradeError, shcl.WriteError, OSError):
+						pass
+					else:
+						FAILS.append(f"dgbyd {sp} {vname}: no error")
+					with open(vf, encoding="utf-8", newline="") as fh:
+						if fh.read() != was:
+							raise SystemExit(f"{sp} {vname}: a.shcl changed")
+				if sorted(os.listdir(vd)) != ["a.shcl", "sub"]:
+					FAILS.append(f"dgbyd {sp}: left {sorted(os.listdir(vd))}")
+	else:
+		test_skip()
+
 	test_id("de60c", "windows_calls_build_their_ctypes_once")
 	windows_calls_build_their_ctypes_once()
 

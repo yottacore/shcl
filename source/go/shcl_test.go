@@ -11122,3 +11122,74 @@ func TestSetStackedWritesTheListStacked(t *testing.T) {
 	expect("off loaded", s.SetStacked("k", false) == SetOk)
 	expect("off loaded text", s.ToCanonical() == withStamp("# note\nk: [1, 2]\n"))
 }
+
+// A `\\?\` path with a `.` or `..` part names no file on Windows, which folds neither there, so every save to it fails and the file beside it keeps its bytes, as in Rust. EvalSymlinks folded them as text, so the write went over a file the changed check never saw (2026120813202613). Windows only, since elsewhere the kernel folds them too.
+func TestASaveToAVerbatimPathWithADotPartWritesNothing(t *testing.T) {
+	defer testID(t, "dgbya")
+	if runtime.GOOS != "windows" {
+		t.Skip(`a \\?\ path is windows only`)
+	}
+	const was = "a: 1\nb: x\n"
+	for _, sp := range []string{`\.\`, `\sub\..\`} {
+		d := t.TempDir()
+		if err := os.Mkdir(filepath.Join(d, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "a.shcl")
+		if err := os.WriteFile(f, []byte(was), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := `\\?\` + d + sp + "a.shcl"
+		loaded, st := LoadFile(p)
+		if st == FileClean {
+			t.Fatalf("%s: load read a file", sp)
+		}
+		loaded.SetString("c", "2")
+		saves := map[string]func() error{
+			"parse":        func() error { return Parse("c: 2\n").SaveFile(p) },
+			"load":         func() error { return loaded.SaveFile(p) },
+			"force":        func() error { _, err := Parse("c: 2\n").SaveFileWith(p, SaveOptions{Force: true}); return err },
+			"create":       func() error { _, err := Parse("c: 2\n").SaveFileWith(p, SaveOptions{Create: true}); return err },
+			"keep lines":   func() error { _, err := Parse("c: 2\n").SaveFileKeepLines(p); return err },
+			"atomic":       func() error { return WriteFileAtomic(p, "c: 2\n") },
+			"upgrade":      func() error { _, err := UpgradeFile(p, "", true); return err },
+			"write backup": func() error { _, err := WriteBackup(p, was, 0); return err },
+		}
+		for name, save := range saves {
+			if err := save(); err == nil {
+				t.Errorf("%s %s: no error", sp, name)
+			}
+			if b, err := os.ReadFile(f); err != nil || string(b) != was {
+				t.Fatalf("%s %s: a.shcl now %q", sp, name, b)
+			}
+		}
+		if names, _ := os.ReadDir(d); len(names) != 2 {
+			t.Errorf("%s: left %d entries", sp, len(names))
+		}
+	}
+}
+
+// An empty path names no file, so a save to it fails as not found and writes nothing, as in the other 3. The resolve took EvalSymlinks' `.` for it, so a create-only save said a file was there and the CLI's set --write said it was a directory (2026120812405958).
+func TestASaveToAnEmptyPathFindsNoFile(t *testing.T) {
+	defer testID(t, "dgbyc")
+	dir := t.TempDir()
+	back, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(back) }()
+	_, err = Parse("a: 1\n").SaveFileWith("", SaveOptions{Create: true})
+	var exists *SaveExists
+	if err == nil || errors.As(err, &exists) || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("create-only: %v", err)
+	}
+	if _, err := Parse("a: 1\n").SaveFileWith("", SaveOptions{Force: true}); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("force: %v", err)
+	}
+	if names, _ := os.ReadDir(dir); len(names) != 0 {
+		t.Errorf("left %d entries", len(names))
+	}
+}

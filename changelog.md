@@ -196,6 +196,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - On Windows, a Go save to a drive-relative path such as `C:cfg.shcl` made its temp file in the root of the drive, rather than in the drive's current folder beside the file. The save failed for a user who can't write there. The dangling-link walk joined such a path the same way. The temp now goes beside the file, as in the other 3.
 
+- On Windows, a Go or C save to a `\\?\` path with a `.` or `..` part, such as `\\?\C:\cfg\.\a.shcl`, wrote over the file named by the path with those parts taken out, though the save's own checks found nothing there. A save from a parse, or `shcl set --write`, replaced that file at exit 0, and the C CLI's `get` and `fmt` read it. Windows takes neither part out in such a path, so it names no file. Every binding now finds nothing there and the save fails, as in Rust and Python, and the C CLI's `upgrade --write` no longer crashes on it.
+
+- In Go, a save to an empty path said it was a directory, or with `create` that a file was there. It fails as not found now, as in the other 3.
+
 - In Go and C, a duration or size read of a bare number given a unit outside the constants, such as `DurationUnit(99)` in Go, read as 0 with `Good`. It's `BadType` now, as with no unit. A value with its own unit, or a field name that gives one, reads as before.
 
 - In Python, a negative number for `parse_limited()`'s caps, `read_file()`'s `max_bytes`, the format of `backup_file_name()` and `write_backup()`, or `SaveOptions`' `mode` raises `ValueError`, and a value that isn't an int, a bool included, raises `TypeError`. In Go, `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup` panic on one. A mode of -1 made a file anyone could write, a cap of -1 dropped every line, and a format of -1 named a backup `format-v-1`. Rust and C take these unsigned.

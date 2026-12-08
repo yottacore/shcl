@@ -8,6 +8,8 @@
 mod common;
 
 use common::test_id;
+#[cfg(windows)]
+use shcl::SaveOptions;
 use shcl::{Document, FileStatus, SaveError};
 
 /// One file gives one answer however its path is spelled: bare, `./`,
@@ -167,4 +169,75 @@ fn a_changed_check_knows_its_file_by_any_spelling() {
 
 	std::env::set_current_dir(back).unwrap();
 	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `\\?\` path with a `.` or `..` part names no file on windows, which folds
+/// neither there, so a load finds nothing and every save to it fails, with the
+/// file beside it left as it was. Go and C folded them for the write and wrote
+/// over that file (2026120813202613, 2026120813203719). Elsewhere the kernel
+/// folds them too.
+#[cfg(windows)]
+#[cfg_attr(miri, ignore = "calls the OS")]
+#[test]
+fn a_verbatim_path_with_a_dot_part_names_no_file() {
+	let _id = test_id("dgbye");
+	let was = "a: 1\nb: x\n";
+	for (k, sp) in [r"\.\", r"\sub\..\"].into_iter().enumerate() {
+		let dir = std::env::temp_dir().join(format!("shcl-verbatim-{}-{k}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir_all(dir.join("sub")).unwrap();
+		let f = dir.join("a.shcl");
+		std::fs::write(&f, was).unwrap();
+		let p = format!(
+			r"\\?\{}{sp}a.shcl",
+			std::path::absolute(&dir).unwrap().display()
+		);
+		let (mut loaded, st) = Document::load_file(&p);
+		assert_ne!(st, FileStatus::Clean, "{sp}: load read a file");
+		let _ = loaded.set_string("c", "2");
+		let force = SaveOptions {
+			force: true,
+			..SaveOptions::default()
+		};
+		let create = SaveOptions {
+			create: true,
+			..SaveOptions::default()
+		};
+		let rows: [(&str, bool); 7] = [
+			("parse", Document::parse("c: 2\n").save_file(&p).is_err()),
+			("load", loaded.save_file(&p).is_err()),
+			(
+				"force",
+				Document::parse("c: 2\n")
+					.save_file_with(&p, &force)
+					.is_err(),
+			),
+			(
+				"create",
+				Document::parse("c: 2\n")
+					.save_file_with(&p, &create)
+					.is_err(),
+			),
+			(
+				"keep lines",
+				Document::parse("c: 2\n").save_file_keep_lines(&p).is_err(),
+			),
+			("atomic", shcl::write_file_atomic(&p, "c: 2\n").is_err()),
+			("upgrade", shcl::upgrade_file(&p, None, true).is_err()),
+		];
+		for (name, refused) in rows {
+			assert!(refused, "{sp} {name}: no error");
+		}
+		assert_eq!(
+			std::fs::read_to_string(&f).unwrap(),
+			was,
+			"{sp}: a.shcl changed"
+		);
+		assert_eq!(
+			std::fs::read_dir(&dir).unwrap().count(),
+			2,
+			"{sp}: left more than a.shcl and sub"
+		);
+		std::fs::remove_dir_all(&dir).unwrap();
+	}
 }

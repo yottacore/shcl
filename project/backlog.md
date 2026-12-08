@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - On Windows, the C CLI's `upgrade --write` crashes on a `\\?\` path with a `.` part to a current file
 	- ID: 2026120813203719
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-132037
@@ -56,11 +56,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. No pass ran a `\\?\` path with a dot part. Found from the Go area's Windows cases, after pass 12's C area closed. Confirmed.
 	- Sweep: the C CLI's other `--write` commands and the C library's file calls on the same spellings, and whether the C++ interface reaches the same code.
 	- Note: High by the severity rule, a crash in a CLI. The other reading is Avg, since the spelling is rare and the C CLI isn't distributed. It is given in the same `Check:` in questions.md as 2026120813202613.
+	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck. The change is under `_WIN32`, which those Linux runs don't compile.
+	- Actual cause: confirmed, in 2 parts. `shcl_resolve_path` gave a `\\?\` path with a `.` or `..` part its folded spelling. For a path with nothing at it, it took `GetFullPathNameW` and the folder's final path, then took the prefix off a short result, and Windows folds the plain spelling. So the C read, `fmt --write` and `set --write` reached the file the checks found nothing at. `upgrade --write`'s library check, on the path as given, then said no such file for a file the CLI had read, and the CLI's error branch printed the diagnostics of a current file's upgrade, which are NULL.
+	- Actual fix: such a path stays as given, prefix included, so every C file call finds nothing there and fails at exit 8 naming the path, as in Rust. The CLI's error branch skips NULL diagnostics, as Rust's prints an empty list.
+	- Actual effort: Low
+	- Decisions: me, 20261208: the repeat-High rule is read as on 2026120813202613: not a repeat, and the C CLI refuses as Rust does either way. Only a `\\?\` path with a dot part keeps its spelling. Other `\\?\` paths keep the folder's final path and the short-name strip, which the long-name table relies on.
+	- Swept: the C reads and writes take the path through `shcl_resolve_path`: `shcl_fopen_rb`, `shcl_resolve_target`, the write and `dir_takes_a_temp`. The checks that widen the path as given, `s_check_kept_file`, `shcl_win_stat`, `shcl_not_a_disk_file` and main.c's `is_a_directory`, now agree with them. `s_win_long` already kept any `\\?\` path as given. The other `say_diagnostics_from` of an upgrade in main.c comes after the current-file return. The C++ interface reaches the same code, and `shcl.hpp` already checks for NULL diagnostics. A `\??\` path with a dot part wasn't run.
+	- Test case: `dgbyb` in the C runner, Windows only, with `dgbya`, `dgbye` and `dgbyd` for the other 3.
+	- Verified: on b29w under a short-name TEMP, `dgbyb` fails 11 ways with the old `shcl.h`, where the load and `read_file` read `a.shcl` and the saves went through, and passes with the fix, as does the rest of the C runner, 225 cases. The old C CLI dies with 0xC0000005 on `upgrade --write` with `\.\`. With only the CLI guard it exits 8 with "no such file". With both fixes, `set --write`, `fmt --write`, `upgrade --write` and `get` on both spellings exit 8 and leave `a.shcl` as it was. The mingw build passes `-O3 -Wall -Wextra -Werror`.
+	- Branch: `dec8c-2026120813202613`
+	- Acceptance signoff: Self-closed: reproduced, the new test failed on the old code and passes on the fix on b29w, and the crash is gone.
+	- Closed: 20261208-134741
+	- Closed reason: Done
+	- Commit: `b1d7bdf7`
 
 - On Windows, a Go save to a `\\?\` path with a `.` part writes over a file it never read, and the Go CLI's `set --write` does it at exit 0 with `..` too
 	- ID: 2026120813202613
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-132026
@@ -78,11 +91,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: `resolveTarget`'s EvalSymlinks came with the Go port (4d50595e), and the changed check on the path as given with 22d2f696 (2026-11-07). No pass ran a `\\?\` path with a dot part. Confirmed.
 	- Sweep: every Go call that stats the path as given and then writes through `resolveTarget`: `SaveFile`, `SaveFileWith`, `SaveFileKeepLines`, `UpgradeFile`, `WriteBackup`, `WriteFileAtomic`, and the CLI's create test, its "appeared while the edits were read" check, `goneSinceRead` and `writeTargetOK`. The empty path, Low 2026120812405958, is the same split. Python's resolve on Windows wasn't run.
 	- Note: High by the severity rule, data loss in a binding and a CLI. The other reading is Avg, since the spelling is rare and comes from a hand-typed path or a string join. It is given in a `Check:` in questions.md.
+	- Actual cause: confirmed. `resolveTarget` took the answer of `filepath.EvalSymlinks` whenever it gave one, and EvalSymlinks folds `.` and `..` as text. Windows folds neither in a `\\?\` path, so the changed check and the CLI's create test, which stat the path as given, found nothing there, and the write went to the file with those parts taken out. An empty path became `.` the same way, Low 2026120812405958.
+	- Actual fix: `resolveTarget` takes the EvalSymlinks answer only when a stat of the path as given finds something, as Python's `_resolve_target` does with `exists`. Otherwise it walks links from the path as given, so the write meets the same nothing the checks met, and the save fails at exit 8 naming the path, with nothing written, as in Rust. spec.md says such a path names no file.
+	- Actual effort: Low
+	- Decisions: me, 20261208: the repeat-High rule in backlog-plan.md is read as not applying, since this item and 2026120813203719 are their class's first Highs in this cycle, filed together by pass 12. The fix makes Go refuse as Rust does either way: exit 8 with a message that names the path, and nothing written. The stat gate was picked over leaving only `\\?\` paths uncleaned, since it also covers the empty path and mirrors Python. On Linux EvalSymlinks answers only for a path that is there, so nothing there changes.
+	- Swept: `writeFileHow` is the only caller of `resolveTarget`, so the fix covers `SaveFile`, `SaveFileWith`, `SaveFileKeepLines`, `UpgradeFile`, `WriteBackup`, `WriteFileAtomic` and the CLI's saves. The CLI's create test, its appeared check, `goneSinceRead` and `writeTargetOK` stat the path as given, which now agrees with the write. Rust's `resolve_target` and Python's `_resolve_target` already agreed, and the 4 CLIs ran on b29w. C was the twin, 2026120813203719. The C++ interface goes through C.
+	- Test case: `dgbya` (Go), `dgbyb` (C runner), `dgbye` (Rust `save_paths`) and `dgbyd` (Python), each Windows only, and `dgbyc` (Go, the empty path, every platform).
+	- Verified: on b29w under a short-name TEMP, `dgbya` fails with the old `shcl.go`, where a forced save wrote `c: 2` over `a.shcl`, and passes with the fix. `dgbye` and `dgbyd` pass. `set --write`, `fmt --write`, `upgrade --write` and `get` on both spellings exit 8 and leave `a.shcl` as it was through the Rust, Go, C and Python CLIs, where the old Go CLI's `set --write` wrote over it at exit 0. `winbox-savetests/run-2026120813202613.ps1` runs it.
+	- Branch: `dec8c-2026120813202613`
+	- Acceptance signoff: Self-closed: reproduced, the new test failed on the old code and passes on the fix on b29w, and the gates are green.
+	- Closed: 20261208-134725
+	- Closed reason: Done
+	- Commit: `b1d7bdf7`
 
 - The Go CLI's set --write on an empty FILE says it is a directory, where the other 3 CLIs say no such file
 	- ID: 2026120812405958
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0
 	- Opened: 20261208-124059
@@ -96,6 +121,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: not looked at. `namesADirectory` gives false for an empty name, so the create path's later resolve of `''` likely lands on the working folder. Whether the Go library's own save reports `IsDirectory` for it wasn't checked.
 	- Estimated effort: Low
 	- Note: Low, since the exit code is the same and nothing is written. Only the message names the wrong cause.
+	- Actual cause: confirmed. `filepath.EvalSymlinks("")` gives `.`, so `resolveTarget` sent the write to the working folder, which the rename refused as a directory, and a create-only save found a file there.
+	- Actual fix: the fix of High 2026120813202613, which takes the EvalSymlinks answer only when a stat of the path as given finds something. An empty path finds nothing, so the save fails as not found.
+	- Actual effort: Low
+	- Test case: `dgbyc` (Go).
+	- Verified: `dgbyc` fails on the old `shcl.go` with "a file is already there" and "is a directory", and passes with the fix, on Linux and on b29w. The Go CLI's `set --write`, `fmt --write`, `upgrade --write` and `fmt` on an empty name all print `: no such file or directory` at exit 8 and write nothing. The lower-case wording is Go's own, as its other commands already gave.
+	- Branch: `dec8c-2026120813202613`
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261208-134741
+	- Closed reason: Done
+	- Commit: `b1d7bdf7`
 	- 20261208: the cause is in the Go library. `filepath.EvalSymlinks("")` gives `.`, so `resolveTarget` sends the write to the working folder and the rename fails as a directory. `SaveFileWith("", Create)` refuses with `SaveExists`, a file already there, for the same reason. `LoadFile("")` gives `NotFound` and `UpgradeFile` says no such file. The Go CLI on b29w gives the same `: is a directory`. It is the stat-then-EvalSymlinks split of High 2026120813202613, where it loses data (review pass 12, 2026120809423151).
 
 - The C file tier opens a save's temp file, the file it reads and the save's folder without close-on-exec, so a program another thread starts during a save or a read inherits them
