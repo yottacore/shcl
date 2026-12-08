@@ -335,7 +335,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: format detection, migrate and upgrade
 	- ID: 2026120809423322
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094233
@@ -356,6 +356,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 at c7eca0f9 on round dec8c, whose `source/`, `project/conformance/` and `cicd/` are dev 1e06ae17's, after dec8b's merge. Release builds of the 4 CLIs from `git archive` of that tree, a Go CLI built for FreeBSD and for macOS, and the Go library and `shcl.h` from before dec8b's fix (427233d3^) as the control. The tools named below are in the private tools folder.
+		- Methods new to this area: the mtime read run on a real FreeBSD box and a real macOS box; Go's `FuzzUpgrade` with a property that a line naming no format acts as a comment; the C upgrade fuzz harness under ASan and UBSan seeded with such lines; a line-by-line read of the Go and C twins of dec8b's fix; and hand cases from spec.md's Migrating from 2.x section through the 4 CLIs.
+		- Pass 11's Not covered line: the mtime read on macOS and FreeBSD is below. The CLIs on b29w stay as pass 10 left them, since dec8b changed no path code.
+		- Probed and found clean, a new method: `cli-mtime-edge.py` with `DIGEST=1` (new), through `freebsd-mtime-edge/drive.bash` (new). On vmFreeBSD (FreeBSD 15.1, Python 3.12, clang 19) and vmKt6m (macOS on Darwin 24.6 x86_64, Python 3.9.6, Apple clang 17), it ran the Python CLI, a Go CLI built for the box and the C CLI built there. 440 cases on each box, no break, and each box's hash of the answers is b23's over the 4 CLIs (`594e56bae66e86ec`). Watched to fail: `FAULT=1` gives 8 breaks and another hash.
+		- Read line by line against Rust and found the same: dec8b's Go `stampNames` and its 2 compares in `formatLineRead`, and C `stamp_names` and its 2 compares in `format_line_read`, with the pin test in `stampFormat` and `stamp_format`. Pass 12's Rust read area checked these through the CLIs only, and its Python area read `_stamp_key`.
+		- Probed and found clean, a new method: `go-native-fuzz` `FuzzUpgrade` with `FUZZ_NONAME=1` (new). It adds 500 seeds of 1 or 2 lines naming a format (16 spellings, as `1.00`, `02.0` and `3.0-a37`) and 1 or 2 naming none (16, as `2.1`, `1.10`, `0`, `0001.5` and `2.2-1f8`), some under beta1's block or with CRLF. With each line naming none written as `# c`, the text has to upgrade the same: current, ambiguous, lost, errors left, and the values written. The stamp-order check now runs on these texts too, which pass 11 left out. 1,141,205 runs in 150 s at parallel 6, no find. Watched to fail: on the Go library before dec8b's fix, on a seed, and with `FUZZ_NONAME_FAULT=1`.
+		- Probed and found clean: `c-upgrade-era-fuzz.c` under ASan and UBSan, seeded with 600 texts with 0 to 2 lines naming a format and 1 or 2 naming none, some with a BOM, CRLF, an indented head or a raw body. 498,323 runs in 207 s at fork 6, with no property failure or report. `PLANT=1` still fails it.
+		- Probed and found clean at new seeds: `c-rs-stamp-diff` at seeds 20261208091 to 20261208098 (400,512 cases), and `go-rs-stamp-diff` at 2026120891 to 2026120894 (200,256 cases). Their names up to 5 characters include those naming no format, beside 11 anchors in both orders. C and Go give Rust's answers on every case. Watched to fail: C on `shcl.h` from before dec8b's fix differs on 1,523 of 50,064.
+		- Hand cases, a new method: `cli-p12-format-hand.txt` (new), 17 bodies from spec.md's Migrating from 2.x section, through `migrate`, `migrate --check`, `migrate --write`, `upgrade`, `upgrade --from=2.0 --write`, `fmt --write` and `get` in the 4 CLIs, with `cli-hand-batch.py`'s `BYTES=1` and `MASK_BACKUP=1`. They cover backup names, a line naming none beside or inside a raw body, in an info block, with a BOM or CRLF, or beside `3.0-a37`, and the scalar beside its `*` list under `1.2` and `1.0`. The 4 agree on all 37 commands. 3 new shapes of Low 2026120810301438 went on that item. The rest act as spec.md and the recorded rules say: a clean `2.0` file with a stray `2.1` saves at a recent mtime, by the clean-file rule (Avg 2026112914090753); `migrate` without a Format line leaves a scalar beside its `*` list, by 2026112008173368's decision; and a last line ending in a lone CR in a CRLF file gets a second CR after the stamp, as closed 2026100307163906 records.
+		- Read line by line for the Low's cause: the line that sets `from_v2` from the stamp read in all 4 `migrate_text` twins, now that item's Sweep line.
+		- Found: 3 new cases on Low 2026120810301438. No Critical or High.
+		- Not covered: the Rust CLI on FreeBSD and macOS, since no linker for those targets is set up here; the CLIs on b29w; and Miri.
+	- Progress log: 20261208: nothing new filed, 3 cases added to Low 2026120810301438. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-121909
+	- Closed reason: Done
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
@@ -777,6 +794,11 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: `migrate_text` takes any Format line that reads as the file saying it is 2.x (`from_v2`), and `upgrade_at` restamps any such line under major 3 as an older Format line. Neither asks `named_formats`. The twins in C, Go and Python look the same, by the CLIs.
 	- Estimated effort: Low
 	- Note: Low, since the conversion follows the major the line names, and for the upgrade the format the mtime gives. A value changes against what the file meant only for a 3.0 file with a hand-typed line naming no format and no real stamp. The same class as 2026120723083867: a line naming no format counts in one path and not another.
+	- 20261208: 3 more cases, through the 4 CLIs at c7eca0f9, which agree (format review pass 12, 2026120809423322, `cli-p12-format-hand.txt`):
+		- The backup takes the line's major: `migrate --write` on a lone `## SHCL format 1.10` above `q: a,b` keeps `format-v1`, a lone `0.9` keeps `format-v0`, and `upgrade --from=2.0 --write` on a lone `1.10` keeps `format-v1`. spec.md's Migrating section gives 2 for a file with no Format line.
+		- A lone info block line, `##    Format   2.1`, does the same: `migrate` writes `q: [a, b]` at exit 0.
+		- So does a line naming none beside a real stamp that's inside a raw body: with `## SHCL format 2.0` in a `~~~` body and `## SHCL format 2.1` below it, `migrate` writes `q: [a, b]` at exit 0.
+	- Sweep: the line that sets `from_v2` from the stamp read, `from_v2 || version.is_some()` in Rust `migrate_text`, `fromV2 || hasVersion` in Go `migrateText`, `version is not None` in Python `_migrate_text`, and `if (version >= 0) st->from_v2 = 1` in C `migrate`, read on 20261208. Also `up.format` from the same read, which names the backup, and the restamp in `upgrade_at` and its twins.
 
 - install.ps1's uninstall, run while an install holds its lock, removes the binary and drop-ins, then stops naming the lock file and a running shcl as the cause
 	- ID: 2026120808370014
