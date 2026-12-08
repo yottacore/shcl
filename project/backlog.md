@@ -56,8 +56,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so upgrade and a load with migrate convert the file by a pin's rules
 	- ID: 2026120716044615
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs local test suite run?: `analyze-c.bash` with `--ctu`, the cppcheck line from `LINT_EXTRA`, and the 2M release fuzz (`SHCL_FUZZ_ITERS=2000000`), since `shcl.h` and every binding's stamp read changed.
+	- Status: Closed
+	- Needs local test suite run?: No. Passed on 20261207, below.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-160446
@@ -91,6 +91,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Branch: `dec8-2026120716044615`
 	- Commit: `99a8a8d5`
 	- Verified: each new test fails on ca39af86's libraries and passes with the fix, in Rust, Go, Python, C and the C++ veneer, the veneer also with `SHCL_NO_FILE_IO`. cli-regress `dgay6` fails on ca39af86's C CLI and passes over the 4 fixed CLIs. The pair property fails with the old `named_formats` (8 pairs apart, `1` beside `1.00`). `--backlog-run-quick rust go python c` (lint-report CLEAN), cli-regress (722 rows), crosscheck (24243 comparisons), `sanitize-rust.bash --miri` on `format_version_caps_at_32_bits` and `dgab0`, check-docs, `test-ids.py check` and markdownlint-cli2.
+	- Verified: 20261207, round dec8's gate step on de0e8d36: `analyze-c.bash` and `--ctu` clean (`de2x1` to `de2x4`, `de57y`, `de57z`), cppcheck from `LINT_EXTRA` exit 0 in 45 minutes, the 2M release fuzz 35 passed in 710 s, `--backlog-run-quick` over all 6 areas CLEAN with `dgay1` to `dgay5` PASS, cli-regress 722 rows with `dgay6` PASS, crosscheck 24243 comparisons agree with the Go and C CLIs rebuilt, and Miri on `dgay1` and `format_version_caps_at_32_bits` reported nothing.
+	- Acceptance signoff: Self-closed: fix in, class test in all 4 bindings and the veneer seen to fail on the old code, gates green.
+	- Closed: 20261207-214342
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
