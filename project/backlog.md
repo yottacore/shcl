@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
+	- Type: Bug
+	- Status: Stalled
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
+	- Estimated effort: Low
+	- Progress log:
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
+
 - A `## SHCL format 2.1` line beside a file's `## SHCL format 2.0` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120723083867
 	- Type: Bug
@@ -54,67 +72,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: c832f429 (dec3c, the save gate that reads the stamp through `named_formats`), with the 20261119 call that a name no format has counts as no stamp. Pass 6's 2026120310164479 looked at a lone `1.2` or `2.1` and left it as the undated case. No pass put one beside a real stamp. Confirmed.
 	- Sweep: `format_line_read` in Rust and C, Go `formatLineRead`, Python `_format_line_read`, and the callers that read the format off the line it picks: `find_format`, `unconverted_line`, `from_format`, `step_of`, `stamped_eol`, `restamp` and `stamp_hint`.
 	- Note: High by the reading JC kept on 2026120215010501, a save that writes the 3.0 stamp over lines the upgrade converts, and on 2026120716044615, a hand-typed line beside the real stamp. It takes a hand-typed line naming no format, higher than the file's real stamp, a recent mtime, and a line the current rules refuse, since a clean 1.x or 2.0 file saves anyway (Avg 2026112914090753). The other reading is Avg, given in a `Check:` in questions.md.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
-
-- A `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so upgrade and a load with migrate convert the file by a pin's rules
-	- ID: 2026120716044615
-	- Type: Bug
-	- Status: Closed
-	- Needs local test suite run?: No. Passed on 20261207, below.
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-160446
-	- Opened by: me, in review pass 10 (2026120710403195)
-	- Related IDs: 2026120710403195, 2026120517484212
-	- Version and build: p10 at 4118484e, whose source/ is dev e698b571's, after round dec7's merge
-	- Steps to reproduce: `printf 't: "a\\tb"\np: "C:\\\\x"\n## SHCL format 3.00\n## SHCL format 3.0\n' > f.shcl; touch -d 2026-10-05T12:00:00Z f.shcl; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs. The control is the same file with the 2 stamp lines swapped. `03.0` in place of `3.00` gives the same, and so does beta1's info block (`##    Format   3` and its Syntax link) in place of the old mtime. In a library, a load with `migrate` and no `from`, then a read of `t`. `private/claude_simple/tools/cli-stamp-order-probe.py OUT 3000 10100001 CLI` finds it among its 44 name sets.
-	- Incorrect behavior: `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb` to a tab and `p` from `C:\\x` to `C:\x`. A load with `migrate` reads `t` as a tab. `fmt --write` refuses at exit 7, saying line 1 was written for an older format and naming `upgrade`. With the 2 lines swapped, `upgrade` says nothing to upgrade, `fmt --write` writes, and the load reads `a\tb`. The 4 CLIs agree, and so does the Python library's load.
-	- Expected behavior: spec.md's Format line bullets and the format versions doc say a line naming the format whole, as `3.0`, decides over a pin's name and a major alone wherever each line is, and the first of equal lines decides. `3.00` isn't `3.0` whole: alone it leaves every 3.0 format to the mtime and the tells, as pass 8's Python area recorded (2026120414001500). So the `3.0` line decides wherever it is, the upgrade leaves the file, and the load reads `a\tb`.
-	- Reproduced: Yes, 20261207, release builds of the 4 CLIs at p10 4118484e, at an mtime of 2026-10-05, and with beta1's info block at any mtime. Found by `cli-stamp-order-probe.py` (new), which puts every order of 2 or 3 stamp lines through `upgrade`.
-	- Possible cause: `stamp_rank` and its twins rank by the spelling, a `.` and a `-`, so `3.00` and `03.0` rank 2 beside `3.0`, and the first of the 2 decides. `names_this` and `named_formats` take only the exact name `3.0` as whole, so the read line no longer settles the format. Ranking by what the name settles, an exact `FORMAT_NAMES` name above one that isn't, would make the order not matter.
-	- Estimated effort: Low
-	- Origin: 3320dfd4 (dec7, `stamp_rank`), which closed the major-alone and pin cases of 2026120517484212 and left this spelling to the order, as it was since 979468f8. No earlier pass filed it. Confirmed.
-	- Sweep: `stamp_rank` in Rust and C, Go `stampRank`, Python `_stamp_rank`, and the callers that read a whole stamp off `format_line_read`: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, `stamped_eol` and `restamp`. A pin no row has, as `3.0-zzz` or `03.0-a37`, above a real pin also goes by order, which 2026120517484212's Decisions allow for 2 pins.
-	- Note: High by the reading JC kept on 2026120517484212, since `upgrade --write` changes values at exit 0 against a whole stamp in the file. The backup keeps the original. It's rarer: no shcl writes `3.00` or `03.0`, so it takes a hand-typed stamp above the real one, and an old mtime or beta1's block. The other reading is Avg, given in a `Check:` in questions.md.
-	- Decisions: A stamp line ranks by what its text names exactly (me, 20261208, from JC's prompt to make the call). It ranks whole only when its number is the canonical spelling of the format `stamp_format` reads, as `3.0` or a newer `3.1`, and a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00`, `03.0`, `3.0.0` or fullwidth digits, ranks as a major alone, wherever it is. So the `3.0` line decides in either order, as spec.md's Format line bullets already say, and a lone `3.00` still leaves its formats to the mtime and the tells. It's the second High in the stamp-tie class, and the plan's repeat-High rule asks for a refusal that names the line. It's set aside here for the reason dec7 gave on 2026120517484212: the file's own whole stamp says it's current, so a refusal would refuse a file the spec says to leave. The ranking also closes the 38 other spellings, where reading extra zeros as `3.0` closes 4 of them.
-		- me, 20261208: `named_formats` and its twins take a minor-0 name that ranks as a major alone, as `1.00` or `01.0`, as the major alone, so it leaves 1.0 and 1.1 rather than 1.0 only. It ties with `1` in the stamp read, so without this the order still decided for major 1, the one major with 2 minors. A spelling of another minor, as `1.01`, still leaves that minor alone. Only a hand-typed stamp reaches it.
-	- Decided against: A refusal that names the line, as the repeat-High rule asks. It would refuse a file with an exact `3.0` stamp, which spec.md says decides wherever it is. Also against reading `3.00`, `03.0`, `3.000` and `0003.0` as `3.0` whole, which leaves `3.0.0`, `3,0`, NBSP and the other 34 spellings going by order, so a third High in the class would follow.
-	- 20261207: `## SHCL format 3.000` and `0003.0` above `## SHCL format 3.0` do the same, at a 2026-10-05 mtime, in all 5 libraries (format versions review 2026120710403278). 38 other spellings go the same way in either order, among them `3.0.0`, `3.0.1`, `3.0-`, `3.0-A37`, `3.0-1F8`, `+3.0`, `3,0`, `3. 0`, `3.0x`, `3.0e0`, `3.0-2317df56`, `3.0-beta1`, a `#` after the number, NBSP, and Arabic-Indic or fullwidth digits. So the fix needs to cover any number of leading or trailing zeros, not only one.
-	- 20261208: the 38 other spellings in the line above went the same in either order before the fix too, and still do: most don't read as a stamp, and `3.0-beta1` and `3.0-2317df56` read as pins, which `3.0` already beat. Checked above and below `3.0`, under both heads, through ca39af86's and the fixed Rust CLI at 2026-10-05. So the ranking's reach past the 4 extra-zero spellings is `03.00`, `3.00-a37` and `03.0-a37` beside a real pin, and `1.00` or `01.0` beside `1`.
-	- Note: the order, before and after. On ca39af86, `3.00`, `03.0`, `3.000`, `0003.0` or `03.00` above `## SHCL format 3.0`, under either head, made `upgrade` convert at 2026-10-05, and below it the file was left. With the fix the file is left in both orders, and a load with `migrate` reads `t` as `a\tb` in both. `3.1` above or below `3.0` reads as `3.1` in both orders, before and after: `find_format` gives none, a parse has `H006`, and a keep-lines text is `TooNew`.
-	- Actual cause: confirmed. `stamp_rank` and its twins ranked a name by whether it held a `.` and a `-`, so `3.00`, `03.0`, `3.000` and `0003.0` ranked as whole beside `3.0`, and the first of the 2 decided. `03.0-a37` and `3.00-a37` ranked as pins beside a real pin the same way.
-	- Actual fix: `stamp_rank` in Rust and C, Go `stampRank` and Python `_stamp_rank` take the major and minor `stamp_format` read, and rank a name whole only when it is exactly `MAJOR.MINOR` as those numbers print, a pin only when it is that and then `-` and the pin, and a major alone otherwise. `named_formats` and its twins take a minor-0 name that ranks as a major alone as the major alone. spec.md's Format line bullets, the format versions doc and design.md (20261208) say so.
-	- Actual effort: Low
-	- Progress log:
-		- 20261208: `cli-stamp-order-probe.py` at 3,000 cases, seed 10100001: ca39af86's Rust and C CLIs read 44 name sets apart by order, 25 of them not by 2 pins. The fixed CLIs read 21 apart, each by 2 pin-spelled names of one minor, as `3.0-zzz` or `3.0-a370` beside a real pin, which 2026120517484212's Decisions allow. The probe now tags those PINS and counts the rest.
-		- 20261208: `cli-stamp-write-probe.py` at 400 cases, seed 10200001, through the Rust, Go and C CLIs: 6 NOTIE order finds on ca39af86 and none with the fix. Every TIE left holds 2 pins. No FIND or SPLIT either way. Its rank now follows the fix.
-		- 20261208: `cxx-stamp-order-prop.cpp` with 4 odd spellings added (`3.00`, `03.0`, `0003.0` under the Format head, `03.0-a37`; `EXTRA=0` drops them), body 0 (`ONLY_BODY=0`), sample every 8: 14,490 fails on ca39af86's `shcl.h`, as `3.00` above `3.0` finding `3.0-9ef`, and none of 1,097,400 layouts with the fix.
-	- Swept: `stamp_rank` and its twins have one caller each, `format_line_read` and its twins, in both the `newest` and `found` arms, and now `named_formats` and its twins. The callers that read the whole stamp off the line read take the `3.0` line now, and are unchanged: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, which takes exactly `3.0` and so agrees with the whole rank, `stamped_eol`, `restamp` and `restamp_as`'s check, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. `names_newer` reads only the numbers, so `3.01` stays a newer format in either order. The C++ interface wraps the C calls and has no stamp read of its own, and no CLI reads the line itself.
-	- Test case: `a_whole_stamp_beats_another_spelling_of_its_format` (Rust `dgay1`, Go `dgay2`, Python `dgay3`, C `dgay4`, C++ veneer `dgay5`), and cli-regress `dgay6` (`upgrade-whole-stamp-below-odd-spelling`).
-	- Branch: `dec8-2026120716044615`
-	- Commit: `99a8a8d5`
-	- Verified: each new test fails on ca39af86's libraries and passes with the fix, in Rust, Go, Python, C and the C++ veneer, the veneer also with `SHCL_NO_FILE_IO`. cli-regress `dgay6` fails on ca39af86's C CLI and passes over the 4 fixed CLIs. The pair property fails with the old `named_formats` (8 pairs apart, `1` beside `1.00`). `--backlog-run-quick rust go python c` (lint-report CLEAN), cli-regress (722 rows), crosscheck (24243 comparisons), `sanitize-rust.bash --miri` on `format_version_caps_at_32_bits` and `dgab0`, check-docs, `test-ids.py check` and markdownlint-cli2.
-	- Verified: 20261207, round dec8's gate step on de0e8d36: `analyze-c.bash` and `--ctu` clean (`de2x1` to `de2x4`, `de57y`, `de57z`), cppcheck from `LINT_EXTRA` exit 0 in 45 minutes, the 2M release fuzz 35 passed in 710 s, `--backlog-run-quick` over all 6 areas CLEAN with `dgay1` to `dgay5` PASS, cli-regress 722 rows with `dgay6` PASS, crosscheck 24243 comparisons agree with the Go and C CLIs rebuilt, and Miri on `dgay1` and `format_version_caps_at_32_bits` reported nothing.
-	- Acceptance signoff: Self-closed: fix in, class test in all 4 bindings and the veneer seen to fail on the old code, gates green.
-	- Closed: 20261207-214342
-	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -211,6 +168,106 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261207: both pass 9 Highs closed in round dec7. Pass 10's 8 areas are 2026120710403195 to 2026120710403388, with the 2 Highs as Prereq IDs, as the first pass of a new pair.
 	- 20261207: pass 10's Rust read 2026120710403195 filed High 2026120716044615 (a 3.00 or 03.0 stamp above a 3.0 stamp wins the tie), so pass 10 isn't clean. It's the second High in the stamp tie class after 2026120517484212, so its fix is a refusal by the plan's repeat-High rule unless JC sets it Avg.
 	- 20261207: pass 10's High 2026120716044615 is fixed in round dec8, by a ranking (its Decisions row). Pass 11 is the first of a new pair, filed as 2026120721440501 to 2026120721441055.
+
+- Whole-tree review pass 11: C core and C CLI
+	- ID: 2026120721440966
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403306, 2026120516053966
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: Go binding and CLI
+	- ID: 2026120721440995
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214409
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403334, 2026120516053993
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: C++ interface
+	- ID: 2026120721441024
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214410
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403361, 2026120516054019
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+
+- Whole-tree review pass 11: installers
+	- ID: 2026120721441055
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-214410
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120716044615
+	- Related IDs: 2026120710403388, 2026120516054045
+	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
@@ -2378,6 +2435,49 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so upgrade and a load with migrate convert the file by a pin's rules
+	- ID: 2026120716044615
+	- Type: Bug
+	- Status: Closed
+	- Needs local test suite run?: No. Passed on 20261207, below.
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-160446
+	- Opened by: me, in review pass 10 (2026120710403195)
+	- Related IDs: 2026120710403195, 2026120517484212
+	- Version and build: p10 at 4118484e, whose source/ is dev e698b571's, after round dec7's merge
+	- Steps to reproduce: `printf 't: "a\\tb"\np: "C:\\\\x"\n## SHCL format 3.00\n## SHCL format 3.0\n' > f.shcl; touch -d 2026-10-05T12:00:00Z f.shcl; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs. The control is the same file with the 2 stamp lines swapped. `03.0` in place of `3.00` gives the same, and so does beta1's info block (`##    Format   3` and its Syntax link) in place of the old mtime. In a library, a load with `migrate` and no `from`, then a read of `t`. `private/claude_simple/tools/cli-stamp-order-probe.py OUT 3000 10100001 CLI` finds it among its 44 name sets.
+	- Incorrect behavior: `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb` to a tab and `p` from `C:\\x` to `C:\x`. A load with `migrate` reads `t` as a tab. `fmt --write` refuses at exit 7, saying line 1 was written for an older format and naming `upgrade`. With the 2 lines swapped, `upgrade` says nothing to upgrade, `fmt --write` writes, and the load reads `a\tb`. The 4 CLIs agree, and so does the Python library's load.
+	- Expected behavior: spec.md's Format line bullets and the format versions doc say a line naming the format whole, as `3.0`, decides over a pin's name and a major alone wherever each line is, and the first of equal lines decides. `3.00` isn't `3.0` whole: alone it leaves every 3.0 format to the mtime and the tells, as pass 8's Python area recorded (2026120414001500). So the `3.0` line decides wherever it is, the upgrade leaves the file, and the load reads `a\tb`.
+	- Reproduced: Yes, 20261207, release builds of the 4 CLIs at p10 4118484e, at an mtime of 2026-10-05, and with beta1's info block at any mtime. Found by `cli-stamp-order-probe.py` (new), which puts every order of 2 or 3 stamp lines through `upgrade`.
+	- Possible cause: `stamp_rank` and its twins rank by the spelling, a `.` and a `-`, so `3.00` and `03.0` rank 2 beside `3.0`, and the first of the 2 decides. `names_this` and `named_formats` take only the exact name `3.0` as whole, so the read line no longer settles the format. Ranking by what the name settles, an exact `FORMAT_NAMES` name above one that isn't, would make the order not matter.
+	- Estimated effort: Low
+	- Origin: 3320dfd4 (dec7, `stamp_rank`), which closed the major-alone and pin cases of 2026120517484212 and left this spelling to the order, as it was since 979468f8. No earlier pass filed it. Confirmed.
+	- Sweep: `stamp_rank` in Rust and C, Go `stampRank`, Python `_stamp_rank`, and the callers that read a whole stamp off `format_line_read`: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, `stamped_eol` and `restamp`. A pin no row has, as `3.0-zzz` or `03.0-a37`, above a real pin also goes by order, which 2026120517484212's Decisions allow for 2 pins.
+	- Note: High by the reading JC kept on 2026120517484212, since `upgrade --write` changes values at exit 0 against a whole stamp in the file. The backup keeps the original. It's rarer: no shcl writes `3.00` or `03.0`, so it takes a hand-typed stamp above the real one, and an old mtime or beta1's block. The other reading is Avg, given in a `Check:` in questions.md.
+	- Decisions: A stamp line ranks by what its text names exactly (me, 20261208, from JC's prompt to make the call). It ranks whole only when its number is the canonical spelling of the format `stamp_format` reads, as `3.0` or a newer `3.1`, and a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00`, `03.0`, `3.0.0` or fullwidth digits, ranks as a major alone, wherever it is. So the `3.0` line decides in either order, as spec.md's Format line bullets already say, and a lone `3.00` still leaves its formats to the mtime and the tells. It's the second High in the stamp-tie class, and the plan's repeat-High rule asks for a refusal that names the line. It's set aside here for the reason dec7 gave on 2026120517484212: the file's own whole stamp says it's current, so a refusal would refuse a file the spec says to leave. The ranking also closes the 38 other spellings, where reading extra zeros as `3.0` closes 4 of them.
+		- me, 20261208: `named_formats` and its twins take a minor-0 name that ranks as a major alone, as `1.00` or `01.0`, as the major alone, so it leaves 1.0 and 1.1 rather than 1.0 only. It ties with `1` in the stamp read, so without this the order still decided for major 1, the one major with 2 minors. A spelling of another minor, as `1.01`, still leaves that minor alone. Only a hand-typed stamp reaches it.
+	- Decided against: A refusal that names the line, as the repeat-High rule asks. It would refuse a file with an exact `3.0` stamp, which spec.md says decides wherever it is. Also against reading `3.00`, `03.0`, `3.000` and `0003.0` as `3.0` whole, which leaves `3.0.0`, `3,0`, NBSP and the other 34 spellings going by order, so a third High in the class would follow.
+	- 20261207: `## SHCL format 3.000` and `0003.0` above `## SHCL format 3.0` do the same, at a 2026-10-05 mtime, in all 5 libraries (format versions review 2026120710403278). 38 other spellings go the same way in either order, among them `3.0.0`, `3.0.1`, `3.0-`, `3.0-A37`, `3.0-1F8`, `+3.0`, `3,0`, `3. 0`, `3.0x`, `3.0e0`, `3.0-2317df56`, `3.0-beta1`, a `#` after the number, NBSP, and Arabic-Indic or fullwidth digits. So the fix needs to cover any number of leading or trailing zeros, not only one.
+	- 20261208: the 38 other spellings in the line above went the same in either order before the fix too, and still do: most don't read as a stamp, and `3.0-beta1` and `3.0-2317df56` read as pins, which `3.0` already beat. Checked above and below `3.0`, under both heads, through ca39af86's and the fixed Rust CLI at 2026-10-05. So the ranking's reach past the 4 extra-zero spellings is `03.00`, `3.00-a37` and `03.0-a37` beside a real pin, and `1.00` or `01.0` beside `1`.
+	- Note: the order, before and after. On ca39af86, `3.00`, `03.0`, `3.000`, `0003.0` or `03.00` above `## SHCL format 3.0`, under either head, made `upgrade` convert at 2026-10-05, and below it the file was left. With the fix the file is left in both orders, and a load with `migrate` reads `t` as `a\tb` in both. `3.1` above or below `3.0` reads as `3.1` in both orders, before and after: `find_format` gives none, a parse has `H006`, and a keep-lines text is `TooNew`.
+	- Actual cause: confirmed. `stamp_rank` and its twins ranked a name by whether it held a `.` and a `-`, so `3.00`, `03.0`, `3.000` and `0003.0` ranked as whole beside `3.0`, and the first of the 2 decided. `03.0-a37` and `3.00-a37` ranked as pins beside a real pin the same way.
+	- Actual fix: `stamp_rank` in Rust and C, Go `stampRank` and Python `_stamp_rank` take the major and minor `stamp_format` read, and rank a name whole only when it is exactly `MAJOR.MINOR` as those numbers print, a pin only when it is that and then `-` and the pin, and a major alone otherwise. `named_formats` and its twins take a minor-0 name that ranks as a major alone as the major alone. spec.md's Format line bullets, the format versions doc and design.md (20261208) say so.
+	- Actual effort: Low
+	- Progress log:
+		- 20261208: `cli-stamp-order-probe.py` at 3,000 cases, seed 10100001: ca39af86's Rust and C CLIs read 44 name sets apart by order, 25 of them not by 2 pins. The fixed CLIs read 21 apart, each by 2 pin-spelled names of one minor, as `3.0-zzz` or `3.0-a370` beside a real pin, which 2026120517484212's Decisions allow. The probe now tags those PINS and counts the rest.
+		- 20261208: `cli-stamp-write-probe.py` at 400 cases, seed 10200001, through the Rust, Go and C CLIs: 6 NOTIE order finds on ca39af86 and none with the fix. Every TIE left holds 2 pins. No FIND or SPLIT either way. Its rank now follows the fix.
+		- 20261208: `cxx-stamp-order-prop.cpp` with 4 odd spellings added (`3.00`, `03.0`, `0003.0` under the Format head, `03.0-a37`; `EXTRA=0` drops them), body 0 (`ONLY_BODY=0`), sample every 8: 14,490 fails on ca39af86's `shcl.h`, as `3.00` above `3.0` finding `3.0-9ef`, and none of 1,097,400 layouts with the fix.
+	- Swept: `stamp_rank` and its twins have one caller each, `format_line_read` and its twins, in both the `newest` and `found` arms, and now `named_formats` and its twins. The callers that read the whole stamp off the line read take the `3.0` line now, and are unchanged: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, which takes exactly `3.0` and so agrees with the whole rank, `stamped_eol`, `restamp` and `restamp_as`'s check, and `read_format_version` for `H006`, `H007` and the save gate's stamp line. `names_newer` reads only the numbers, so `3.01` stays a newer format in either order. The C++ interface wraps the C calls and has no stamp read of its own, and no CLI reads the line itself.
+	- Test case: `a_whole_stamp_beats_another_spelling_of_its_format` (Rust `dgay1`, Go `dgay2`, Python `dgay3`, C `dgay4`, C++ veneer `dgay5`), and cli-regress `dgay6` (`upgrade-whole-stamp-below-odd-spelling`).
+	- Branch: `dec8-2026120716044615`
+	- Commit: `99a8a8d5`
+	- Verified: each new test fails on ca39af86's libraries and passes with the fix, in Rust, Go, Python, C and the C++ veneer, the veneer also with `SHCL_NO_FILE_IO`. cli-regress `dgay6` fails on ca39af86's C CLI and passes over the 4 fixed CLIs. The pair property fails with the old `named_formats` (8 pairs apart, `1` beside `1.00`). `--backlog-run-quick rust go python c` (lint-report CLEAN), cli-regress (722 rows), crosscheck (24243 comparisons), `sanitize-rust.bash --miri` on `format_version_caps_at_32_bits` and `dgab0`, check-docs, `test-ids.py check` and markdownlint-cli2.
+	- Verified: 20261207, round dec8's gate step on de0e8d36: `analyze-c.bash` and `--ctu` clean (`de2x1` to `de2x4`, `de57y`, `de57z`), cppcheck from `LINT_EXTRA` exit 0 in 45 minutes, the 2M release fuzz 35 passed in 710 s, `--backlog-run-quick` over all 6 areas CLEAN with `dgay1` to `dgay5` PASS, cli-regress 722 rows with `dgay6` PASS, crosscheck 24243 comparisons agree with the Go and C CLIs rebuilt, and Miri on `dgay1` and `format_version_caps_at_32_bits` reported nothing.
+	- Acceptance signoff: Self-closed: fix in, class test in all 4 bindings and the veneer seen to fail on the old code, gates green.
+	- Closed: 20261207-214342
+	- Closed reason: Done
 
 - cargo deny fails on RUSTSEC-2026-0649 in serde_json 1.0.154, a dev dependency through dhat, so the merge gate refuses every push to main
 	- ID: 2026120712031908
@@ -7327,106 +7427,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing found.
 	- Closed: 20261207-232843
 	- Closed reason: Done
-
-- Whole-tree review pass 11: C core and C CLI
-	- ID: 2026120721440966
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-214409
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120716044615
-	- Related IDs: 2026120710403306, 2026120516053966
-	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 11: Go binding and CLI
-	- ID: 2026120721440995
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-214409
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120716044615
-	- Related IDs: 2026120710403334, 2026120516053993
-	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 11: C++ interface
-	- ID: 2026120721441024
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-214410
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120716044615
-	- Related IDs: 2026120710403361, 2026120516054019
-	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 11: installers
-	- ID: 2026120721441055
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-214410
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120716044615
-	- Related IDs: 2026120710403388, 2026120516054045
-	- Problem description: one area of the eleventh whole-tree review 2026112509394527. Pass 10 filed 1 High, 2026120716044615, fixed in round dec8. So this is the first pass of a new pair. If this pass and pass 12 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec8's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8's tree, and the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8's fix where it reaches this area: a stamp line ranks whole only when its number is spelled exactly as the format it reads, as `3.0`, and as a pin only when spelled as one, as `3.0-a37`. Any other spelling, as `3.00` or `03.0`, ranks as a major alone, wherever the line is (`stamp_rank` and its twins, inside `format_line_read`), and `named_formats` reads a minor-0 spelling such as `1.00` as the major alone (2026120716044615). Pass 10 read dec7's fixes, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
