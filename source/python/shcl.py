@@ -3128,7 +3128,7 @@ def find_format(text: str, mtime: float | None = None) -> str | None:
 def _named_formats(name: str) -> int:
 	"""The formats of _FORMAT_DAYS a stamp naming name leaves, as bits: the
 	one a whole format's or a pin's name gives, or every format of a major
-	named alone, or of a minor whose pin no row has. 0 for a name no format
+	named alone or as minor 0 spelled another way, as `1.00`, or of a minor whose pin no row has. 0 for a name no format
 	has, such as `1.2`."""
 	for fname, fformat in FORMAT_NAMES:
 		if fname == name:
@@ -3137,7 +3137,8 @@ def _named_formats(name: str) -> int:
 				return 1 << at
 			break
 	named = _stamp_format(name)
-	whole = "." in name
+	# `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
+	whole = named is not None and (named[1] != 0 or _stamp_rank(name, named) > 0)
 	left = 0
 	for i, (f, _) in enumerate(_FORMAT_DAYS):
 		fv = _stamp_format(f)
@@ -3496,11 +3497,15 @@ def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:
 	return _fields_beside_items(text) if fmt == "3.0-9ef" else []
 
 
-def _stamp_rank(n: str) -> int:
-	"""How fully a stamp's format, as _stamp_format() reads it, names one: 2 for a whole format, as `3.0`, 1 for a pin, as `3.0-a37`, 0 for a major alone."""
-	if "." not in n:
+def _stamp_rank(n: str, v: tuple[int, int]) -> int:
+	"""How fully a stamp's format `n`, which _stamp_format() reads as `v`, names one: 2 for a whole format spelled as `v` is, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615)."""
+	whole = f"{v[0]}.{v[1]}"
+	if not n.startswith(whole):
 		return 0
-	return 1 if "-" in n else 2
+	rest = n[len(whole):]
+	if not rest:
+		return 2
+	return 1 if rest.startswith("-") else 0
 
 
 def _format_line_read(text: str) -> Read[int]:
@@ -3519,7 +3524,7 @@ def _format_line_read(text: str) -> Read[int]:
 	has to see it. A line that names no number counts where either rule set
 	reads it outside a block, and only when no line names one.
 
-	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212)."""
+	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615)."""
 	# Most documents have no Format line, and every load asks.
 	if _FORMAT_WORD not in text and _STAMP_WORD not in text:
 		return Read(0, Status.NotFound, None)
@@ -3547,7 +3552,7 @@ def _format_line_read(text: str) -> Read[int]:
 			if unread is None:
 				unread = Read(0, Status.BadType if n else Status.Empty, n)._at(i + 1, None)
 			continue
-		k = (v, _stamp_rank(n))
+		k = (v, _stamp_rank(n, v))
 		if v[0] >= FORMAT_MAJOR:
 			if current is not None and (newest is None or k > newest[0]):
 				newest = (k, Read(v[0], Status.Good, n)._at(i + 1, None))

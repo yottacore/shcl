@@ -1714,6 +1714,18 @@ static void pin_mtime(const char *path, int64_t secs) {
 	if (utime(path, &times) != 0) fail("pin_mtime", path);
 #endif
 }
+/* The lines of text that don't start with `#`, so 2 upgrades that read the values alike compare equal whatever their stamp lines say. */
+static void values_of(const char *text, size_t n, char *out, size_t cap) {
+	size_t o = 0;
+	for (size_t i = 0; i < n && o + 1 < cap;) {
+		const char *nl = memchr(text + i, '\n', n - i);
+		size_t e = nl ? (size_t)(nl - text) + 1 : n;
+		if (text[i] != '#')
+			for (size_t k = i; k < e && o + 1 < cap; k++) out[o++] = text[k];
+		i = e;
+	}
+	out[o] = 0;
+}
 /* 2026-09-01, an mtime that leaves 2.0 the newest format. Without it, a text
    with no tells reads as this format, which leaves its errors as typed
    (2026111908444554). */
@@ -10217,6 +10229,87 @@ int main(int argc, char **argv) {
 				shcl_upgraded_free(&up);
 			}
 		}
+	}
+	test_id("dgay4", "a_whole_stamp_beats_another_spelling_of_its_format");
+	{
+		/* A stamp's number ranks as naming the format whole, or a pin, only spelled as it reads, so `3.00` or `03.0` beside a `3.0` stamp ranks as a major alone, and the order of a file's format lines never decides, but for 2 pins (2026120716044615). A newer format's name still wins either way. Same rows in every runner. */
+		const char *at = "a whole stamp beats another spelling of it";
+#define OW_BODY "t: \"a\\tb\"\np: \"C:\\\\x\"\n"
+		const char *body = OW_BODY;
+		const int64_t mtimes[] = {1790294400, 1791201600, 1796428800};
+		const size_t nm = sizeof mtimes / sizeof mtimes[0];
+		const char *odd[] = {"3.00", "03.0", "3.000", "0003.0", "03.00", "3.00-a37", "03.0-a37"};
+		const char *heads[] = {SHCL_STAMP_HEAD, SHCL_FORMAT_LINE_HEAD};
+		char text[256], x[256], y[256], vx[256], vy[256];
+		for (size_t i = 0; i < sizeof odd / sizeof odd[0]; i++)
+			for (size_t h = 0; h < 2; h++)
+				for (int below = 0; below < 2; below++) {
+					if (below) snprintf(text, sizeof text, "%s## SHCL format 3.0\n%s%s\n", body, heads[h], odd[i]);
+					else snprintf(text, sizeof text, "%s%s%s\n## SHCL format 3.0\n", body, heads[h], odd[i]);
+					size_t tn = strlen(text);
+					for (size_t k = 0; k <= nm; k++) {
+						const int64_t *mtime = k ? &mtimes[k - 1] : NULL;
+						const char *got = shcl_find_format(text, tn, mtime);
+						if (!got || strcmp(got, "3.0") != 0) fail(at, text);
+						shcl_upgraded up = shcl_upgrade_dated(text, tn, mtime, NULL, 0);
+						if (!up.current || up.len != tn || memcmp(up.text, text, tn) != 0) fail(at, text);
+						shcl_upgraded_free(&up);
+					}
+				}
+		const char *spell[] = {"3", "3.0", "3.00", "03.0", "0003.0", "3.0-a37", "03.0-a37", "3.00-a37", "3.0-1f8", "3.1", "03.1", "1", "1.00", "01.0", "1.1", "1.01", "2", "2.0", "02.0"};
+		const size_t ns = sizeof spell / sizeof spell[0];
+		for (size_t i = 0; i < ns; i++)
+			for (size_t j = i + 1; j < ns; j++) {
+				if (strcmp(spell[i], "3.0-a37") == 0 && strcmp(spell[j], "3.0-1f8") == 0) continue;
+				snprintf(x, sizeof x, "## SHCL format %s\n%s## SHCL format %s\n", spell[i], body, spell[j]);
+				snprintf(y, sizeof y, "## SHCL format %s\n%s## SHCL format %s\n", spell[j], body, spell[i]);
+				for (size_t k = 0; k <= nm; k++) {
+					const int64_t *mtime = k ? &mtimes[k - 1] : NULL;
+					const char *fx = shcl_find_format(x, strlen(x), mtime), *fy = shcl_find_format(y, strlen(y), mtime);
+					shcl_upgraded ux = shcl_upgrade_dated(x, strlen(x), mtime, NULL, 0), uy = shcl_upgrade_dated(y, strlen(y), mtime, NULL, 0);
+					values_of(ux.text, ux.len, vx, sizeof vx);
+					values_of(uy.text, uy.len, vy, sizeof vy);
+					if ((fx == NULL) != (fy == NULL) || (fx && strcmp(fx, fy) != 0) || ux.current != uy.current || strcmp(vx, vy) != 0) fail(at, x);
+					shcl_upgraded_free(&ux);
+					shcl_upgraded_free(&uy);
+				}
+			}
+		const char *newer[] = {OW_BODY "## SHCL format 3.1\n## SHCL format 3.0\n", OW_BODY "## SHCL format 3.0\n## SHCL format 3.1\n"};
+		for (size_t i = 0; i < 2; i++) {
+			size_t tn = strlen(newer[i]);
+			shcl_doc *p = shcl_parse(newer[i], tn), *d = shcl_parse_keep_lines(newer[i], tn, SHCL_STANDARD);
+			shcl_str t = {"x", 1};
+			int kept = 1;
+			if (shcl_find_format(newer[i], tn, NULL) || !shcl_newer_format(p)) fail(at, newer[i]);
+			if (shcl_to_text_keep_lines(d, &t, &kept) != SHCL_SAVE_TOO_NEW) fail(at, newer[i]);
+			shcl_free(p);
+			shcl_free(d);
+		}
+		const char *loads[] = {OW_BODY "## SHCL format 3.00\n## SHCL format 3.0\n", OW_BODY "## SHCL format 3.0\n## SHCL format 3.00\n"};
+#undef OW_BODY
+		char fdir[256], f[320];
+		up_dir(fdir, sizeof fdir, "oddstamp");
+		snprintf(f, sizeof f, "%s/o.shcl", fdir);
+		for (size_t i = 0; i < 2; i++) {
+			put_file(f, loads[i]);
+			pin_mtime(f, 1791201600);
+			shcl_file_status pst, st;
+			shcl_doc *plain = shcl_load_file(f, &pst);
+			shcl_load_options opts = {0};
+			opts.migrate = 1;
+			shcl_doc *doc = shcl_load_file_opts(f, SHCL_STANDARD, opts, &st);
+			if (!plain || !doc) { fail(at, "load"); shcl_free(plain); shcl_free(doc); continue; }
+			shcl_read_str t = shcl_read_string(plain, "t", 1);
+			if (t.value.n != 4 || memcmp(t.value.p, "a\\tb", 4) != 0) fail(at, "plain t");
+			const char *paths[] = {"t", "p"};
+			for (size_t k = 0; k < 2; k++) {
+				shcl_read_str a = shcl_read_string(plain, paths[k], 1), b = shcl_read_string(doc, paths[k], 1);
+				if (a.value.n != b.value.n || (a.value.n && memcmp(a.value.p, b.value.p, a.value.n) != 0)) fail(at, loads[i]);
+			}
+			shcl_free(plain);
+			shcl_free(doc);
+		}
+		dir_clear(fdir);
 	}
 	test_id("dg6kg", "a_pins_from_leaves_a_file_stamped_newer_as_it_is");
 	{

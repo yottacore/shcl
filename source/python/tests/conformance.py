@@ -7470,6 +7470,53 @@ def main():
 				if not ws_up.current or ws_up.text != ws_text:
 					raise SystemExit(f"{ws_text!r} at {ws_mtime}: upgraded")
 
+	test_id("dgay3", "a_whole_stamp_beats_another_spelling_of_its_format")
+	# A stamp's number ranks as naming the format whole, or a pin, only spelled as it reads, so `3.00` or `03.0` beside a `3.0` stamp ranks as a major alone, and the order of a file's format lines never decides, but for 2 pins (2026120716044615). A newer format's name still wins either way. Same rows in every runner.
+	ow_body = 't: "a\\tb"\np: "C:\\\\x"\n'
+	ow_times = (None, 1790294400, 1791201600, 1796428800)
+	for ow_odd in ("3.00", "03.0", "3.000", "0003.0", "03.00", "3.00-a37", "03.0-a37"):
+		for ow_head in (shcl.STAMP_HEAD, shcl.FORMAT_LINE_HEAD):
+			for ow_below in (False, True):
+				ow_text = ow_body + (f"## SHCL format 3.0\n{ow_head}{ow_odd}\n" if ow_below else f"{ow_head}{ow_odd}\n## SHCL format 3.0\n")
+				ow_st = shcl.read_format_version(ow_text)
+				if (ow_st.line, ow_st.raw) != (3 if ow_below else 4, "3.0"):
+					raise SystemExit(f"{ow_text!r}: line {ow_st.line}, {ow_st.raw!r}")
+				for ow_m in ow_times:
+					ow_up = shcl.upgrade_dated(ow_text, ow_m, None, False)
+					if shcl.find_format(ow_text, ow_m) != "3.0" or not ow_up.current or ow_up.text != ow_text:
+						raise SystemExit(f"{ow_text!r} at {ow_m}: {shcl.find_format(ow_text, ow_m)!r}, upgraded")
+	ow_names = ("3", "3.0", "3.00", "03.0", "0003.0", "3.0-a37", "03.0-a37", "3.00-a37", "3.0-1f8", "3.1", "03.1", "1", "1.00", "01.0", "1.1", "1.01", "2", "2.0", "02.0")
+	for ow_i, ow_a in enumerate(ow_names):
+		for ow_b in ow_names[ow_i + 1:]:
+			if {ow_a, ow_b} == {"3.0-a37", "3.0-1f8"}:
+				continue
+			ow_x = f"## SHCL format {ow_a}\n{ow_body}## SHCL format {ow_b}\n"
+			ow_y = f"## SHCL format {ow_b}\n{ow_body}## SHCL format {ow_a}\n"
+			for ow_m in ow_times:
+				ow_ux, ow_uy = shcl.upgrade_dated(ow_x, ow_m, None, False), shcl.upgrade_dated(ow_y, ow_m, None, False)
+				ow_vx = [ow_l for ow_l in ow_ux.text.split("\n") if not ow_l.startswith("#")]
+				ow_vy = [ow_l for ow_l in ow_uy.text.split("\n") if not ow_l.startswith("#")]
+				if shcl.find_format(ow_x, ow_m) != shcl.find_format(ow_y, ow_m) or ow_ux.current != ow_uy.current or ow_vx != ow_vy:
+					raise SystemExit(f"{ow_a} and {ow_b} at {ow_m}: {shcl.find_format(ow_x, ow_m)!r} {ow_vx!r}, swapped {shcl.find_format(ow_y, ow_m)!r} {ow_vy!r}")
+	for ow_text in (ow_body + "## SHCL format 3.1\n## SHCL format 3.0\n", ow_body + "## SHCL format 3.0\n## SHCL format 3.1\n"):
+		if shcl.read_format_version(ow_text).raw != "3.1" or shcl.find_format(ow_text, None) is not None or not shcl.Document.parse(ow_text).newer_format():
+			raise SystemExit(f"{ow_text!r}: not newer")
+		try:
+			shcl.Document.parse_keep_lines(ow_text, shcl.Strictness.Standard).to_text_keep_lines()
+			raise SystemExit(f"{ow_text!r}: saved")
+		except shcl.SaveTooNew:
+			pass
+	with tempfile.TemporaryDirectory() as ow_dir:
+		ow_f = os.path.join(ow_dir, "o.shcl")
+		for ow_text in (ow_body + "## SHCL format 3.00\n## SHCL format 3.0\n", ow_body + "## SHCL format 3.0\n## SHCL format 3.00\n"):
+			with open(ow_f, "w", newline="") as ow_h:
+				ow_h.write(ow_text)
+			os.utime(ow_f, (1791201600, 1791201600))
+			ow_plain, _ = shcl.Document.load_file(ow_f)
+			ow_doc, _ = shcl.Document.load_file_opts(ow_f, shcl.Strictness.Standard, shcl.LoadOptions(migrate=True))
+			if (ow_doc.read_string("t").value, ow_doc.read_string("p").value) != (ow_plain.read_string("t").value, ow_plain.read_string("p").value) or ow_plain.read_string("t").value != "a\\tb":
+				raise SystemExit(f"{ow_text!r}: load with migrate {ow_doc.read_string('t').value!r} {ow_doc.read_string('p').value!r}")
+
 	test_id("dg6kf", "a_pins_from_leaves_a_file_stamped_newer_as_it_is")
 	# A pin's from_ leaves a file whose stamp names a newer format as it is, in migrate and in a load with migrate, as the upgrade with that from_ does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from_ and path.
 	nw_body = 'x: a, b\nt: "a\\tb"\n'
