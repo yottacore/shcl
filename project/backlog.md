@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so upgrade and a load with migrate convert the file by a pin's rules
+	- ID: 2026120716044615
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-160446
+	- Opened by: me, in review pass 10 (2026120710403195)
+	- Related IDs: 2026120710403195, 2026120517484212
+	- Version and build: p10 at 4118484e, whose source/ is dev e698b571's, after round dec7's merge
+	- Steps to reproduce: `printf 't: "a\\tb"\np: "C:\\\\x"\n## SHCL format 3.00\n## SHCL format 3.0\n' > f.shcl; touch -d 2026-10-05T12:00:00Z f.shcl; shcl upgrade --write f.shcl; shcl get f.shcl t`, through the 4 CLIs. The control is the same file with the 2 stamp lines swapped. `03.0` in place of `3.00` gives the same, and so does beta1's info block (`##    Format   3` and its Syntax link) in place of the old mtime. In a library, a load with `migrate` and no `from`, then a read of `t`. `private/claude_simple/tools/cli-stamp-order-probe.py OUT 3000 10100001 CLI` finds it among its 44 name sets.
+	- Incorrect behavior: `upgrade --write` exits 0 with a `format-v3` backup, and rewrites `t` from `a\tb` to a tab and `p` from `C:\\x` to `C:\x`. A load with `migrate` reads `t` as a tab. `fmt --write` refuses at exit 7, saying line 1 was written for an older format and naming `upgrade`. With the 2 lines swapped, `upgrade` says nothing to upgrade, `fmt --write` writes, and the load reads `a\tb`. The 4 CLIs agree, and so does the Python library's load.
+	- Expected behavior: spec.md's Format line bullets and the format versions doc say a line naming the format whole, as `3.0`, decides over a pin's name and a major alone wherever each line is, and the first of equal lines decides. `3.00` isn't `3.0` whole: alone it leaves every 3.0 format to the mtime and the tells, as pass 8's Python area recorded (2026120414001500). So the `3.0` line decides wherever it is, the upgrade leaves the file, and the load reads `a\tb`.
+	- Reproduced: Yes, 20261207, release builds of the 4 CLIs at p10 4118484e, at an mtime of 2026-10-05, and with beta1's info block at any mtime. Found by `cli-stamp-order-probe.py` (new), which puts every order of 2 or 3 stamp lines through `upgrade`.
+	- Possible cause: `stamp_rank` and its twins rank by the spelling, a `.` and a `-`, so `3.00` and `03.0` rank 2 beside `3.0`, and the first of the 2 decides. `names_this` and `named_formats` take only the exact name `3.0` as whole, so the read line no longer settles the format. Ranking by what the name settles, an exact `FORMAT_NAMES` name above one that isn't, would make the order not matter.
+	- Estimated effort: Low
+	- Origin: 3320dfd4 (dec7, `stamp_rank`), which closed the major-alone and pin cases of 2026120517484212 and left this spelling to the order, as it was since 979468f8. No earlier pass filed it. Confirmed.
+	- Sweep: `stamp_rank` in Rust and C, Go `stampRank`, Python `_stamp_rank`, and the callers that read a whole stamp off `format_line_read`: `find_format`'s stamp step, `upgrade_at`'s current test, `told_and_left`, `names_this`, `stamped_eol` and `restamp`. A pin no row has, as `3.0-zzz` or `03.0-a37`, above a real pin also goes by order, which 2026120517484212's Decisions allow for 2 pins.
+	- Note: High by the reading JC kept on 2026120517484212, since `upgrade --write` changes values at exit 0 against a whole stamp in the file. The backup keeps the original. It's rarer: no shcl writes `3.00` or `03.0`, so it takes a hand-typed stamp above the real one, and an old mtime or beta1's block. The other reading is Avg, given in a `Check:` in questions.md.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -167,7 +187,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: Rust parse and read half
 	- ID: 2026120710403195
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104031
@@ -188,6 +208,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at 4118484e, whose source/ is dev e698b571's, after dec7's merge. Release builds of the 4 CLIs and of 3 Rust library probes.
+		- The Not covered lines of passes 8 and 9 name Windows, Miri, the save side and the upgrade steps. This area has no path code, the save side and the upgrade steps are the Rust write and format areas', and Miri is below.
+		- New method, the order of stamp lines as a property (`private/claude_simple/tools/cli-stamp-order-probe.py`, new): 2 or 3 Format or stamp lines from 16 spellings, among a body that reads 2 ways, with and without beta1's info block, at 4 mtimes, each order through `upgrade`. The Rust CLI ran 3,000 cases at seed 10100001, and 3,000 with indents and CRs (`RICH=1`) at 10900001. Rust, Go and C ran 1,500 each at 10200001 with the same finds, and Python the same for the part it ran. Every find comes from 2 lines of one major, minor and rank that name different formats. A `3.00` or `03.0` line above `3.0` is High 2026120716044615. Indents and CRs changed nothing. Watched to fail with `FAULT=1`, which compares the stamp lines written.
+		- dec7's fix: read `stamp_rank`, `stamp_format`, `format_line_read`, `names_this`, `named_formats`, `stamped_eol` and `restamp_as` line by line, and the rank and the loop in C, Go and Python. The twins compare major, minor and rank the same way, and C's `memchr` only sees a name `stamp_format` read, which is never empty. A save of a file the fix reads differently restamps the line it read, and the check after `restamp_as` still finds that line. install.bash 1.7.2 and install.ps1 1.4.3 are outside this area.
+		- Miri: `sanitize-rust.bash --miri --only='^a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format$'`, dec7's `dgab0`, ran and reported nothing.
+		- serde_json 1.0.157 reaches only `dhat`, the soak test's dev-dependency (`cargo tree -i serde_json`), so not the library or the CLI.
+		- Older probes at new seeds: `rust-stamp-place-probe` 400,000 documents at 10400001, nothing broke. `rust-isolation-probe` 400,000 seeds at 10500001, and with `NESTED=1` at 10600001: only comment owners moved (1,179 and 1,535 times), Low 2026120516202257's class at its rate. `rust-read-probe` `inline` at Strict (250,000 at 10710001), `api` at Loose with 8 mutations (250,000 at 10720001) and `meta` at Strict with 8 mutations (250,000 at 10730001), clean.
+		- 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (600 documents at 10800001), `cli-tokens-difffuzz.py` with `FMT=1` (500 at 10810001) and `cli-unicode-difffuzz.py` (300 at 10820001). No disagreement.
+		- Read line by line, which no pass named: `read_float`, `read_float_array`, `read_bool_array`, `Read::with_slots`, `targets_at`, `error_lines`, `reads_clean_now` and `quoted_name_now`. Nothing looked wrong.
+		- Found: 2026120716044615 (High, all 4 CLIs): a `## SHCL format 3.00` or `03.0` line above a `## SHCL format 3.0` stamp outranks it, so `upgrade --write` converts the file by a pin's rules at exit 0, and `fmt --write` refuses it. With the lines swapped, the file is left. So this pass isn't clean.
+		- Looked at and left alone: a pin no row has (`3.0-zzz`, `03.0-a37`, `3.0-a370`) above a real pin goes by order, as 2 pins of one minor do by 2026120517484212's Decisions.
+		- Not covered: Windows, the upgrade and save steps, which are the format and Rust write areas', and Miri past `dgab0`.
+	- Progress log: 20261207: 1 High filed, 2026120716044615, in the class of 2026120517484212. Pass 10 isn't clean.
+	- Test case: n/a, a review. Its Bug names its own reproduction, and its probe is in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261207-161420
+	- Closed reason: Done
 
 - Whole-tree review pass 10: Rust write half and CLI
 	- ID: 2026120710403223
