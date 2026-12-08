@@ -60,7 +60,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A stamp line naming no format with major 3, as `## SHCL format 3.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120814031676
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-140316
@@ -76,6 +76,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. 427233d3 (dec8b) ranked by names inside each group only. Pass 11's order property left out names no format has, and pass 12's no-name probes used lines of major 2 or less, as `2.1`, `1.10` and `0.0`. Confirmed.
 	- Sweep: `format_line_read` in Rust and C, Go `formatLineRead`, Python `_format_line_read`, and every caller that reads a stamp through them. All 4 libraries give the bug. The 4 CLIs go through them, and only the C CLI was run.
 	- Note: High by the reading JC kept on 2026120723083867, the same effect from a line of major 3. It counts in the stamp ranking class, its fourth High, so the repeat-High rule applies.
+	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck.
+	- Actual cause: confirmed. `format_line_read` and its twins returned the best major-3 line whenever there was one, so the names rank from 427233d3 compared lines only inside each group. And a pin no row has, as `3.0-zzz`, counted as naming a format, since `named_formats` gives it every format of its minor. So it tied with a real `3.0-a37` on major, minor and rank, and the first of the 2 decided, which is the order case the item notes. Same code, same fix.
+	- Actual fix: for the rank, a pin no row has names no format (`stamp_key` in Rust and Python, `stampNames` in Go, `stamp_names` in C), and after the loop a line naming a format in the older group beats a major-3 line naming none. A lone `3.0-zzz` still leaves its minor's formats, as before. design.md, spec.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261208: a rank, not the repeat-High rule's refusal, by the orchestrator's call in this round. It's the fourth High in the stamp ranking class and the fourth exception: a refusal would refuse a 2.0 or 1.1 file with a stray `3.0-zzz` line, which spec.md leaves alone. Recorded in design.md beside dec8b's.
+		- me, 20261208: the pin rule covers every major, so `1.0-zzz` or `2.0-zzz` beside a real stamp also ranks as naming none. Before, `2.0-zzz` beside `1.1` read as 2.0. Only a hand-typed name reaches it.
+	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. `stamp_key` and its twins are used only there (grep in all 4). The C++ interface wraps the C calls, and none of the 4 CLIs reads a stamp line itself.
+	- Test case: `dgbzh` (Rust), `dgbzj` (Go), `dgbzk` (Python), `dgbzm` (C), `dgbzp` (C++ interface), `dgbzn` (cli-regress)
+	- Verified: the 5 new tests fail on the libraries before the fix and pass after. The issue's steps through the 4 CLIs' `fmt --write` with `3.0-zzz`, `3.0-a99` and `3.0-1` exit 7 and leave the file, and `upgrade` reads `q` as `[a, b]`. `cxx-p12-major3-noname` and its Rust twin print the same 42 lines, with every pin row no row has at OldFormat and `3.0` and `3.1` unchanged. The Miri build of the Rust test file passed.
+	- Branch: `dec8c-2026120814031676`
+	- Commit: `7f88e356`
+	- Acceptance signoff: Self-closed: reproduced, the new tests failed on the old code and pass on the fix in all 5 libraries and the 4 CLIs.
+	- Closed: 20261208-142000
+	- Closed reason: Done
 
 - On Windows, the C CLI's `upgrade --write` crashes on a `\\?\` path with a `.` part to a current file
 	- ID: 2026120813203719

@@ -4349,10 +4349,16 @@ static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
 	return n.p[len] == '-' ? 1 : 0;
 }
 
-/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). */
+/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676). */
 static uint32_t named_formats(ShclStr name);
 static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
-	return major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR) || named_formats(n) != 0;
+	if (major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR)) return 1;
+	if (stamp_rank(n, major, minor) == 1) {
+		int known = 0;
+		for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) known = known || s_eq(n, s_lit(shcl_format_names[k][0]));
+		if (!known) return 0;
+	}
+	return named_formats(n) != 0;
 }
 
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
@@ -4368,7 +4374,7 @@ static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
    stamp migrate adds comes after an older one, and the next run has to see it.
    A line that names no number counts where either rule set reads it outside a
    block, and only when no line names one.
-   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867). */
+   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
@@ -4411,7 +4417,8 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank; found_names = names;
 		}
 	}
-	if (newest.line) return newest;
+	/* A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676). */
+	if (newest.line && (newest_names || !found.line || !found_names)) return newest;
 	if (found.line) return found;
 	return unread;
 }

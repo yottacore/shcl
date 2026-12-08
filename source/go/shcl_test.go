@@ -9714,6 +9714,40 @@ func TestAWholeStampBeatsAnotherSpellingOfItsFormat(t *testing.T) {
 	}
 }
 
+// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+func TestAMajor3StampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
+	defer testID(t, "dgbzj")
+	body := "l: a, b\nq: a,b\n"
+	recent := int64(1796428800)
+	for _, real := range []string{"2.0", "1.1", "3.0-a37"} {
+		for _, odd := range []string{"3.0-zzz", "3.0-a99", "3.0-1"} {
+			for _, realFirst := range []bool{true, false} {
+				text := "## SHCL format " + odd + "\n" + body + "## SHCL format " + real + "\n"
+				line := 4
+				if realFirst {
+					text = "## SHCL format " + real + "\n" + body + "## SHCL format " + odd + "\n"
+					line = 1
+				}
+				st := ReadFormatVersion(text)
+				if st.Line != line || st.Raw == nil || *st.Raw != real {
+					t.Errorf("%q: line %d", text, st.Line)
+				}
+				if got, ok := FindFormat(text, &recent); !ok || got != real {
+					t.Errorf("%q: find %q", text, got)
+				}
+				if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
+					t.Errorf("%q: unconverted %d %v", text, at, ok)
+				}
+			}
+		}
+	}
+	text := body + "## SHCL format 3.0-zzz\n"
+	st := ReadFormatVersion(text)
+	if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != "3.0-zzz" || ok {
+		t.Errorf("%q: lone pin no row has", text)
+	}
+}
+
 // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
 	defer testID(t, "dgbmz")

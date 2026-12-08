@@ -3509,8 +3509,10 @@ def _stamp_rank(n: str, v: tuple[int, int]) -> int:
 
 
 def _stamp_key(n: str, v: tuple[int, int]) -> tuple[bool, tuple[int, int], int]:
-	"""How a stamp line with format `n`, which _stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then _stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867)."""
-	return (v > (FORMAT_MAJOR, FORMAT_MINOR) or _named_formats(n) != 0, v, _stamp_rank(n, v))
+	"""How a stamp line with format `n`, which _stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then _stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676)."""
+	rank = _stamp_rank(n, v)
+	pin_known = rank != 1 or any(f == n for f, _ in FORMAT_NAMES)
+	return (v > (FORMAT_MAJOR, FORMAT_MINOR) or (pin_known and _named_formats(n) != 0), v, rank)
 
 
 def _format_line_read(text: str) -> Read[int]:
@@ -3529,7 +3531,7 @@ def _format_line_read(text: str) -> Read[int]:
 	has to see it. A line that names no number counts where either rule set
 	reads it outside a block, and only when no line names one.
 
-	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867)."""
+	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676)."""
 	# Most documents have no Format line, and every load asks.
 	if _FORMAT_WORD not in text and _STAMP_WORD not in text:
 		return Read(0, Status.NotFound, None)
@@ -3563,7 +3565,8 @@ def _format_line_read(text: str) -> Read[int]:
 				newest = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
 		elif old is not None and (found is None or k > found[0]):
 			found = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
-	if newest is not None:
+	# A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676).
+	if newest is not None and (newest[0][0] or found is None or not found[0][0]):
 		return newest[1]
 	if found is not None:
 		return found[1]

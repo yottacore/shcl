@@ -7517,6 +7517,25 @@ def main():
 			if (ow_doc.read_string("t").value, ow_doc.read_string("p").value) != (ow_plain.read_string("t").value, ow_plain.read_string("p").value) or ow_plain.read_string("t").value != "a\\tb":
 				raise SystemExit(f"{ow_text!r}: load with migrate {ow_doc.read_string('t').value!r} {ow_doc.read_string('p').value!r}")
 
+	test_id("dgbzk", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one")
+	# A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+	m3_body = "l: a, b\nq: a,b\n"
+	m3_recent = 1796428800
+	for m3_real in ("2.0", "1.1", "3.0-a37"):
+		for m3_odd in ("3.0-zzz", "3.0-a99", "3.0-1"):
+			for m3_real_first in (True, False):
+				m3_text = f"## SHCL format {m3_real}\n{m3_body}## SHCL format {m3_odd}\n" if m3_real_first else f"## SHCL format {m3_odd}\n{m3_body}## SHCL format {m3_real}\n"
+				m3_st = shcl.read_format_version(m3_text)
+				if (m3_st.line, m3_st.raw) != (1 if m3_real_first else 4, m3_real):
+					raise SystemExit(f"{m3_text!r}: line {m3_st.line}, {m3_st.raw!r}")
+				if shcl.find_format(m3_text, m3_recent) != m3_real:
+					raise SystemExit(f"{m3_text!r}: find {shcl.find_format(m3_text, m3_recent)!r}")
+				if shcl.unconverted_line(m3_text, m3_recent) != 2:
+					raise SystemExit(f"{m3_text!r}: unconverted {shcl.unconverted_line(m3_text, m3_recent)!r}")
+	m3_text = f"{m3_body}## SHCL format 3.0-zzz\n"
+	if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
+		raise SystemExit(f"{m3_text!r}: lone pin no row has")
+
 	test_id("dgbn0", "a_stamp_naming_no_format_never_outranks_a_real_one")
 	# A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 	ns_body = "l: a, b\nq: a,b\n"

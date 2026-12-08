@@ -10354,6 +10354,29 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
+	test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+	{
+		/* A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner. */
+		const char *at = "a major 3 stamp naming no format never outranks a real one";
+		const int64_t recent = 1796428800;
+		const char *reals[] = {"2.0", "1.1", "3.0-a37"}, *odds[] = {"3.0-zzz", "3.0-a99", "3.0-1"};
+		char text[256];
+		for (size_t i = 0; i < 3; i++) {
+			for (size_t j = 0; j < 3; j++) {
+				for (int real_first = 1; real_first >= 0; real_first--) {
+					snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n## SHCL format %s\n", real_first ? reals[i] : odds[j], real_first ? odds[j] : reals[i]);
+					size_t tn = strlen(text);
+					shcl_read_i64 st = shcl_read_format_version(text, tn);
+					if (st.status != SHCL_GOOD || st.value != reals[i][0] - '0') fail(at, text);
+					const char *got = shcl_find_format(text, tn, &recent);
+					if (!got || strcmp(got, reals[i]) != 0) fail(at, text);
+					if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
+				}
+			}
+		}
+		snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format 3.0-zzz\n");
+		if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
+	}
 	test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
 	{
 		/* A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner. */

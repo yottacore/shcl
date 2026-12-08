@@ -4217,9 +4217,21 @@ func stampRank(n string, major, minor int) int {
 	return 0
 }
 
-// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867).
+// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676).
 func stampNames(n string, major, minor int) bool {
-	return major > FormatMajor || (major == FormatMajor && minor > FormatMinor) || namedFormats(n) != 0
+	if major > FormatMajor || (major == FormatMajor && minor > FormatMinor) {
+		return true
+	}
+	if stampRank(n, major, minor) == 1 {
+		known := false
+		for _, row := range FormatNames {
+			known = known || row[0] == n
+		}
+		if !known {
+			return false
+		}
+	}
+	return namedFormats(n) != 0
 }
 
 // formatLineRead is ReadFormatVersion on text with the BOM already off.
@@ -4238,7 +4250,7 @@ func stampNames(n string, major, minor int) bool {
 // A line that names no number counts where either rule set reads it outside a
 // block, and only when no line names one.
 //
-// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867).
+// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676).
 func formatLineRead(text string) Read[int] {
 	// Most documents have no Format line, and every load asks.
 	if !strings.Contains(text, formatWord) && !strings.Contains(text, stampWord) {
@@ -4299,7 +4311,8 @@ func formatLineRead(text string) Read[int] {
 			foundMinor, foundRank, foundNames = minor, rank, names
 		}
 	}
-	if newest.Line != 0 {
+	// A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676).
+	if newest.Line != 0 && (newestNames || found.Line == 0 || !foundNames) {
 		return newest
 	}
 	if found.Line != 0 {

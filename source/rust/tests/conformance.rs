@@ -8749,6 +8749,37 @@ fn a_whole_stamp_beats_another_spelling_of_its_format() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+#[test]
+fn a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {
+	let _id = test_id("dgbzh");
+	use shcl::{find_format, read_format_version, unconverted_line};
+	let body = "l: a, b\nq: a,b\n";
+	let recent = 1_796_428_800;
+	for real in ["2.0", "1.1", "3.0-a37"] {
+		for odd in ["3.0-zzz", "3.0-a99", "3.0-1"] {
+			for real_first in [true, false] {
+				let text = if real_first {
+					format!("## SHCL format {real}\n{body}## SHCL format {odd}\n")
+				} else {
+					format!("## SHCL format {odd}\n{body}## SHCL format {real}\n")
+				};
+				let st = read_format_version(&text);
+				assert_eq!(
+					(st.line, st.raw.as_deref()),
+					(if real_first { 1 } else { 4 }, Some(real)),
+					"{text:?}"
+				);
+				assert_eq!(find_format(&text, Some(recent)), Some(real), "{text:?}");
+				assert_eq!(unconverted_line(&text, Some(recent)), Some(2), "{text:?}");
+			}
+		}
+	}
+	let text = format!("{body}## SHCL format 3.0-zzz\n");
+	assert_eq!(read_format_version(&text).raw.as_deref(), Some("3.0-zzz"));
+	assert_eq!(unconverted_line(&text, Some(recent)), None, "{text:?}");
+}
+
 /// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 #[test]
 #[cfg_attr(miri, ignore)]
