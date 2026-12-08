@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On Windows, the C CLI's `upgrade --write` crashes on a `\\?\` path with a `.` part to a current file
+	- ID: 2026120813203719
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-132037
+	- Opened by: me, in review pass 12 (2026120809423151)
+	- Related IDs: 2026120809423151, 2026120813202613
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: p12 on dec8c, whose source/ is dev 1e06ae17's. The C CLI built with `x86_64-w64-mingw32-gcc -static -O1`
+	- Steps to reproduce: in a folder D holding `a.shcl` with `a: 1` and `b: x`, run `shcl upgrade --write '\\?\D\.\a.shcl'`. `private/claude_simple/tools/winbox-go-review/verbatim-dot/run.ps1` runs it with the other commands. The control is the same command on `\\?\D\a.shcl`, and the Rust CLI.
+	- Incorrect behavior: the C CLI dies with 0xC0000005 (exit -1073741819) and prints nothing. `a.shcl` keeps its bytes. With `\sub\..\` in place of `\.\` it says nothing to upgrade at exit 0. The Rust and Go CLIs exit 8 with "The system cannot find the path specified".
+	- Expected behavior: no crash. Exit 8 naming the path, as the Rust CLI does.
+	- Reproduced: Yes, 20261208, on b29w, twice.
+	- Possible cause: not looked at. The C CLI reads these paths where Rust and Go find nothing: `get`, `fmt` and `check` read the file, and `fmt --write` says `created` over the existing file, keeping its content. So a stat and an open in the C code likely disagree on the path, as in Go's 2026120813202613, and `upgrade --write` takes a branch the others don't.
+	- Estimated effort: Low
+	- Origin: not blamed. No pass ran a `\\?\` path with a dot part. Found from the Go area's Windows cases, after pass 12's C area closed. Confirmed.
+	- Sweep: the C CLI's other `--write` commands and the C library's file calls on the same spellings, and whether the C++ interface reaches the same code.
+	- Note: High by the severity rule, a crash in a CLI. The other reading is Avg, since the spelling is rare and the C CLI isn't distributed. It is given in the same `Check:` in questions.md as 2026120813202613.
+
+- On Windows, a Go save to a `\\?\` path with a `.` part writes over a file it never read, and the Go CLI's `set --write` does it at exit 0 with `..` too
+	- ID: 2026120813202613
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-132026
+	- Opened by: me, in review pass 12 (2026120809423151)
+	- Related IDs: 2026120809423151, 2026120812405958
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: p12 on dec8c, whose source/ is dev 1e06ae17's. The Go CLI and a Go library probe built with GOOS=windows and go 1.26.2, the Rust CLI for x86_64-pc-windows-gnu, and the mingw `-static` C CLI
+	- Steps to reproduce: in a folder D holding `a.shcl` with `a: 1` and `b: x`, and a folder `sub`, run `shcl set --write --set c=2 '\\?\D\.\a.shcl'`, and the same with `\\?\D\sub\..\a.shcl`. In the Go library, `Parse("c: 2\n").SaveFile` to `\\?\D\.\a.shcl`, the same after `LoadFile` of that path, and `SaveFileKeepLines`. `private/claude_simple/tools/winbox-go-review/verbatim-dot/` runs them. The control is the Rust CLI, and the Go CLI's `get` or `fmt --write` on the same path.
+	- Incorrect behavior: the Go CLI prints `\\?\D\.\a.shcl: created` at exit 0, and `a.shcl` now holds `c: 2` and the info block, so `a` and `b` are gone. The same with `\sub\..\`. The library's `SaveFile` from a parse, from a load that gave `NotFound`, and `SaveFileKeepLines` write `c: 2` over `a.shcl` with no error. With `\sub\..\` the library refuses with `Changed` unless `Force`. The Rust CLI exits 8 on every case with "The system cannot find the path specified", and the Go CLI's `get`, `fmt --write` and `upgrade --write` on the same path do too.
+	- Expected behavior: the save rules: a document from a parse, or one whose load read no file, refuses a save over an existing file unless `force`, and `set --write` creates a file only when nothing is at the path. The write has to land on the file the check read. So the save refuses as Rust does, or reads the file there first.
+	- Reproduced: Yes, 20261208, on b29w, through the Go CLI and the Go library.
+	- Possible cause: the changed check (`seenBytes.holds`) and the CLI's create test stat the path as given. Windows doesn't fold `.` or `..` in a `\\?\` path, so the stat finds nothing for `.` and an invalid name for `..`. `resolveTarget` then takes `filepath.EvalSymlinks`, which folds them as text, so the write goes to `D\a.shcl`. Rust's `resolve_target` uses `canonicalize`, which asks Windows, finds nothing, and the write fails. Taking the EvalSymlinks answer only when the path as given is there, or leaving a `\\?\` path uncleaned, would line them up.
+	- Estimated effort: Low
+	- Origin: `resolveTarget`'s EvalSymlinks came with the Go port (4d50595e), and the changed check on the path as given with 22d2f696 (2026-11-07). No pass ran a `\\?\` path with a dot part. Confirmed.
+	- Sweep: every Go call that stats the path as given and then writes through `resolveTarget`: `SaveFile`, `SaveFileWith`, `SaveFileKeepLines`, `UpgradeFile`, `WriteBackup`, `WriteFileAtomic`, and the CLI's create test, its "appeared while the edits were read" check, `goneSinceRead` and `writeTargetOK`. The empty path, Low 2026120812405958, is the same split. Python's resolve on Windows wasn't run.
+	- Note: High by the severity rule, data loss in a binding and a CLI. The other reading is Avg, since the spelling is rare and comes from a hand-typed path or a string join. It is given in a `Check:` in questions.md.
+
 - The Go CLI's set --write on an empty FILE says it is a directory, where the other 3 CLIs say no such file
 	- ID: 2026120812405958
 	- Type: Bug
@@ -52,6 +96,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: not looked at. `namesADirectory` gives false for an empty name, so the create path's later resolve of `''` likely lands on the working folder. Whether the Go library's own save reports `IsDirectory` for it wasn't checked.
 	- Estimated effort: Low
 	- Note: Low, since the exit code is the same and nothing is written. Only the message names the wrong cause.
+	- 20261208: the cause is in the Go library. `filepath.EvalSymlinks("")` gives `.`, so `resolveTarget` sends the write to the working folder and the rename fails as a directory. `SaveFileWith("", Create)` refuses with `SaveExists`, a file already there, for the same reason. `LoadFile("")` gives `NotFound` and `UpgradeFile` says no such file. The Go CLI on b29w gives the same `: is a directory`. It is the stat-then-EvalSymlinks split of High 2026120813202613, where it loses data (review pass 12, 2026120809423151).
 
 - The C file tier opens a save's temp file, the file it reads and the save's folder without close-on-exec, so a program another thread starts during a save or a read inherits them
 	- ID: 2026120812352780
@@ -233,7 +278,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: Go binding and CLI
 	- ID: 2026120809423151
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094231
@@ -254,6 +299,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 on round dec8c, whose `source/`, `project/conformance/` and `cicd/` are dev 1e06ae17's, after dec8b's merge. The Go CLI built with go 1.26.2, beside the Rust debug CLI, a C CLI and the Python CLI from the same tree. For b29w, the Go CLI and suite with GOOS=windows, the Rust CLI for x86_64-pc-windows-gnu and a mingw `-static` C CLI. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: odd path spellings through the `--write` commands and `get` of the 4 CLIs on Linux (`cli-path-spelling-cases.py`, new); odd Windows path spellings through the Rust, Go and C CLIs on b29w (`winbox-c-review/run-odd-paths.ps1`, new); and `\\?\` paths with a dot part against the Go library's save calls on b29w (`winbox-go-review/verbatim-dot/`, new).
+		- Pass 11's Not covered line, a b29w run, ran here. The Windows path cases of `winbox-c-review/run.ps1` and `run-links.ps1` through the Rust and Go CLIs (`winbox-go-review/mkdir.bash`) agree on every case but for the wording of a system error. The whole Go suite under a short-name TEMP (`winbox-savetests/run-2026120323063137.ps1`) passes, `dgbmz` included.
+		- Read line by line, dec8b's Go change: `stampNames` and both compares in `formatLineRead`, against Rust's `stamp_key` and `format_line_read`. They rank the same: first whether the line names a format shcl has or a newer one, then major and minor, then `stampRank`, keeping the first of equals.
+		- `go-rs-stamp-diff` on dec8b's tree: 400,512 cases at 8 new seeds (2026121201 to 2026121208), and 45,144 with `MULTI=1`, sets of 3 to 5 stamp lines (2026121211 to 2026121214). `FindFormat`, `ReadFormatVersion`, `UpgradeDated`, `UnconvertedLine` and `Migrate` give the same answers in Go as in Rust on every case. Watched to fail: Go on `f5ee5b99^` differs on 273 of 10,773.
+		- `cli-path-spelling-cases.py`: 42 spellings under 5 commands, 210 cases through the 4 CLIs. That is an empty name, `.`, `..`, `/`, a folder, separators and dots after a file, missing folders with `..`, links to a folder, `.`, `d/`, `d/..` and `f.shcl/`, a dangling link, a cycle, a chain, a FIFO, a read-only folder, an unreadable file, names of 255 and 256 bytes, a newline in a name, a leading `-` and a space. The 4 agree on exit code, stdout, stderr and the folder left, but for the empty name under `set --write`, Low 2026120812405958. Watched to fail with `FAULT=1`. With it, every row of design.md's Save outcomes table that a CLI reaches on Linux ran, and a canonical file under `fmt --write` and `set --write` kept its inode, mtime and hard link in all 4.
+		- `run-odd-paths.ps1` on b29w, 26 cases through the Rust, Go and C CLIs: an empty name, `.`, a bare drive, `C:.`, stream spellings, separators after a file, `...`, a space, `CONIN$`, `NUL:`, and `\\?\` paths with dot parts. It filed High 2026120813202613 and High 2026120813203719, and put a Go split on `a.shcl::$DATA` on Low 2026120516471304. Otherwise the 3 agree but for the wording of a system error.
+		- The cause of Low 2026120812405958 is in the Go library's `resolveTarget`, noted on that item.
+		- Probed and found clean at a new seed: `go-api-fuzz` in reload mode, 60,000 documents and 105,877 edits (12080001).
+		- Not covered: `Generate` against Rust past the corpus, Python on b29w for the `\\?\` and `::$DATA` spellings, and a box with LongPathsEnabled off.
+		- Found: High 2026120813202613, a Go save on Windows that writes over a file it never read. High 2026120813203719, a C CLI crash on the same spelling, found from this area's cases. Notes on Lows 2026120812405958 and 2026120516471304.
+	- Progress log: 20261208: filed 2 Highs, both on Windows `\\?\` paths with a dot part, so pass 12 isn't clean. The Go one loses data. The C one is a crash, found from this area's cases.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, findings filed.
+	- Actual effort: Avg
+	- Closed: 20261208-132129
+	- Closed reason: Done
 
 - Whole-tree review pass 12: C++ interface
 	- ID: 2026120809423180
@@ -1107,6 +1169,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Low, since it is rare and nothing is lost: a stray empty dot file and a failed save with an unclear message.
 	- Sweep: the temp name and its cleanup in Rust, Go, Python and C, the C++ interface over C, and `write_backup` and `upgrade_file`, which name a backup from the same path. Only the CLIs were run.
 	- 20261207: `upgrade --write a.shcl:alt`, with the stream holding a file the upgrade converts, exits 8 the same way in the 4 CLIs on b29w and leaves 2 empty files, `.a.shcl` and `a_backup_..._format-v3.shcl`. The backup is written as that name's stream, and when the write fails `upgrade_file` removes the backup by name, which takes only the stream. The stream keeps its bytes. `winbox-savetests/run-2026120710403223-ads.ps1` runs it (review pass 10, 2026120710403223).
+	- 20261208: `a.shcl::$DATA`, the file's own stream, through `fmt --write` and `set --write` on b29w: the Rust and C CLIs write `a.shcl`, and the Go CLI exits 8 with "can't create a temporary file: The filename, directory name, or volume label syntax is incorrect", leaving nothing. Go names its temp from `a.shcl::$DATA`, where Rust's `canonicalize` gives `a.shcl`. Python not run (review pass 12, 2026120809423151).
 
 - A comment above a folded duplicate isn't its field's comment, and fmt leaves it below the field, when a later duplicate follows a kept error line
 	- ID: 2026120516202257
