@@ -272,7 +272,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: Python binding and CLI
 	- ID: 2026120710403251
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104032
@@ -293,6 +293,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at 2a15e890, whose `source/`, `project/conformance/` and `cicd/` are dev e698b571's, after dec7's merge. Release Rust CLI for Linux and for x86_64-pc-windows-gnu, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Methods new to this area: a Python against Rust differential of the stamp read itself, on Format and stamp lines spelled oddly; the save-gate differential, both save-meaning properties and the 4 CLIs on those files; and pass 9's Not covered line, the CLI's file calls on b29w.
+		- dec7's fix, read against Rust line by line and found the same: `_stamp_rank`, the rank in both arms of `_format_line_read`'s loop, and the callers that read a whole stamp off it: `_names_this`, `_named_formats`, `find_format`'s stamp step, `_upgrade_at`'s current test, `_told_and_left`, `_stamped` and `_restamp_as`. `_stamp_format` and `_stamp_number` take only ASCII digits and cap at 32 bits, as Rust's `parse` does.
+		- Probed and found clean, a new method: `py-rs-stamp-odd/` (new). Its `gen.py` puts 1 to 3 Format or stamp lines beside a value that reads 2 ways. The number has leading zeros, a sign, a trailing blank, CR, VT, FF, NBSP, NUL, zero-width space or comment, Arabic-Indic or fullwidth digits, an uppercase or empty pin, or 32-bit overflow. The head has a tab or 2 blanks, a lowercase word, or 1 or 3 `#`. The line is led by a tab, CR, VT, FF, NBSP, ideographic space or a BOM. Some sit under beta1's info block, in 3 mtime eras, with and without a `from`. Its drivers print `read_format_version`'s status, value, raw and line, `find_format`, and `upgrade_dated`'s format, current, ambiguous, lost and text with and without the `from`. On 36,000 files (seed 10310001), Python and Rust agree on the stamp read and `find_format` for all, and on the upgrade for all but 14. Each of those is a stamp led by a CR, Low 2026120316044622, which got a line. Watched to fail with `FAULT=1`.
+		- Probed and found clean on the same files: `py-rs-savegate-diff`'s drivers agree on `unconverted_line`, the 4 loads and the gate, over 69,828 refusals, 68,964 texts and 5,208 `TooNew`. The only splits, 270 texts, are the same CR-led stamp in a line-keeping save. `py-migrate-save-meaning.py` with `PIN3=1` and `CURRENT=1` on 18,000 of them: no save the gate lets through reads apart from the upgrade, and its 22 `CURRENT-APART` finds are each a clean file found to be 1.0 to 2.0 with no `from`, Avg 2026112914090753's class. `py-plain-save-meaning.py` on 9,000, and with `KEEP=1` on 9,000: every find is undated, the tells-alone case.
+		- Probed and found clean through the 4 CLIs: `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1` on 200 of those documents, from `manifest-hand-cases.py` (seed 10320001). All 1,400 commands agree on exit code, stdout, stderr, the bytes and the files beside them, but for 2 `set --write`s over a CR-led stamp, Low 2026120316044622.
+		- Probed and found clean, pass 9's Not covered line: `winbox-py-review/mkdir.bash` with `run`, `run-links` and `run-upgrade-long` on b29w, Python 3.14 under a short-name TEMP, beside the Rust CLI for Windows: 50 path cases, 7 link cases and 6 long-path upgrades. Exit codes and the files left agree in every case. The 6 DIFF lines are each language's own wording of the OS error, as pass 2 recorded. The Python conformance suite passes there.
+		- Probed and found clean: Python 3.9.25 under `-X dev -W error` runs the conformance suite (225 cases, `dgab2` included), and gives 3.13's output for the stamp driver on 1,500 of the files, with nothing on stderr. `py-merge-reload-fuzz.py` at new seeds, 160,000 documents with 150,966 saves read back (103600001 to 104300001). `py-api-exc-fuzz.py`, 160,000 documents (104500001 to 105200001). `py-spec-file-cases.py` (51 cases) and `py-file-calls-probe.py` on this tree.
+		- Read against Rust line by line and found the same, not named by earlier passes: `_majority_eol`, `_load_file_gated`, `_windows_publish_file`'s fallback with `_moved_back` and `_backup_name`, `_value_encodable` and `_size_bytes`.
+		- Looked at and left alone: a line led by VT, FF, NBSP or a BOM past the first byte, or with a tab between `format` and the number, is no stamp in Python and Rust alike, since the stamp read skips only spaces, tabs and CRs. Python's `_stamped` trims only spaces and tabs before the head, where Rust's `trim_start` trims every blank. Of the blanks the stamp read skips, only a CR tells the 2 apart, which is Low 2026120316044622.
+		- Found: no new Bug. A line on Low 2026120316044622. Python shares the pass's High 2026120716044615, already filed with all 4 bindings. No other Critical or High in this area.
+		- Not covered: the Go and C libraries on the odd-stamp files, which are their own areas'.
+	- Progress log: 20261207: no Bug filed, and a line on an open Low. No new Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, with nothing new to file.
+	- Closed: 20261207-165749
+	- Closed reason: Done
 
 - Whole-tree review pass 10: format detection, migrate and upgrade
 	- ID: 2026120710403278
@@ -1220,6 +1237,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Low: the bytes differ, but every binding reads the result as the same 3.0 file. A canonical save writes no CR there, so only a save keeping lines reaches it.
 	- Sweep: `stamped_eol` in all 4 bindings, and the C++ save, which wraps C's. `first_line_apart` and its twins trim only spaces and tabs in all 4, so they agree already.
 	- 20261205: since dec5, `first_line_apart` goes by each text's stamp line rather than a trim, so the Sweep line above is out of date (pass 9 Python, 2026120516053911).
+	- 20261207: the library's upgrade with no banner reaches it too, not only a save keeping lines: `upgrade_dated` with `banner` false on `\r## SHCL format 2.0\nl: a, b\n` writes `\r##    Format   3.0` in Python and `\r## SHCL format 3.0` in Rust, and Python's `upgrade_file` with no banner writes the same to the file. The CLIs' `upgrade` always writes the info block, so it doesn't. Go and C not checked (pass 10 Python, 2026120710403251).
 
 - C's load with migrate runs the whole upgrade at every load, where the other bindings run it on the first save, so a program that only reads pays for it
 	- ID: 2026120314592305
