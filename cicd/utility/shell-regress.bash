@@ -897,6 +897,58 @@ nBadBefore="${nBad}"
 	exit $((nBad - nBadBefore))
 ) || nBad=$((nBad + 1))
 
+fTest dgc02 2026120709562818-install-bash-lock-read-as-root
+##	2026120709562818: sudo under umask 077 makes a new DEST 700 root, and the lock was read as the caller, so the EXIT trap and the end of fLayDown left it, and the next run, finding no owner, never took it over and stopped on "(it just started)". The stand-in is the one dc47a uses: a DEST the calling shell can't enter and the command asroot runs can. Root enters it anyway, so the row needs a plain user.
+if ((EUID != 0)); then
+	nBadBefore="${nBad}"
+	(
+		eval "$(sed -n '/^fDie()/p;/^fUnlock()/p;/^fWidenModes()/,/^}/p;/^fTopMissing()/,/^}/p;/^fLinkOwner()/,/^}/p;/^fLayDown()/,/^}/p' "${repoDir}/install.bash")"
+		lk="${tmpDir}/lockroot"; mkdir -p "${lk}/stage" "${lk}/usr/local/bin"
+		printf 'bin\n' > "${lk}/stage/shcl"; chmod 755 "${lk}/stage/shcl"
+		export SHCL_TEST_LOCKDEST="${lk}/opt/shcl"
+		cat > "${lk}/asroot" <<-'EOS'
+			#!/bin/bash
+			[[ -d "${SHCL_TEST_LOCKDEST}" ]] && chmod 700 "${SHCL_TEST_LOCKDEST}"
+			"$@"; rc=$?
+			[[ -d "${SHCL_TEST_LOCKDEST}" ]] && chmod 000 "${SHCL_TEST_LOCKDEST}"
+			exit "${rc}"
+		EOS
+		chmod 755 "${lk}/asroot"
+		trap 'chmod 700 "${SHCL_TEST_LOCKDEST}" 2>/dev/null || true' EXIT
+		# shellcheck disable=SC2034  ## the lifted functions' own globals
+		asroot="${lk}/asroot" tmp="${lk}/stage" dest="${SHCL_TEST_LOCKDEST}" olddest="" link="${lk}/usr/local/bin/shcl" manlink="${lk}/man1/shcl.1" target=system have_dropins=0 have_docs=0
+		host="$(uname -n)"
+		fLocked(){ mkdir -p "${dest}"; chmod 700 "${dest}"; rm -f "${dest}/shcl" "${dest}/.shcl.lock"; [[ -z "${1:-}" ]] || ln -s "$1" "${dest}/.shcl.lock"; chmod 000 "${dest}"; }
+		fLockNow(){ chmod 700 "${dest}"; readlink -- "${dest}/.shcl.lock" || true; chmod 000 "${dest}"; }
+		##	A dead run's lock is taken over, and the run's own end removes the lock it took.
+		sleep 0 & deadPid=$!; wait "${deadPid}" || true
+		fLocked "pid ${deadPid} on ${host}"
+		rc=0; out="$(fLayDown 2>&1)" || rc=$?
+		[[ "${rc}" == 0 ]] || fBad "install.bash did not take over a dead run's lock in a DEST only root can read: exit ${rc}: ${out@Q}"
+		[[ -z "$(fLockNow)" ]] || fBad "install.bash left a lock in a DEST only root can read: $(fLockNow)"
+		##	A live run's lock stops the run, and the line names its owner.
+		sleep 60 & livePid=$!
+		fLocked "pid ${livePid} on ${host}"
+		rc=0; out="$(fLayDown 2>&1)" || rc=$?
+		[[ "${rc}" == 1 && "${out}" == *"another install into ${dest} is running (pid ${livePid} on ${host})"* ]] \
+			|| fBad "install.bash did not name the live run that holds a lock in a DEST only root can read: exit ${rc}: ${out@Q}"
+		[[ "$(fLockNow)" == "pid ${livePid} on ${host}" ]] || fBad "install.bash took a live run's lock: $(fLockNow)"
+		kill "${livePid}" 2>/dev/null || true; wait "${livePid}" 2>/dev/null || true
+		##	A run that fails after it took the lock leaves none, through the EXIT trap.
+		fLocked ""
+		chmod 000 "${tmp}/shcl"
+		rc=0
+		# shellcheck disable=SC2034  ## fUnlock's own global, set here as install.bash sets it before its trap
+		out="$(held_lock=""; trap fUnlock EXIT; fLayDown 2>&1)" || rc=$?
+		chmod 755 "${tmp}/shcl"
+		[[ "${rc}" == 1 && "${out}" == *"couldn't install into ${dest}, so nothing there was replaced"* ]] || fBad "install.bash did not stop on an unreadable staged file: exit ${rc}: ${out@Q}"
+		[[ -z "$(fLockNow)" ]] || fBad "install.bash's EXIT trap left the lock in a DEST only root can read: $(fLockNow)"
+		exit $((nBad - nBadBefore))
+	) || nBad=$((nBad + 1))
+else
+	fTestSkipBlock
+fi
+
 fTest dc47f 20260901b-36-bin-link-owner
 ##	20260901b item 36: only a real file at the bin path was refused, so a
 ##	symlink to a cargo-built or hand-built copy was replaced with nothing said.
