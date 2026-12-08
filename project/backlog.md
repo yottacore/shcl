@@ -230,7 +230,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 10: Rust write half and CLI
 	- ID: 2026120710403223
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261207-104032
@@ -251,6 +251,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p10 at ccd02f05, whose `source/`, `project/conformance/` and `cicd/` are dev e698b571's, after dec7's merge. Release builds of the 4 CLIs and `rust-migrate-save-probe` from `git archive` of that tree in one run dir, the probe again on the library before dec7's fix (3320dfd4's parent), and the Rust, Go and C CLIs for Windows (x86_64-pc-windows-gnu, GOOS=windows, mingw `-static`). The tools named below are in the private tools folder.
+		- Methods new to this area: the order of stamp lines as a property of the write commands, spec.md's "Name this format" bullet over every pair of stamp lines, `fmt --layer` over stamp orders, a `TIES=1` mode in `rust-migrate-save-probe`, and pass 9's Not covered stream case for `upgrade --write` and `migrate --write` on b29w.
+		- Probed and found clean, a new method: `cli-stamp-write-probe.py` (new), 2,000 cases at seed 10200001 through the 4 CLIs. 2 or 3 Format or stamp lines from 15 spellings, with and without beta1's info block and a raw block below, LF or CRLF, at 5 mtimes, each order through `upgrade --write`, `set --write` and `migrate --write`. After `upgrade --write` at exit 0, a second `upgrade` leaves the file, `fmt --write` writes, and the file reads as `upgrade` printed. After `set --write` the file reads as the plain load did, a second `set --write` leaves the bytes, and `upgrade` leaves it. The 4 agree on every exit code and the bytes left. The 121 sets that read apart by order each hold 2 pins of one minor, which go by order by 2026120517484212's Decisions, or `3.00` or `03.0` beside `3.0`, High 2026120716044615. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `cli-stamp-printwrite.py` (new), spec.md's "Name this format" bullet on every ordered pair of 2 lines from 30 (15 names under both heads), with and without beta1's block, 3,480 files through the 4 CLIs. `fmt` to stdout is what `fmt --write` writes, `set` printed is what `set --write` writes, `fmt --check` exits 0 only where `fmt --write` leaves the bytes, and `upgrade` leaves every written file. The 4 agree. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `cli-stamp-layer-diff.py` (new), `fmt --layer` over a base with 2 of 16 lines in every order and a layer with one, 1,440 merges. The 4 CLIs agree on exit code and stdout, and each merged print reads back current with a line naming `3.0` or `3.1` whole.
+		- Probed, a new method: `rust-migrate-save-probe` with `TIES=1 NEWER=1 CURRENT=1 MEMORY=1` at seeds 103100001 to 103600001, 120,000 documents, 56,817 saves and 31,052 `OldFormat` refusals. `TIES=1` (new) adds a second line naming 3.0 another way, above or below the first, to half the documents. No find has 2 lines naming 3.0 that way. The 55 after a load with `migrate` and no `from` are each a file the stamp or mtime puts at 1.0 to 2.0, the class of open Avg 2026112914090753, and the 434 plain-load finds are each undated (`classify-finds.py`). Watched to fail: on the library before dec7's fix, seeds 103100001 to 103300001 give 40 more finds, each a major alone above a pin or a whole stamp, 2026120517484212's class.
+		- Probed on b29w, from pass 9's Not covered line (`winbox-savetests/run-2026120710403223-ads.ps1`, new): `upgrade --write` and `migrate --write` on `a.shcl:alt` holding a pinned file, through the 4 CLIs. `upgrade --write` exits 8 and leaves 2 empty files, `.a.shcl` and the backup's name, with the stream's bytes as they were. That's on Low 2026120516471304. `migrate --write` says nothing to migrate, as for a plain file, and `upgrade --write` on a plain file beside it writes and keeps its backup.
+		- Probed and found clean: `set --write`, `fmt --write`, `upgrade --write` and `migrate --write` give the same exit code and file with stdout closed and on a broken pipe, since their notes go to stderr.
+		- serde_json 1.0.157 reaches only `dhat`, a dev-dependency, on every target and with every feature (`cargo tree --target all`), so not the library or the CLI.
+		- Read line by line: dec7's `stamp_rank` and both compares in `format_line_read`, and the save side that takes its answer: `restamp_leads`, `restamped_lead`, `repeat_line`, `to_canonical`, `keep_lines_stamped`, `keep_lines_text`, and `lines_apart` with each text's read line. Also `write_backup`, `check_kept_file`, `create_backup`, `backup_file_name`, `upgrade_file`'s failure path, `write_status_of` and the CLI's `reset_sigpipe`. Nothing looked wrong but the stream case above.
+		- Looked at and left alone: `upgrade_file` removes a backup it no longer needs by name, which on a stream path is only the backup's stream, so the base file stays. That's the stream Low's cause, not a new one.
+		- Not covered: the stream case in the Go, Python, C and C++ libraries called directly, and saves past MAX_PATH, open Avg 2026112914530435.
+	- Progress log: 20261207: no Critical or High in this area. One finding, put on Low 2026120516471304.
+	- Test case: n/a, a review. Its finding names its own reproduction on the item it went on, and its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261207-163643
+	- Closed reason: Done
 
 - Whole-tree review pass 10: Python binding and CLI
 	- ID: 2026120710403251
@@ -905,6 +922,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: older than this round. No earlier pass ran a stream path. Confirmed.
 	- Note: Low, since it is rare and nothing is lost: a stray empty dot file and a failed save with an unclear message.
 	- Sweep: the temp name and its cleanup in Rust, Go, Python and C, the C++ interface over C, and `write_backup` and `upgrade_file`, which name a backup from the same path. Only the CLIs were run.
+	- 20261207: `upgrade --write a.shcl:alt`, with the stream holding a file the upgrade converts, exits 8 the same way in the 4 CLIs on b29w and leaves 2 empty files, `.a.shcl` and `a_backup_..._format-v3.shcl`. The backup is written as that name's stream, and when the write fails `upgrade_file` removes the backup by name, which takes only the stream. The stream keeps its bytes. `winbox-savetests/run-2026120710403223-ads.ps1` runs it (review pass 10, 2026120710403223).
 
 - A comment above a folded duplicate isn't its field's comment, and fmt leaves it below the field, when a later duplicate follows a kept error line
 	- ID: 2026120516202257
