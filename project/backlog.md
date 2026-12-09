@@ -53,7 +53,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- Stamp lines: only a stamp shcl has written decides the format, other SHCL format lines go on save, and an unstamped file's content beats its mtime when the mtime's format plainly refuses it
+- Stamp lines: only a stamp shcl has written decides the format, and every other stamp line is ignored
 	- ID: 2026120908123388
 	- Type: Bug
 	- Status: Queued
@@ -67,22 +67,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Only a stamp spelled as shcl has written one counts: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Any other stamp, exact or not, as `2.0`, `1.1` or `3.0-a37`, is ignored for the format, since shcl never wrote one below 3 (JC, 2026-12-09).
 		- Of several such stamps, the newest decides.
 		- When the content is invalid for that stamp, the stamp still decides and the bad lines are reported as errors. The content isn't used to guess another format (JC).
-		- With no such stamp, the content decides. When it's valid in more than one format, the mtime decides, unless the content is plainly invalid in the mtime's format. Then the highest format it's valid in decides (JC).
-		- A stamp naming a future format, as `## SHCL format 5.4`, is never removed. The document is read-only (`H006`, `TooNew`) and reads what it can (JC).
-		- On save, a line that's clearly a SHCL format line but whose version is malformed or one shcl never wrote, as `3.00-zzz`, `2.0` or `3.0-a37`, is removed. A slight bending of the rule against dropping a comment, to avoid user, developer and program confusion (JC).
-		- An upgrade of the content removes the valid older stamps, as beta1's `Format 3`, and writes the one current stamp where it's expected (JC).
+		- With no such stamp, the format comes from the content and the mtime by the settled steps in the format versions doc, unchanged (JC, 2026-12-09). JC's idea of letting the content beat the mtime is dropped for good, since it's an edge case that may never be met and isn't worth the churn.
+		- A stamp naming a future format, as `## SHCL format 5.4`, still makes the document read-only (`H006`, `TooNew`), and it reads what it can, as now (JC).
+		- Every other SHCL format line stays in the file as typed and is ignored. Removing such lines on save is deferred to v4, where the lines are what's stored and a removal is one line edit, with no rebuilt tree or line-keeping splice for it to go wrong in (JC, 2026-12-09, 2026120908215549).
+		- An upgrade keeps replacing the old stamp lines with the one current stamp in the info block, as it does now (JC).
 		- No test looks for a stamp below 3 any more (JC). Tests that pin the old rank are commented out with the reason, per the rule on old tests. No corpus `input.shcl` or `init-schema.shcl` changes; expected outputs may.
-		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc, design.md, and the severity reading notes in the template.
+		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc and design.md.
 	- Estimated effort: High
 	- Decisions:
-		- A clearly SHCL format line is a comment whose whole text after the marker is `SHCL format` and one version, or the info block's `Format` row with one version. A line with more words is a discussion and stays (me).
 		- A future version reads as MAJOR.MINOR above the reader's 3.0, with or without a suffix (me).
 		- Of several written stamps, the newest decides and the content never overrides it. JC's 2026-12-09 rule that the stamp decides when the content is invalid for it replaces the earlier 'unless it plainly conflicts with content' (me, reading JC).
-		- When no format reads the content clean, the mtime's format decides, with the refused lines reported, as today (me).
 		- `--from=FORMAT` and `upgrade --from` don't change. They're how a person names an old format by hand (me).
-		- Removing such a line isn't a dropped comment for the severity reading notes, and a line there says so (me).
-		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot. It reverses the 2026-11-17 order where content that looks newer than the mtime didn't beat it (JC).
-		- Likely too big for one worker: split into the docs and Rust first, then Go, C and Python, each with the same tests (me).
+		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot (me).
+		- One worker over the 4 bindings, as the earlier stamp fixes were, since the rank shrinks to an exact match on 3 spellings (me).
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -2367,6 +2364,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
+
+- On save, remove a SHCL format line whose version is malformed or one shcl never wrote
+	- ID: 2026120908215549
+	- Type: Enhancement
+	- Status: Queued
+	- Severity: Low
+	- Target version: v4.0.0
+	- Opened: 20261209-082155
+	- Opened by: JC
+	- Related IDs: 2026120908123388
+	- Requirements:
+		- A line that's clearly a SHCL format line, but whose version is malformed or one shcl never wrote, as `3.00-zzz`, `2.0` or `3.0-a37`, is removed on save. A slight bending of the rule against dropping a comment, to avoid user, developer and program confusion (JC, 2026-12-09).
+		- A line naming a future format, as `## SHCL format 5.4`, is never removed (JC).
+		- A line about SHCL formats in a sentence isn't a format line. Proposed: a comment whose whole text after the marker is `SHCL format` and one version, or the info block's `Format` row with one version (me).
+		- Deferred from beta.2 to v4, where the lines are what's stored and a removal is one line edit (JC). 3.0 leaves such lines as typed and ignores them (2026120908123388).
 
 - Give a read that names every line merged into an instance
 	- ID: 2026120411562386
