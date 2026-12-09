@@ -5259,10 +5259,11 @@ int main(int argc, char **argv) {
 			if (strcspn(name, "-") != strcspn(format, "-") || strncmp(name, format, strcspn(name, "-"))) fail("format_names_read", name);
 			int64_t major = strtol(name, NULL, 10);
 			const char *heads[2] = {SHCL_STAMP_HEAD, SHCL_FORMAT_LINE_HEAD};
+			/* Only the stamps shcl wrote read; a pin's or an older format's name is ignored (2026120908123388). */
 			for (size_t h = 0; h < 2; h++) {
 				int n = snprintf(buf, sizeof buf, "a: 1\n%s%s\n", heads[h], name);
 				shcl_read_i64 r = shcl_read_format_version(buf, (size_t)n);
-				if (r.value != major || r.status != SHCL_GOOD) fail("format_names_read", buf);
+				if (strcmp(name, cur) ? r.status != SHCL_NOT_FOUND : (r.value != major || r.status != SHCL_GOOD)) fail("format_names_read", buf);
 			}
 		}
 	}
@@ -5288,9 +5289,10 @@ int main(int argc, char **argv) {
 			{beta1, 1, 1792800000, "3.0-a65"}, /* 2026-10-24 */
 			{beta1, 1, 1792796400, "3.0-9ef"}, /* 2026-10-23 23:00 */
 			{beta1, 1, 1788220800, "3.0"},     /* 2026-09-01, older than the stamp */
-			{"## SHCL format 3.0-231\n", 1, 1784505600, "3.0-a37"},
-			{"\xEF\xBB\xBF## SHCL format 2.0\na: 1\n", 1, 1794268800, "2.0"},
-			{"##    Format   1\n", 1, 1794268800, "1.1"}, /* 2026-11-10 */
+			/* A pin's or an older format's stamp is ignored, so the mtime decides (2026120908123388). */
+			{"## SHCL format 3.0-231\n", 1, 1784505600, "1.0"},
+			{"\xEF\xBB\xBF## SHCL format 2.0\na: 1\n", 1, 1794268800, "3.0"},
+			{"##    Format   1\n", 1, 1794268800, "3.0"}, /* 2026-11-10 */
 			{"##    Format   1\n", 1, 1784505600, "1.0"},
 			{"## SHCL format 3.0-zzz\n", 1, 1791158400, "3.0-a37"}, /* 2026-10-05 */
 			{"## SHCL format 1.2\n", 1, 1788220800, "2.0"},
@@ -5307,8 +5309,9 @@ int main(int argc, char **argv) {
 		int64_t july = 1784505600;
 		for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) {
 			int n = snprintf(buf, sizeof buf, "a: 1\n%s%s\n", SHCL_STAMP_HEAD, shcl_format_names[k][0]);
+			/* Of the names, only this format's stamp settles it; any other is ignored and the mtime decides (2026120908123388). */
 			const char *got = shcl_find_format(buf, (size_t)n, &july);
-			if (!got || strcmp(got, shcl_format_names[k][1])) fail("a_file_format_comes_from_its_stamp_and_mtime", buf);
+			if (!got || strcmp(got, strcmp(shcl_format_names[k][0], "3.0") ? "1.0" : shcl_format_names[k][1])) fail("a_file_format_comes_from_its_stamp_and_mtime", buf);
 		}
 		/* Day by day, a text without a stamp goes through every format in
 		   order. */
@@ -5520,18 +5523,20 @@ int main(int argc, char **argv) {
 #define FX_F1F8 "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n"
 #define FX_FB1 "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n"
 		/* The stamp line, and the formats it leaves, oldest first. Empty for
-		   a newer format's, which reads as none. */
+		   a newer format's, which reads as none. A stamp shcl never wrote, as a
+		   pin's or an older format's, is ignored, so it leaves them all
+		   (2026120908123388). */
 		static const struct { const char *line, *leaves; } stamps[] = {
 			{"", "11111111111"},
-			{"##    Format   1\n", "11000000000"},
-			{"##    Format   2\n", "00100000000"},
+			{"##    Format   1\n", "11111111111"},
+			{"##    Format   2\n", "11111111111"},
 			{"##    Format   3\n", "00011111111"},
-			{"## SHCL format 2.0\n", "00100000000"},
-			{"## SHCL format 3.0-871\n", "00010000000"},
-			{"## SHCL format 3.0-a37\n", "00000001000"},
-			{"## SHCL format 3.0-ea0\n", "00000000100"},
+			{"## SHCL format 2.0\n", "11111111111"},
+			{"## SHCL format 3.0-871\n", "11111111111"},
+			{"## SHCL format 3.0-a37\n", "11111111111"},
+			{"## SHCL format 3.0-ea0\n", "11111111111"},
 			{"## SHCL format 3.0\n", "00000000001"},
-			{"## SHCL format 3.0-zzz\n", "00011111111"},
+			{"## SHCL format 3.0-zzz\n", "11111111111"},
 			{"## SHCL format 1.2\n", "11111111111"},
 			{"##    Format   3x\n", "11111111111"},
 			{"## SHCL format 3.1\n", ""},
@@ -5625,7 +5630,8 @@ int main(int argc, char **argv) {
 			{"a: [1, 2]\n", 1, nov20, "3.0-a37", "3.0"},
 			{"a: 1, 2\n", 1, y2020, "2.0", "3.0-a37"},
 			{"a: 1\n##    Format   3\n" FX_FB1, 1, 1788220800, "3.0-b10", "3.0"},
-			{"a:\n\t- x\n## SHCL format 2.0\n", 0, 0, "3.0", "2.0"},
+			/* A hand-typed 2.0 stamp is ignored (2026120908123388). */
+			{"a:\n\t- x\n## SHCL format 2.0\n", 0, 0, "3.0", "3.0"},
 			{"a: it's ok\n", 1, oct20, "3.0", "3.0-a37"},
 			{"a: 1, 2\n", 1, oct10, "2.0", "3.0-a37"},
 		};
@@ -5647,18 +5653,19 @@ int main(int argc, char **argv) {
 			{"a: 1\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"a: 1\n##    Format   3\n", 3, SHCL_GOOD, 2, ""},
 			{"##    Format   4\na: 1\n", 4, SHCL_GOOD, 1, "H006"},
-			{"a: 1\n##    Format   2\n", 2, SHCL_GOOD, 2, "H007"},
+			/* A stamp shcl never wrote is ignored, and H007 is no longer given (2026120908123388). */
+			{"a: 1\n##    Format   2\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"a: 1\n##    Format   3x\n", 0, SHCL_BAD_TYPE, 2, ""},
 			{"a: 1\n##    Format\n", 0, SHCL_EMPTY, 2, ""},
 			{"a: 1\n##    Format   \n", 0, SHCL_EMPTY, 2, ""},
-			{"##    Format   x\n##    Format   2\n", 2, SHCL_GOOD, 2, "H007"},
+			{"##    Format   x\n##    Format   2\n", 0, SHCL_BAD_TYPE, 1, ""},
 			{"note: ~~~\n##    Format   4\n~~~\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"a: 1\n##    Format  3\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"\xEF\xBB\xBF##    Format   5\n", 5, SHCL_GOOD, 1, "H006"},
 			/* Was this major and no hint until 2026101514324705.
 			{"##    Format   4294967296\n", SHCL_FORMAT_MAJOR, SHCL_GOOD, 1, ""}, */
 			{"##    Format   4294967296\n", (int64_t)UINT32_MAX, SHCL_GOOD, 1, "H006"},
-			{"a:\n\t##    Format   1\n\tb: 1\n", 1, SHCL_GOOD, 2, "H007"},
+			{"a:\n\t##    Format   1\n\tb: 1\n", 0, SHCL_NOT_FOUND, 0, ""},
 			/* A refused line led by a fence character takes its block, as it
 			   does in the parser (2026101514324701). */
 			{"~x: ```\n\tb\n\t```\n##    Format   4\n", 4, SHCL_GOOD, 4, "H006"},
@@ -5671,9 +5678,9 @@ int main(int argc, char **argv) {
 			   pin's name read as their major (2026111702033119). */
 			{"a: 1\n##    Format   3.0\n", 3, SHCL_GOOD, 2, ""},
 			{"a: 1\n## SHCL format 3.0\n", 3, SHCL_GOOD, 2, ""},
-			{"## SHCL format 3.0-a37\na: 1\n", 3, SHCL_GOOD, 1, ""},
+			{"## SHCL format 3.0-a37\na: 1\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"## SHCL format 4.2\n", 4, SHCL_GOOD, 1, "H006"},
-			{"a:\n\t## SHCL format 2.0\n\tb: 1\n", 2, SHCL_GOOD, 2, "H007"},
+			{"a:\n\t## SHCL format 2.0\n\tb: 1\n", 0, SHCL_NOT_FOUND, 0, ""},
 			{"## SHCL format 1.1\n## SHCL format 3.0\n", 3, SHCL_GOOD, 2, ""},
 			{"## SHCL format 4294967296.0\n", (int64_t)UINT32_MAX, SHCL_GOOD, 1, "H006"},
 			{"a: 1\n## SHCL format\n", 0, SHCL_EMPTY, 2, ""},
@@ -5681,7 +5688,7 @@ int main(int argc, char **argv) {
 			/* A carriage return after the indent is a blank, as in the parser
 			   (2026111809400100). */
 			{"a: 1\n\r##    Format   4\n", 4, SHCL_GOOD, 2, "H006"},
-			{"a:\n\t\r## SHCL format 2.0\n\tb: 1\n", 2, SHCL_GOOD, 2, "H007"},
+			{"a:\n\t\r## SHCL format 3.0\n\tb: 1\n", 3, SHCL_GOOD, 2, ""},
 			{"a: 1\n##    Format   3.0-\n", 0, SHCL_BAD_TYPE, 2, ""},
 			{"a: 1\n## SHCL format 3.0-A37\n", 0, SHCL_BAD_TYPE, 2, ""},
 			{"a: 1\n## SHCL format .0\n", 0, SHCL_BAD_TYPE, 2, ""},
@@ -5695,7 +5702,7 @@ int main(int argc, char **argv) {
 			{"## SHCL format 3.0\n## SHCL format 3.1\n", 3, SHCL_GOOD, 2, "H006"},
 			{"## SHCL format 3.1\n##    Format   3\n", 3, SHCL_GOOD, 1, "H006"},
 			{"## SHCL format 3.99999999999\n", 3, SHCL_GOOD, 1, "H006"},
-			{"## SHCL format 3.00\n", 3, SHCL_GOOD, 1, ""},
+			{"## SHCL format 3.00\n", 0, SHCL_NOT_FOUND, 0, ""},
 		};
 		for (size_t k = 0; k < sizeof ft / sizeof ft[0]; k++) {
 			size_t n = strlen(ft[k].text);
@@ -5745,7 +5752,8 @@ int main(int argc, char **argv) {
 			{"##    Format   4294967296\n", (int64_t)UINT32_MAX, "H006", 1, "4294967296"},
 			{"##    Format   99999999999\n", (int64_t)UINT32_MAX, "H006", 1, "99999999999"},
 			{"##    Format   0004\n", 4, "H006", 1, "0004"},
-			{"a: 1\n##    Format   02\n", 2, "H007", 2, "02"},
+			/* An older format's stamp is ignored and gets no H007 since 2026120908123388.
+			{"a: 1\n##    Format   02\n", 2, "H007", 2, "02"}, */
 			{longText, (int64_t)UINT32_MAX, "H006", 1, longShown},
 		};
 		for (size_t k = 0; k < sizeof ht / sizeof ht[0]; k++) {
@@ -6920,8 +6928,9 @@ int main(int argc, char **argv) {
 	/* A file that does not say it is 2.x could be a 3.0 one, where a
 	   backslash is text. A piece that reads clean under these rules too is
 	   left and counted, so the CLI asks for --from=2.0. A line these rules
-	   refuse is 2.x either way, and converts, and a file that names format 2
-	   converts whole. */
+	   refuse is 2.x either way, and converts, and from naming 2.0 converts it
+	   whole. A hand-typed `Format 2` line is ignored, as no shcl wrote one
+	   (2026120908123388), so it no longer stands in for from. */
 	{
 		#define BS_UNSTAMPED "p: \"C:\\\\new\"\nt: C:\\temp\nw: C:\\work\nb: \"say \\\"hi\\\"\"\nl: a\\tb, c\n"
 		const char *t = BS_UNSTAMPED;
@@ -6930,9 +6939,9 @@ int main(int argc, char **argv) {
 		if (mm.ambiguous != 2 || mm.lost != 0) fail("migrate_unstamped_pair", "counts");
 		if (mm.len != strlen(want) || memcmp(mm.text, want, mm.len) != 0) fail("migrate_unstamped_pair", mm.text);
 		free(mm.text);
-		t = BS_UNSTAMPED "##    Format   2\n";
+		t = BS_UNSTAMPED;
 		#undef BS_UNSTAMPED
-		mm = shcl_migrate(t, strlen(t), NULL);
+		mm = shcl_migrate(t, strlen(t), "2.0");
 		if (mm.ambiguous != 0 || mm.lost != 0) fail("migrate_unstamped_pair", "format 2 counts");
 		if (!mig_starts(&mm, "p: \"C:\\new\"\nt: \"C:" MK "TAB" MK "emp\"\n")) fail("migrate_unstamped_pair", mm.text);
 		free(mm.text);
@@ -7059,41 +7068,42 @@ int main(int argc, char **argv) {
 		if (!up.current || !up_is(&up, same)) fail("upgrade_from_v2", "same");
 		shcl_upgraded_free(&up);
 	}
-	test_id("ddqrs", "an_older_format_line_becomes_this_one_in_place");
-	{
-		/* Nothing else changes, so only the stamp does, and only with from_v2
-		   (2026100717500017). */
-		const char *old = "port: 80\n##    Format   2\n";
-		shcl_upgraded up = shcl_upgrade(old, strlen(old), "2.0", 1);
-		if (up.current || up.format != 2 || up.lost != 0 || !up_is(&up, "port: 80\n##    Format   3.0\n")) fail("upgrade_restamp", up.text);
-		int h007 = 0;
-		for (size_t i = 0; up.diagnostics && i < shcl_diag_count(up.diagnostics); i++) h007 |= !strcmp(shcl_diag_code(up.diagnostics, i), "H007");
-		if (!h007) fail("upgrade_restamp", "no H007");
-		shcl_upgraded again = shcl_upgrade(up.text, up.len, "2.0", 1);
-		if (!again.current) fail("upgrade_restamp", "the restamped text is not current");
-		shcl_upgraded_free(&again);
-		shcl_upgraded_free(&up);
-		up = shcl_upgrade(old, strlen(old), NULL, 1);
-		if (!up.current || !up_is(&up, old)) fail("upgrade_restamp", "without from_v2");
-		shcl_upgraded_free(&up);
-		/* Indent, trailing blanks, line end and BOM stay as they were. */
-		const char *laid = "\xEF\xBB\xBFp: 1\r\n\t##    Format   1  \r\nq: 2";
-		up = shcl_upgrade(laid, strlen(laid), "2.0", 1);
-		if (!up_is(&up, "\xEF\xBB\xBFp: 1\r\n\t##    Format   3.0  \r\nq: 2")) fail("upgrade_restamp", up.text);
-		shcl_upgraded_free(&up);
-		/* migrate writes its stamp there too, and adds one only to a file with
-		   none (2026100916475300). */
-		const char *mig[][2] = {
-			{"port: 80\n##    Format   2\n", "port: 80\n##    Format   3.0\n"},
-			{"x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"},
-			{"port: 80\n", "port: 80\n##    Format   3.0\n"},
-		};
-		for (size_t i = 0; i < sizeof mig / sizeof mig[0]; i++) {
-			shcl_migration m = shcl_migrate(mig[i][0], strlen(mig[i][0]), NULL);
-			if (m.len != strlen(mig[i][1]) || memcmp(m.text, mig[i][1], m.len) != 0) fail("migrate_restamp", m.text);
-			free(m.text);
-		}
-	}
+	// Taken out by 2026120908123388: a Format line naming an older format is ignored and kept as typed, so neither upgrade --from nor migrate rewrites it in place, and no H007 is given.
+	// test_id("ddqrs", "an_older_format_line_becomes_this_one_in_place");
+	// {
+	// 	/* Nothing else changes, so only the stamp does, and only with from_v2
+	// 	   (2026100717500017). */
+	// 	const char *old = "port: 80\n##    Format   2\n";
+	// 	shcl_upgraded up = shcl_upgrade(old, strlen(old), "2.0", 1);
+	// 	if (up.current || up.format != 2 || up.lost != 0 || !up_is(&up, "port: 80\n##    Format   3.0\n")) fail("upgrade_restamp", up.text);
+	// 	int h007 = 0;
+	// 	for (size_t i = 0; up.diagnostics && i < shcl_diag_count(up.diagnostics); i++) h007 |= !strcmp(shcl_diag_code(up.diagnostics, i), "H007");
+	// 	if (!h007) fail("upgrade_restamp", "no H007");
+	// 	shcl_upgraded again = shcl_upgrade(up.text, up.len, "2.0", 1);
+	// 	if (!again.current) fail("upgrade_restamp", "the restamped text is not current");
+	// 	shcl_upgraded_free(&again);
+	// 	shcl_upgraded_free(&up);
+	// 	up = shcl_upgrade(old, strlen(old), NULL, 1);
+	// 	if (!up.current || !up_is(&up, old)) fail("upgrade_restamp", "without from_v2");
+	// 	shcl_upgraded_free(&up);
+	// 	/* Indent, trailing blanks, line end and BOM stay as they were. */
+	// 	const char *laid = "\xEF\xBB\xBFp: 1\r\n\t##    Format   1  \r\nq: 2";
+	// 	up = shcl_upgrade(laid, strlen(laid), "2.0", 1);
+	// 	if (!up_is(&up, "\xEF\xBB\xBFp: 1\r\n\t##    Format   3.0  \r\nq: 2")) fail("upgrade_restamp", up.text);
+	// 	shcl_upgraded_free(&up);
+	// 	/* migrate writes its stamp there too, and adds one only to a file with
+	// 	   none (2026100916475300). */
+	// 	const char *mig[][2] = {
+	// 		{"port: 80\n##    Format   2\n", "port: 80\n##    Format   3.0\n"},
+	// 		{"x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"},
+	// 		{"port: 80\n", "port: 80\n##    Format   3.0\n"},
+	// 	};
+	// 	for (size_t i = 0; i < sizeof mig / sizeof mig[0]; i++) {
+	// 		shcl_migration m = shcl_migrate(mig[i][0], strlen(mig[i][0]), NULL);
+	// 		if (m.len != strlen(mig[i][1]) || memcmp(m.text, mig[i][1], m.len) != 0) fail("migrate_restamp", m.text);
+	// 		free(m.text);
+	// 	}
+	// }
 	test_id("ddy7w", "a_format_line_at_the_top_goes_when_the_block_goes_on");
 	{
 		/* The block names the format, so the file names one (2026101407100001). */
@@ -7104,8 +7114,9 @@ int main(int argc, char **argv) {
 		static const struct { const char *in; int on; size_t gone; const char *want; } bc[] = {
 			{"##    Format   2\nname: x\n", 1, 1, "name: x\n\n" SHCL_GEN_BANNER},
 			/* Taking the block off leaves the top alone, as does putting one
-			   on over a whole block there. */
-			{"##    Format   2\nname: x\n", 0, 0, "##    Format   3.0\nname: x\n"},
+			   on over a whole block there. beta1's line, since an older
+			   format's is ignored (2026120908123388). */
+			{"##    Format   3\nname: x\n", 0, 0, "##    Format   3.0\nname: x\n"},
 			{SHCL_GEN_BANNER "name: x\n", 1, 0, SHCL_GEN_BANNER "name: x\n\n" SHCL_GEN_BANNER},
 		};
 		for (size_t i = 0; i < sizeof bc / sizeof bc[0]; i++) {
@@ -7139,11 +7150,11 @@ int main(int argc, char **argv) {
 	test_id("dffsz", "banner_on_agrees_with_a_reload");
 	{
 		/* The save names this format on a Format line the document holds as
-		   an older one, so banner on reads the line the save writes, as a
+		   beta1's, so banner on reads the line the save writes, as a
 		   reload does. A misplaced line under a field takes the block above
 		   it inside that field, and that block comes off as one above a field
 		   does. A beta1 block at the end that the save makes current stays. */
-		const char *under = "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   2\n##\n a note\n";
+		const char *under = "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   3\n##\n a note\n";
 		const char *line = "##    Format   3.0\n";
 		const char *at = strstr(SHCL_GEN_BANNER, line);
 		if (!at) fail("banner_agree", "no Format line in the banner");
@@ -9465,8 +9476,8 @@ int main(int argc, char **argv) {
 	{
 		/* A file stamped beta1's `Format 3` names only a major, so
 		   shcl_upgrade finds its format as the load does, with the mtime and
-		   the tells, and makes it over by that format's steps. A pin's own
-		   stamp settles it, and so does `3.0`. from_v2 still takes the file as
+		   the tells, and makes it over by that format's steps. `3.0` settles
+		   it, and a pin's stamp is ignored (2026120908123388). from_v2 still takes the file as
 		   2.x (2026111912330681). Same rows in every runner. */
 		const char *at = "upgrade beta1 stamp";
 		const int64_t oct10 = 1791590400; /* 2026-10-10, to 3.0-a37 */
@@ -9480,7 +9491,8 @@ int main(int argc, char **argv) {
 			{beta, &nov10, 0, beta},
 			{beta, &oct10, 0, made},
 			{beta, &oct10, 1, beta},
-			{"a: \"x\\ty\"\n## SHCL format 3.0-a37\n", NULL, 0, made},
+			/* A pin's stamp is ignored since 2026120908123388, so it no longer settles the format.
+			{"a: \"x\\ty\"\n## SHCL format 3.0-a37\n", NULL, 0, made}, */
 			{"a: \"x\\ty\"\n## SHCL format 3.0\n", &oct10, 0, "a: \"x\\ty\"\n## SHCL format 3.0\n"},
 			{"a: \"x\\ty\"\n##    Format   3.0\n", &oct10, 0, "a: \"x\\ty\"\n##    Format   3.0\n"},
 			/* A pin that rewrites nothing leaves the file as it was. */
@@ -9536,11 +9548,11 @@ int main(int argc, char **argv) {
 			   refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186). */
 			{DX_CT, 1790121599, NULL, "a: [1, 2]\n" DX_TAB DX_S, "E031@2"},
 			{DX_CT, 1790121600, DX_MADE DX_S, DX_MADE DX_S, ""},
-			/* A whole stamp beats the mtime and the tells. */
-			{DX_CT "## SHCL format 2.0\n", nov20, DX_MADE DX_S, DX_MADE DX_S, ""},
+			/* A whole stamp beats the mtime and the tells. A 2.0 or pin stamp is ignored since 2026120908123388, so its rows are out.
+			{DX_CT "## SHCL format 2.0\n", nov20, DX_MADE DX_S, DX_MADE DX_S, ""}, */
 			{DX_CT DX_S, sep1, DX_CT DX_S, DX_CT DX_S, "E026@1"},
-			{"a:\n\t- x\n## SHCL format 2.0\n", nov20, "a:\n\t- x\n## SHCL format 2.0\n", "a:\n\t- x\n" DX_S, ""},
-			{"a: [1, 2]\n## SHCL format 3.0-a37\n", nov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", "a: [1, 2]\n" DX_S, ""},
+			// {"a:\n\t- x\n## SHCL format 2.0\n", nov20, "a:\n\t- x\n## SHCL format 2.0\n", "a:\n\t- x\n" DX_S, ""},
+			// {"a: [1, 2]\n## SHCL format 3.0-a37\n", nov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", "a: [1, 2]\n" DX_S, ""},
 			/* A tie goes to 3.0, and one line more to 3.0-a37. */
 			{DX_CT "c:\n\t- x\n", nov20, DX_CT "c:\n\t- x\n", DX_CT "c:\n\t- x\n" DX_S, "E026@1"},
 			{DX_CT "c:\n\t- x\nd: 3, 4\n", nov20, DX_MADE "c:\n\t- x\nd: [3, 4]\n" DX_S, DX_MADE "c:\n\t- x\nd: [3, 4]\n" DX_S, ""},
@@ -9555,7 +9567,8 @@ int main(int argc, char **argv) {
 			/* An mtime before any format is ignored. */
 			{DX_TAB, y2020, DX_TAB, DX_TAB DX_S, ""},
 			{DX_TAB, oct10, DX_MADE_TAB DX_S, DX_MADE_TAB DX_S, ""},
-			{"a: 1, 2\n##    Format   1\n", nov20, "a: [1, 2]\n" DX_S, "a: [1, 2]\n" DX_F30, ""},
+			/* A Format 1 line is ignored since 2026120908123388, so its row is out.
+			{"a: 1, 2\n##    Format   1\n", nov20, "a: [1, 2]\n" DX_S, "a: [1, 2]\n" DX_F30, ""}, */
 		};
 #undef DX_CT
 #undef DX_TAB
@@ -9871,7 +9884,8 @@ int main(int argc, char **argv) {
 			{ITEM, a37, "3.0-a37", 2, 1},
 			{ITEM, f8e, NULL, 0, 0},
 			{FIELD, a37, NULL, 1, 1},
-			{STAMP FIELD, a37, NULL, 0, 0},
+			/* A pin's stamp is ignored since 2026120908123388, so only from names 3.0-a37 alone.
+			{STAMP FIELD, a37, NULL, 0, 0}, */
 			{FIELD, a37, "3.0-a37", 1, 0},
 			{FIELD, a37, "3", 1, 1},
 			{FIELD, f8e, NULL, 1, 1},
@@ -9919,7 +9933,8 @@ int main(int argc, char **argv) {
 			{"p:\n\tk: v\n\tk:\n\t\t* v\n", v20, NULL, {2, 0}, 1, NULL},
 			{"a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", v20, NULL, {1, 4}, 1, NULL},
 			{PAIR, v20, "2.0", {0, 0}, 0, "k: [v]\n"},
-			{"##    Format   2.0\n" PAIR, v20, NULL, {0, 0}, 0, "\nk: [v]\n"},
+			/* A 2.0 stamp is ignored since 2026120908123388, so only from names 2.0.
+			{"##    Format   2.0\n" PAIR, v20, NULL, {0, 0}, 0, "\nk: [v]\n"}, */
 			{"k: v\nk:\n\t* w\n", v20, NULL, {0, 0}, 0, "\n\t- w\n"},
 			{"k: v\nk:\n\t- v\n", v20, NULL, {0, 0}, 0, NULL},
 		};
@@ -10100,15 +10115,16 @@ int main(int argc, char **argv) {
 		const struct { const char *text; const char *from; size_t lines[2]; } rows[] = {
 			{"p: a, b\n## SHCL format 3.0\n", "2.0", {1, 0}},
 			{"p: a, b\n##    Format   3\n", "2.0", {1, 0}},
-			{"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1, 0}},
-			{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+			/* A pin's or 2.0's stamp is ignored since 2026120908123388, so the rows holding one are out. */
+			// {"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1, 0}},
+			// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
 			{"## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
-			{"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+			// {"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
 			{"##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
-			{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+			// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
 			{"## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", {0, 0}},
-			{"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {0, 0}},
-			{"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {0, 0}},
+			// {"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {0, 0}},
+			// {"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {0, 0}},
 			{"p: a, b\n## SHCL format 3.0\n", "3.0", {0, 0}},
 		};
 		char fdir[256], f[320];
@@ -10251,9 +10267,10 @@ int main(int argc, char **argv) {
 			{WS_BODY WS_BETA1 "## SHCL format 3.0\n", "3.0"},
 			{"## SHCL format 3.0\n" WS_BODY WS_BLOCK, "3.0"},
 			{"## SHCL format 3.0-a37\n" WS_BODY "## SHCL format 3.0\n", "3.0"},
-			{WS_BLOCK WS_BODY "## SHCL format 3.0-1f8\n", "3.0-1f8"},
-			{"##    Format   3\n## SHCL format 3.0-a37\n" WS_BODY, "3.0-a37"},
-			{"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
+			/* A pin's or 2.0's stamp is ignored since 2026120908123388, so it no longer decides over beta1's block or another line. */
+			// {WS_BLOCK WS_BODY "## SHCL format 3.0-1f8\n", "3.0-1f8"},
+			// {"##    Format   3\n## SHCL format 3.0-a37\n" WS_BODY, "3.0-a37"},
+			// {"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
 		};
 #undef WS_BLOCK
 #undef WS_BETA1
@@ -10354,147 +10371,240 @@ int main(int argc, char **argv) {
 		}
 		dir_clear(fdir);
 	}
-	test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+	test_id("dgddt", "a_written_stamp_decides_and_any_other_is_ignored");
 	{
-		/* A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner. */
-		const char *at = "a major 3 stamp naming no format never outranks a real one";
-		const int64_t recent = 1796428800;
-		const char *reals[] = {"2.0", "1.1", "3.0-a37"}, *odds[] = {"3.0-zzz", "3.0-a99", "3.0-1"};
-		char text[256];
-		for (size_t i = 0; i < 3; i++) {
-			for (size_t j = 0; j < 3; j++) {
-				for (int real_first = 1; real_first >= 0; real_first--) {
-					snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n## SHCL format %s\n", real_first ? reals[i] : odds[j], real_first ? odds[j] : reals[i]);
-					size_t tn = strlen(text);
-					shcl_read_i64 st = shcl_read_format_version(text, tn);
-					if (st.status != SHCL_GOOD || st.value != reals[i][0] - '0') fail(at, text);
-					const char *got = shcl_find_format(text, tn, &recent);
-					if (!got || strcmp(got, reals[i]) != 0) fail(at, text);
-					if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
-				}
-			}
-		}
-		snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format 3.0-zzz\n");
-		if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
-	}
-	test_id("dgc86", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one");
-	{
-		/* The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and shcl_find_format and shcl_unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner. */
-		const char *at = "a pin suffixed stamp naming no format is a no-op beside a real one";
-		const int64_t recent = 1796428800;
-		const char *ms[] = {"1", "2", "3"}, *minors[] = {"0", "00", "1"}, *pins[] = {"zzz", "a99", "1", "a37", "1f8", "231"};
-		const char *reals[] = {"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"};
-		char odds[108][16], text[256], control[256];
-		size_t n_odds = 0, i = 0;
-		for (size_t m = 0; m < 3; m++) {
-			for (int zero = 0; zero < 2; zero++) {
-				for (size_t mi = 0; mi < 3; mi++) {
-					for (size_t pn = 0; pn < 6; pn++) {
-						char odd[16];
-						snprintf(odd, sizeof odd, "%s%s.%s-%s", zero ? "0" : "", ms[m], minors[mi], pins[pn]);
-						int row = 0;
-						for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) row = row || strcmp(shcl_format_names[k][0], odd) == 0;
-						if ((m == 2 && mi == 2) || row) continue;
-						memcpy(odds[n_odds++], odd, sizeof odd);
+		/* Only a stamp shcl has written decides a file's format: `## SHCL format 3.0`, `##    Format   3.0` and beta1's `##    Format   3`, or one naming a newer format. Any other stamp line, as an older format's, a pin's or another spelling, under either head and wherever it is, changes nothing the stamp read decides, beside each written stamp or none, at any mtime. Of written stamps the newest decides, and a newer format's beats them. With a written stamp the content never decides (2026120908123388). Same rows in every runner. */
+		const char *at = "a written stamp decides";
+#define WR_BODY "l: a, b\nq: a,b\n"
+		const int64_t mt[] = {1787227200, 1791201600, 1796428800};
+		static const char *const ignored[] = {"2.0", "1.1", "1.0", "2", "1", "2.1", "0", "3.0-a37", "3.0-1f8", "3.0-zzz", "1.1-zzz", "3.00", "03.0"};
+		static const char *const bases[][2] = {{"", ""}, {"", "## SHCL format 3.0\n"}, {"##    Format   3\n", ""}, {"##    Format   3.0\n", ""}};
+		const char *heads[2] = {SHCL_STAMP_HEAD, SHCL_FORMAT_LINE_HEAD};
+		char text[256], control[256];
+		size_t cases = 0;
+		for (size_t b = 0; b < 4; b++) {
+			for (size_t o = 0; o < sizeof ignored / sizeof ignored[0]; o++) {
+				for (size_t h = 0; h < 2; h++) {
+					for (int first = 1; first >= 0; first--) {
+						if (first) {
+							snprintf(text, sizeof text, "%s%s\n%s" WR_BODY "%s", heads[h], ignored[o], bases[b][0], bases[b][1]);
+							snprintf(control, sizeof control, "# c\n%s" WR_BODY "%s", bases[b][0], bases[b][1]);
+						} else {
+							snprintf(text, sizeof text, "%s" WR_BODY "%s%s\n%s", bases[b][0], heads[h], ignored[o], bases[b][1]);
+							snprintf(control, sizeof control, "%s" WR_BODY "# c\n%s", bases[b][0], bases[b][1]);
+						}
+						size_t tn = strlen(text), wn = strlen(control);
+						shcl_read_i64 x = shcl_read_format_version(text, tn), y = shcl_read_format_version(control, wn);
+						if (x.status != y.status || x.value != y.value) fail(at, text);
+						for (size_t k = 0; k <= 3; k++) {
+							const int64_t *m = k ? &mt[k - 1] : NULL;
+							cases++;
+							const char *f1 = shcl_find_format(text, tn, m), *f2 = shcl_find_format(control, wn, m);
+							if ((f1 != f2) && (!f1 || !f2 || strcmp(f1, f2) != 0)) fail(at, text);
+							if (shcl_unconverted_line(text, tn, m) != shcl_unconverted_line(control, wn, m)) fail(at, text);
+							shcl_upgraded u1 = shcl_upgrade_dated(text, tn, m, NULL, 0), u2 = shcl_upgrade_dated(control, wn, m, NULL, 0);
+							int same = u1.current == u2.current && u1.errors_left_n == u2.errors_left_n;
+							for (size_t e = 0; same && e < u1.errors_left_n; e++) same = u1.errors_left[e] == u2.errors_left[e];
+							if (!same) fail(at, text);
+							shcl_upgraded_free(&u1);
+							shcl_upgraded_free(&u2);
+						}
 					}
 				}
 			}
 		}
-		if (n_odds != 93) fail(at, "odd spellings");
-		for (size_t k = 0; k < n_odds; k++) {
-			snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format %.15s\n", odds[k]);
-			shcl_read_i64 lone = shcl_read_format_version(text, strlen(text));
-			if (lone.status != SHCL_GOOD || lone.value != odds[k][odds[k][0] == '0' ? 1 : 0] - '0') fail(at, text);
-			for (size_t r = 0; r < 7; r++) {
-				for (int real_first = 1; real_first >= 0; real_first--) {
-					const char *head = i % 2 == 0 ? SHCL_STAMP_HEAD : SHCL_FORMAT_LINE_HEAD;
-					const int64_t *mtime = i % 3 == 0 ? NULL : &recent;
-					i++;
-					if (real_first) {
-						snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n%s%.15s\n", reals[r], head, odds[k]);
-						snprintf(control, sizeof control, "## SHCL format %s\nl: a, b\nq: a,b\n# c\n", reals[r]);
-					} else {
-						snprintf(text, sizeof text, "%s%.15s\nl: a, b\nq: a,b\n## SHCL format %s\n", head, odds[k], reals[r]);
-						snprintf(control, sizeof control, "# c\nl: a, b\nq: a,b\n## SHCL format %s\n", reals[r]);
-					}
-					size_t tn = strlen(text), ctn = strlen(control);
-					shcl_read_i64 st = shcl_read_format_version(text, tn);
-					if (st.status != SHCL_GOOD || st.value != reals[r][0] - '0') fail(at, text);
-					const char *got = shcl_find_format(text, tn, mtime), *want = shcl_find_format(control, ctn, mtime);
-					if ((got == NULL) != (want == NULL) || (got && strcmp(got, want) != 0)) fail(at, text);
-					if (shcl_unconverted_line(text, tn, mtime) != shcl_unconverted_line(control, ctn, mtime)) fail(at, text);
-				}
-			}
+		if (cases != 832) fail(at, "case count");
+		/* 2 ignored lines read as none at all (2026120819370936). */
+		const char *both = "## SHCL format 1.1-zzz\n" WR_BODY "## SHCL format 2.1\n", *none = "# c\n" WR_BODY "# c\n";
+		if (shcl_read_format_version(both, strlen(both)).status != SHCL_NOT_FOUND) fail(at, both);
+		for (size_t k = 0; k <= 3; k++) {
+			const int64_t *m = k ? &mt[k - 1] : NULL;
+			const char *f1 = shcl_find_format(both, strlen(both), m), *f2 = shcl_find_format(none, strlen(none), m);
+			if (shcl_unconverted_line(both, strlen(both), m) != shcl_unconverted_line(none, strlen(none), m) || (f1 != f2 && (!f1 || !f2 || strcmp(f1, f2) != 0))) fail(at, both);
 		}
-		if (i != 1302) fail(at, "case count");
-	}
-	test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
-	{
-		/* A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner. */
-		const char *at = "a stamp naming no format never outranks a real one";
-#define NS_BODY "l: a, b\nq: a,b\n"
-		const int64_t recent = 1796428800;
-		const struct { const char *real; const char *head; const char *odd; const char *want; } rows[] = {
-			{"2.0", SHCL_STAMP_HEAD, "2.1", "2.0"},
-			{"2.0", SHCL_STAMP_HEAD, "2.01", "2.0"},
-			{"2.0", SHCL_STAMP_HEAD, "2.5", "2.0"},
-			{"2.0", SHCL_STAMP_HEAD, "02.1", "2.0"},
-			{"2.0", SHCL_FORMAT_LINE_HEAD, "2.1", "2.0"},
-			{"2", SHCL_STAMP_HEAD, "2.1", "2.0"},
-			{"1.1", SHCL_STAMP_HEAD, "1.2", "1.1"},
-			{"1.1", SHCL_FORMAT_LINE_HEAD, "1.2", "1.1"},
-			{"1.0", SHCL_STAMP_HEAD, "1.10", "1.0"},
-			{"1.1", SHCL_STAMP_HEAD, "2.1", "1.1"},
+		/* The newest written stamp decides, then the first; a newer format's beats them. The C read gives the major, so the line is told by a restamped save. */
+		static const struct { const char *text; int64_t major; const char *raw; } nw[] = {
+			{"##    Format   3\n" WR_BODY "## SHCL format 3.0\n", 3, "3.0"},
+			{"## SHCL format 3.0\n" WR_BODY "##    Format   3\n", 3, "3.0"},
+			{"##    Format   3.0\n" WR_BODY "## SHCL format 3.0\n", 3, "3.0"},
+			{"##    Format   3\n" WR_BODY "##    Format   3\n", 3, "3"},
+			{"## SHCL format 3.0\n" WR_BODY "## SHCL format 3.1\n", 3, "3.1"},
+			{"## SHCL format 5.4\n" WR_BODY "##    Format   3.0\n", 5, "5.4"},
+			{"##    Format   4\n" WR_BODY "## SHCL format 5.4-x9\n", 5, "5.4-x9"},
+			{"## SHCL format 2.0\n" WR_BODY "## SHCL format 4\n", 4, "4"},
 		};
-		char text[256], control[256], vu[256], vw[256];
-		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
-			snprintf(control, sizeof control, "## SHCL format %s\n" NS_BODY, rows[i].real);
-			for (int real_first = 1; real_first >= 0; real_first--) {
-				if (real_first) snprintf(text, sizeof text, "## SHCL format %s\n" NS_BODY "%s%s\n", rows[i].real, rows[i].head, rows[i].odd);
-				else snprintf(text, sizeof text, "%s%s\n" NS_BODY "## SHCL format %s\n", rows[i].head, rows[i].odd, rows[i].real);
-				size_t tn = strlen(text);
-				shcl_read_i64 st = shcl_read_format_version(text, tn);
-				if (st.status != SHCL_GOOD || st.value != rows[i].real[0] - '0') fail(at, text);
-				for (int k = 0; k < 2; k++) {
-					const char *got = shcl_find_format(text, tn, k ? &recent : NULL);
-					if (!got || strcmp(got, rows[i].want) != 0) fail(at, text);
-				}
-				if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
-				shcl_upgraded up = shcl_upgrade_dated(text, tn, &recent, NULL, 0), was = shcl_upgrade_dated(control, strlen(control), &recent, NULL, 0);
-				values_of(up.text, up.len, vu, sizeof vu);
-				values_of(was.text, was.len, vw, sizeof vw);
-				if (up.current || strcmp(vu, vw) != 0) fail(at, text);
-				shcl_upgraded_free(&up);
-				shcl_upgraded_free(&was);
+		const char *beta1 = "##    Format   3\n" WR_BODY;
+		for (size_t i = 0; i < sizeof nw / sizeof nw[0]; i++) {
+			const char *t = nw[i].text;
+			size_t tn = strlen(t);
+			shcl_read_i64 st = shcl_read_format_version(t, tn);
+			if (st.status != SHCL_GOOD || st.value != nw[i].major) fail(at, t);
+			int newer = nw[i].raw[0] != '3' || strcmp(nw[i].raw, "3.1") == 0;
+			shcl_doc *d = shcl_parse(t, tn);
+			if (shcl_newer_format(d) != newer) fail(at, t);
+			shcl_free(d);
+			for (size_t k = 0; k <= 3; k++) {
+				const int64_t *m = k ? &mt[k - 1] : NULL;
+				const char *got = shcl_find_format(t, tn, m);
+				const char *want = newer ? NULL : strcmp(nw[i].raw, "3.0") == 0 ? "3.0" : shcl_find_format(beta1, strlen(beta1), m);
+				if (got != want && (!got || !want || strcmp(got, want) != 0)) fail(at, t);
 			}
 		}
-		const char *alone[] = {"2.1", "1.2", "1.10"};
-		for (size_t i = 0; i < 3; i++) {
-			snprintf(text, sizeof text, NS_BODY "## SHCL format %s\n", alone[i]);
-			if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
+		/* With a written stamp, content another format reads is still this format's, with its errors. */
+		const char *ct = "a: 1, 2\nb: \"x\\ty\"\n" WR_BODY "## SHCL format 3.0\n";
+		for (size_t k = 0; k <= 3; k++) {
+			const int64_t *m = k ? &mt[k - 1] : NULL;
+			const char *got = shcl_find_format(ct, strlen(ct), m);
+			shcl_upgraded u = shcl_upgrade_dated(ct, strlen(ct), m, NULL, 0);
+			if (!got || strcmp(got, "3.0") != 0 || shcl_unconverted_line(ct, strlen(ct), m) != 0 || !u.current) fail(at, ct);
+			shcl_upgraded_free(&u);
 		}
-		const char *newer[] = {"## SHCL format 2.0\n" NS_BODY "## SHCL format 3.1\n", "## SHCL format 3.1\n" NS_BODY "## SHCL format 2.0\n"};
-		for (size_t i = 0; i < 2; i++) {
-			shcl_read_i64 st = shcl_read_format_version(newer[i], strlen(newer[i]));
-			if (st.value != 3 || shcl_find_format(newer[i], strlen(newer[i]), NULL)) fail(at, newer[i]);
-		}
-		const char *saved = "## SHCL format 2.0\n" NS_BODY "## SHCL format 2.1\n";
-#undef NS_BODY
-		char fdir[256], f[320];
-		up_dir(fdir, sizeof fdir, "nostamp");
-		snprintf(f, sizeof f, "%s/n.shcl", fdir);
-		put_file(f, saved);
-		pin_mtime(f, recent);
-		shcl_file_status fst;
-		shcl_doc *doc = shcl_load_file(f, &fst);
-		if (!doc) fail(at, "load");
-		else {
-			if (shcl_old_format_line(doc) != 2 || shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, saved);
-			if (!file_is(f, saved)) fail(at, "a refused save wrote the file");
-			shcl_free(doc);
-		}
-		dir_clear(fdir);
+#undef WR_BODY
 	}
+	// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+	// test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+	// {
+	// 	/* A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner. */
+	// 	const char *at = "a major 3 stamp naming no format never outranks a real one";
+	// 	const int64_t recent = 1796428800;
+	// 	const char *reals[] = {"2.0", "1.1", "3.0-a37"}, *odds[] = {"3.0-zzz", "3.0-a99", "3.0-1"};
+	// 	char text[256];
+	// 	for (size_t i = 0; i < 3; i++) {
+	// 		for (size_t j = 0; j < 3; j++) {
+	// 			for (int real_first = 1; real_first >= 0; real_first--) {
+	// 				snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n## SHCL format %s\n", real_first ? reals[i] : odds[j], real_first ? odds[j] : reals[i]);
+	// 				size_t tn = strlen(text);
+	// 				shcl_read_i64 st = shcl_read_format_version(text, tn);
+	// 				if (st.status != SHCL_GOOD || st.value != reals[i][0] - '0') fail(at, text);
+	// 				const char *got = shcl_find_format(text, tn, &recent);
+	// 				if (!got || strcmp(got, reals[i]) != 0) fail(at, text);
+	// 				if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
+	// 			}
+	// 		}
+	// 	}
+	// 	snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format 3.0-zzz\n");
+	// 	if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
+	// }
+	// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+	// test_id("dgc86", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one");
+	// {
+	// 	/* The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and shcl_find_format and shcl_unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner. */
+	// 	const char *at = "a pin suffixed stamp naming no format is a no-op beside a real one";
+	// 	const int64_t recent = 1796428800;
+	// 	const char *ms[] = {"1", "2", "3"}, *minors[] = {"0", "00", "1"}, *pins[] = {"zzz", "a99", "1", "a37", "1f8", "231"};
+	// 	const char *reals[] = {"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"};
+	// 	char odds[108][16], text[256], control[256];
+	// 	size_t n_odds = 0, i = 0;
+	// 	for (size_t m = 0; m < 3; m++) {
+	// 		for (int zero = 0; zero < 2; zero++) {
+	// 			for (size_t mi = 0; mi < 3; mi++) {
+	// 				for (size_t pn = 0; pn < 6; pn++) {
+	// 					char odd[16];
+	// 					snprintf(odd, sizeof odd, "%s%s.%s-%s", zero ? "0" : "", ms[m], minors[mi], pins[pn]);
+	// 					int row = 0;
+	// 					for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) row = row || strcmp(shcl_format_names[k][0], odd) == 0;
+	// 					if ((m == 2 && mi == 2) || row) continue;
+	// 					memcpy(odds[n_odds++], odd, sizeof odd);
+	// 				}
+	// 			}
+	// 		}
+	// 	}
+	// 	if (n_odds != 93) fail(at, "odd spellings");
+	// 	for (size_t k = 0; k < n_odds; k++) {
+	// 		snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format %.15s\n", odds[k]);
+	// 		shcl_read_i64 lone = shcl_read_format_version(text, strlen(text));
+	// 		if (lone.status != SHCL_GOOD || lone.value != odds[k][odds[k][0] == '0' ? 1 : 0] - '0') fail(at, text);
+	// 		for (size_t r = 0; r < 7; r++) {
+	// 			for (int real_first = 1; real_first >= 0; real_first--) {
+	// 				const char *head = i % 2 == 0 ? SHCL_STAMP_HEAD : SHCL_FORMAT_LINE_HEAD;
+	// 				const int64_t *mtime = i % 3 == 0 ? NULL : &recent;
+	// 				i++;
+	// 				if (real_first) {
+	// 					snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n%s%.15s\n", reals[r], head, odds[k]);
+	// 					snprintf(control, sizeof control, "## SHCL format %s\nl: a, b\nq: a,b\n# c\n", reals[r]);
+	// 				} else {
+	// 					snprintf(text, sizeof text, "%s%.15s\nl: a, b\nq: a,b\n## SHCL format %s\n", head, odds[k], reals[r]);
+	// 					snprintf(control, sizeof control, "# c\nl: a, b\nq: a,b\n## SHCL format %s\n", reals[r]);
+	// 				}
+	// 				size_t tn = strlen(text), ctn = strlen(control);
+	// 				shcl_read_i64 st = shcl_read_format_version(text, tn);
+	// 				if (st.status != SHCL_GOOD || st.value != reals[r][0] - '0') fail(at, text);
+	// 				const char *got = shcl_find_format(text, tn, mtime), *want = shcl_find_format(control, ctn, mtime);
+	// 				if ((got == NULL) != (want == NULL) || (got && strcmp(got, want) != 0)) fail(at, text);
+	// 				if (shcl_unconverted_line(text, tn, mtime) != shcl_unconverted_line(control, ctn, mtime)) fail(at, text);
+	// 			}
+	// 		}
+	// 	}
+	// 	if (i != 1302) fail(at, "case count");
+	// }
+	// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+	// test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
+	// {
+	// 	/* A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner. */
+	// 	const char *at = "a stamp naming no format never outranks a real one";
+// #define NS_BODY "l: a, b\nq: a,b\n"
+	// 	const int64_t recent = 1796428800;
+	// 	const struct { const char *real; const char *head; const char *odd; const char *want; } rows[] = {
+	// 		{"2.0", SHCL_STAMP_HEAD, "2.1", "2.0"},
+	// 		{"2.0", SHCL_STAMP_HEAD, "2.01", "2.0"},
+	// 		{"2.0", SHCL_STAMP_HEAD, "2.5", "2.0"},
+	// 		{"2.0", SHCL_STAMP_HEAD, "02.1", "2.0"},
+	// 		{"2.0", SHCL_FORMAT_LINE_HEAD, "2.1", "2.0"},
+	// 		{"2", SHCL_STAMP_HEAD, "2.1", "2.0"},
+	// 		{"1.1", SHCL_STAMP_HEAD, "1.2", "1.1"},
+	// 		{"1.1", SHCL_FORMAT_LINE_HEAD, "1.2", "1.1"},
+	// 		{"1.0", SHCL_STAMP_HEAD, "1.10", "1.0"},
+	// 		{"1.1", SHCL_STAMP_HEAD, "2.1", "1.1"},
+	// 	};
+	// 	char text[256], control[256], vu[256], vw[256];
+	// 	for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+	// 		snprintf(control, sizeof control, "## SHCL format %s\n" NS_BODY, rows[i].real);
+	// 		for (int real_first = 1; real_first >= 0; real_first--) {
+	// 			if (real_first) snprintf(text, sizeof text, "## SHCL format %s\n" NS_BODY "%s%s\n", rows[i].real, rows[i].head, rows[i].odd);
+	// 			else snprintf(text, sizeof text, "%s%s\n" NS_BODY "## SHCL format %s\n", rows[i].head, rows[i].odd, rows[i].real);
+	// 			size_t tn = strlen(text);
+	// 			shcl_read_i64 st = shcl_read_format_version(text, tn);
+	// 			if (st.status != SHCL_GOOD || st.value != rows[i].real[0] - '0') fail(at, text);
+	// 			for (int k = 0; k < 2; k++) {
+	// 				const char *got = shcl_find_format(text, tn, k ? &recent : NULL);
+	// 				if (!got || strcmp(got, rows[i].want) != 0) fail(at, text);
+	// 			}
+	// 			if (shcl_unconverted_line(text, tn, &recent) != 2) fail(at, text);
+	// 			shcl_upgraded up = shcl_upgrade_dated(text, tn, &recent, NULL, 0), was = shcl_upgrade_dated(control, strlen(control), &recent, NULL, 0);
+	// 			values_of(up.text, up.len, vu, sizeof vu);
+	// 			values_of(was.text, was.len, vw, sizeof vw);
+	// 			if (up.current || strcmp(vu, vw) != 0) fail(at, text);
+	// 			shcl_upgraded_free(&up);
+	// 			shcl_upgraded_free(&was);
+	// 		}
+	// 	}
+	// 	const char *alone[] = {"2.1", "1.2", "1.10"};
+	// 	for (size_t i = 0; i < 3; i++) {
+	// 		snprintf(text, sizeof text, NS_BODY "## SHCL format %s\n", alone[i]);
+	// 		if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
+	// 	}
+	// 	const char *newer[] = {"## SHCL format 2.0\n" NS_BODY "## SHCL format 3.1\n", "## SHCL format 3.1\n" NS_BODY "## SHCL format 2.0\n"};
+	// 	for (size_t i = 0; i < 2; i++) {
+	// 		shcl_read_i64 st = shcl_read_format_version(newer[i], strlen(newer[i]));
+	// 		if (st.value != 3 || shcl_find_format(newer[i], strlen(newer[i]), NULL)) fail(at, newer[i]);
+	// 	}
+	// 	const char *saved = "## SHCL format 2.0\n" NS_BODY "## SHCL format 2.1\n";
+// #undef NS_BODY
+	// 	char fdir[256], f[320];
+	// 	up_dir(fdir, sizeof fdir, "nostamp");
+	// 	snprintf(f, sizeof f, "%s/n.shcl", fdir);
+	// 	put_file(f, saved);
+	// 	pin_mtime(f, recent);
+	// 	shcl_file_status fst;
+	// 	shcl_doc *doc = shcl_load_file(f, &fst);
+	// 	if (!doc) fail(at, "load");
+	// 	else {
+	// 		if (shcl_old_format_line(doc) != 2 || shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, saved);
+	// 		if (!file_is(f, saved)) fail(at, "a refused save wrote the file");
+	// 		shcl_free(doc);
+	// 	}
+	// 	dir_clear(fdir);
+	// }
 	test_id("dg6kg", "a_pins_from_leaves_a_file_stamped_newer_as_it_is");
 	{
 		/* A pin's from leaves a file whose stamp names a newer format as it is, in shcl_migrate and in a load with migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path. */
@@ -10561,9 +10671,10 @@ int main(int argc, char **argv) {
 		const char *at = "raw body line like a stamp";
 		const int64_t nov20 = 1795176000; /* 2026-11-20 12:00 */
 		const struct { const char *text; int64_t mtime; const char *from; size_t line; } rows[] = {
-			{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-			{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-			{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			/* A plain load's rows were stamped 2.0, which is ignored since 2026120908123388, so at a recent mtime nothing is older. */
+			// {"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			// {"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+			// {"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
 			{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
 			{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
 		};
@@ -10605,18 +10716,19 @@ int main(int argc, char **argv) {
 		const int64_t dec1 = 1796126400; /* 2026-12-01 12:00 */
 		#define IDX "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n"
 		const struct { const char *text; int64_t mtime; int load; size_t line; } rows[] = {
-			{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
-			{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+			/* The rows stamped 2.0 or with a pin are out: such a stamp is ignored since 2026120908123388. */
+			// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+			// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
 			{"a: x, y\nb: 1\n", v20, 0, 1},
-			{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
-			{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
-			{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+			// {"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+			// {"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+			// {"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
 			{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
 			{IDX, e9ef, 0, 3},
 			{IDX, e9ef, 2, 3},
 			{IDX, e9ef, 3, 3},
 			{IDX, a65, 1, 0},
-			{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+			// {"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
 			{"p: a\nb: 1\n", v20, 0, 0},
 			{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
 			{"a: x, y\nb: 1\n", dec1, 0, 0},
@@ -10624,7 +10736,7 @@ int main(int argc, char **argv) {
 			{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
 			{"a: x, y\nb: 1\n", v20, 2, 0},
 			{"a: x, y\nb: 1\n", v20, 3, 0},
-			{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+			// {"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
 		};
 		#undef IDX
 		char fdir[256], f[320];
@@ -10671,16 +10783,16 @@ int main(int argc, char **argv) {
 			if (!pd || shcl_old_format_line(pd) || shcl_to_text_keep_lines(pd, &t, &kept) != SHCL_SAVE_OK) fail(at, "a parse refused");
 			shcl_free(pd);
 		}
-		/* The upgrade the message names converts it, and the save then goes. */
-		put_file(f, "## SHCL format 2.0\na: x, y\nb: 1\n");
-		pin_mtime(f, dec1);
+		/* The upgrade the message names converts it, and the save then goes. Dated, since a 2.0 stamp is ignored (2026120908123388). */
+		put_file(f, "a: x, y\nb: 1\n");
+		pin_mtime(f, v20);
 		shcl_upgraded up;
 		if (shcl_upgrade_file(f, NULL, 0, &up, NULL, NULL) != SHCL_UPGRADE_OK) fail(at, "upgrade");
 		shcl_upgraded_free(&up);
 		shcl_doc *doc = shcl_load_file_keep_lines(f, SHCL_STANDARD, NULL);
 		int kept = 0;
 		if (!doc || shcl_set_int(doc, "b", 1, 2) != SHCL_SET_OK || shcl_save_file_keep_lines(doc, f, &kept, NULL) != SHCL_SAVE_OK || !kept) fail(at, "save after upgrade");
-		if (!file_is(f, "## SHCL format 3.0\na: [x, y]\nb: 2\n")) fail(at, "text after upgrade");
+		if (!file_is(f, "a: [x, y]\nb: 2\n## SHCL format 3.0\n")) fail(at, "text after upgrade");
 		shcl_free(doc);
 		dir_clear(fdir);
 	}
@@ -11078,8 +11190,10 @@ int main(int argc, char **argv) {
 			{"a: 1\r\nb: 2\r\n", "a: 1\nb: 2\n" SHCL_STAMP_LINE "\n", "a: 1\r\nb: 2\r\n" SHCL_STAMP_LINE "\r\n"},
 			{"a: 1\n\n", "a: 1\n" SHCL_STAMP_LINE "\n", "a: 1\n\n" SHCL_STAMP_LINE "\n"},
 			{"##    Format   3\na: 1\n", "" SHCL_FORMAT_LINE "\na: 1\n", "" SHCL_FORMAT_LINE "\na: 1\n"},
-			{"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" SHCL_STAMP_LINE "\n", "a: 1\n\t" SHCL_STAMP_LINE "\n"},
-			{"## SHCL format 3.0-a37\na: 1\n", "" SHCL_STAMP_LINE "\na: 1\n", "" SHCL_STAMP_LINE "\na: 1\n"},
+			/* A 2.0 stamp is ignored since 2026120908123388. */
+			// {"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" SHCL_STAMP_LINE "\n", "a: 1\n\t" SHCL_STAMP_LINE "\n"},
+			/* A stamp shcl never wrote, as a pin's, stays as typed and the save adds this format's (2026120908123388). */
+			{"## SHCL format 3.0-a37\na: 1\n", "## SHCL format 3.0-a37\na: 1\n" SHCL_STAMP_LINE "\n", "## SHCL format 3.0-a37\na: 1\n" SHCL_STAMP_LINE "\n"},
 			{"a: 1\n" SHCL_STAMP_LINE "\n", "a: 1\n" SHCL_STAMP_LINE "\n", "a: 1\n" SHCL_STAMP_LINE "\n"},
 			{"a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n"},
 			{"a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n"},
@@ -11112,7 +11226,7 @@ int main(int argc, char **argv) {
 			shcl_free(sd);
 		}
 		/* A layer's stamp stays out of the merge, and the base's stays last. */
-		static const char *const mb[] = { "a: 1\n" SHCL_STAMP_LINE "\n", "a: 1\n##    Format   2\n" };
+		static const char *const mb[] = { "a: 1\n" SHCL_STAMP_LINE "\n", "a: 1\n##    Format   3\n" };
 		static const char *const ml[] = { "b: 2\n# end\n" SHCL_STAMP_LINE "\n", "b: 2\n" SHCL_STAMP_LINE "\n" };
 		static const char *const mw[] = { "a: 1\nb: 2\n# end\n" SHCL_STAMP_LINE "\n", "a: 1\nb: 2\n" SHCL_FORMAT_LINE "\n" };
 		for (size_t i = 0; i < 2; i++) {

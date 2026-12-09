@@ -576,14 +576,6 @@ static const char *CODES =
 	"  differently than its author meant. The load goes on as usual, but a save\n"
 	"  is refused, since it would write each line by these rules. A shcl made\n"
 	"  for that format reads it as written.\n"
-	"H007|hint|the file names an older format than this reader\n"
-	"  The info block's Format line names a format before the one this shcl\n"
-	"  reads, and some lines read differently now. For example, p: a,b was an\n"
-	"  array in 2.x and is one string here.\n"
-	"  'shcl upgrade FILE --from=FORMAT --write', with the format the Format line\n"
-	"  names, rewrites the file for these rules and saves the original beside\n"
-	"  it. A file with nothing else to change gets this format on its Format\n"
-	"  line.\n"
 	"H008|hint|a '#' against text opens a comment\n"
 	"  A '#' outside quotes opens a comment wherever it sits, so\n"
 	"  url: http://h/#frag reads http://h/, color: #fff reads nothing, and\n"
@@ -665,7 +657,8 @@ static const char *RETIRED =
 	"E010|error|E026\n"
 	"E024|error|\n"
 	"H003|hint|\n"
-	"H004|hint|\n";
+	"H004|hint|\n"
+	"H007|hint|\n";
 
 static void outln(const char *p, size_t n) { fwrite(p, 1, n, stdout); fputc('\n', stdout); }
 

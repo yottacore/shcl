@@ -3,4 +3,5 @@
 # so the backslash below is text.
 path: "C:\temp"
 tags: "a,b"
-##    Format   3.0
+##    Format   2
+## SHCL format 3.0

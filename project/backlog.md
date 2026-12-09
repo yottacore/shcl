@@ -35,6 +35,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Upgrade still holds a branch that rewrites an older Format line in place, which no stamp read can reach since only a stamp shcl wrote counts
+	- ID: 2026120915161709
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-151617
+	- Opened by: me
+	- Related IDs: 2026120908123388, 2026100717500017
+	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
+	- Estimated effort: Low
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -56,7 +68,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Stamp lines: only a stamp shcl has written decides the format, and every other stamp line is ignored
 	- ID: 2026120908123388
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
+	- Needs local test suite run?: analyze-c with `--ctu` and cppcheck on `shcl.h`, the 2M release fuzz of all fuzz_smoke, and check-migrate.bash, all for the round to run after the squash.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-081233
@@ -74,12 +87,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- No test looks for a stamp below 3 any more (JC). Tests that pin the old rank are commented out with the reason, per the rule on old tests. No corpus `input.shcl` or `init-schema.shcl` changes; expected outputs may.
 		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc and design.md.
 	- Estimated effort: High
+	- Actual effort: High
 	- Decisions:
 		- A future version reads as MAJOR.MINOR above the reader's 3.0, with or without a suffix (me).
 		- Of several written stamps, the newest decides and the content never overrides it. JC's 2026-12-09 rule that the stamp decides when the content is invalid for it replaces the earlier 'unless it plainly conflicts with content' (me, reading JC).
 		- `--from=FORMAT` and `upgrade --from` don't change. They're how a person names an old format by hand (me).
 		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot (me).
 		- One worker over the 4 bindings, as the earlier stamp fixes were, since the rank shrinks to an exact match on 3 spellings (me).
+		- me, 20261209: a written stamp is `## SHCL format 3.0`, `##    Format   3.0` or `##    Format   3`, matched whole after the indent and trailing blanks come off, as the read already did. `## SHCL format 3` and `##    Format   3.0-a37` aren't, since no shcl wrote them.
+		- me, 20261209: a newer format is any stamp `stamp_format` reads above 3.0, under either head, as before, so `4`, `3.1` and `5.4-x9` all count and give `H006` and `TooNew`.
+		- me, 20261209: `3.0` beats beta1's `3`, and the first of equals decides. That's the newest-wins rule, not a rank of spellings.
+		- me, 20261209: a line whose number doesn't read, as `##    Format   3x`, still gives `Empty` or `BadType` from `read_format_version` when no stamp counts, so a damaged stamp and none still read apart. It never decided the format, and still doesn't.
+		- me, 20261209: `H007` is retired, since no stamp that counts names an older format, and `shcl explain H007` says so. A `Check:` in questions.md gives the other option.
+		- me, 20261209: a save keeps an ignored line and adds this format's stamp at the end, and `migrate` no longer writes its stamp over an older Format line, which 2026100916475300 built. Both follow from the rule's "stays as typed". `upgrade` with the info block still drops an old Format line with the old block, as before.
+		- me, 20261209: `named_formats` and its twins take only a `FORMAT_NAMES` name or a major alone, since a stamp that counts gives only `3.0` or `3`, and `known_format` checks `from` first. So `stamp_rank`, `stamp_key`, Go `stampRank` and `stampNames`, and C `stamp_rank` and `stamp_names` go.
+		- me, 20261209: the old asserts on a stamp below 3 or a pin were commented out with the reason, or given the new value where the item plainly asks for it. Rows that read the old stamps as ignored keep the stamp, as the item's rule is what they pin.
+	- Actual cause: confirmed. `format_line_read` and its twins ranked every stamp line by spelling, so each odd spelling the rank misread could outrank the file's real stamp or stand in for one.
+	- Actual fix: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read` count only a line in `WRITTEN_STAMPS` (each binding's spelling) or one naming a newer format, and take the newest, then the first. The rank code is gone, and the stamp hint gives only `H006`. The 4 CLIs list `H007` as retired. spec.md, design.md, the format versions doc, the corpus README and the changelog say so. Corpus `205-format-older-hint`'s `expected.shcl` and `expected-diags.txt` changed, and its input didn't.
+	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. The C++ interface wraps the C calls, and no CLI reads a stamp line itself. `named_formats` and its twins, and every caller of the removed rank functions (grep for `stamp_rank`, `stamp_key`, `stampRank`, `stampNames`, `stamp_names` in `source/` finds none). The dead branch that restamps an older Format line in `upgrade` is Low 2026120915161709.
+	- Test case: `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`), cli-regress `dgded` and `dgdee`, and corpus `205-format-older-hint`.
+	- Verified: the new Rust test fails on the library before the fix and passes after. The 4 conformance suites, the C++ interface smoke test in both arms, cli-regress over the 4 rebuilt CLIs (718 rows) and the crosscheck over the corpus (24,243 comparisons) passed, as did `--backlog-run-quick rust go python c cli`, check-docs, a 200,000 release fuzz of all fuzz_smoke (35 passed) and Miri's `format_version_caps_at_32_bits`. 2026120819370936's steps through the 4 CLIs' `fmt --write` give the same with and without its `2.1` line.
+	- 20261209: asserts given the new value, as the item asks: `format_names_read` (`dfdqv` to `dfdqy`) now wants only `3.0` read and every other name `NotFound`, `a_file_format_comes_from_its_stamp_and_mtime` (`dfgvd` to `dfgvh`) wants the mtime's answer for a pin's or older stamp, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree` (`dfj90` to `dfj93`) has every stamp shcl never wrote leave all formats, and `stamp_reads_say_why` (`ddqh8` to `ddqhb`) wants `NotFound` and no hint for a stamp below 3 or a pin. `a_save_names_this_format` (`dfe62` to `dfe66`) wants a pin's stamp kept with this format's added. `a_format_line_at_the_top_goes_when_the_block_goes_on` and `banner_on_agrees_with_a_reload` use beta1's `Format 3` in place of `Format 2`. Nothing else they check changed.
+	- 20261209: taken out with the reason: `a_major_3_stamp_naming_no_format_never_outranks_a_real_one`, `a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one`, `a_stamp_naming_no_format_never_outranks_a_real_one` and `an_older_format_line_becomes_this_one_in_place` in every runner, the rows of other tests stamped 2.0 or with a pin, and cli-regress `ddqhf`, `ddqhk`, `ddqrt`, `ddqrv`, `ddqrx`, `ddqry`, `ddqrz`, `de0zk`, `dg4hh`, `dg4hm`, `dgbn3`, `dgbzn` and `dgc8g`.
+	- Branch: `dec9b-2026120908123388`
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -881,7 +911,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120819370936
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0
 	- Opened: 20261208-193709
@@ -899,6 +929,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
 	- Prereq IDs: 2026120908123388
 	- 20261209: JC's stamp rule 2026120908123388 ignores both lines, so this closes Moot once that's in.
+	- Swept: `stamp_key` and its twins are gone with the rank (2026120908123388), and so is the pick after the loop.
+	- Verified: 20261209, the steps through the 4 CLIs' `fmt --write` at a 2026-12-01 mtime, with the `2.1` line and without: all 4 exit 0 both ways, write `q: "a,b"`, keep both odd lines and add `## SHCL format 3.0` at the end. So the 2 cases agree, as neither line counts, and the file reads as unstamped by the settled steps.
+	- Test case: the case's 2 lines in `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`).
+	- Acceptance signoff: Self-closed: moot by JC's rule, whose test covers this case in all 4.
+	- Closed: 20261209-151623
+	- Note: moot by JC's stamp rule 2026120908123388, which ignores every stamp line shcl never wrote, so neither line names a format and the file reads as one without them. There's no rank left for one line to win.
+	- Closed reason: Moot
 
 - An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
 	- ID: 2026120818104791
@@ -2773,7 +2810,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Decided against: a refusal that names the line. It would refuse a 2.0 or 1.1 file over a stray comment spec.md leaves alone, as for the third and fourth.
 		- me, 20261208: `03.0-a37` and `3.00-a37`, odd spellings of a real pin, name none for the rank too, per the call's wording, so beside a `3`, `2.0` or `1.1` stamp the stamp decides. Alone they read as before.
 	- Swept: the one pin test per binding, in `stamp_key`, `_stamp_key`, `stampNames` and `stamp_names`. The other `stamp_rank` callers are `named_formats` and its twins for a lone line, left as they are by design, and the rank inside `format_line_read`. The C++ interface wraps the C calls, and no CLI reads a stamp line itself.
-	- Test case: `dgc83` (Rust), `dgc84` (Go), `dgc85` (Python), `dgc86` (C), `dgc8g` (cli-regress)
+	- Test case: `dgc83` (Rust), `dgc84` (Go), `dgc85` (Python), `dgc86` (C), `dgc8g` (cli-regress) Taken out by 2026120908123388, whose rule replaced this rank: `dgddq` to `dgddv`.
 	- Verified: the 4 runner properties (93 generated pin spellings beside 7 real stamps, in either order, under either head, 1,302 cases each) fail on the libraries before the fix and pass after. cli-regress `dgc8g` fails on a C CLI built from the old header and passes on the 4 fixed CLIs. The issue's steps through the 4 CLIs' `fmt --write`, with `3.00-zzz`, `03.0-zzz`, `3.00-a99`, `3.000-1`, `03.0-a37`, `1.01-zzz` and `2.00-zzz` beside `2.0` and `1.1`, exit 7 and leave the file. `rust-stamp-noname3-probe` with `WIDE=1`, its REAL set now filtered by the same rule, gives 0 N and 0 L finds at seeds 13200001 and 13900001 (50,000 each).
 	- Branch: `dec9-2026120818280604`
 	- Commit: `34d4f37e`
@@ -2781,6 +2818,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck.
 	- Closed: 20261208-191338
 	- Closed reason: Done
+	- 20261209: replaced by JC's stamp rule 2026120908123388: only a stamp shcl has written counts, and every other stamp line is ignored, so this rank is gone. Its tests are taken out, and `dgddq` to `dgddv` pin the rule.
 
 - Whole-tree review pass 12: installers
 	- ID: 2026120809423209
@@ -3179,13 +3217,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261208: a rank, not the repeat-High rule's refusal, by the orchestrator's call in this round. It's the fourth High in the stamp ranking class and the fourth exception: a refusal would refuse a 2.0 or 1.1 file with a stray `3.0-zzz` line, which spec.md leaves alone. Recorded in design.md beside dec8b's.
 		- me, 20261208: the pin rule covers every major, so `1.0-zzz` or `2.0-zzz` beside a real stamp also ranks as naming none. Before, `2.0-zzz` beside `1.1` read as 2.0. Only a hand-typed name reaches it.
 	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. `stamp_key` and its twins are used only there (grep in all 4). The C++ interface wraps the C calls, and none of the 4 CLIs reads a stamp line itself.
-	- Test case: `dgbzh` (Rust), `dgbzj` (Go), `dgbzk` (Python), `dgbzm` (C), `dgbzp` (C++ interface), `dgbzn` (cli-regress)
+	- Test case: `dgbzh` (Rust), `dgbzj` (Go), `dgbzk` (Python), `dgbzm` (C), `dgbzp` (C++ interface), `dgbzn` (cli-regress) Taken out by 2026120908123388, whose rule replaced this rank: `dgddq` to `dgddv`.
 	- Verified: the 5 new tests fail on the libraries before the fix and pass after. The issue's steps through the 4 CLIs' `fmt --write` with `3.0-zzz`, `3.0-a99` and `3.0-1` exit 7 and leave the file, and `upgrade` reads `q` as `[a, b]`. `cxx-p12-major3-noname` and its Rust twin print the same 42 lines, with every pin row no row has at OldFormat and `3.0` and `3.1` unchanged. The Miri build of the Rust test file passed.
 	- Branch: `dec8c-2026120814031676`
 	- Commit: `7f88e356`
 	- Acceptance signoff: Self-closed: reproduced, the new tests failed on the old code and pass on the fix in all 5 libraries and the 4 CLIs.
 	- Closed: 20261208-142000
 	- Closed reason: Done
+	- 20261209: replaced by JC's stamp rule 2026120908123388: only a stamp shcl has written counts, and every other stamp line is ignored, so this rank is gone. Its tests are taken out, and `dgddq` to `dgddv` pin the rule.
 
 - On Windows, the C CLI's `upgrade --write` crashes on a `\\?\` path with a `.` part to a current file
 	- ID: 2026120813203719
@@ -3667,13 +3706,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261208: counted in the stamp ranking class, as the third High where a hand-typed stamp line outranks the real one. A rank rather than the repeat-High rule's refusal, by the exception in JC's round prompt: a refusal would refuse a file with a `3.0` stamp and a stray `2.1` line, which spec.md says to leave, and limited to the files the rank fixes it adds a refusal kind where the save gate already refuses them as older. The other option is under design.md's Decided against line.
 		- me, 20261208: a newer format's name counts as naming one, so `3.1` beside `2.0` still gives `H006` and `TooNew`.
 	- Verified: before the fix, the 5 new tests failed on the Rust, Go, Python and C libraries and the C++ interface, and cli-regress `dgbn3` failed on a C CLI built from the old header. After it, all pass, and the issue's steps refuse at exit 7 through the 4 CLIs for `2.1`, `2.01`, `2.5`, `1.2`, `1.10`, `2` beside `2.1`, `2.1` beside `1.1`, and the 2 lines swapped. `py-rs-stamp-pairs` at seed 11100001 (50,430 files): Python and Rust agree on every file, 712 more save refusals than pass 11, and `order.py` gives the same 258 pin splits only. The quick run over all 6 areas, cli-regress and crosscheck with the 4 CLIs rebuilt, and Miri's `format_version_caps_at_32_bits` passed.
-	- Test case: `dgbmy` (Rust), `dgbmz` (Go), `dgbn0` (Python), `dgbn1` (C), `dgbn2` (C++ interface), `dgbn3` (cli-regress)
+	- Test case: `dgbmy` (Rust), `dgbmz` (Go), `dgbn0` (Python), `dgbn1` (C), `dgbn2` (C++ interface), `dgbn3` (cli-regress) Taken out by 2026120908123388, whose rule replaced this rank: `dgddq` to `dgddv`.
 	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` all go through. `from_format` reads a caller's `from` through `named_formats`, not a stamp line, so it's unchanged. The C++ interface has no stamp read of its own, and none of the 4 CLIs reads a stamp line itself (grep for the 2 heads in each `main`).
 	- Branch: dec8b-2026120723083867
 	- Commit: f5ee5b99
 	- Acceptance signoff: Self-closed: the 6 tests failed before and pass after, and the call is recorded per JC's round prompt.
 	- Closed: 20261208-091000
 	- Closed reason: Done
+	- 20261209: replaced by JC's stamp rule 2026120908123388: only a stamp shcl has written counts, and every other stamp line is ignored, so this rank is gone. Its tests are taken out, and `dgddq` to `dgddv` pin the rule.
 
 - Whole-tree review pass 11: C core and C CLI
 	- ID: 2026120721440966
@@ -3883,6 +3923,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: fix in, class test in all 4 bindings and the veneer seen to fail on the old code, gates green.
 	- Closed: 20261207-214342
 	- Closed reason: Done
+	- 20261209: replaced by JC's stamp rule 2026120908123388: only a stamp shcl has written counts, and every other stamp line is ignored, so this rank is gone. A line spelled `3.00` beside `3.0` is ignored now, and `3.0` decides in either order, as here.
 
 - cargo deny fails on RUSTSEC-2026-0649 in serde_json 1.0.154, a dev dependency through dhat, so the merge gate refuses every push to main
 	- ID: 2026120712031908
@@ -4310,6 +4351,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261207-102348
 	- Closed reason: Done
 	- 20261207: JC OK'd the tie-break in place of the plan's refusal.
+	- 20261209: replaced by JC's stamp rule 2026120908123388: only a stamp shcl has written counts, and every other stamp line is ignored, so this rank is gone. beta1's `Format 3` beside `3.0` still gives `3.0`, the newest. A pin's stamp, as `3.0-1f8`, is ignored now, so it no longer decides over beta1's block.
 
 - Whole-tree review pass 9: C++ interface
 	- ID: 2026120516054019
@@ -21682,10 +21724,11 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: the new rows and tests fail on dev's code and pass on all 4. The other runs were the same as for 2026100717500017.
 	- Branch: `restamp`
 	- Commit: `b79f2183`
-	- Test case: cli-regress `ddqrt`, `ddqrz` and save case `ddqry`, the migrate half of `an_older_format_line_becomes_this_one_in_place` (`ddqrp` to `ddqrs`), and the corpus stamp check in the 4 runners.
+	- Test case: cli-regress `ddqrt`, `ddqrz` and save case `ddqry`, the migrate half of `an_older_format_line_becomes_this_one_in_place` (`ddqrp` to `ddqrs`), and the corpus stamp check in the 4 runners. Taken out by 2026120908123388, which reverses this fix; `dgddq` to `dgddv` pin the rule now.
 	- Acceptance signoff: me 20261010, after the full `--ci` here on dev at `c5734e0e`, judged as main and recorded, and the hosted run 38070871137 on dev. In that run macos and go-floor were green, the ubuntu job was green through check-locale and was canceled in sanitize-c at the 60-minute job limit (2026101011200000), and the windows job was red only on `ddqj7` and `ddrkm`, which belong to 2026100814455655 and 2026100719122102.
 	- Closed: 20261010-111707
 	- Closed reason: Done
+	- 20261209: reversed by JC's stamp rule 2026120908123388. A Format line naming an older format is ignored and stays as typed, so `migrate` adds its stamp at the end again, beside the old line. Taking such lines out on save waits for v4 (2026120908215549).
 
 - Messages on stderr show value text with 2.x backslash escapes
 	- ID: 2026100812323841

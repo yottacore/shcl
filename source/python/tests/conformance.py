@@ -4409,10 +4409,12 @@ def main():
 			raise SystemExit(f"format name {fname}: {fformat} is another number")
 		fseen.add(fname)
 		fmajor = int(fname.split(".")[0])
+		# Only the stamps shcl wrote read; a pin's or an older format's name is ignored (2026120908123388).
 		for fhead in (shcl.STAMP_HEAD, shcl.FORMAT_LINE_HEAD):
 			fnt = f"a: 1\n{fhead}{fname}\n"
 			fnr = shcl.read_format_version(fnt)
-			if (fnr.value, fnr.status, fnr.line, fnr.raw) != (fmajor, shcl.Status.Good, 2, fname):
+			fnwant = (fmajor, shcl.Status.Good, 2, fname) if fname == fcurrent else (0, shcl.Status.NotFound, 0, None)
+			if (fnr.value, fnr.status, fnr.line, fnr.raw) != fnwant:
 				raise SystemExit(f"read_format_version {fnt!r}: {fnr}")
 
 	test_id("dfgvf", "a_file_format_comes_from_its_stamp_and_mtime")
@@ -4436,9 +4438,10 @@ def main():
 		(ffbeta1, 1792800000, "3.0-a65"),  # 2026-10-24
 		(ffbeta1, 1792796400, "3.0-9ef"),  # 2026-10-23 23:00
 		(ffbeta1, 1788220800, "3.0"),  # 2026-09-01, older than the stamp
-		("## SHCL format 3.0-231\n", 1784505600, "3.0-a37"),
-		("\ufeff## SHCL format 2.0\na: 1\n", 1794268800, "2.0"),
-		("##    Format   1\n", 1794268800, "1.1"),  # 2026-11-10
+		# A pin's or an older format's stamp is ignored, so the mtime decides (2026120908123388).
+		("## SHCL format 3.0-231\n", 1784505600, "1.0"),
+		("\ufeff## SHCL format 2.0\na: 1\n", 1794268800, "3.0"),
+		("##    Format   1\n", 1794268800, "3.0"),  # 2026-11-10
 		("##    Format   1\n", 1784505600, "1.0"),
 		("## SHCL format 3.0-zzz\n", 1791158400, "3.0-a37"),  # 2026-10-05
 		("## SHCL format 1.2\n", 1788220800, "2.0"),
@@ -4449,8 +4452,9 @@ def main():
 	):
 		if shcl.find_format(fftext, ffmtime) != ffwant:
 			raise SystemExit(f"find_format {fftext!r} at {ffmtime}: {shcl.find_format(fftext, ffmtime)!r}, want {ffwant!r}")
+	# Of FORMAT_NAMES, only this format's stamp settles it; any other is ignored and the mtime decides (2026120908123388).
 	for ffname, ffformat in shcl.FORMAT_NAMES:
-		if shcl.find_format(f"a: 1\n{shcl.STAMP_HEAD}{ffname}\n", 1784505600) != ffformat:
+		if shcl.find_format(f"a: 1\n{shcl.STAMP_HEAD}{ffname}\n", 1784505600) != (ffformat if ffname == "3.0" else "1.0"):
 			raise SystemExit(f"find_format: stamp {ffname}")
 	# Day by day, a text without a stamp goes through every format in order.
 	ffown: list[str | None] = [n for n, f in shcl.FORMAT_NAMES if n == f]
@@ -4642,18 +4646,18 @@ def main():
 	fxf1f8 = "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n"
 	fxfb1 = "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n"
 	# The stamp line, and the formats it leaves, oldest first. Empty for a
-	# newer format's, which reads as none.
+	# newer format's, which reads as none. A stamp shcl never wrote, as a pin's or an older format's, is ignored, so it leaves them all (2026120908123388).
 	fxstamps = (
 		("", "11111111111"),
-		("##    Format   1\n", "11000000000"),
-		("##    Format   2\n", "00100000000"),
+		("##    Format   1\n", "11111111111"),
+		("##    Format   2\n", "11111111111"),
 		("##    Format   3\n", "00011111111"),
-		("## SHCL format 2.0\n", "00100000000"),
-		("## SHCL format 3.0-871\n", "00010000000"),
-		("## SHCL format 3.0-a37\n", "00000001000"),
-		("## SHCL format 3.0-ea0\n", "00000000100"),
+		("## SHCL format 2.0\n", "11111111111"),
+		("## SHCL format 3.0-871\n", "11111111111"),
+		("## SHCL format 3.0-a37\n", "11111111111"),
+		("## SHCL format 3.0-ea0\n", "11111111111"),
 		("## SHCL format 3.0\n", "00000000001"),
-		("## SHCL format 3.0-zzz\n", "00011111111"),
+		("## SHCL format 3.0-zzz\n", "11111111111"),
 		("## SHCL format 1.2\n", "11111111111"),
 		("##    Format   3x\n", "11111111111"),
 		("## SHCL format 3.1\n", ""),
@@ -4738,7 +4742,8 @@ def main():
 		("a: [1, 2]\n", fxnov20, "3.0-a37", "3.0"),
 		("a: 1, 2\n", fxy2020, "2.0", "3.0-a37"),
 		("a: 1\n##    Format   3\n" + fxfb1, 1788220800, "3.0-b10", "3.0"),
-		("a:\n\t- x\n## SHCL format 2.0\n", None, "3.0", "2.0"),
+		# A hand-typed 2.0 stamp is ignored (2026120908123388).
+		("a:\n\t- x\n## SHCL format 2.0\n", None, "3.0", "3.0"),
 		("a: it's ok\n", fxoct20, "3.0", "3.0-a37"),
 		("a: 1, 2\n", fxoct10, "2.0", "3.0-a37"),
 	):
@@ -4756,18 +4761,19 @@ def main():
 		("a: 1\n", 0, NF, 0, ""),
 		("a: 1\n##    Format   3\n", 3, G, 2, ""),
 		("##    Format   4\na: 1\n", 4, G, 1, "H006"),
-		("a: 1\n##    Format   2\n", 2, G, 2, "H007"),
+		# A stamp shcl never wrote is ignored, and H007 is no longer given (2026120908123388).
+		("a: 1\n##    Format   2\n", 0, NF, 0, ""),
 		("a: 1\n##    Format   3x\n", 0, BT, 2, ""),
 		("a: 1\n##    Format\n", 0, E, 2, ""),
 		("a: 1\n##    Format   \n", 0, E, 2, ""),
-		("##    Format   x\n##    Format   2\n", 2, G, 2, "H007"),
+		("##    Format   x\n##    Format   2\n", 0, BT, 1, ""),
 		("note: ~~~\n##    Format   4\n~~~\n", 0, NF, 0, ""),
 		("a: 1\n##    Format  3\n", 0, NF, 0, ""),
 		("\ufeff##    Format   5\n", 5, G, 1, "H006"),
 		# Was this major and no hint until 2026101514324705.
 		# ("##    Format   4294967296\n", shcl.FORMAT_MAJOR, G, 1, ""),
 		("##    Format   4294967296\n", 0xFFFFFFFF, G, 1, "H006"),
-		("a:\n\t##    Format   1\n\tb: 1\n", 1, G, 2, "H007"),
+		("a:\n\t##    Format   1\n\tb: 1\n", 0, NF, 0, ""),
 		# A refused line led by a fence character takes its block, as it does
 		# in the parser (2026101514324701).
 		("~x: ```\n\tb\n\t```\n##    Format   4\n", 4, G, 4, "H006"),
@@ -4780,9 +4786,9 @@ def main():
 		# name read as their major (2026111702033119).
 		("a: 1\n##    Format   3.0\n", 3, G, 2, ""),
 		("a: 1\n## SHCL format 3.0\n", 3, G, 2, ""),
-		("## SHCL format 3.0-a37\na: 1\n", 3, G, 1, ""),
+		("## SHCL format 3.0-a37\na: 1\n", 0, NF, 0, ""),
 		("## SHCL format 4.2\n", 4, G, 1, "H006"),
-		("a:\n\t## SHCL format 2.0\n\tb: 1\n", 2, G, 2, "H007"),
+		("a:\n\t## SHCL format 2.0\n\tb: 1\n", 0, NF, 0, ""),
 		("## SHCL format 1.1\n## SHCL format 3.0\n", 3, G, 2, ""),
 		("## SHCL format 4294967296.0\n", 0xFFFFFFFF, G, 1, "H006"),
 		("a: 1\n## SHCL format\n", 0, E, 2, ""),
@@ -4790,7 +4796,7 @@ def main():
 		# A carriage return after the indent is a blank, as in the parser
 		# (2026111809400100).
 		("a: 1\n\r##    Format   4\n", 4, G, 2, "H006"),
-		("a:\n\t\r## SHCL format 2.0\n\tb: 1\n", 2, G, 2, "H007"),
+		("a:\n\t\r## SHCL format 3.0\n\tb: 1\n", 3, G, 2, ""),
 		("a: 1\n##    Format   3.0-\n", 0, BT, 2, ""),
 		("a: 1\n## SHCL format 3.0-A37\n", 0, BT, 2, ""),
 		("a: 1\n## SHCL format .0\n", 0, BT, 2, ""),
@@ -4804,7 +4810,7 @@ def main():
 		("## SHCL format 3.0\n## SHCL format 3.1\n", 3, G, 2, "H006"),
 		("## SHCL format 3.1\n##    Format   3\n", 3, G, 1, "H006"),
 		("## SHCL format 3.99999999999\n", 3, G, 1, "H006"),
-		("## SHCL format 3.00\n", 3, G, 1, ""),
+		("## SHCL format 3.00\n", 0, NF, 0, ""),
 	):
 		stamp = shcl.read_format_version(ftext)
 		if (stamp.value, stamp.status, stamp.line) != (fvalue, fstatus, fline):
@@ -4840,7 +4846,8 @@ def main():
 		("##    Format   4294967296\n", 0xFFFFFFFF, "H006", 1, "4294967296"),
 		("##    Format   99999999999\n", 0xFFFFFFFF, "H006", 1, "99999999999"),
 		("##    Format   0004\n", 4, "H006", 1, "0004"),
-		("a: 1\n##    Format   02\n", 2, "H007", 2, "02"),
+		# An older format's stamp is ignored and gets no H007 since 2026120908123388.
+		# ("a: 1\n##    Format   02\n", 2, "H007", 2, "02"),
 		("##    Format   1" + "0" * 200 + "\n", 0xFFFFFFFF, "H006", 1, "1" + "0" * 99 + "..." + "0" * 100 + " (201 chars)"),
 	):
 		if shcl.read_format_version(htext).value != hvalue:
@@ -5829,7 +5836,9 @@ def main():
 	# A file that does not say it is 2.x could be a 3.0 one, where a backslash
 	# is text. A piece that reads clean under these rules too is left and
 	# counted, so the CLI asks for --from=2.0. A line these rules refuse is 2.x
-	# either way, and converts, and a file that names format 2 converts whole.
+	# either way, and converts, and from naming 2.0 converts it whole. A
+	# hand-typed `Format 2` line is ignored, as no shcl wrote one
+	# (2026120908123388), so it no longer stands in for from.
 	mtext = "p: \"C:\\\\new\"\nt: C:\\temp\nw: C:\\work\nb: \"say \\\"hi\\\"\"\nl: a\\tb, c\n"
 	mm = shcl.migrate(mtext, None)
 	if (mm.ambiguous, mm.lost) != (2, 0):
@@ -5837,7 +5846,7 @@ def main():
 	mwant_text = "p: \"C:\\\\new\"\nt: C:\\temp\nw: C:\\work\nb: 'say \"hi\"'\nl: [\"a\u25c9TAB\u25c9b\", c]\n"
 	if mm.text != mwant_text:
 		raise SystemExit(f"got {mm.text!r}\nwant {mwant_text!r}")
-	mm = shcl.migrate(f"{mtext}##    Format   2\n", None)
+	mm = shcl.migrate(mtext, "2.0")
 	if (mm.ambiguous, mm.lost) != (0, 0):
 		raise SystemExit(f"ambiguous {mm.ambiguous} lost {mm.lost}\n{mm.text}")
 	if not mm.text.startswith("p: \"C:\\new\"\nt: \"C:\u25c9TAB\u25c9emp\"\n"):
@@ -6019,33 +6028,34 @@ def main():
 	if not up.current or up.text != "a: 1\nb: x\n":
 		raise SystemExit(f"same: {up.current} {up.text!r}")
 
-	test_id("ddqrr", "an_older_format_line_becomes_this_one_in_place")
-	# Nothing else changes, so only the stamp does, and only with from_v2
-	# (2026100717500017).
-	up_old = "port: 80\n##    Format   2\n"
-	up = shcl.upgrade(up_old, "2.0", True)
-	if up.current or up.format != 2 or up.lost != 0 or up.text != "port: 80\n##    Format   3.0\n":
-		raise SystemExit(f"restamp: {up.current} {up.format} {up.lost} {up.text!r}")
-	if not any(d.code == "H007" for d in up.diagnostics):
-		raise SystemExit(f"no H007 in {up.diagnostics}")
-	if not shcl.upgrade(up.text, "2.0", True).current:
-		raise SystemExit("the restamped text is not current")
-	up = shcl.upgrade(up_old, None, True)
-	if not up.current or up.text != up_old:
-		raise SystemExit(f"without from_v2: {up.current} {up.text!r}")
-	# Indent, trailing blanks, line end and BOM stay as they were.
-	up = shcl.upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", True)
-	if up.text != "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2":
-		raise SystemExit(f"layout: {up.text!r}")
-	# migrate writes its stamp there too, and adds one only to a file with
-	# none (2026100916475300).
-	for up_in, up_want in (
-		(up_old, "port: 80\n##    Format   3.0\n"),
-		("x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"),
-		("port: 80\n", "port: 80\n##    Format   3.0\n"),
-	):
-		if shcl.migrate(up_in, None).text != up_want:
-			raise SystemExit(f"migrate {up_in!r}: {shcl.migrate(up_in, None).text!r}")
+	# Taken out by 2026120908123388: a Format line naming an older format is ignored and kept as typed, so neither upgrade --from nor migrate rewrites it in place, and no H007 is given.
+	# test_id("ddqrr", "an_older_format_line_becomes_this_one_in_place")
+	# # Nothing else changes, so only the stamp does, and only with from_v2
+	# # (2026100717500017).
+	# up_old = "port: 80\n##    Format   2\n"
+	# up = shcl.upgrade(up_old, "2.0", True)
+	# if up.current or up.format != 2 or up.lost != 0 or up.text != "port: 80\n##    Format   3.0\n":
+	# 	raise SystemExit(f"restamp: {up.current} {up.format} {up.lost} {up.text!r}")
+	# if not any(d.code == "H007" for d in up.diagnostics):
+	# 	raise SystemExit(f"no H007 in {up.diagnostics}")
+	# if not shcl.upgrade(up.text, "2.0", True).current:
+	# 	raise SystemExit("the restamped text is not current")
+	# up = shcl.upgrade(up_old, None, True)
+	# if not up.current or up.text != up_old:
+	# 	raise SystemExit(f"without from_v2: {up.current} {up.text!r}")
+	# # Indent, trailing blanks, line end and BOM stay as they were.
+	# up = shcl.upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", True)
+	# if up.text != "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2":
+	# 	raise SystemExit(f"layout: {up.text!r}")
+	# # migrate writes its stamp there too, and adds one only to a file with
+	# # none (2026100916475300).
+	# for up_in, up_want in (
+	# 	(up_old, "port: 80\n##    Format   3.0\n"),
+	# 	("x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"),
+	# 	("port: 80\n", "port: 80\n##    Format   3.0\n"),
+	# ):
+	# 	if shcl.migrate(up_in, None).text != up_want:
+	# 		raise SystemExit(f"migrate {up_in!r}: {shcl.migrate(up_in, None).text!r}")
 
 	test_id("ddy7v", "a_format_line_at_the_top_goes_when_the_block_goes_on")
 	# The block names the format, so the file names one (2026101407100001).
@@ -6057,8 +6067,8 @@ def main():
 	if top_n != 1 or top_doc.to_canonical() != f"name: x\n\n{shcl.GEN_BANNER}":
 		raise SystemExit(f"on: {top_n} {top_doc.to_canonical()!r}")
 	# Taking the block off leaves the top alone, as does putting one on over
-	# a whole block there.
-	top_doc = shcl.Document.parse("##    Format   2\nname: x\n")
+	# a whole block there. beta1's line, since an older format's is ignored (2026120908123388).
+	top_doc = shcl.Document.parse("##    Format   3\nname: x\n")
 	top_n = top_doc.set_banner(False)
 	if top_n != 0 or top_doc.to_canonical() != "##    Format   3.0\nname: x\n":
 		raise SystemExit(f"off: {top_n} {top_doc.to_canonical()!r}")
@@ -6084,12 +6094,12 @@ def main():
 			raise SystemExit(f"stamp {stamp_in!r}: {stamp_n} {stamp_doc.to_canonical()!r}")
 
 	test_id("dffsy", "banner_on_agrees_with_a_reload")
-	# The save names this format on a Format line the document holds as an
-	# older one, so banner on reads the line the save writes, as a reload
+	# The save names this format on a Format line the document holds as
+	# beta1's, so banner on reads the line the save writes, as a reload
 	# does. A misplaced line under a field takes the block above it inside
 	# that field, and that block comes off as one above a field does. A
 	# beta1 block at the end that the save makes current stays.
-	agree_under = "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   2\n##\n a note\n"
+	agree_under = "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   3\n##\n a note\n"
 	agree_line = "##    Format   3.0\n"
 	agree_owner = "##    Owner    ops\n"
 	agree_beta1 = "a: 1\n\n" + shcl.GEN_BANNER.replace(agree_line, "##    Format   3\n" + agree_owner, 1)
@@ -7163,7 +7173,8 @@ def main():
 		(ab_item, ab_a37, "3.0-a37", [2], True),
 		(ab_item, ab_f8e, None, [], False),
 		(ab_field, ab_a37, None, [1], True),
-		(ab_stamp + ab_field, ab_a37, None, [], False),
+		# A pin's stamp is ignored since 2026120908123388, so only from names 3.0-a37 alone.
+		# (ab_stamp + ab_field, ab_a37, None, [], False),
 		(ab_field, ab_a37, "3.0-a37", [1], False),
 		(ab_field, ab_a37, "3", [1], True),
 		(ab_field, ab_f8e, None, [1], True),
@@ -7199,7 +7210,8 @@ def main():
 		("p:\n\tk: v\n\tk:\n\t\t* v\n", sf_v20, None, [2], True, ""),
 		("a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", sf_v20, None, [1, 4], True, ""),
 		(sf_pair, sf_v20, "2.0", [], False, "k: [v]"),
-		("##    Format   2.0\n" + sf_pair, sf_v20, None, [], False, "k: [v]"),
+		# A 2.0 stamp is ignored since 2026120908123388, so only from names 2.0.
+		# ("##    Format   2.0\n" + sf_pair, sf_v20, None, [], False, "k: [v]"),
 		("k: v\nk:\n\t* w\n", sf_v20, None, [], False, "\t- w"),
 		("k: v\nk:\n\t- v\n", sf_v20, None, [], False, ""),
 	]
@@ -7350,15 +7362,16 @@ def main():
 	ks_rows = [
 		("p: a, b\n## SHCL format 3.0\n", "2.0", [1]),
 		("p: a, b\n##    Format   3\n", "2.0", [1]),
-		("p: a, b\n## SHCL format 3.0-a37\n", "1.1", [1]),
-		("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
+		# A pin's or 2.0's stamp is ignored since 2026120908123388, so the rows holding one are out.
+		# ("p: a, b\n## SHCL format 3.0-a37\n", "1.1", [1]),
+		# ("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
 		("## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
-		("## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
+		# ("## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", [2, 3]),
 		("##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", [2, 3]),
-		("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", [2, 3]),
+		# ("## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", [2, 3]),
 		("## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", []),
-		("## SHCL format 3.0-9ef\np: a,b\n", "1.1", []),
-		("## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", []),
+		# ("## SHCL format 3.0-9ef\np: a,b\n", "1.1", []),
+		# ("## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", []),
 		("p: a, b\n## SHCL format 3.0\n", "3.0", []),
 	]
 	with tempfile.TemporaryDirectory() as ks_dir:
@@ -7454,9 +7467,10 @@ def main():
 		(ws_body + ws_beta1 + "## SHCL format 3.0\n", 7, "3.0", "3.0"),
 		("## SHCL format 3.0\n" + ws_body + ws_block, 1, "3.0", "3.0"),
 		("## SHCL format 3.0-a37\n" + ws_body + "## SHCL format 3.0\n", 4, "3.0", "3.0"),
-		(ws_block + ws_body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"),
-		("##    Format   3\n## SHCL format 3.0-a37\n" + ws_body, 2, "3.0-a37", "3.0-a37"),
-		("##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"),
+		# A pin's or 2.0's stamp is ignored since 2026120908123388, so it no longer decides over beta1's block or another line.
+		# (ws_block + ws_body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"),
+		# ("##    Format   3\n## SHCL format 3.0-a37\n" + ws_body, 2, "3.0-a37", "3.0-a37"),
+		# ("##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"),
 	]
 	for ws_text, ws_line, ws_raw, ws_want in ws_rows:
 		ws_st = shcl.read_format_version(ws_text)
@@ -7517,122 +7531,186 @@ def main():
 			if (ow_doc.read_string("t").value, ow_doc.read_string("p").value) != (ow_plain.read_string("t").value, ow_plain.read_string("p").value) or ow_plain.read_string("t").value != "a\\tb":
 				raise SystemExit(f"{ow_text!r}: load with migrate {ow_doc.read_string('t').value!r} {ow_doc.read_string('p').value!r}")
 
-	test_id("dgbzk", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one")
-	# A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
-	m3_body = "l: a, b\nq: a,b\n"
-	m3_recent = 1796428800
-	for m3_real in ("2.0", "1.1", "3.0-a37"):
-		for m3_odd in ("3.0-zzz", "3.0-a99", "3.0-1"):
-			for m3_real_first in (True, False):
-				m3_text = f"## SHCL format {m3_real}\n{m3_body}## SHCL format {m3_odd}\n" if m3_real_first else f"## SHCL format {m3_odd}\n{m3_body}## SHCL format {m3_real}\n"
-				m3_st = shcl.read_format_version(m3_text)
-				if (m3_st.line, m3_st.raw) != (1 if m3_real_first else 4, m3_real):
-					raise SystemExit(f"{m3_text!r}: line {m3_st.line}, {m3_st.raw!r}")
-				if shcl.find_format(m3_text, m3_recent) != m3_real:
-					raise SystemExit(f"{m3_text!r}: find {shcl.find_format(m3_text, m3_recent)!r}")
-				if shcl.unconverted_line(m3_text, m3_recent) != 2:
-					raise SystemExit(f"{m3_text!r}: unconverted {shcl.unconverted_line(m3_text, m3_recent)!r}")
-	m3_text = f"{m3_body}## SHCL format 3.0-zzz\n"
-	if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
-		raise SystemExit(f"{m3_text!r}: lone pin no row has")
+	test_id("dgdds", "a_written_stamp_decides_and_any_other_is_ignored")
+	# Only a stamp shcl has written decides a file's format: `## SHCL format 3.0`, `##    Format   3.0` and beta1's `##    Format   3`, or one naming a newer format. Any other stamp line, as an older format's, a pin's or another spelling, under either head and wherever it is, changes nothing the stamp read decides, beside each written stamp or none, at any mtime. Of written stamps the newest decides, and a newer format's beats them. With a written stamp the content never decides (2026120908123388). Rust's a_written_stamp_decides_and_any_other_is_ignored has the same rows.
+	wr_body = "l: a, b\nq: a,b\n"
+	wr_times = (None, 1787227200, 1791201600, 1796428800)
+	wr_ignored = ("2.0", "1.1", "1.0", "2", "1", "2.1", "0", "3.0-a37", "3.0-1f8", "3.0-zzz", "1.1-zzz", "3.00", "03.0")
+	wr_bases = (("", ""), ("", "## SHCL format 3.0\n"), ("##    Format   3\n", ""), ("##    Format   3.0\n", ""))
+	wr_n = 0
+	for wr_top, wr_end in wr_bases:
+		for wr_odd in wr_ignored:
+			for wr_head in (shcl.STAMP_HEAD, shcl.FORMAT_LINE_HEAD):
+				for wr_first in (True, False):
+					wr_line = f"{wr_head}{wr_odd}\n"
+					if wr_first:
+						wr_text, wr_control = wr_line + wr_top + wr_body + wr_end, "# c\n" + wr_top + wr_body + wr_end
+					else:
+						wr_text, wr_control = wr_top + wr_body + wr_line + wr_end, wr_top + wr_body + "# c\n" + wr_end
+					wr_a, wr_b = shcl.read_format_version(wr_text), shcl.read_format_version(wr_control)
+					if (wr_a.status, wr_a.raw, wr_a.line) != (wr_b.status, wr_b.raw, wr_b.line):
+						raise SystemExit(f"{wr_text!r}: read {wr_a}, control {wr_b}")
+					for wr_m in wr_times:
+						wr_n += 1
+						wr_x, wr_y = shcl.upgrade_dated(wr_text, wr_m, None, False), shcl.upgrade_dated(wr_control, wr_m, None, False)
+						wr_got = (shcl.find_format(wr_text, wr_m), shcl.unconverted_line(wr_text, wr_m), wr_x.current, wr_x.errors_left)
+						wr_want = (shcl.find_format(wr_control, wr_m), shcl.unconverted_line(wr_control, wr_m), wr_y.current, wr_y.errors_left)
+						if wr_got != wr_want:
+							raise SystemExit(f"{wr_text!r} at {wr_m}: {wr_got}, control {wr_want}")
+	if wr_n != 832:
+		raise SystemExit(f"{wr_n} cases")
+	# 2 ignored lines read as none at all (2026120819370936).
+	wr_both = f"## SHCL format 1.1-zzz\n{wr_body}## SHCL format 2.1\n"
+	wr_none = f"# c\n{wr_body}# c\n"
+	if shcl.read_format_version(wr_both).status is not shcl.Status.NotFound:
+		raise SystemExit(f"both: {shcl.read_format_version(wr_both)}")
+	for wr_m in wr_times:
+		if (shcl.unconverted_line(wr_both, wr_m), shcl.find_format(wr_both, wr_m)) != (shcl.unconverted_line(wr_none, wr_m), shcl.find_format(wr_none, wr_m)):
+			raise SystemExit(f"both at {wr_m}")
+	# The newest written stamp decides, then the first; a newer format's beats them.
+	for wr_text, wr_at, wr_raw in (
+		(f"##    Format   3\n{wr_body}## SHCL format 3.0\n", 4, "3.0"),
+		(f"## SHCL format 3.0\n{wr_body}##    Format   3\n", 1, "3.0"),
+		(f"##    Format   3.0\n{wr_body}## SHCL format 3.0\n", 1, "3.0"),
+		(f"##    Format   3\n{wr_body}##    Format   3\n", 1, "3"),
+		(f"## SHCL format 3.0\n{wr_body}## SHCL format 3.1\n", 4, "3.1"),
+		(f"## SHCL format 5.4\n{wr_body}##    Format   3.0\n", 1, "5.4"),
+		(f"##    Format   4\n{wr_body}## SHCL format 5.4-x9\n", 4, "5.4-x9"),
+		(f"## SHCL format 2.0\n{wr_body}## SHCL format 4\n", 4, "4"),
+	):
+		wr_st = shcl.read_format_version(wr_text)
+		if (wr_st.status, wr_st.line, wr_st.raw) != (shcl.Status.Good, wr_at, wr_raw):
+			raise SystemExit(f"{wr_text!r}: read {wr_st}")
+		wr_newer = not wr_raw.startswith("3") or wr_raw == "3.1"
+		if shcl.Document.parse(wr_text).newer_format() != wr_newer:
+			raise SystemExit(f"{wr_text!r}: newer_format")
+		for wr_m in wr_times:
+			wr_fwant = None if wr_newer else "3.0" if wr_raw == "3.0" else shcl.find_format(f"##    Format   3\n{wr_body}", wr_m)
+			if shcl.find_format(wr_text, wr_m) != wr_fwant:
+				raise SystemExit(f"{wr_text!r} at {wr_m}: {shcl.find_format(wr_text, wr_m)!r}, want {wr_fwant!r}")
+	# With a written stamp, content another format reads is still this format's, with its errors.
+	wr_text = f"a: 1, 2\nb: \"x\\ty\"\n{wr_body}## SHCL format 3.0\n"
+	for wr_m in wr_times:
+		if shcl.find_format(wr_text, wr_m) != "3.0" or shcl.unconverted_line(wr_text, wr_m) is not None or not shcl.upgrade_dated(wr_text, wr_m, None, False).current:
+			raise SystemExit(f"content at {wr_m}")
 
-	test_id("dgc85", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one")
-	# The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and find_format and unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
-	ps_body = "l: a, b\nq: a,b\n"
-	ps_recent = 1796428800
-	ps_odds = []
-	for ps_m in ("1", "2", "3"):
-		for ps_major in (ps_m, "0" + ps_m):
-			for ps_minor in ("0", "00", "1"):
-				for ps_pin in ("zzz", "a99", "1", "a37", "1f8", "231"):
-					ps_odd = f"{ps_major}.{ps_minor}-{ps_pin}"
-					if (ps_m == "3" and ps_minor == "1") or any(n == ps_odd for n, _ in shcl.FORMAT_NAMES):
-						continue
-					ps_odds.append(ps_odd)
-	if len(ps_odds) != 93:
-		raise SystemExit(f"{len(ps_odds)} odd spellings")
-	ps_i = 0
-	for ps_odd in ps_odds:
-		ps_lone = f"{ps_body}## SHCL format {ps_odd}\n"
-		if shcl.read_format_version(ps_lone).raw != ps_odd:
-			raise SystemExit(f"{ps_lone!r}: lone")
-		for ps_real in ("2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"):
-			for ps_real_first in (True, False):
-				ps_head = shcl.STAMP_HEAD if ps_i % 2 == 0 else shcl.FORMAT_LINE_HEAD
-				ps_mtime = None if ps_i % 3 == 0 else ps_recent
-				ps_i += 1
-				if ps_real_first:
-					ps_text = f"## SHCL format {ps_real}\n{ps_body}{ps_head}{ps_odd}\n"
-					ps_control = f"## SHCL format {ps_real}\n{ps_body}# c\n"
-				else:
-					ps_text = f"{ps_head}{ps_odd}\n{ps_body}## SHCL format {ps_real}\n"
-					ps_control = f"# c\n{ps_body}## SHCL format {ps_real}\n"
-				ps_st = shcl.read_format_version(ps_text)
-				if (ps_st.line, ps_st.raw) != (1 if ps_real_first else 4, ps_real):
-					raise SystemExit(f"{ps_text!r}: line {ps_st.line}, {ps_st.raw!r}")
-				if shcl.find_format(ps_text, ps_mtime) != shcl.find_format(ps_control, ps_mtime):
-					raise SystemExit(f"{ps_text!r}: find {shcl.find_format(ps_text, ps_mtime)!r}")
-				if shcl.unconverted_line(ps_text, ps_mtime) != shcl.unconverted_line(ps_control, ps_mtime):
-					raise SystemExit(f"{ps_text!r}: unconverted {shcl.unconverted_line(ps_text, ps_mtime)!r}")
-	if ps_i != 1302:
-		raise SystemExit(f"{ps_i} cases")
-
-	test_id("dgbn0", "a_stamp_naming_no_format_never_outranks_a_real_one")
-	# A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
-	ns_body = "l: a, b\nq: a,b\n"
-	ns_recent = 1796428800
-	ns_rows = (
-		("2.0", shcl.STAMP_HEAD, "2.1", "2.0"),
-		("2.0", shcl.STAMP_HEAD, "2.01", "2.0"),
-		("2.0", shcl.STAMP_HEAD, "2.5", "2.0"),
-		("2.0", shcl.STAMP_HEAD, "02.1", "2.0"),
-		("2.0", shcl.FORMAT_LINE_HEAD, "2.1", "2.0"),
-		("2", shcl.STAMP_HEAD, "2.1", "2.0"),
-		("1.1", shcl.STAMP_HEAD, "1.2", "1.1"),
-		("1.1", shcl.FORMAT_LINE_HEAD, "1.2", "1.1"),
-		("1.0", shcl.STAMP_HEAD, "1.10", "1.0"),
-		("1.1", shcl.STAMP_HEAD, "2.1", "1.1"),
-	)
-	for ns_real, ns_head, ns_odd, ns_want in ns_rows:
-		ns_control = f"## SHCL format {ns_real}\n{ns_body}"
-		for ns_real_first in (True, False):
-			ns_text = f"## SHCL format {ns_real}\n{ns_body}{ns_head}{ns_odd}\n" if ns_real_first else f"{ns_head}{ns_odd}\n{ns_body}## SHCL format {ns_real}\n"
-			ns_st = shcl.read_format_version(ns_text)
-			if (ns_st.line, ns_st.raw) != (1 if ns_real_first else 4, ns_real):
-				raise SystemExit(f"{ns_text!r}: line {ns_st.line}, {ns_st.raw!r}")
-			for ns_m in (None, ns_recent):
-				if shcl.find_format(ns_text, ns_m) != ns_want:
-					raise SystemExit(f"{ns_text!r} at {ns_m}: {shcl.find_format(ns_text, ns_m)!r}")
-			if shcl.unconverted_line(ns_text, ns_recent) != 2:
-				raise SystemExit(f"{ns_text!r}: unconverted {shcl.unconverted_line(ns_text, ns_recent)!r}")
-			ns_up, ns_was = shcl.upgrade_dated(ns_text, ns_recent, None, False), shcl.upgrade_dated(ns_control, ns_recent, None, False)
-			ns_vu = [ns_l for ns_l in ns_up.text.split("\n") if not ns_l.startswith("#")]
-			ns_vw = [ns_l for ns_l in ns_was.text.split("\n") if not ns_l.startswith("#")]
-			if ns_up.current or ns_vu != ns_vw:
-				raise SystemExit(f"{ns_text!r}: upgraded {ns_up.text!r}, control {ns_was.text!r}")
-	for ns_odd in ("2.1", "1.2", "1.10"):
-		ns_text = f"{ns_body}## SHCL format {ns_odd}\n"
-		if shcl.read_format_version(ns_text).raw != ns_odd or shcl.unconverted_line(ns_text, ns_recent) is not None:
-			raise SystemExit(f"{ns_text!r}: alone")
-	for ns_text in (f"## SHCL format 2.0\n{ns_body}## SHCL format 3.1\n", f"## SHCL format 3.1\n{ns_body}## SHCL format 2.0\n"):
-		if shcl.read_format_version(ns_text).raw != "3.1" or shcl.find_format(ns_text, None) is not None:
-			raise SystemExit(f"{ns_text!r}: not newer")
-	with tempfile.TemporaryDirectory() as ns_dir:
-		ns_f = os.path.join(ns_dir, "n.shcl")
-		ns_text = f"## SHCL format 2.0\n{ns_body}## SHCL format 2.1\n"
-		with open(ns_f, "w", encoding="utf-8", newline="") as fh:
-			fh.write(ns_text)
-		os.utime(ns_f, (ns_recent, ns_recent))
-		ns_doc, _ = shcl.Document.load_file(ns_f)
-		try:
-			ns_doc.save_file(ns_f)
-			raise SystemExit(f"{ns_text!r}: save wrote")
-		except shcl.SaveOldFormat as e:
-			if e.line != 2 or e.path != ns_f:
-				raise SystemExit(f"{ns_text!r}: save {e}") from e
-		with open(ns_f, encoding="utf-8", newline="") as fh:
-			if fh.read() != ns_text:
-				raise SystemExit(f"{ns_text!r}: file changed")
+	# Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+	# test_id("dgbzk", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one")
+	# # A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+	# m3_body = "l: a, b\nq: a,b\n"
+	# m3_recent = 1796428800
+	# for m3_real in ("2.0", "1.1", "3.0-a37"):
+	# 	for m3_odd in ("3.0-zzz", "3.0-a99", "3.0-1"):
+	# 		for m3_real_first in (True, False):
+	# 			m3_text = f"## SHCL format {m3_real}\n{m3_body}## SHCL format {m3_odd}\n" if m3_real_first else f"## SHCL format {m3_odd}\n{m3_body}## SHCL format {m3_real}\n"
+	# 			m3_st = shcl.read_format_version(m3_text)
+	# 			if (m3_st.line, m3_st.raw) != (1 if m3_real_first else 4, m3_real):
+	# 				raise SystemExit(f"{m3_text!r}: line {m3_st.line}, {m3_st.raw!r}")
+	# 			if shcl.find_format(m3_text, m3_recent) != m3_real:
+	# 				raise SystemExit(f"{m3_text!r}: find {shcl.find_format(m3_text, m3_recent)!r}")
+	# 			if shcl.unconverted_line(m3_text, m3_recent) != 2:
+	# 				raise SystemExit(f"{m3_text!r}: unconverted {shcl.unconverted_line(m3_text, m3_recent)!r}")
+	# m3_text = f"{m3_body}## SHCL format 3.0-zzz\n"
+	# if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
+	# 	raise SystemExit(f"{m3_text!r}: lone pin no row has")
+	#
+	# test_id("dgc85", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one")
+	# # The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and find_format and unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
+	# ps_body = "l: a, b\nq: a,b\n"
+	# ps_recent = 1796428800
+	# ps_odds = []
+	# for ps_m in ("1", "2", "3"):
+	# 	for ps_major in (ps_m, "0" + ps_m):
+	# 		for ps_minor in ("0", "00", "1"):
+	# 			for ps_pin in ("zzz", "a99", "1", "a37", "1f8", "231"):
+	# 				ps_odd = f"{ps_major}.{ps_minor}-{ps_pin}"
+	# 				if (ps_m == "3" and ps_minor == "1") or any(n == ps_odd for n, _ in shcl.FORMAT_NAMES):
+	# 					continue
+	# 				ps_odds.append(ps_odd)
+	# if len(ps_odds) != 93:
+	# 	raise SystemExit(f"{len(ps_odds)} odd spellings")
+	# ps_i = 0
+	# for ps_odd in ps_odds:
+	# 	ps_lone = f"{ps_body}## SHCL format {ps_odd}\n"
+	# 	if shcl.read_format_version(ps_lone).raw != ps_odd:
+	# 		raise SystemExit(f"{ps_lone!r}: lone")
+	# 	for ps_real in ("2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"):
+	# 		for ps_real_first in (True, False):
+	# 			ps_head = shcl.STAMP_HEAD if ps_i % 2 == 0 else shcl.FORMAT_LINE_HEAD
+	# 			ps_mtime = None if ps_i % 3 == 0 else ps_recent
+	# 			ps_i += 1
+	# 			if ps_real_first:
+	# 				ps_text = f"## SHCL format {ps_real}\n{ps_body}{ps_head}{ps_odd}\n"
+	# 				ps_control = f"## SHCL format {ps_real}\n{ps_body}# c\n"
+	# 			else:
+	# 				ps_text = f"{ps_head}{ps_odd}\n{ps_body}## SHCL format {ps_real}\n"
+	# 				ps_control = f"# c\n{ps_body}## SHCL format {ps_real}\n"
+	# 			ps_st = shcl.read_format_version(ps_text)
+	# 			if (ps_st.line, ps_st.raw) != (1 if ps_real_first else 4, ps_real):
+	# 				raise SystemExit(f"{ps_text!r}: line {ps_st.line}, {ps_st.raw!r}")
+	# 			if shcl.find_format(ps_text, ps_mtime) != shcl.find_format(ps_control, ps_mtime):
+	# 				raise SystemExit(f"{ps_text!r}: find {shcl.find_format(ps_text, ps_mtime)!r}")
+	# 			if shcl.unconverted_line(ps_text, ps_mtime) != shcl.unconverted_line(ps_control, ps_mtime):
+	# 				raise SystemExit(f"{ps_text!r}: unconverted {shcl.unconverted_line(ps_text, ps_mtime)!r}")
+	# if ps_i != 1302:
+	# 	raise SystemExit(f"{ps_i} cases")
+	#
+	# test_id("dgbn0", "a_stamp_naming_no_format_never_outranks_a_real_one")
+	# # A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
+	# ns_body = "l: a, b\nq: a,b\n"
+	# ns_recent = 1796428800
+	# ns_rows = (
+	# 	("2.0", shcl.STAMP_HEAD, "2.1", "2.0"),
+	# 	("2.0", shcl.STAMP_HEAD, "2.01", "2.0"),
+	# 	("2.0", shcl.STAMP_HEAD, "2.5", "2.0"),
+	# 	("2.0", shcl.STAMP_HEAD, "02.1", "2.0"),
+	# 	("2.0", shcl.FORMAT_LINE_HEAD, "2.1", "2.0"),
+	# 	("2", shcl.STAMP_HEAD, "2.1", "2.0"),
+	# 	("1.1", shcl.STAMP_HEAD, "1.2", "1.1"),
+	# 	("1.1", shcl.FORMAT_LINE_HEAD, "1.2", "1.1"),
+	# 	("1.0", shcl.STAMP_HEAD, "1.10", "1.0"),
+	# 	("1.1", shcl.STAMP_HEAD, "2.1", "1.1"),
+	# )
+	# for ns_real, ns_head, ns_odd, ns_want in ns_rows:
+	# 	ns_control = f"## SHCL format {ns_real}\n{ns_body}"
+	# 	for ns_real_first in (True, False):
+	# 		ns_text = f"## SHCL format {ns_real}\n{ns_body}{ns_head}{ns_odd}\n" if ns_real_first else f"{ns_head}{ns_odd}\n{ns_body}## SHCL format {ns_real}\n"
+	# 		ns_st = shcl.read_format_version(ns_text)
+	# 		if (ns_st.line, ns_st.raw) != (1 if ns_real_first else 4, ns_real):
+	# 			raise SystemExit(f"{ns_text!r}: line {ns_st.line}, {ns_st.raw!r}")
+	# 		for ns_m in (None, ns_recent):
+	# 			if shcl.find_format(ns_text, ns_m) != ns_want:
+	# 				raise SystemExit(f"{ns_text!r} at {ns_m}: {shcl.find_format(ns_text, ns_m)!r}")
+	# 		if shcl.unconverted_line(ns_text, ns_recent) != 2:
+	# 			raise SystemExit(f"{ns_text!r}: unconverted {shcl.unconverted_line(ns_text, ns_recent)!r}")
+	# 		ns_up, ns_was = shcl.upgrade_dated(ns_text, ns_recent, None, False), shcl.upgrade_dated(ns_control, ns_recent, None, False)
+	# 		ns_vu = [ns_l for ns_l in ns_up.text.split("\n") if not ns_l.startswith("#")]
+	# 		ns_vw = [ns_l for ns_l in ns_was.text.split("\n") if not ns_l.startswith("#")]
+	# 		if ns_up.current or ns_vu != ns_vw:
+	# 			raise SystemExit(f"{ns_text!r}: upgraded {ns_up.text!r}, control {ns_was.text!r}")
+	# for ns_odd in ("2.1", "1.2", "1.10"):
+	# 	ns_text = f"{ns_body}## SHCL format {ns_odd}\n"
+	# 	if shcl.read_format_version(ns_text).raw != ns_odd or shcl.unconverted_line(ns_text, ns_recent) is not None:
+	# 		raise SystemExit(f"{ns_text!r}: alone")
+	# for ns_text in (f"## SHCL format 2.0\n{ns_body}## SHCL format 3.1\n", f"## SHCL format 3.1\n{ns_body}## SHCL format 2.0\n"):
+	# 	if shcl.read_format_version(ns_text).raw != "3.1" or shcl.find_format(ns_text, None) is not None:
+	# 		raise SystemExit(f"{ns_text!r}: not newer")
+	# with tempfile.TemporaryDirectory() as ns_dir:
+	# 	ns_f = os.path.join(ns_dir, "n.shcl")
+	# 	ns_text = f"## SHCL format 2.0\n{ns_body}## SHCL format 2.1\n"
+	# 	with open(ns_f, "w", encoding="utf-8", newline="") as fh:
+	# 		fh.write(ns_text)
+	# 	os.utime(ns_f, (ns_recent, ns_recent))
+	# 	ns_doc, _ = shcl.Document.load_file(ns_f)
+	# 	try:
+	# 		ns_doc.save_file(ns_f)
+	# 		raise SystemExit(f"{ns_text!r}: save wrote")
+	# 	except shcl.SaveOldFormat as e:
+	# 		if e.line != 2 or e.path != ns_f:
+	# 			raise SystemExit(f"{ns_text!r}: save {e}") from e
+	# 	with open(ns_f, encoding="utf-8", newline="") as fh:
+	# 		if fh.read() != ns_text:
+	# 			raise SystemExit(f"{ns_text!r}: file changed")
 
 	test_id("dg6kf", "a_pins_from_leaves_a_file_stamped_newer_as_it_is")
 	# A pin's from_ leaves a file whose stamp names a newer format as it is, in migrate and in a load with migrate, as the upgrade with that from_ does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from_ and path.
@@ -7676,9 +7754,10 @@ def main():
 	# A raw body line that starts like a Format line or stamp is a value no save rewrites, so where the conversion changes it, unconverted_line names it and the save refuses, as for any other line. After a load with migrate and a from_ before this major, of a file stamped this major, it gets E031 and the save refuses. Only the line read_format_version finds is skipped as the stamp (2026120415341996). Same rows in every runner: text, mtime, from_ (empty for a plain load), and the line named.
 	rb_nov20 = 1795176000  # 2026-11-20 12:00
 	rb_rows = [
-		("## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
-		("## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
-		("## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		# A plain load's rows were stamped 2.0, which is ignored since 2026120908123388, so at a recent mtime nothing is older.
+		# ("## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		# ("## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
+		# ("## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "", 3),
 		("## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "2.0", 3),
 		("## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", rb_nov20, "1.0", 3),
 	]
@@ -7716,18 +7795,19 @@ def main():
 	os_dec1 = 1796126400  # 2026-12-01 12:00
 	os_idx = "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n"
 	os_rows = [
-		("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 0, 2),
-		("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 1, 2),
+		# The rows stamped 2.0 or with a pin are out: such a stamp is ignored since 2026120908123388.
+		# ("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 0, 2),
+		# ("## SHCL format 2.0\na: x, y\nb: 1\n", os_dec1, 1, 2),
 		("a: x, y\nb: 1\n", os_v20, 0, 1),
-		("## SHCL format 3.0-a37\na: x, y\nb: 1\n", os_dec1, 1, 2),
-		("## SHCL format 2.0\np: a,b\nq: x, y\n", os_dec1, 0, 2),
-		("##    Format   2\nb: 1\na: x, y\n", os_dec1, 1, 3),
+		# ("## SHCL format 3.0-a37\na: x, y\nb: 1\n", os_dec1, 1, 2),
+		# ("## SHCL format 2.0\np: a,b\nq: x, y\n", os_dec1, 0, 2),
+		# ("##    Format   2\nb: 1\na: x, y\n", os_dec1, 1, 3),
 		("b: 1\na: \"x\\ty\"\n", os_a37, 0, 2),
 		(os_idx, os_9ef, 0, 3),
 		(os_idx, os_9ef, 2, 3),
 		(os_idx, os_9ef, 3, 3),
 		(os_idx, os_a65, 1, 0),
-		("## SHCL format 2.0\np: a\nb: 1\n", os_dec1, 1, 0),
+		# ("## SHCL format 2.0\np: a\nb: 1\n", os_dec1, 1, 0),
 		("p: a\nb: 1\n", os_v20, 0, 0),
 		("a: x, y\nb: 1\n## SHCL format 3.0\n", os_v20, 1, 0),
 		("a: x, y\nb: 1\n", os_dec1, 0, 0),
@@ -7735,7 +7815,7 @@ def main():
 		("##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", os_9ef, 1, 4),
 		("a: x, y\nb: 1\n", os_v20, 2, 0),
 		("a: x, y\nb: 1\n", os_v20, 3, 0),
-		("## SHCL format 2.0\np: a,b\nb: 1\n", os_dec1, 3, 0),
+		# ("## SHCL format 2.0\np: a,b\nb: 1\n", os_dec1, 3, 0),
 	]
 	with tempfile.TemporaryDirectory() as os_dir:
 		os_f = os.path.join(os_dir, "f.shcl")
@@ -8004,8 +8084,8 @@ def main():
 	test_id("dfh8b", "an_upgrade_reads_a_beta1_stamp_as_the_load_does")
 	# A file stamped beta1's `Format 3` names only a major, so upgrade finds
 	# its format as the load does, with the mtime and the tells, and makes it
-	# over by that format's steps. A pin's own stamp settles it, and so does
-	# `3.0`. from_v2 still takes the file as 2.x (2026111912330681). Same rows
+	# over by that format's steps. `3.0` settles it, and a pin's stamp is
+	# ignored (2026120908123388). from_v2 still takes the file as 2.x (2026111912330681). Same rows
 	# in every runner.
 	boct10 = 1791590400  # 2026-10-10, to 3.0-a37
 	bnov10 = 1794268800  # 2026-11-10, every format
@@ -8019,7 +8099,8 @@ def main():
 		(bbeta, bnov10, False, bbeta),
 		(bbeta, boct10, False, bmade),
 		(bbeta, boct10, True, bbeta),
-		(btab + "## SHCL format 3.0-a37\n", None, False, bmade),
+		# A pin's stamp is ignored since 2026120908123388, so it no longer settles the format.
+		# (btab + "## SHCL format 3.0-a37\n", None, False, bmade),
 		(with_stamp(btab), boct10, False, with_stamp(btab)),
 		(btab + "##    Format   3.0\n", boct10, False, btab + "##    Format   3.0\n"),
 		# A pin that rewrites nothing leaves the file as it was.
@@ -8071,11 +8152,11 @@ def main():
 			# refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186).
 			(xct, 1790121599, None, "a: [1, 2]\n" + xtab + shcl.STAMP_LINE + "\n", "E031@2"),
 			(xct, 1790121600, with_stamp(xmade), with_stamp(xmade), ""),
-			# A whole stamp beats the mtime and the tells.
-			(xct + "## SHCL format 2.0\n", xnov20, with_stamp(xmade), with_stamp(xmade), ""),
+			# A whole stamp beats the mtime and the tells. A 2.0 or pin stamp is ignored since 2026120908123388, so its rows are out.
+			# (xct + "## SHCL format 2.0\n", xnov20, with_stamp(xmade), with_stamp(xmade), ""),
 			(with_stamp(xct), xsep1, with_stamp(xct), with_stamp(xct), "E026@1"),
-			("a:\n\t- x\n## SHCL format 2.0\n", xnov20, "a:\n\t- x\n## SHCL format 2.0\n", with_stamp("a:\n\t- x\n"), ""),
-			("a: [1, 2]\n## SHCL format 3.0-a37\n", xnov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", with_stamp("a: [1, 2]\n"), ""),
+			# ("a:\n\t- x\n## SHCL format 2.0\n", xnov20, "a:\n\t- x\n## SHCL format 2.0\n", with_stamp("a:\n\t- x\n"), ""),
+			# ("a: [1, 2]\n## SHCL format 3.0-a37\n", xnov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", with_stamp("a: [1, 2]\n"), ""),
 			# A tie goes to 3.0, and one line more to 3.0-a37.
 			(xct + "c:\n\t- x\n", xnov20, xct + "c:\n\t- x\n", with_stamp(xct + "c:\n\t- x\n"), "E026@1"),
 			(xct + "c:\n\t- x\nd: 3, 4\n", xnov20, with_stamp(xmade + "c:\n\t- x\nd: [3, 4]\n"), with_stamp(xmade + "c:\n\t- x\nd: [3, 4]\n"), ""),
@@ -8089,7 +8170,8 @@ def main():
 			# An mtime before any format is ignored.
 			(xtab, xy2020, xtab, with_stamp(xtab), ""),
 			(xtab, xoct10, with_stamp(xmade_tab), with_stamp(xmade_tab), ""),
-			("a: 1, 2\n##    Format   1\n", xnov20, with_stamp("a: [1, 2]\n"), "a: [1, 2]\n" + xf30, ""),
+			# A Format 1 line is ignored since 2026120908123388, so its row is out.
+			# ("a: 1, 2\n##    Format   1\n", xnov20, with_stamp("a: [1, 2]\n"), "a: [1, 2]\n" + xf30, ""),
 		)):
 			xwant = xtext if xupgraded is None else xupgraded
 			up = shcl.upgrade_dated(xtext, xmtime, None, False)
@@ -8844,8 +8926,10 @@ def main():
 		("a: 1\r\nb: 2\r\n", f"a: 1\nb: 2\n{ns}\n", f"a: 1\r\nb: 2\r\n{ns}\r\n"),
 		("a: 1\n\n", f"a: 1\n{ns}\n", f"a: 1\n\n{ns}\n"),
 		("##    Format   3\na: 1\n", f"{nf}\na: 1\n", f"{nf}\na: 1\n"),
-		("a: 1\n\t## SHCL format 2.0\n", f"a: 1\n\t{ns}\n", f"a: 1\n\t{ns}\n"),
-		("## SHCL format 3.0-a37\na: 1\n", f"{ns}\na: 1\n", f"{ns}\na: 1\n"),
+		# A 2.0 stamp is ignored since 2026120908123388.
+		# ("a: 1\n\t## SHCL format 2.0\n", f"a: 1\n\t{ns}\n", f"a: 1\n\t{ns}\n"),
+		# A stamp shcl never wrote, as a pin's, stays as typed and the save adds this format's (2026120908123388).
+		("## SHCL format 3.0-a37\na: 1\n", f"## SHCL format 3.0-a37\na: 1\n{ns}\n", f"## SHCL format 3.0-a37\na: 1\n{ns}\n"),
 		(f"a: 1\n{ns}\n", f"a: 1\n{ns}\n", f"a: 1\n{ns}\n"),
 		("a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n"),
 		("a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n"),
@@ -8876,7 +8960,7 @@ def main():
 	ndoc.merge(shcl.Document.parse(f"b: 2\n# end\n{ns}\n"))
 	if ndoc.to_canonical() != f"a: 1\nb: 2\n# end\n{ns}\n":
 		fails.append(f"stamp: merge wrote {ndoc.to_canonical()!r}")
-	ndoc = shcl.Document.parse("a: 1\n##    Format   2\n")
+	ndoc = shcl.Document.parse("a: 1\n##    Format   3\n")
 	ndoc.merge(shcl.Document.parse(f"b: 2\n{ns}\n"))
 	if ndoc.to_canonical() != f"a: 1\nb: 2\n{nf}\n":
 		fails.append(f"stamp: merge over a Format line wrote {ndoc.to_canonical()!r}")

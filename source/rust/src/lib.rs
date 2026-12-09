@@ -3277,7 +3277,8 @@ pub fn format_version(text: &str) -> Option<u32> {
 /// word, or `BadType` for one whose number does not read, such as
 /// `##    Format   3x`, so an unstamped file and a damaged stamp read apart.
 /// `raw` is the text after the head, and `line` the line it is on. The load's
-/// `H006` and `H007` hints come from this same reading, and quote `raw`.
+/// `H006` hint comes from this same reading, and quotes `raw`. Only a stamp
+/// shcl has written, or one naming a newer format, counts (2026120908123388).
 #[must_use]
 pub fn read_format_version(text: &str) -> Read<u32> {
 	format_line_read(text.strip_prefix('\u{feff}').unwrap_or(text))
@@ -3316,25 +3317,12 @@ fn stamp_format(n: &str) -> Option<(u32, u32)> {
 	Some((major.parse().unwrap_or(u32::MAX), minor_v))
 }
 
-/// How fully a stamp's format `n`, which stamp_format() reads as `v`, names one: 2 for a whole format spelled as `v` is, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615).
-fn stamp_rank(n: &str, v: (u32, u32)) -> u8 {
-	match n.strip_prefix(format!("{}.{}", v.0, v.1).as_str()) {
-		Some("") => 2,
-		Some(pin) if pin.starts_with('-') => 1,
-		_ => 0,
-	}
-}
-
-/// How a stamp line with format `n`, which stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604).
-fn stamp_key(n: &str, v: (u32, u32)) -> (bool, (u32, u32), u8) {
-	let rank = stamp_rank(n, v);
-	let pin_known = !n.contains('-') || FORMAT_NAMES.iter().any(|(f, _)| *f == n);
-	(
-		v > (FORMAT_MAJOR, FORMAT_MINOR) || (pin_known && named_formats(n) != 0),
-		v,
-		rank,
-	)
-}
+/// The stamp lines shcl has written, head and format: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Of the stamp lines, only these and one naming a newer format decide a file's format. Any other, as `2.0`, `1.1`, `3.0-a37` or `3.00`, is ignored and kept as typed, since shcl never wrote it (2026120908123388).
+const WRITTEN_STAMPS: [&str; 3] = [
+	"## SHCL format 3.0",
+	"##    Format   3.0",
+	"##    Format   3",
+];
 
 /// The stamp names a newer format than this reader's: a newer major, or a
 /// newer minor of this one, whose added syntax these rules don't know. A save
@@ -3367,9 +3355,9 @@ const FORMAT_DAYS: [(&str, i64); 11] = [
 /// a file's format give it. None for a stamp naming a newer format than this
 /// reader's.
 ///
-/// A stamp naming a whole format, or a pin's own name, settles it. beta1's
-/// `Format 3` names only a major, and leaves every format of that major. A
-/// stamp naming no format shcl knows, such as `1.2`, is no stamp. The mtime
+/// Only a stamp shcl has written counts (2026120908123388). `3.0` settles
+/// it, and beta1's `Format 3` names only a major, and leaves every format of
+/// that major. Any other stamp, such as `2.0` or `3.0-a37`, is no stamp. The mtime
 /// then takes off every format first written after it, counted from the day
 /// before, so the writer's time zone doesn't matter. It doesn't take off an
 /// older format, since a program pinned to an old shcl still writes one. An
@@ -3392,10 +3380,7 @@ pub fn find_format(text: &str, mtime: Option<i64>) -> Option<&'static str> {
 	Some(pick_format(text, mtime, by_stamp))
 }
 
-/// The formats of `FORMAT_DAYS` a stamp naming `name` leaves, as bits: the
-/// one a whole format's or a pin's name gives, or every format of a major
-/// named alone or as minor 0 spelled another way, as `1.00`, or of a minor whose pin no row has. 0 for a name no format
-/// has, such as `1.2`.
+/// The formats of `FORMAT_DAYS` a stamp or `from` naming `name` leaves, as bits: the one a whole format's or a pin's name gives, or every format of a major named alone, as beta1's `3`. 0 for any other name, such as `1.2`.
 fn named_formats(name: &str) -> u32 {
 	let at = |f: &str| FORMAT_DAYS.iter().position(|(d, _)| *d == f);
 	if let Some(i) = FORMAT_NAMES
@@ -3405,13 +3390,13 @@ fn named_formats(name: &str) -> u32 {
 	{
 		return 1 << i;
 	}
-	let named = stamp_format(name);
-	// `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
-	let whole = named.is_some_and(|v| v.1 != 0 || stamp_rank(name, v) > 0);
+	if name.is_empty() || !name.bytes().all(|c| c.is_ascii_digit()) {
+		return 0;
+	}
+	let major = stamp_format(name).map(|v| v.0);
 	let mut left = 0;
 	for (i, (f, _)) in FORMAT_DAYS.iter().enumerate() {
-		let fv = stamp_format(f);
-		if fv.is_some_and(|v| named.is_some_and(|s| v.0 == s.0 && (!whole || v.1 == s.1))) {
+		if stamp_format(f).map(|v| v.0) == major {
 			left |= 1 << i;
 		}
 	}
@@ -3873,16 +3858,11 @@ fn lines_of(text: &str) -> impl Iterator<Item = &str> {
 ///
 /// A Format line pasted into a raw body is that block's content, and taking
 /// it as the file's would rewrite a current file, or leave an old one alone.
-/// Where the blocks are turns on the rules the file was written under, which
-/// is what the line itself says: a line naming this format counts outside the
-/// blocks the parser finds, and an older one outside the blocks the rewrite
-/// skips. The two differ on a single-quoted name ending in a backslash. A file
-/// naming this format on any line has nothing to migrate, so the highest line
-/// decides: the stamp `migrate` adds comes after an older one, and the next
-/// run has to see it. A line that names no number counts where either rule
-/// set reads it outside a block, and only when no line names one.
+/// A stamp counts outside the blocks the parser finds. A line that names no
+/// number counts where these rules or 2.x's read it outside a block, and only
+/// when no stamp counts, and it never decides the format.
 ///
-/// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676).
+/// Only a stamp line in `WRITTEN_STAMPS`, or one naming a newer format, counts, and every other is ignored. Of those, the newest decides, `3.0` over beta1's `3`, and the first of equals (2026120908123388).
 fn format_line_read(text: &str) -> Read<u32> {
 	// Most documents have no Format line, and every load asks.
 	if !text.contains(FORMAT_WORD) && !text.contains(STAMP_WORD) {
@@ -3890,8 +3870,7 @@ fn format_line_read(text: &str) -> Read<u32> {
 	}
 	let mut now = RawLines::new(Lex::Current);
 	let mut then = RawLines::new(Lex::V2);
-	let mut found: Option<((u32, u32), usize, &str)> = None;
-	let mut newest: Option<((u32, u32), usize, &str)> = None;
+	let mut newest: Option<((u32, u32), bool, usize, &str)> = None;
 	let mut unread: Option<(Status, usize, &str)> = None;
 	for (i, line) in lines_of(text).enumerate() {
 		let current = now.step(line);
@@ -3918,23 +3897,17 @@ fn format_line_read(text: &str) -> Read<u32> {
 			}
 			continue;
 		};
-		let k = stamp_key(n, v);
-		if v.0 >= FORMAT_MAJOR {
-			if current.is_some() && newest.is_none_or(|(f, _, m)| k > stamp_key(m, f)) {
-				newest = Some((v, i + 1, n));
-			}
-		} else if old.is_some() && found.is_none_or(|(f, _, m)| k > stamp_key(m, f)) {
-			found = Some((v, i + 1, n));
+		if current.is_none()
+			|| !(WRITTEN_STAMPS.contains(&rest) || v > (FORMAT_MAJOR, FORMAT_MINOR))
+		{
+			continue;
+		}
+		let k = (v, n.contains('.'));
+		if newest.is_none_or(|(f, d, _, _)| k > (f, d)) {
+			newest = Some((v, k.1, i + 1, n));
 		}
 	}
-	// A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676).
-	let names = |r: Option<((u32, u32), usize, &str)>| r.is_some_and(|(f, _, m)| stamp_key(m, f).0);
-	let pick = if names(found) && !names(newest) {
-		found
-	} else {
-		newest.or(found)
-	};
-	if let Some(((v, _), line, n)) = pick {
+	if let Some(((v, _), _, line, n)) = newest {
 		return Read::new(v, Status::Good, Some(n.to_string())).at(line, None);
 	}
 	match unread {
@@ -4047,40 +4020,20 @@ fn stamped_eol(text: &str, eol: &str) -> Option<String> {
 	names_this(&now).then_some(out)
 }
 
-/// The load's hint for a file whose Format line names another format than
-/// this one: `H006` for a newer one, a newer minor of this major included,
-/// and `H007` for an older major. An older minor reads the same, so it gets
-/// none. It reads the line the way read_format_version() does, so the two
-/// never disagree. The number is quoted as written, leading zeros and all,
-/// since the read caps one too big for 32 bits.
+/// The load's hint for a file whose stamp names a newer format than this one, a newer minor of this major included: `H006`. It reads the line the way read_format_version() does, so the two never disagree. The number is quoted as written, leading zeros and all, since the read caps one too big for 32 bits. Only a stamp shcl wrote or a newer one counts, so no stamp names an older format, and `H007`, which named one, is no longer given (2026120908123388).
 fn stamp_hint(stamp: &Read<u32>) -> Option<Diagnostic> {
-	let newer = names_newer(stamp);
-	if stamp.status != Status::Good || (!newer && stamp.value >= FORMAT_MAJOR) {
+	if !names_newer(stamp) {
 		return None;
 	}
 	let written = one_line(stamp.raw.as_deref().unwrap_or_default());
-	let (code, message) = if newer {
-		(
-			"H006",
-			format!(
-				"the file names format {}, newer than this reader's format {}.{}, so some lines may read differently than written",
-				written, FORMAT_MAJOR, FORMAT_MINOR
-			),
-		)
-	} else {
-		(
-			"H007",
-			format!(
-				"the file names format {}, older than this reader's format {}.{}, so some lines may read differently than written; shcl upgrade --from=FORMAT rewrites it",
-				written, FORMAT_MAJOR, FORMAT_MINOR
-			),
-		)
-	};
 	Some(Diagnostic {
 		line: stamp.line,
 		severity: Severity::Hint,
-		message,
-		code,
+		message: format!(
+			"the file names format {}, newer than this reader's format {}.{}, so some lines may read differently than written",
+			written, FORMAT_MAJOR, FORMAT_MINOR
+		),
+		code: "H006",
 	})
 }
 

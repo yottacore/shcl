@@ -3477,7 +3477,8 @@ func FormatVersion(text string) (int, bool) {
 // after the word, or BadType for one whose number does not read, such as
 // `##    Format   3x`, so an unstamped file and a damaged stamp read apart.
 // Raw is the text after the head, and Line the line it is on. The load's
-// H006 and H007 hints come from this same reading, and quote Raw.
+// H006 hint comes from this same reading, and quotes Raw. Only a stamp shcl
+// has written, or one naming a newer format, counts (2026120908123388).
 func ReadFormatVersion(text string) Read[int] {
 	return formatLineRead(strings.TrimPrefix(text, "\ufeff"))
 }
@@ -3574,9 +3575,9 @@ var formatDays = [11]formatDay{
 // Finding a file's format give it. ok is false for a stamp naming a newer
 // format than this reader's.
 //
-// A stamp naming a whole format, or a pin's own name, settles it. beta1's
-// `Format 3` names only a major, and leaves every format of that major. A
-// stamp naming no format shcl knows, such as `1.2`, is no stamp. The mtime
+// Only a stamp shcl has written counts (2026120908123388). `3.0` settles
+// it, and beta1's `Format 3` names only a major, and leaves every format of
+// that major. Any other stamp, such as `2.0` or `3.0-a37`, is no stamp. The mtime
 // then takes off every format first written after it, counted from the day
 // before, so the writer's time zone doesn't matter. It doesn't take off an
 // older format, since a program pinned to an old shcl still writes one. An
@@ -3597,10 +3598,7 @@ func FindFormat(text string, mtime *int64) (string, bool) {
 	return pickFormat(text, mtime, byStamp), true
 }
 
-// namedFormats is the formats of formatDays a stamp naming name leaves, as
-// bits: the one a whole format's or a pin's name gives, or every format of a
-// major named alone or as minor 0 spelled another way, as `1.00`, or of a
-// minor whose pin no row has. 0 for a name no format has, such as `1.2`.
+// namedFormats is the formats of formatDays a stamp or from naming name leaves, as bits: the one a whole format's or a pin's name gives, or every format of a major named alone, as beta1's `3`. 0 for any other name, such as `1.2`.
 func namedFormats(name string) uint32 {
 	for _, row := range FormatNames {
 		if row[0] == name {
@@ -3611,13 +3609,13 @@ func namedFormats(name string) uint32 {
 			}
 		}
 	}
-	major, minor, ok := stampFormat(name)
-	// `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
-	whole := ok && (minor != 0 || stampRank(name, major, minor) > 0)
+	if name == "" || strings.Trim(name, "0123456789") != "" {
+		return 0
+	}
+	major, _, _ := stampFormat(name)
 	left := uint32(0)
 	for i, f := range formatDays {
-		fmaj, fmin, fok := stampFormat(f.name)
-		if ok && fok && fmaj == major && (!whole || fmin == minor) {
+		if fmaj, _, fok := stampFormat(f.name); fok && fmaj == major {
 			left |= 1 << i
 		}
 	}
@@ -4203,36 +4201,8 @@ func keptBy9ef(text, format string, ok bool) []int {
 	return nil
 }
 
-// stampRank is how fully a stamp's format n, which stampFormat reads as major and minor, names one: 2 for a whole format spelled as they are, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615).
-func stampRank(n string, major, minor int) int {
-	rest, ok := strings.CutPrefix(n, strconv.Itoa(major)+"."+strconv.Itoa(minor))
-	switch {
-	case !ok:
-		return 0
-	case rest == "":
-		return 2
-	case strings.HasPrefix(rest, "-"):
-		return 1
-	}
-	return 0
-}
-
-// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604).
-func stampNames(n string, major, minor int) bool {
-	if major > FormatMajor || (major == FormatMajor && minor > FormatMinor) {
-		return true
-	}
-	if strings.Contains(n, "-") {
-		known := false
-		for _, row := range FormatNames {
-			known = known || row[0] == n
-		}
-		if !known {
-			return false
-		}
-	}
-	return namedFormats(n) != 0
-}
+// writtenStamps is the stamp lines shcl has written, head and format: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Of the stamp lines, only these and one naming a newer format decide a file's format. Any other, as `2.0`, `1.1`, `3.0-a37` or `3.00`, is ignored and kept as typed, since shcl never wrote it (2026120908123388).
+var writtenStamps = [3]string{"## SHCL format 3.0", "##    Format   3.0", "##    Format   3"}
 
 // formatLineRead is ReadFormatVersion on text with the BOM already off.
 // Digits that do not fit 32 bits read as the largest number that does: a
@@ -4240,17 +4210,12 @@ func stampNames(n string, major, minor int) bool {
 // one.
 //
 // A Format line pasted into a raw body is that block's content, and taking it
-// as the file's would rewrite a current file, or leave an old one alone. Where
-// the blocks are turns on the rules the file was written under, which is what
-// the line itself says: a line naming this format counts outside the blocks
-// the parser finds, and an older one outside the blocks the rewrite skips. The
-// two differ on a single-quoted name ending in a backslash. A file naming this
-// format on any line has nothing to migrate, so the highest line decides: the
-// stamp Migrate adds comes after an older one, and the next run has to see it.
-// A line that names no number counts where either rule set reads it outside a
-// block, and only when no line names one.
+// as the file's would rewrite a current file, or leave an old one alone. A
+// stamp counts outside the blocks the parser finds. A line that names no
+// number counts where these rules or 2.x's read it outside a block, and only
+// when no stamp counts, and it never decides the format.
 //
-// Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676).
+// Only a stamp line in writtenStamps, or one naming a newer format, counts, and every other is ignored. Of those, the newest decides, `3.0` over beta1's `3`, and the first of equals (2026120908123388).
 func formatLineRead(text string) Read[int] {
 	// Most documents have no Format line, and every load asks.
 	if !strings.Contains(text, formatWord) && !strings.Contains(text, stampWord) {
@@ -4258,11 +4223,10 @@ func formatLineRead(text string) Read[int] {
 	}
 	now := newRawLines(lexCurrent)
 	then := newRawLines(lexV2)
-	var found, newest, unread Read[int]
-	// The minors and ranks of found and newest, which decide between equal majors.
-	var foundMinor, newestMinor, foundRank, newestRank int
-	// Whether found and newest name a format, which decides first.
-	var foundNames, newestNames bool
+	var newest, unread Read[int]
+	// The minor of newest, and whether it has one, which decide between equal majors.
+	var newestMinor int
+	var newestDot bool
 	// Cut a line at a time, as the reference does, and keep n off the heap
 	// until a line names a format: a list of the lines, and an n per line,
 	// each cost a blank line 16 bytes.
@@ -4288,10 +4252,10 @@ func formatLineRead(text string) Read[int] {
 			}
 			n = ""
 		}
-		raw := n
 		v, minor, ok := stampFormat(n)
 		if !ok {
 			if unread.Line == 0 {
+				raw := n
 				unread = Read[int]{Status: BadType, Raw: &raw, Line: i + 1}
 				if n == "" {
 					unread.Status = Empty
@@ -4299,24 +4263,22 @@ func formatLineRead(text string) Read[int] {
 			}
 			continue
 		}
-		rank := stampRank(n, v, minor)
-		names := stampNames(n, v, minor)
-		if v >= FormatMajor {
-			if inNow && (newest.Line == 0 || (names && !newestNames) || (names == newestNames && (v > newest.Value || (v == newest.Value && (minor > newestMinor || (minor == newestMinor && rank > newestRank)))))) {
-				newest = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}
-				newestMinor, newestRank, newestNames = minor, rank, names
-			}
-		} else if inThen && (found.Line == 0 || (names && !foundNames) || (names == foundNames && (v > found.Value || (v == found.Value && (minor > foundMinor || (minor == foundMinor && rank > foundRank)))))) {
-			found = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}
-			foundMinor, foundRank, foundNames = minor, rank, names
+		counts := v > FormatMajor || (v == FormatMajor && minor > FormatMinor)
+		for _, w := range writtenStamps {
+			counts = counts || rest == w
+		}
+		if !inNow || !counts {
+			continue
+		}
+		dot := strings.Contains(n, ".")
+		if newest.Line == 0 || v > newest.Value || (v == newest.Value && (minor > newestMinor || (minor == newestMinor && dot && !newestDot))) {
+			raw := n
+			newest = Read[int]{Value: v, Status: Good, Raw: &raw, Line: i + 1}
+			newestMinor, newestDot = minor, dot
 		}
 	}
-	// A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676).
-	if newest.Line != 0 && (newestNames || found.Line == 0 || !foundNames) {
+	if newest.Line != 0 {
 		return newest
-	}
-	if found.Line != 0 {
-		return found
 	}
 	if unread.Line != 0 {
 		return unread
@@ -4445,31 +4407,18 @@ func stampedEol(text, eol string) (string, bool) {
 	return s, true
 }
 
-// stampHint is the load's hint for a file whose Format line names another
-// format than this one: H006 for a newer one, a newer minor of this major
-// included, and H007 for an older major. An older minor reads the same, so it
-// gets none. It reads the line the way ReadFormatVersion does, so the two
-// never disagree. The number is quoted as written, leading zeros and all,
-// since the read caps one too big for 32 bits.
+// stampHint is the load's hint for a file whose stamp names a newer format than this one, a newer minor of this major included: H006. It reads the line the way ReadFormatVersion does, so the two never disagree. The number is quoted as written, leading zeros and all, since the read caps one too big for 32 bits. Only a stamp shcl wrote or a newer one counts, so no stamp names an older format, and H007, which named one, is no longer given (2026120908123388).
 func stampHint(stamp Read[int]) (Diagnostic, bool) {
-	newer := namesNewer(stamp)
-	if stamp.Status != Good || (!newer && stamp.Value >= FormatMajor) {
+	if !namesNewer(stamp) {
 		return Diagnostic{}, false
 	}
 	written := ""
 	if stamp.Raw != nil {
 		written = oneLine(*stamp.Raw)
 	}
-	d := Diagnostic{Line: stamp.Line, Severity: SeverityHint, Code: "H006", Message: fmt.Sprintf(
+	return Diagnostic{Line: stamp.Line, Severity: SeverityHint, Code: "H006", Message: fmt.Sprintf(
 		"the file names format %s, newer than this reader's format %d.%d, so some lines may read differently than written",
-		written, FormatMajor, FormatMinor)}
-	if !newer {
-		d.Code = "H007"
-		d.Message = fmt.Sprintf(
-			"the file names format %s, older than this reader's format %d.%d, so some lines may read differently than written; shcl upgrade --from=FORMAT rewrites it",
-			written, FormatMajor, FormatMinor)
-	}
-	return d, true
+		written, FormatMajor, FormatMinor)}, true
 }
 
 // Migrate rewrites a document written under the 2.x rules so this parser

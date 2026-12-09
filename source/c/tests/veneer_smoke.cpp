@@ -255,9 +255,10 @@ static int a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format() {
 		{body + beta1 + "## SHCL format 3.0\n", "3.0"},
 		{"## SHCL format 3.0\n" + body + block, "3.0"},
 		{"## SHCL format 3.0-a37\n" + body + "## SHCL format 3.0\n", "3.0"},
-		{block + body + "## SHCL format 3.0-1f8\n", "3.0-1f8"},
-		{"##    Format   3\n## SHCL format 3.0-a37\n" + body, "3.0-a37"},
-		{"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
+		// A pin's or 2.0's stamp is ignored since 2026120908123388, so it no longer decides over beta1's block or another line.
+		// {block + body + "## SHCL format 3.0-1f8\n", "3.0-1f8"},
+		// {"##    Format   3\n## SHCL format 3.0-a37\n" + body, "3.0-a37"},
+		// {"##    Format   2\nx: 1\n## SHCL format 2.0\n", "2.0"},
 	};
 	const std::optional<std::int64_t> mtimes[] = {std::nullopt, 1790294400, 1791072000, 1796428800};
 	for (const auto &r : rows) {
@@ -322,77 +323,125 @@ static int a_whole_stamp_beats_another_spelling_of_its_format() {
 	return test_id_end(fails);
 }
 
-// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). The C runner's rows but the load, through the veneer.
-static int a_stamp_naming_no_format_never_outranks_a_real_one() {
-	test_id("dgbn2", "a_stamp_naming_no_format_never_outranks_a_real_one");
+// Only a stamp shcl has written decides a file's format: `## SHCL format 3.0`, `##    Format   3.0` and beta1's `##    Format   3`, or one naming a newer format. Any other stamp line, as an older format's, a pin's or another spelling, under either head and wherever it is, changes nothing the stamp read decides, beside each written stamp or none, at any mtime. Of written stamps the newest decides, and a newer format's beats them (2026120908123388). The C runner's rows, through the veneer.
+static int a_written_stamp_decides_and_any_other_is_ignored() {
+	test_id("dgddv", "a_written_stamp_decides_and_any_other_is_ignored");
 	const std::string body = "l: a, b\nq: a,b\n";
-	const std::int64_t recent = 1796428800;
-	struct Row {
-		std::string real;
-		std::string_view head;
-		std::string odd, want;
-	};
-	const Row rows[] = {
-		{"2.0", shcl::STAMP_HEAD, "2.1", "2.0"},
-		{"2.0", shcl::STAMP_HEAD, "2.01", "2.0"},
-		{"2.0", shcl::STAMP_HEAD, "2.5", "2.0"},
-		{"2.0", shcl::STAMP_HEAD, "02.1", "2.0"},
-		{"2.0", shcl::FORMAT_LINE_HEAD, "2.1", "2.0"},
-		{"2", shcl::STAMP_HEAD, "2.1", "2.0"},
-		{"1.1", shcl::STAMP_HEAD, "1.2", "1.1"},
-		{"1.1", shcl::FORMAT_LINE_HEAD, "1.2", "1.1"},
-		{"1.0", shcl::STAMP_HEAD, "1.10", "1.0"},
-		{"1.1", shcl::STAMP_HEAD, "2.1", "1.1"},
-	};
-	const auto values = [](const std::string &t) {
-		std::string out;
-		std::size_t i = 0;
-		while (i < t.size()) {
-			std::size_t e = t.find('\n', i);
-			e = e == std::string::npos ? t.size() : e + 1;
-			if (t[i] != '#') out += t.substr(i, e - i);
-			i = e;
-		}
-		return out;
-	};
-	for (const Row &r : rows) {
-		const std::string control = "## SHCL format " + r.real + "\n" + body;
-		for (const bool real_first : {true, false}) {
-			const std::string odd = std::string(r.head) + r.odd + "\n";
-			const std::string text = real_first ? control + odd : odd + body + "## SHCL format " + r.real + "\n";
-			const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
-			CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(r.real[0] - '0'));
-			CHECK(shcl::find_format(text, std::nullopt) == r.want);
-			CHECK(shcl::find_format(text, recent) == r.want);
-			CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
-			const shcl::Upgrade up = shcl::upgrade_dated(text, recent, std::nullopt, false), was = shcl::upgrade_dated(control, recent, std::nullopt, false);
-			CHECK(!up.current && values(up.text) == values(was.text));
-		}
-	}
-	for (const char *odd : {"2.1", "1.2", "1.10"}) CHECK(!shcl::unconverted_line(body + "## SHCL format " + odd + "\n", recent));
-	for (const std::string &text : {"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"}) CHECK(!shcl::find_format(text, std::nullopt));
-	return test_id_end(fails);
-}
-
-// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too. Alone it still counts (2026120814031676). The C runner's rows, through the veneer.
-static int a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {
-	test_id("dgbzp", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
-	const std::string body = "l: a, b\nq: a,b\n";
-	const std::int64_t recent = 1796428800;
-	for (const std::string real : {"2.0", "1.1", "3.0-a37"}) {
-		for (const std::string odd : {"3.0-zzz", "3.0-a99", "3.0-1"}) {
-			for (const bool real_first : {true, false}) {
-				const std::string text = "## SHCL format " + (real_first ? real : odd) + "\n" + body + "## SHCL format " + (real_first ? odd : real) + "\n";
-				const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
-				CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(real[0] - '0'));
-				CHECK(shcl::find_format(text, recent) == real);
-				CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
+	const std::optional<std::int64_t> times[] = {std::nullopt, 1787227200, 1791201600, 1796428800};
+	const char *const ignored[] = {"2.0", "1.1", "1.0", "2", "1", "2.1", "0", "3.0-a37", "3.0-1f8", "3.0-zzz", "1.1-zzz", "3.00", "03.0"};
+	const std::pair<std::string, std::string> bases[] = {{"", ""}, {"", "## SHCL format 3.0\n"}, {"##    Format   3\n", ""}, {"##    Format   3.0\n", ""}};
+	std::size_t n = 0;
+	for (const auto &[top, end] : bases) {
+		for (const char *odd : ignored) {
+			for (const std::string_view head : {shcl::STAMP_HEAD, shcl::FORMAT_LINE_HEAD}) {
+				for (const bool first : {true, false}) {
+					const std::string line = std::string(head) + odd + "\n";
+					const std::string text = first ? line + top + body + end : top + body + line + end;
+					const std::string control = first ? "# c\n" + top + body + end : top + body + "# c\n" + end;
+					const auto a = shcl::read_format_version(text), b = shcl::read_format_version(control);
+					CHECK(a.status == b.status && a.value == b.value);
+					for (const auto &m : times) {
+						n++;
+						CHECK(shcl::find_format(text, m) == shcl::find_format(control, m));
+						CHECK(shcl::unconverted_line(text, m) == shcl::unconverted_line(control, m));
+						CHECK(shcl::upgrade_dated(text, m, std::nullopt, false).current == shcl::upgrade_dated(control, m, std::nullopt, false).current);
+					}
+				}
 			}
 		}
 	}
-	CHECK(!shcl::unconverted_line(body + "## SHCL format 3.0-zzz\n", recent));
+	CHECK(n == 832);
+	const std::string both = "## SHCL format 1.1-zzz\n" + body + "## SHCL format 2.1\n", none = "# c\n" + body + "# c\n";
+	CHECK(shcl::read_format_version(both).status == shcl::Status::NotFound);
+	for (const auto &m : times) CHECK(shcl::unconverted_line(both, m) == shcl::unconverted_line(none, m) && shcl::find_format(both, m) == shcl::find_format(none, m));
+	const struct { std::string text; std::uint32_t major; bool newer; } rows[] = {
+		{"##    Format   3\n" + body + "## SHCL format 3.0\n", 3, false},
+		{"## SHCL format 3.0\n" + body + "## SHCL format 3.1\n", 3, true},
+		{"## SHCL format 5.4\n" + body + "##    Format   3.0\n", 5, true},
+		{"## SHCL format 2.0\n" + body + "## SHCL format 4\n", 4, true},
+	};
+	for (const auto &r : rows) {
+		const auto st = shcl::read_format_version(r.text);
+		CHECK(st.status == shcl::Status::Good && st.value == r.major);
+		CHECK(shcl::Document::parse(r.text).newer_format() == r.newer);
+		for (const auto &m : times) CHECK(r.newer ? !shcl::find_format(r.text, m) : shcl::find_format(r.text, m) == "3.0");
+	}
 	return test_id_end(fails);
 }
+
+// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+// // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). The C runner's rows but the load, through the veneer.
+// static int a_stamp_naming_no_format_never_outranks_a_real_one() {
+// 	test_id("dgbn2", "a_stamp_naming_no_format_never_outranks_a_real_one");
+// 	const std::string body = "l: a, b\nq: a,b\n";
+// 	const std::int64_t recent = 1796428800;
+// 	struct Row {
+// 		std::string real;
+// 		std::string_view head;
+// 		std::string odd, want;
+// 	};
+// 	const Row rows[] = {
+// 		{"2.0", shcl::STAMP_HEAD, "2.1", "2.0"},
+// 		{"2.0", shcl::STAMP_HEAD, "2.01", "2.0"},
+// 		{"2.0", shcl::STAMP_HEAD, "2.5", "2.0"},
+// 		{"2.0", shcl::STAMP_HEAD, "02.1", "2.0"},
+// 		{"2.0", shcl::FORMAT_LINE_HEAD, "2.1", "2.0"},
+// 		{"2", shcl::STAMP_HEAD, "2.1", "2.0"},
+// 		{"1.1", shcl::STAMP_HEAD, "1.2", "1.1"},
+// 		{"1.1", shcl::FORMAT_LINE_HEAD, "1.2", "1.1"},
+// 		{"1.0", shcl::STAMP_HEAD, "1.10", "1.0"},
+// 		{"1.1", shcl::STAMP_HEAD, "2.1", "1.1"},
+// 	};
+// 	const auto values = [](const std::string &t) {
+// 		std::string out;
+// 		std::size_t i = 0;
+// 		while (i < t.size()) {
+// 			std::size_t e = t.find('\n', i);
+// 			e = e == std::string::npos ? t.size() : e + 1;
+// 			if (t[i] != '#') out += t.substr(i, e - i);
+// 			i = e;
+// 		}
+// 		return out;
+// 	};
+// 	for (const Row &r : rows) {
+// 		const std::string control = "## SHCL format " + r.real + "\n" + body;
+// 		for (const bool real_first : {true, false}) {
+// 			const std::string odd = std::string(r.head) + r.odd + "\n";
+// 			const std::string text = real_first ? control + odd : odd + body + "## SHCL format " + r.real + "\n";
+// 			const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
+// 			CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(r.real[0] - '0'));
+// 			CHECK(shcl::find_format(text, std::nullopt) == r.want);
+// 			CHECK(shcl::find_format(text, recent) == r.want);
+// 			CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
+// 			const shcl::Upgrade up = shcl::upgrade_dated(text, recent, std::nullopt, false), was = shcl::upgrade_dated(control, recent, std::nullopt, false);
+// 			CHECK(!up.current && values(up.text) == values(was.text));
+// 		}
+// 	}
+// 	for (const char *odd : {"2.1", "1.2", "1.10"}) CHECK(!shcl::unconverted_line(body + "## SHCL format " + odd + "\n", recent));
+// 	for (const std::string &text : {"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"}) CHECK(!shcl::find_format(text, std::nullopt));
+// 	return test_id_end(fails);
+// }
+
+// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
+// // A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too. Alone it still counts (2026120814031676). The C runner's rows, through the veneer.
+// static int a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {
+// 	test_id("dgbzp", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
+// 	const std::string body = "l: a, b\nq: a,b\n";
+// 	const std::int64_t recent = 1796428800;
+// 	for (const std::string real : {"2.0", "1.1", "3.0-a37"}) {
+// 		for (const std::string odd : {"3.0-zzz", "3.0-a99", "3.0-1"}) {
+// 			for (const bool real_first : {true, false}) {
+// 				const std::string text = "## SHCL format " + (real_first ? real : odd) + "\n" + body + "## SHCL format " + (real_first ? odd : real) + "\n";
+// 				const shcl::Read<std::uint32_t> st = shcl::read_format_version(text);
+// 				CHECK(st.status == shcl::Status::Good && st.value == static_cast<std::uint32_t>(real[0] - '0'));
+// 				CHECK(shcl::find_format(text, recent) == real);
+// 				CHECK(shcl::unconverted_line(text, recent) == std::optional<std::size_t>(2));
+// 			}
+// 		}
+// 	}
+// 	CHECK(!shcl::unconverted_line(body + "## SHCL format 3.0-zzz\n", recent));
+// 	return test_id_end(fails);
+// }
 
 // A text's format comes from its stamp, then its mtime, and the newest format
 // they leave. Some of the C runner's rows, through the veneer.
@@ -402,7 +451,8 @@ static int a_file_format_comes_from_its_stamp_and_mtime() {
 	CHECK(shcl::find_format("a: 1\n", 1785758400) == "1.1");
 	CHECK(shcl::find_format("a: 1\n##    Format   3\n", 1790553600) == "3.0-30d");
 	CHECK(shcl::find_format("a: 1\n##    Format   3\n", 1788220800) == "3.0");
-	CHECK(shcl::find_format("## SHCL format 3.0-231\n", 1784505600) == "3.0-a37");
+	// A pin's stamp is ignored, so the mtime decides (2026120908123388).
+	CHECK(shcl::find_format("## SHCL format 3.0-231\n", 1784505600) == "1.0");
 	CHECK(!shcl::find_format("## SHCL format 3.1\n", std::nullopt));
 	return test_id_end(fails);
 }
@@ -528,7 +578,10 @@ static int a_save_names_this_format() {
 		{"a:  1", "a: 1\n" + s + "\n", "a:  1\n" + s + "\n"},
 		{"a: 1\r\nb: 2\r\n", "a: 1\nb: 2\n" + s + "\n", "a: 1\r\nb: 2\r\n" + s + "\r\n"},
 		{"##    Format   3\na: 1\n", f + "\na: 1\n", f + "\na: 1\n"},
-		{"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" + s + "\n", "a: 1\n\t" + s + "\n"},
+		// A 2.0 stamp is ignored since 2026120908123388.
+		// {"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" + s + "\n", "a: 1\n\t" + s + "\n"},
+		// A stamp shcl never wrote, as a pin's, stays as typed and the save adds this format's (2026120908123388).
+		{"## SHCL format 3.0-a37\na: 1\n", "## SHCL format 3.0-a37\na: 1\n" + s + "\n", "## SHCL format 3.0-a37\na: 1\n" + s + "\n"},
 		{"a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n"},
 		{"a: ~~~\n\tx\n", "a:\n\t~~~\n\t\tx\n\t~~~\n" + s + "\n", "a: ~~~\n\tx\n"},
 	};
@@ -1166,18 +1219,19 @@ static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
 	const std::string idx = "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n";
 	struct Row { std::string text; std::int64_t mtime; int load; std::size_t line; };
 	const Row rows[] = {
-		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
-		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+		// The rows stamped 2.0 or with a pin are out: such a stamp is ignored since 2026120908123388.
+		// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+		// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
 		{"a: x, y\nb: 1\n", v20, 0, 1},
-		{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
-		{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
-		{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+		// {"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+		// {"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+		// {"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
 		{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
 		{idx, e9ef, 0, 3},
 		{idx, e9ef, 2, 3},
 		{idx, e9ef, 3, 3},
 		{idx, a65, 1, 0},
-		{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+		// {"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
 		{"p: a\nb: 1\n", v20, 0, 0},
 		{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
 		{"a: x, y\nb: 1\n", dec1, 0, 0},
@@ -1185,7 +1239,7 @@ static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
 		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
 		{"a: x, y\nb: 1\n", v20, 2, 0},
 		{"a: x, y\nb: 1\n", v20, 3, 0},
-		{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+		// {"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
 	};
 	const std::string f = dir + "/f.shcl";
 	for (const Row &r : rows) {
@@ -1214,14 +1268,14 @@ static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
 		auto parsed = shcl::Document::parse_keep_lines(r.text, shcl::Strictness::Loose);
 		CHECK(parsed.old_format_line() == 0 && std::get<0>(parsed.to_text_keep_lines()) == R::Ok);
 	}
-	// The upgrade the result names converts it, and the save then goes.
-	CHECK(shcl::write_file_atomic(f, "## SHCL format 2.0\na: x, y\nb: 1\n") == shcl::WriteStatus::Ok);
-	vn_mtime(f, dec1);
+	// The upgrade the result names converts it, and the save then goes. Dated, since a 2.0 stamp is ignored (2026120908123388).
+	CHECK(shcl::write_file_atomic(f, "a: x, y\nb: 1\n") == shcl::WriteStatus::Ok);
+	vn_mtime(f, v20);
 	CHECK(!shcl::upgrade_file(f, std::nullopt, false).second);
 	auto up = shcl::Document::load_file_keep_lines(f, shcl::Strictness::Standard);
 	CHECK(up.first.set_int("b", 2) == shcl::SetStatus::Ok);
 	CHECK(up.first.save_file_keep_lines(f) == std::make_pair(R::Ok, true));
-	CHECK(shcl::read_file(f).first == "## SHCL format 3.0\na: [x, y]\nb: 2\n");
+	CHECK(shcl::read_file(f).first == "a: [x, y]\nb: 2\n## SHCL format 3.0\n");
 	std::remove(f.c_str());
 	rmdir(dir.c_str());
 	return test_id_end(fails);
@@ -1248,15 +1302,16 @@ static int a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_
 	const Row rows[] = {
 		{"p: a, b\n## SHCL format 3.0\n", "2.0", {1}},
 		{"p: a, b\n##    Format   3\n", "2.0", {1}},
-		{"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1}},
-		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+		// A pin's or 2.0's stamp is ignored since 2026120908123388, so the rows holding one are out.
+		// {"p: a, b\n## SHCL format 3.0-a37\n", "1.1", {1}},
+		// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
 		{"## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
-		{"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
+		// {"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", {2, 3}},
 		{"##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
-		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
+		// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", {2, 3}},
 		{"## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", {}},
-		{"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {}},
-		{"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {}},
+		// {"## SHCL format 3.0-9ef\np: a,b\n", "1.1", {}},
+		// {"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", {}},
 		{"p: a, b\n## SHCL format 3.0\n", "3.0", {}},
 	};
 	const std::string f = dir + "/m.shcl";
@@ -1327,9 +1382,10 @@ static int a_raw_body_line_like_a_format_line_that_the_conversion_changes_refuse
 	const std::int64_t nov20 = 1795176000; // 2026-11-20 12:00
 	struct Row { std::string text; std::int64_t mtime; std::string from; std::size_t line; };
 	const Row rows[] = {
-		{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-		{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-		{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// A plain load's rows were stamped 2.0, which is ignored since 2026120908123388, so at a recent mtime nothing is older.
+		// {"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// {"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// {"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
 		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
 		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
 	};
@@ -2029,9 +2085,10 @@ int main() {
 	// The stamp a save writes and the format names read as their major.
 	CHECK(shcl::STAMP_LINE == "## SHCL format 3.0" && shcl::FORMAT_MINOR == 0u);
 	CHECK(shcl::FORMAT_NAMES.back()[0] == "3.0" && shcl::FORMAT_NAMES[4][0] == "3.0-871" && shcl::FORMAT_NAMES[4][1] == "3.0-1f8");
-	CHECK(shcl::format_version(std::string(shcl::STAMP_LINE) + "\n") == 3u && shcl::format_version("## SHCL format 3.0-a37\n") == 3u);
+	// A pin's or an older format's stamp is ignored, and gets no hint (2026120908123388).
+	CHECK(shcl::format_version(std::string(shcl::STAMP_LINE) + "\n") == 3u && !shcl::format_version("## SHCL format 3.0-a37\n"));
 	auto older = shcl::Document::parse("a: 1\n##    Format   2\n");
-	CHECK(older.diagnostics().size() == 1 && older.diagnostics()[0].code == "H007" && older.diagnostics()[0].line == 2);
+	CHECK(older.diagnostics().empty());
 	auto sr = shcl::read_schema_ref("##    Schema   ./s.shcl\n");
 	CHECK(sr.status == shcl::Status::Good && sr.value == "./s.shcl");
 	CHECK(shcl::read_schema_ref("##    Schema\n").status == shcl::Status::Empty);
@@ -2475,8 +2532,7 @@ int main() {
 	fails = 0;
 	const int odd_spelling = a_whole_stamp_beats_another_spelling_of_its_format();
 	fails = 0;
-	const int no_format = a_stamp_naming_no_format_never_outranks_a_real_one();
-	const int no_format3 = a_major_3_stamp_naming_no_format_never_outranks_a_real_one();
+	const int no_format = a_written_stamp_decides_and_any_other_is_ignored();
 	fails = 0;
 	const int upconv = an_upgrade_converts_from_the_format_its_mtime_gives();
 	fails = 0;
@@ -2521,8 +2577,8 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | no_format3 | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
-	return threads | stamped | no_text | found | whole | odd_spelling | no_format | no_format3 | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif
 }
