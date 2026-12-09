@@ -2663,6 +2663,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. No pass ran a `\\?\` path with a dot part. Found from the Go area's Windows cases, after pass 12's C area closed. Confirmed.
 	- Sweep: the C CLI's other `--write` commands and the C library's file calls on the same spellings, and whether the C++ interface reaches the same code.
 	- Note: High by the severity rule, a crash in a CLI. The other reading is Avg, since the spelling is rare and the C CLI isn't distributed. It is given in the same `Check:` in questions.md as 2026120813202613.
+		- me, 20261208: kept High for both, from JC's "use your judgement". The rule names data loss and a crash, and a rare spelling changes how often, not what happens.
 	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck. The change is under `_WIN32`, which those Linux runs don't compile.
 	- Actual cause: confirmed, in 2 parts. `shcl_resolve_path` gave a `\\?\` path with a `.` or `..` part its folded spelling. For a path with nothing at it, it took `GetFullPathNameW` and the folder's final path, then took the prefix off a short result, and Windows folds the plain spelling. So the C read, `fmt --write` and `set --write` reached the file the checks found nothing at. `upgrade --write`'s library check, on the path as given, then said no such file for a file the CLI had read, and the CLI's error branch printed the diagnostics of a current file's upgrade, which are NULL.
 	- Actual fix: such a path stays as given, prefix included, so every C file call finds nothing there and fails at exit 8 naming the path, as in Rust. The CLI's error branch skips NULL diagnostics, as Rust's prints an empty list.
@@ -2698,6 +2699,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: `resolveTarget`'s EvalSymlinks came with the Go port (4d50595e), and the changed check on the path as given with 22d2f696 (2026-11-07). No pass ran a `\\?\` path with a dot part. Confirmed.
 	- Sweep: every Go call that stats the path as given and then writes through `resolveTarget`: `SaveFile`, `SaveFileWith`, `SaveFileKeepLines`, `UpgradeFile`, `WriteBackup`, `WriteFileAtomic`, and the CLI's create test, its "appeared while the edits were read" check, `goneSinceRead` and `writeTargetOK`. The empty path, Low 2026120812405958, is the same split. Python's resolve on Windows wasn't run.
 	- Note: High by the severity rule, data loss in a binding and a CLI. The other reading is Avg, since the spelling is rare and comes from a hand-typed path or a string join. It is given in a `Check:` in questions.md.
+		- me, 20261208: kept High for both, from JC's "use your judgement". The rule names data loss and a crash, and a rare spelling changes how often, not what happens.
 	- Actual cause: confirmed. `resolveTarget` took the answer of `filepath.EvalSymlinks` whenever it gave one, and EvalSymlinks folds `.` and `..` as text. Windows folds neither in a `\\?\` path, so the changed check and the CLI's create test, which stat the path as given, found nothing there, and the write went to the file with those parts taken out. An empty path became `.` the same way, Low 2026120812405958.
 	- Actual fix: `resolveTarget` takes the EvalSymlinks answer only when a stat of the path as given finds something, as Python's `_resolve_target` does with `exists`. Otherwise it walks links from the path as given, so the write meets the same nothing the checks met, and the save fails at exit 8 naming the path, with nothing written, as in Rust. spec.md says such a path names no file.
 	- Actual effort: Low
@@ -3019,6 +3021,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: not run on macOS or FreeBSD. The change is the same `readlink --` the lock already used there, run through sudo.
 	- Branch: dec8c-2026120709562818
 	- Commit: e4920675
+	- Synced to main: ceb331bf (Merge instsync9), install.bash 1.7.3 and shell-regress `dgc02`. Its push gate passed all 7 steps.
 	- Acceptance signoff: Self-closed: the cause was confirmed, and the regression test failed before the fix and passes after.
 	- Closed: 20261208-144322
 	- Closed reason: Done
