@@ -8780,6 +8780,79 @@ fn a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {
 	assert_eq!(unconverted_line(&text, Some(recent)), None, "{text:?}");
 }
 
+/// The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and `find_format` and `unconverted_line` give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
+#[test]
+#[cfg_attr(miri, ignore = "over 1,000 stamp reads; dgbzh covers the same path")]
+fn a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one() {
+	let _id = test_id("dgc83");
+	use shcl::{find_format, read_format_version, unconverted_line};
+	let body = "l: a, b\nq: a,b\n";
+	let recent = 1_796_428_800;
+	let mut odds = Vec::new();
+	for m in ["1", "2", "3"] {
+		for major in [m.to_string(), format!("0{m}")] {
+			for minor in ["0", "00", "1"] {
+				for pin in ["zzz", "a99", "1", "a37", "1f8", "231"] {
+					let odd = format!("{major}.{minor}-{pin}");
+					if (m == "3" && minor == "1") || FORMAT_NAMES.iter().any(|(n, _)| *n == odd) {
+						continue;
+					}
+					odds.push(odd);
+				}
+			}
+		}
+	}
+	assert_eq!(odds.len(), 93);
+	let mut i = 0;
+	for odd in &odds {
+		let lone = format!("{body}## SHCL format {odd}\n");
+		assert_eq!(
+			read_format_version(&lone).raw.as_deref(),
+			Some(odd.as_str()),
+			"{lone:?}"
+		);
+		for real in ["2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"] {
+			for real_first in [true, false] {
+				let head = if i % 2 == 0 {
+					STAMP_HEAD
+				} else {
+					FORMAT_LINE_HEAD
+				};
+				let mtime = if i % 3 == 0 { None } else { Some(recent) };
+				i += 1;
+				let (top, end) = if real_first {
+					(format!("## SHCL format {real}"), format!("{head}{odd}"))
+				} else {
+					(format!("{head}{odd}"), format!("## SHCL format {real}"))
+				};
+				let text = format!("{top}\n{body}{end}\n");
+				let control = if real_first {
+					format!("{top}\n{body}# c\n")
+				} else {
+					format!("# c\n{body}{end}\n")
+				};
+				let st = read_format_version(&text);
+				assert_eq!(
+					(st.line, st.raw.as_deref()),
+					(if real_first { 1 } else { 4 }, Some(real)),
+					"{text:?}"
+				);
+				assert_eq!(
+					find_format(&text, mtime),
+					find_format(&control, mtime),
+					"{text:?}"
+				);
+				assert_eq!(
+					unconverted_line(&text, mtime),
+					unconverted_line(&control, mtime),
+					"{text:?}"
+				);
+			}
+		}
+	}
+	assert_eq!(i, 1302);
+}
+
 /// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 #[test]
 #[cfg_attr(miri, ignore)]

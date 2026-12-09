@@ -3509,9 +3509,9 @@ def _stamp_rank(n: str, v: tuple[int, int]) -> int:
 
 
 def _stamp_key(n: str, v: tuple[int, int]) -> tuple[bool, tuple[int, int], int]:
-	"""How a stamp line with format `n`, which _stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then _stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676)."""
+	"""How a stamp line with format `n`, which _stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then _stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604)."""
 	rank = _stamp_rank(n, v)
-	pin_known = rank != 1 or any(f == n for f, _ in FORMAT_NAMES)
+	pin_known = "-" not in n or any(f == n for f, _ in FORMAT_NAMES)
 	return (v > (FORMAT_MAJOR, FORMAT_MINOR) or (pin_known and _named_formats(n) != 0), v, rank)
 
 

@@ -9748,6 +9748,79 @@ func TestAMajor3StampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
 	}
 }
 
+// The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and FindFormat and UnconvertedLine give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
+func TestAPinSuffixedStampNamingNoFormatIsANoOpBesideARealOne(t *testing.T) {
+	defer testID(t, "dgc84")
+	body := "l: a, b\nq: a,b\n"
+	recent := int64(1796428800)
+	var odds []string
+	for _, m := range []string{"1", "2", "3"} {
+		for _, major := range []string{m, "0" + m} {
+			for _, minor := range []string{"0", "00", "1"} {
+				for _, pin := range []string{"zzz", "a99", "1", "a37", "1f8", "231"} {
+					odd := major + "." + minor + "-" + pin
+					row := false
+					for _, r := range FormatNames {
+						row = row || r[0] == odd
+					}
+					if (m == "3" && minor == "1") || row {
+						continue
+					}
+					odds = append(odds, odd)
+				}
+			}
+		}
+	}
+	if len(odds) != 93 {
+		t.Fatalf("%d odd spellings", len(odds))
+	}
+	i := 0
+	for _, odd := range odds {
+		lone := body + "## SHCL format " + odd + "\n"
+		if st := ReadFormatVersion(lone); st.Raw == nil || *st.Raw != odd {
+			t.Errorf("%q: lone", lone)
+		}
+		for _, real := range []string{"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"} {
+			for _, realFirst := range []bool{true, false} {
+				head := StampHead
+				if i%2 != 0 {
+					head = FormatLineHead
+				}
+				var mtime *int64
+				if i%3 != 0 {
+					mtime = &recent
+				}
+				i++
+				text := head + odd + "\n" + body + "## SHCL format " + real + "\n"
+				control := "# c\n" + body + "## SHCL format " + real + "\n"
+				line := 4
+				if realFirst {
+					text = "## SHCL format " + real + "\n" + body + head + odd + "\n"
+					control = "## SHCL format " + real + "\n" + body + "# c\n"
+					line = 1
+				}
+				st := ReadFormatVersion(text)
+				if st.Line != line || st.Raw == nil || *st.Raw != real {
+					t.Errorf("%q: line %d", text, st.Line)
+				}
+				got, ok := FindFormat(text, mtime)
+				want, wantOK := FindFormat(control, mtime)
+				if got != want || ok != wantOK {
+					t.Errorf("%q: find %q, want %q", text, got, want)
+				}
+				at, ok := UnconvertedLine(text, mtime)
+				wantAt, wantOK := UnconvertedLine(control, mtime)
+				if at != wantAt || ok != wantOK {
+					t.Errorf("%q: unconverted %d, want %d", text, at, wantAt)
+				}
+			}
+		}
+	}
+	if i != 1302 {
+		t.Errorf("%d cases", i)
+	}
+}
+
 // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
 	defer testID(t, "dgbmz")

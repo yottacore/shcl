@@ -4349,11 +4349,11 @@ static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
 	return n.p[len] == '-' ? 1 : 0;
 }
 
-/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676). */
+/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604). */
 static uint32_t named_formats(ShclStr name);
 static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
 	if (major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR)) return 1;
-	if (stamp_rank(n, major, minor) == 1) {
+	if (n.n && memchr(n.p, '-', n.n)) {
 		int known = 0;
 		for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) known = known || s_eq(n, s_lit(shcl_format_names[k][0]));
 		if (!known) return 0;

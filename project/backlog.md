@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A pin no row has, spelled any way but exactly, as `## SHCL format 3.00-zzz` or `03.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120818280604
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-182806
@@ -54,6 +54,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 26ce7144 (dec8c), whose pin test reads the rank. Pass 12's probes and dec8c's tests used only exact pin spellings. Confirmed.
 	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, and `named_formats` and its twins for the lone line.
 	- Note: High by the reading kept on 2026120814031676, the same effect from a pin no row has. The other reading is Works as designed, since the line ranks as a major alone, as `## SHCL format 3.00` or `3` beside `2.0` does by design, and those exit 0 the same way. It's the fifth in the stamp ranking class. A `Check:` in questions.md gives both.
+	- Actual cause: confirmed. `stamp_key` and its twins took a line as a pin only when `stamp_rank` gave 1, which needs the number spelled exactly. Any other spelling with a pin suffix ranked as a major alone, so `named_formats` gave it formats and it named one, outranking an older real stamp by its number.
+	- Actual fix: a line with a pin suffix names a format for the rank only when it's spelled exactly as a row's name (`stamp_key` in Rust and Python, `stampNames` in Go, `stamp_names` in C). A line with no pin suffix keeps 2026120716044615's rule, and a lone pin-suffixed line still leaves its formats. design.md, spec.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261208, from the round's call on JC's "use your judgement": High, fixed by the rank, not the repeat-High rule's refusal. It's the fifth High in the stamp ranking class and the fifth exception, recorded in design.md. Any line with a pin suffix not spelled exactly as a row's name, whatever the number's spelling (`3.00-zzz`, `03.0-zzz`, `3.000-1`, `03.0-a37`), names none for the rank.
+		- Decided against: a refusal that names the line. It would refuse a 2.0 or 1.1 file over a stray comment spec.md leaves alone, as for the third and fourth.
+		- me, 20261208: `03.0-a37` and `3.00-a37`, odd spellings of a real pin, name none for the rank too, per the call's wording, so beside a `3`, `2.0` or `1.1` stamp the stamp decides. Alone they read as before.
+	- Swept: the one pin test per binding, in `stamp_key`, `_stamp_key`, `stampNames` and `stamp_names`. The other `stamp_rank` callers are `named_formats` and its twins for a lone line, left as they are by design, and the rank inside `format_line_read`. The C++ interface wraps the C calls, and no CLI reads a stamp line itself.
+	- Test case: `dgc83` (Rust), `dgc84` (Go), `dgc85` (Python), `dgc86` (C), `dgc8g` (cli-regress)
+	- Verified: the 4 runner properties (93 generated pin spellings beside 7 real stamps, in either order, under either head, 1,302 cases each) fail on the libraries before the fix and pass after. cli-regress `dgc8g` fails on a C CLI built from the old header and passes on the 4 fixed CLIs. The issue's steps through the 4 CLIs' `fmt --write`, with `3.00-zzz`, `03.0-zzz`, `3.00-a99`, `3.000-1`, `03.0-a37`, `1.01-zzz` and `2.00-zzz` beside `2.0` and `1.1`, exit 7 and leave the file. `rust-stamp-noname3-probe` with `WIDE=1`, its REAL set now filtered by the same rule, gives 0 N and 0 L finds at seeds 13200001 and 13900001 (50,000 each).
+	- Branch: `dec9-2026120818280604`
+	- Commit: `34d4f37e`
+	- Acceptance signoff: Self-closed: reproduced, the new tests failed on the old code and pass on the fix in all 4 libraries and the CLIs.
+	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck.
+	- Closed: 20261208-191338
+	- Closed reason: Done
 
 - An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
 	- ID: 2026120818104791
