@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120819370936
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-193709
+	- Opened by: me, in review pass 13 (2026120815104362)
+	- Related IDs: 2026120815104362, 2026120818280604, 2026120814031676, 2026120810301438
+	- Version and build: p13 on dec9 at fcc37002. Release builds of the 4 CLIs, and the Rust CLI at fcc37002^ (b4586d33, dec8c's tree) as the control
+	- Steps to reproduce: `printf '## SHCL format 1.1-zzz\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`, or `set --write --set=zz=1`. The control is the same file without the `2.1` line. `2.0-zzz` in place of `1.1-zzz`, `1.2` or `2.9-1f8` in place of `2.1`, either order, and `## SHCL format 2.1` above `## SHCL format 01.0-a37` give the same. `PINS=1 LONE=1` in `private/claude_simple/tools/cli-stamp-noname-save.py` finds more.
+	- Incorrect behavior: the 4 CLIs exit 0, write `q: "a,b"` and turn the `2.1` line into `## SHCL format 3.0`. The Rust CLI prints `H007` naming 2.1 and `E026` on line 2. `upgrade` on the same file reads `q` as `[a, b]`. Without the `2.1` line all 4 exit 7 naming line 2, and with `## SHCL format 0` in its place too, since the line with the higher number is the one read.
+	- Expected behavior: a second line naming no format doesn't change what the file reads as. spec.md says a lone pin-suffixed line still leaves its formats, so `1.1-zzz` beside `2.1` should refuse the save as `1.1-zzz` alone does. Or neither leaves a format, and the 2 cases agree the other way.
+	- Reproduced: Yes, 20261208, on dec9 at fcc37002, through the 4 CLIs. The Rust CLI at b4586d33 gives the same for exact pin spellings, as `1.1-zzz`. For other spellings, as `01.0-a37` beside `2.9-1f8`, it refused, since `01.0-a37` still named a format there.
+	- Possible cause: `stamp_key` and its twins give a line naming no format the key `(false, v, rank)`, so among lines naming none the higher number wins. A pin-suffixed line names none for the rank since 26ce7144 and fcc37002, but `named_formats` still gives it formats when it's read. So the line read can be one that gives no formats, over one that gives some. Across the 2 groups, `format_line_read` takes the major-3 line, so `3.0-zzz` beside `1.1-zzz` reads as 3.0 the same way.
+	- Estimated effort: Low
+	- Origin: 26ce7144 (dec8c) for a pin spelled exactly, as `1.1-zzz`, and fcc37002 (dec9) for other spellings, as `01.0-a37`. Before dec8c, by its diff, such a line named a format and outranked `2.1`. The probes of dec8b, dec8c and dec9 always put a real stamp beside the line naming none. Confirmed.
+	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, the pick after the loop in `format_line_read` and its twins, and `named_formats` and its twins for the line read.
+	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
+
 - A pin no row has, spelled any way but exactly, as `## SHCL format 3.00-zzz` or `03.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120818280604
 	- Type: Bug
@@ -349,7 +369,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: Rust write half and CLI
 	- ID: 2026120815104362
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151043
@@ -370,6 +390,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 at fcc37002, the round branch dec9, which is dev after dec8c's merge with this round's fix of High 2026120818280604. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, and the Rust CLI at fcc37002's parent b4586d33, dec8c's tree, as the control. The tools named below are in the private tools folder.
+		- Pass 12's Not covered line names Windows, the stream case and MAX_PATH. The last 2 are open Lows 2026120516471304 and 2026112914411028 and Avg 2026112914530435. Rust's save path hasn't changed since pass 9 ran it on b29w, and dec8c's Windows fixes are in Go and C, so this pass left Windows too.
+		- Methods new to this area: fcc37002's rule at the save and upgrade steps through the 4 CLIs, with the misspelled head as the oracle, over pin-suffixed spellings no row has. Texts whose stamp lines all name no format, through the Rust CLI before and after fcc37002. shcl.1's SYNOPSIS and EXIT STATUS as the oracle for the write commands' option combinations.
+		- Probed and found clean, a new method: `cli-stamp-noname-save.py` with `PINS=1` (new mode), whose lines naming none are 328 pin-suffixed spellings no row has, majors 0 to 3, as `3.00-zzz`, `03.0-a37`, `003.0-9ef0`, `01.1-a370` and `1.0-1`, plus `3.0-`, `3.0-A37` and `3-zzz`. 1,500 cases at seed 13500001 through the 4 CLIs: no CLI differs from the others, and no command acts apart on A and B but the upgrade, whose banner takes off stamp lines, as pass 12 found. `LAYER=1`: 1,000 cases at seed 13600001, with the same one gap pass 12 noted, the merge's print dropping a footer stamp line. Watched to fail: on the Rust CLI at b4586d33, 300 cases give 39 finds. The tool's NAMING list lost `2.0-zz` and `1.1-zz`, which name none since dec8c.
+		- Found, a new method: `LONE=1` (new mode) leaves out the line naming a format, and compares the Rust CLI at fcc37002 with b4586d33, 1,500 cases at seed 13700001. 130 differ, each with 2 or more stamp-like lines. Where beta1's `Format 3` is there, fcc37002 reads it over a pin-suffixed line such as `3.00-a370`, so only the restamped line moves, as the fix intends. Where no line names a format, the line with the higher number is read, even when it leaves no formats and the other alone would: Low 2026120819370936.
+		- Probed and found clean, a new method: `cli-man-synopsis-grid.bash` (new), 27 option combinations of `set`, `fmt`, `migrate` and `upgrade`, 13 of them ones the synopsis leaves out, on a clean 3.0 file, a 2.0 file the gate refuses, a 3.1 file and a missing path, 108 rows through the 4 CLIs. They agree on every exit code, stdout and the bytes left. Every combination the synopsis leaves out exits 1, the rest give the codes EXIT STATUS names, and `set` without `--write` exits 7 where its write does, as WRITING IN PLACE says.
+		- Probed and found clean, at new seeds: `rust-reload-fuzz` with comments left out, at seeds 13810000 to 13900000. 40,000 documents each with the kept-line check at Loose after a merge with 8 mutations and 20 edits, the fixpoint at Strict after a merge, 40 edits at Standard after a merge with 8 mutations, the fixpoint at Loose on the files holding a dash item, and the kept-line check at Strict with 8 mutations. Every reload read as the edited document. The 8 kept-line finds are each a same-named kept line written as a comment, as design.md's Kept lines table says. With comments counted, a merge's commented-out kept line moves a comment, as passes 3 and 6 found.
+		- Read line by line: dec8c's pick after the loop in `format_line_read` and fcc37002's `pin_known` in `stamp_key`, against what takes the line read on the write side: `stamped_eol`, `restamp_as`'s check that the written line is the one read, `names_this`, `unconverted_line`, `first_line_apart` and `lines_apart`, `kept_by_stamp`, `repeat_line`, and the CLI's `older_line`, `file_mtime` and `do_migrate`'s stamp check and backup name. When the older group's line is read beside a major-3 line naming none, the restamped line reads back as the stamp, and where a raw body hides it the save adds the stamp at the end. Nothing looked wrong but the order above.
+		- Looked at and left alone: `fmt` without `--write` prints an older file stamped 3.0 at exit 0 where `fmt --write` exits 7. WRITING IN PLACE names only `set` and `migrate`, and 2026100717500003 says `fmt` to stdout is canonical by design and has `--check`. A trailing blank after a stamp is taken off, so `3.0-a37 ` is the pin itself.
+		- Not covered: Windows, the stream case and MAX_PATH, as above. Miri, since fcc37002's Rust change is string code with no file or OS call.
+	- Progress log: 20261208: 1 Low Bug filed, 2026120819370936. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Actual effort: Low
+	- Closed: 20261208-193900
+	- Closed reason: Done
 
 - Whole-tree review pass 13: Python binding and CLI
 	- ID: 2026120815104390
