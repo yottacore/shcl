@@ -451,7 +451,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: installers
 	- ID: 2026120815104335
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151043
@@ -472,6 +472,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 55c73980, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 12's a19d42f6, and neither `source/man` nor `source/completions` changed. Methods new to this area: the caller's own shell state, which both installers inherit. install.bash ran in 20 caller environments on b23 (`installer-callerenv.bash`, new). install.ps1's iex form ran after 9 caller session states on b29w under pwsh 7.6 and 5.1 (`installer-fixture/win-callerenv.ps1`, new, run by `SHCL_FIX_RUNNER=win-callerenv.ps1 win-drive.bash FIX 7:user 51:user`). Hand cases of install.bash's curl line under a user's `~/.curlrc`, against a local https server.
+		- Pass 12's Not covered line: vmKt6m answered this time. On macOS 15.8.1, as `collierjr` through sudo under umask 077 with the stock Bash 3.2, a Ctrl+C at each copy, move, link and chmod of a new install and of the uninstall, 44 runs (`installer-faults-mac.bash DIR install.bash new unin int`). Every run left no lock and no temp folder, and 40 reruns gave the whole tree. The 4 flags are 2026120117321263's link refusal, noted there, one of them after a Ctrl+C inside `chmod -R`.
+		- The caller environments, install.bash: a new install of stable, a rerun, a move to dev, back to stable, and the uninstall, under each of CDPATH, POSIXLY_CORRECT, SHELLOPTS=noclobber, SHELLOPTS=xtrace, a BASH_ENV that sets noclobber, one that sets failglob, nullglob, extglob and globstar, TAR_OPTIONS=-v and `--keep-newer-files`, a relative TMPDIR, a TMPDIR with doubled and trailing slashes, one with `..`, a HOME with a trailing or doubled slash, umask 077 and 027, LC_ALL=C, no LANG or LC_ALL, an empty PATH element, and IFS in the environment. All 100 steps ended at exit 0 with the release asked for whole, with its link, drop-ins and man page, and nothing left in TMPDIR. Each uninstall left nothing.
+		- The caller session states, install.ps1's iex form: `$PSNativeCommandUseErrorActionPreference`, the tr-TR culture held for the whole run (`'I'.ToLower()` gave U+0131), `$OFS`, `$WarningPreference = 'Stop'`, `$PSDefaultParameterValues` with `*:ErrorAction`, and with `*:Force` and `*:Recurse`, and a location in `HKCU:\`. Under pwsh 7.6 and 5.1, each new install, move to dev and uninstall ended at exit 0 with the release whole, the user PATH came back as found, and no temp folder was left. No native command failed in these runs, so the native preference ran only on the passing path.
+		- Read and left alone: a caller session with `$WhatIfPreference = $true` or `$ConfirmPreference = 'Low'` stops install.ps1 before it writes anything, with a message that blames the download: "download failed: sha256sums" under WhatIf, since the temp folder was never made, and "can't fetch the stable release" under Low. Nothing is written, and the user set those by hand. With the native preference on, a failing `tar` would throw past "can't unpack", still before the lay-down. install.bash's curl calls read the user's `~/.curlrc`, since they don't pass `-q`. `include` writes the headers into each file, so the signature check refuses, and `output-dir` or `max-filesize` fail the download. `-w`, `remote-name-all`, `create-dirs`, `compressed`, `remote-time`, `no-clobber` and `-v` left the file as served. Every file is checked against the signed sums, so a curlrc can stop a run but not change what it installs.
+		- Read line by line and found clean, install.bash 1.7.3: fLayDown after the moves (the removals by version, the man and bin links, fWidenModes, the move from olddest and the lock's release) and the receipt to the end. It has no process substitution, so a POSIXLY_CORRECT Bash 3.2 doesn't reach one.
+		- dec8c's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: nothing new. A note on 2026120117321263. No Critical or High.
+		- Not covered: the wget arm under a user's `~/.wgetrc`, the caller environments on macOS and FreeBSD, install.ps1's system target under the caller states, and `$PSModuleAutoLoadingPreference = 'None'`, which stops the harness before install.ps1 runs. Pass 4's localized Windows (tr-TR stands in for case mapping only, not a code page), a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261208: no Bug filed, a note on an open installer Avg. No Critical or High.
+	- Test case: n/a, a review. The Bug it noted names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings noted.
+	- Closed: 20261208-213807
+	- Closed reason: Done
 
 - Whole-tree review pass 13: Rust write half and CLI
 	- ID: 2026120815104362
@@ -797,6 +811,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
 	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
 	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
+	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
