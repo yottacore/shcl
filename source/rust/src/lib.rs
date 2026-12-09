@@ -3325,10 +3325,10 @@ fn stamp_rank(n: &str, v: (u32, u32)) -> u8 {
 	}
 }
 
-/// How a stamp line with format `n`, which stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676).
+/// How a stamp line with format `n`, which stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604).
 fn stamp_key(n: &str, v: (u32, u32)) -> (bool, (u32, u32), u8) {
 	let rank = stamp_rank(n, v);
-	let pin_known = rank != 1 || FORMAT_NAMES.iter().any(|(f, _)| *f == n);
+	let pin_known = !n.contains('-') || FORMAT_NAMES.iter().any(|(f, _)| *f == n);
 	(
 		v > (FORMAT_MAJOR, FORMAT_MINOR) || (pin_known && named_formats(n) != 0),
 		v,

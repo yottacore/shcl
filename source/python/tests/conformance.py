@@ -7536,6 +7536,47 @@ def main():
 	if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
 		raise SystemExit(f"{m3_text!r}: lone pin no row has")
 
+	test_id("dgc85", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one")
+	# The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and find_format and unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
+	ps_body = "l: a, b\nq: a,b\n"
+	ps_recent = 1796428800
+	ps_odds = []
+	for ps_m in ("1", "2", "3"):
+		for ps_major in (ps_m, "0" + ps_m):
+			for ps_minor in ("0", "00", "1"):
+				for ps_pin in ("zzz", "a99", "1", "a37", "1f8", "231"):
+					ps_odd = f"{ps_major}.{ps_minor}-{ps_pin}"
+					if (ps_m == "3" and ps_minor == "1") or any(n == ps_odd for n, _ in shcl.FORMAT_NAMES):
+						continue
+					ps_odds.append(ps_odd)
+	if len(ps_odds) != 93:
+		raise SystemExit(f"{len(ps_odds)} odd spellings")
+	ps_i = 0
+	for ps_odd in ps_odds:
+		ps_lone = f"{ps_body}## SHCL format {ps_odd}\n"
+		if shcl.read_format_version(ps_lone).raw != ps_odd:
+			raise SystemExit(f"{ps_lone!r}: lone")
+		for ps_real in ("2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"):
+			for ps_real_first in (True, False):
+				ps_head = shcl.STAMP_HEAD if ps_i % 2 == 0 else shcl.FORMAT_LINE_HEAD
+				ps_mtime = None if ps_i % 3 == 0 else ps_recent
+				ps_i += 1
+				if ps_real_first:
+					ps_text = f"## SHCL format {ps_real}\n{ps_body}{ps_head}{ps_odd}\n"
+					ps_control = f"## SHCL format {ps_real}\n{ps_body}# c\n"
+				else:
+					ps_text = f"{ps_head}{ps_odd}\n{ps_body}## SHCL format {ps_real}\n"
+					ps_control = f"# c\n{ps_body}## SHCL format {ps_real}\n"
+				ps_st = shcl.read_format_version(ps_text)
+				if (ps_st.line, ps_st.raw) != (1 if ps_real_first else 4, ps_real):
+					raise SystemExit(f"{ps_text!r}: line {ps_st.line}, {ps_st.raw!r}")
+				if shcl.find_format(ps_text, ps_mtime) != shcl.find_format(ps_control, ps_mtime):
+					raise SystemExit(f"{ps_text!r}: find {shcl.find_format(ps_text, ps_mtime)!r}")
+				if shcl.unconverted_line(ps_text, ps_mtime) != shcl.unconverted_line(ps_control, ps_mtime):
+					raise SystemExit(f"{ps_text!r}: unconverted {shcl.unconverted_line(ps_text, ps_mtime)!r}")
+	if ps_i != 1302:
+		raise SystemExit(f"{ps_i} cases")
+
 	test_id("dgbn0", "a_stamp_naming_no_format_never_outranks_a_real_one")
 	# A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
 	ns_body = "l: a, b\nq: a,b\n"

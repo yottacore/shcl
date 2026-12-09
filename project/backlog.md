@@ -150,50 +150,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261207: pass 10's High 2026120716044615 is fixed in round dec8, by a ranking (its Decisions row). Pass 11 is the first of a new pair, filed as 2026120721440501 to 2026120721441055.
 	- 20261208: pass 11's High 2026120723083867 is fixed in round dec8b, by a ranking (its Decisions row). Pass 12 is the first of a new pair, filed as 2026120809423122 to 2026120809423322.
 	- 20261208: pass 12 isn't clean. Its Go area filed 2026120813202613 and 2026120813203719, and its C++ area filed 2026120814031676. All 3 are fixed in round dec8c, the stamp one by a ranking (its Decisions row). Pass 12's installers area 2026120809423209 is still open. Pass 13 is the first of a new pair, filed as 2026120815104252 to 2026120815104448, each with that area and the 3 Highs as Prereq IDs.
+	- 20261209: pass 12's installers area 2026120809423209 closed with no High, so pass 12 ends with the 3 Highs fixed in dec8c. Pass 13 isn't clean. Its Rust read area filed 2026120818280604 (a pin no row has, spelled other than exactly, outranks a real stamp), fixed in round dec9 by a ranking, the fifth in that class (its Decisions row). The other 7 areas filed no High. Pass 14 is the first of a new pair, filed as 2026120821512256 to 2026120821512449, Medium, each with that High as a Prereq ID.
 
-- Whole-tree review pass 12: installers
-	- ID: 2026120809423209
+- Whole-tree review pass 14: C core and C CLI
+	- ID: 2026120821512256
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-094232
+	- Opened: 20261208-215122
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120723083867
-	- Related IDs: 2026120721441055, 2026120710403388
-	- Problem description: one area of the twelfth whole-tree review 2026112509394527. Pass 11 filed 1 High, 2026120723083867, fixed in round dec8b. So this is the first pass of a new pair. If this pass and pass 13 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec8b's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8b's tree, and the full run and the hosted run start on that tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8b's fix where it reaches this area: a stamp line that names a format shcl has, or a newer one, ranks above a line that names none, wherever each line is. So `2.1` beside `2.0`, or `1.10` beside `1.0`, never outranks the real stamp, and a line naming no format counts only when no line names one (`stamp_key` and its twins, inside `format_line_read`) (2026120723083867). Pass 11 read dec8's fix, per its Coverage rows.
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: High
-
-- Whole-tree review pass 13: C core and C CLI
-	- ID: 2026120815104252
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151042
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423122, 2026120721440966
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104252, 2026120809423122
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -201,24 +177,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: Go binding and CLI
-	- ID: 2026120815104280
+- Whole-tree review pass 14: Go binding and CLI
+	- ID: 2026120821512285
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151042
+	- Opened: 20261208-215122
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423151, 2026120721440995
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104280, 2026120809423151
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -226,24 +202,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: C++ interface
-	- ID: 2026120815104308
+- Whole-tree review pass 14: C++ interface
+	- ID: 2026120821512312
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151043
+	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423180, 2026120721441024
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104308, 2026120809423180
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -251,24 +227,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: installers
-	- ID: 2026120815104335
+- Whole-tree review pass 14: installers
+	- ID: 2026120821512338
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151043
+	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423209, 2026120721441055
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104335, 2026120809423209
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -276,24 +252,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: Rust write half and CLI
-	- ID: 2026120815104362
+- Whole-tree review pass 14: Rust write half and CLI
+	- ID: 2026120821512366
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151043
+	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423265, 2026120721440878
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104362, 2026120809423265
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -301,24 +277,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: Python binding and CLI
-	- ID: 2026120815104390
+- Whole-tree review pass 14: Python binding and CLI
+	- ID: 2026120821512393
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151043
+	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423293, 2026120721440909
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104390, 2026120809423293
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -326,24 +302,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: format detection, migrate and upgrade
-	- ID: 2026120815104419
+- Whole-tree review pass 14: format detection, migrate and upgrade
+	- ID: 2026120821512422
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151044
+	- Opened: 20261208-215124
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423322, 2026120721440938
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104419, 2026120809423322
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
@@ -351,30 +327,52 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 13: Rust parse and read half
-	- ID: 2026120815104448
+- Whole-tree review pass 14: Rust parse and read half
+	- ID: 2026120821512449
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-151044
+	- Opened: 20261208-215124
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
-	- Related IDs: 2026120809423236, 2026120721440501
-	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120818280604
+	- Related IDs: 2026120815104448, 2026120809423236
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
-		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+
+- On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
+	- ID: 2026120820430587
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261208-204305
+	- Opened by: me, in review pass 13 (2026120815104252)
+	- Related IDs: 2026120815104252, 2026113012554159
+	- Target OS: Windows
+	- Test environment: this box and b29w
+	- Version and build: p13 on dec9 at 6c7c6c3e, whose shcl.h is fcc37002's. x86_64-w64-mingw32-gcc 14 here, and msys2 mingw64 gcc and g++ 16.2 on b29w
+	- Steps to reproduce: `printf '#include <windows.h>\n#define SHCL_IMPLEMENTATION\n#include "shcl.h"\nint main(void) { return 0; }\n' > t.c`, then `x86_64-w64-mingw32-gcc -c -I source/c t.c`. The same with `shcl.hpp` and g++. `windows-h-first.c` and `winbox-c-inherit/run-windows-h-first.ps1` in the private tools folder run it. The control is the same file with windows.h after the include.
+	- Incorrect behavior: 9 errors in C and 10 in C++, starting with "expected identifier before '.' token" at the emitter's `e->near.len`. Nothing names windows.h or the include order. `winsock2.h` or `shlobj.h` first fails the same. With windows.h after the include it builds clean, and so does a C++ file that includes shcl.hpp after windows.h without the implementation.
+	- Expected behavior: the implementation builds after windows.h, or the header refuses with a message naming the order, as it does after a POSIX header with no feature level. The usage comment at the top of shcl.h names no order for Windows.
+	- Reproduced: Yes, 20261208, here with mingw gcc, and on b29w with gcc and g++.
+	- Possible cause: minwindef.h has `#define near` and `#define far`, left from 16-bit pointers. `ShclEmit` has a field `near`, so `e->near.len` reads as `e->.len`. No other name in shcl.h clashes with what these headers define, and 17 common POSIX, curses and X11 headers before the implementation build clean. MSVC's headers have the same define (read, not run).
+	- Estimated effort: Low
+	- Note: Avg: a build failure with a diagnostic and an easy workaround, such as including windows.h after shcl.h or `#undef near`. Nothing goes wrong at run time. A Windows program whose precompiled header or first include is windows.h meets it on the first build of its implementation file.
+	- Origin: the field came with 51197bc8 (2026-09-24), so beta1 has it. The cross builds and the hosted windows job include the header first. Confirmed.
+	- Sweep: every identifier in shcl.h and shcl.hpp against the object-like macros windows.h and what it includes define, such as `far`, `small`, `interface`, `IN`, `OUT`, `ERROR`, `DELETE`, `min` and `max`. The compile names only `near`.
 
 - On Windows, a C++ or C save to a new file through a `\??\` path refuses as Changed, where Rust writes it, and a `\??\` path with a `.` part reads as Unreadable
 	- ID: 2026120814032864
@@ -397,6 +395,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. The fix of 2026120813203719 says a `\??\` path with a dot part wasn't run. Confirmed.
 	- Sweep: the C CLI's `--write` commands on a `\??\` path to a new file, and Go and Python on the same spellings. Not run.
 	- Note: Avg: a wrong answer with nothing written, for a rare spelling, with the `\\?\` or plain spelling as a workaround.
+	- Note: 20261208, review pass 13 (2026120815104390), on b29w: in Python, a file that's there through `\??\D\a.shcl` loads and `get` reads it, but a save of the loaded document gives `SaveFailed`, and the Python CLI's `set --write` and `fmt --write` exit 8 with "can't create a temporary file: No such file or directory", writing nothing. The Go CLI writes the file. With a `.` part, Python reads NotFound and every save gives `SaveFailed`, and the Go CLI exits 8. A Python save to a new file through `\??\` wasn't run, nor were the Rust and C CLIs. Likely cause, not confirmed: `os.path.exists` finds the file, so `_resolve_target` takes `os.path.realpath`, and ntpath reads a `\??\` path as having no drive, so it joins the current drive and the temp goes in a folder that isn't there. `winbox-py-review/run-p13-spellings.ps1` in the private tools folder runs it.
+	- Note: 20261208, review pass 13 (2026120815104308), on b29w: past MAX_PATH, in a folder about 330 characters deep, the C++ and Rust answers on `\??\D\a.shcl` and `\??\D\.\a.shcl` are the ones they give at a short path, call for call, and no call wrote or changed a file. `winbox-cxx-review/run-dotpath-long.ps1` runs both.
 
 - The C file tier opens a save's temp file, the file it reads and the save's folder without close-on-exec, so a program another thread starts during a save or a read inherits them
 	- ID: 2026120812352780
@@ -417,6 +417,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg by the reading note that a secret only another account on the same box can read is Avg: a child that drops its privileges keeps a read descriptor on a private config and a write descriptor on the temp file that replaces it. It takes a program that starts other programs from another thread while it saves or reads. No value changes, and nothing is lost.
 	- Sweep: every open in `shcl.h` and `main.c`: `shcl_fopen_rb` (both arms), the temp file in `s_write_file_atomic` (both arms, `shcl_create_like` sets bInheritHandle FALSE already), `shcl_sync_dir`, `shcl_write_backup`, and the CLI's own probe and read in `main.c`, which start no program, so only for parity.
+	- Note: the Windows half ran on b29w in review pass 13 (2026120815104252), with mingw `-static -O1` on dec9's shcl.h. `winbox-c-inherit/c-inherit-win.c` wraps each open and starts a child with inherited handles right after it. The read's `_wfopen` in `shcl_read_file`, a load, a save over a file and `shcl_upgrade_file`, and the temp file's `_wopen` in a save to a new path, are inheritable, and the child holds `f.shcl` or the temp file open. The temp file of a save over a file (`shcl_create_like`), the backup, and every `CreateFileW` probe aren't. Control: `"rbN"` and `_O_NOINHERIT` on the 2 opens, and no child holds anything.
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
@@ -523,6 +524,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
 	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
 	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
+	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
+	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -584,6 +587,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261202: the Go library does the same on a box with LongPathsEnabled off, for every save past MAX_PATH and not only an upgrade (review pass 5, 2026120214033261). On b29w, with the process's long-path bit cleared and Go's own `CanUseLongPaths` false, which is how a Go program starts with the key off, `SaveFile` over a file and `UpgradeFile` fail from a 249-character path, and a save to a new file and a create-only save from 256. Each says `The system cannot find the path specified.`, the save as `can't create a temporary file` and the upgrade at its backup, and leaves the file as it was. At 199 and 248 characters all 4 write. With the key on, as b29w runs, Go writes all 4 at 300 characters, and so does the Rust CLI's `set --write`. `private/claude_simple/tools/winbox-go-review/nolongpath/` runs both arms. Cause: the raw calls in `shcl_windows.go`, `syscall.CreateFile` in `windowsCreateTemp`, `syscall.MoveFile` in `windowsPublishNewFile`, `ReplaceFileW`, `GetFileSecurityW` and the attribute calls, take the name without the `\\?\` form the os package adds itself. Windows on a fresh install has the key off.
 		- Sweep: every raw windows call in `shcl_windows.go` that takes a path, and `restoreAttrs`, which fails quietly past MAX_PATH once the save gets through.
 	- 20261203: at p6 a5873980 on b29w (review pass 6, 2026120310164346), the Rust CLI's `upgrade --write` 3 folders of 120 characters deep still exits 8 and leaves the file with no backup, on each of 5 files it converts at a short path: a 2.0 or pin stamp, a 2.0-era mtime with LF or CRLF, and a recent unstamped comma list. The mingw C CLI and the Go CLI now write the upgrade and one backup there, as at a short path and on the `\\?\` spelling. `private/claude_simple/tools/winbox-c-review/run-oldsave.ps1` runs it.
+	- Note: 20261208, review pass 13 (2026120815104308), on b29w, in a folder about 330 characters deep: the Rust library's `write_backup`, `upgrade_file` on a `2.0` file, and a save of a parse to a new file each fail with NotFound at the new file, "The system cannot find the path specified. (os error 3)", and write nothing. A save of a loaded document over its file writes. The C++ interface writes all 3, backup included. `winbox-cxx-review/cxx-win-dotpath.cpp` and its Rust twin `rs-win-dotpath/` with `LONG=1`, through `run-dotpath-long.ps1`, run both.
 
 - find_format doesn't count a quoted name with a backslash pair as a tell, so a file dated after 3.0-9ef keeps it refused
 	- ID: 2026112914105323
@@ -798,6 +802,87 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- A schema `desc` written as a raw block is left out of `init`'s output with no fault, in all 4 bindings
+	- ID: 2026120821043005
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-210430
+	- Opened by: me, in review pass 13 (2026120815104280)
+	- Related IDs: 2026120815104280
+	- Version and build: p13 on dec9 at 257f69a9, the 4 CLIs built from that tree
+	- Steps to reproduce: `printf 'field: a\n\tdesc: ~~~\n\t\tline one\n\n\t\tline three\n\t~~~\n\ttype: int\n' > s.shcl`, then `shcl init --schema=s.shcl`. `cli-init-spec-cases.py` in the private tools folder runs it as `desc-raw`. The control is the same desc as a quoted value with the newline escape, which gives `## line one`, `##` and `## line three`.
+	- Incorrect behavior: all 4 CLIs exit 0 and print `## int` and `# a:`, with no desc line and nothing on stderr. The `desc` arm of `buildSchema` and its twins takes a cell or an array only.
+	- Expected behavior: spec.md says a `desc` goes in the comment as written, and a `default` with no spelling on a value line is a `V092` rather than silently dropped. So a raw desc becomes `##` lines, or is a `V092`.
+	- Reproduced: Yes, 20261208, through the 4 CLIs.
+	- Estimated effort: Low
+	- Origin: not blamed. Confirmed.
+	- Sweep: the `desc` arm of Rust `build_schema`, Go `buildSchema`, C and Python, and what `check --schema` says about such a desc.
+	- Note: Low: a comment lost from a starter config, with no read changed.
+
+- On Windows, the backup of a path spelled with a trailing dot, as `a.shcl.`, is named without the file's extension
+	- ID: 2026120821042333
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-210423
+	- Opened by: me, in review pass 13 (2026120815104280)
+	- Related IDs: 2026120815104280
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: p13 on dec9 at 257f69a9. A Go library probe built with GOOS=windows and go 1.26.2
+	- Steps to reproduce: in a folder D holding `a.shcl` with `## SHCL format 2.0` and `l: a, b`, call `UpgradeFile` on `D\a.shcl.`, or `WriteBackup` on it with format 2. `winbox-go-review/verbatim-dot2/` in the private tools folder runs both as `plain-trail-dot`. The control is the same calls on `D\a.shcl`, and on the same path with a trailing space, whose backup is `a_backup_YYYYmmDD-HHMMSS_format-v2.shcl`.
+	- Incorrect behavior: the upgrade rewrites `a.shcl`, and its backup lands as `a.shcl_backup_20261004-001500_format-v2`, with no `.shcl`. Windows takes the trailing dot off the path, so `a.shcl.` opens `a.shcl`, but `BackupFileName` puts the tag before the last dot of the text as given.
+	- Expected behavior: the backup of the file `a.shcl` is `a_backup_YYYYmmDD-HHMMSS_format-v2.shcl` however the path spells it, as spec.md's migrate section names it.
+	- Reproduced: Yes, 20261208, on b29w, through the Go library.
+	- Estimated effort: Low
+	- Origin: not blamed. Confirmed.
+	- Sweep: Rust `backup_file_name`, C `shcl_backup_file_name` and Python `backup_file_name` put the tag before the last dot the same way (read, not run), and the 4 CLIs' `upgrade --write` and `migrate --write`.
+	- Note: Low: the backup is whole and beside the file under an odd name, for a rare spelling.
+
+- Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120819370936
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-193709
+	- Opened by: me, in review pass 13 (2026120815104362)
+	- Related IDs: 2026120815104362, 2026120818280604, 2026120814031676, 2026120810301438
+	- Version and build: p13 on dec9 at fcc37002. Release builds of the 4 CLIs, and the Rust CLI at fcc37002^ (b4586d33, dec8c's tree) as the control
+	- Steps to reproduce: `printf '## SHCL format 1.1-zzz\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`, or `set --write --set=zz=1`. The control is the same file without the `2.1` line. `2.0-zzz` in place of `1.1-zzz`, `1.2` or `2.9-1f8` in place of `2.1`, either order, and `## SHCL format 2.1` above `## SHCL format 01.0-a37` give the same. `PINS=1 LONE=1` in `private/claude_simple/tools/cli-stamp-noname-save.py` finds more.
+	- Incorrect behavior: the 4 CLIs exit 0, write `q: "a,b"` and turn the `2.1` line into `## SHCL format 3.0`. The Rust CLI prints `H007` naming 2.1 and `E026` on line 2. `upgrade` on the same file reads `q` as `[a, b]`. Without the `2.1` line all 4 exit 7 naming line 2, and with `## SHCL format 0` in its place too, since the line with the higher number is the one read.
+	- Expected behavior: a second line naming no format doesn't change what the file reads as. spec.md says a lone pin-suffixed line still leaves its formats, so `1.1-zzz` beside `2.1` should refuse the save as `1.1-zzz` alone does. Or neither leaves a format, and the 2 cases agree the other way.
+	- Reproduced: Yes, 20261208, on dec9 at fcc37002, through the 4 CLIs. The Rust CLI at b4586d33 gives the same for exact pin spellings, as `1.1-zzz`. For other spellings, as `01.0-a37` beside `2.9-1f8`, it refused, since `01.0-a37` still named a format there.
+	- Possible cause: `stamp_key` and its twins give a line naming no format the key `(false, v, rank)`, so among lines naming none the higher number wins. A pin-suffixed line names none for the rank since 26ce7144 and fcc37002, but `named_formats` still gives it formats when it's read. So the line read can be one that gives no formats, over one that gives some. Across the 2 groups, `format_line_read` takes the major-3 line, so `3.0-zzz` beside `1.1-zzz` reads as 3.0 the same way.
+	- Estimated effort: Low
+	- Origin: 26ce7144 (dec8c) for a pin spelled exactly, as `1.1-zzz`, and fcc37002 (dec9) for other spellings, as `01.0-a37`. Before dec8c, by its diff, such a line named a format and outranked `2.1`. The probes of dec8b, dec8c and dec9 always put a real stamp beside the line naming none. Confirmed.
+	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, the pick after the loop in `format_line_read` and its twins, and `named_formats` and its twins for the line read.
+	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
+
+- An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
+	- ID: 2026120818104791
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-181047
+	- Opened by: me, whole-tree review pass 12 2026120809423209
+	- Related IDs: 2026120809423209, 2026120808370014, 2026120719150600, 2026120416572529
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, an `installer-fixture/build.bash` tree, with cp, mv and ln stand-ins first on PATH that hold the install at a chosen call into DEST
+	- Version and build: p12 on dev a19d42f6, install.bash 1.7.3
+	- Steps to reproduce: `installer-fixture/unin-inlay.bash FIX 20,21` holds `install.bash --release dev --yes` just before its `ln -sfn` of the man link or the bin link, runs `install.bash --uninstall --yes` to the end, then lets the install go on. By hand: run the uninstall while an install has moved its files in and not yet linked them.
+	- Incorrect behavior: the uninstall removes DEST, the live run's `.shcl.lock` included, and ends on "removed" at exit 0. The held install then makes `~/.local/bin/shcl` and `man1/shcl.1` as links into the DEST that's gone, prints "installed shcl 3.0.0-beta.2 -> ~/.local/bin/shcl", and exits 127 on bash's "DEST/shcl: No such file or directory" from its receipt line. The 2 dangling links stay. Held at any earlier cp or mv (points 2, 11, 12, 19), the install stops at exit 1 on its own line, with nothing left. From empty and from 1.2.0 alike.
+	- Expected behavior: after the 2 runs, either the install is whole or nothing of shcl is left, and a run that ends with no binary doesn't print "installed".
+	- Reproduced: Yes, 20261208, on b23, 4 of 4 runs held at points 20 and 21. A plain rerun of either installs whole or removes both links.
+	- Possible cause: the uninstall takes no lock and removes a live run's lock by decision (2026120416572529), so nothing stops it inside fLayDown. fLayDown's `ln -sfn` lines don't check that DEST still has the binary, and the "installed" line prints before the receipt's `--version` runs.
+	- Estimated effort: Low
+	- Decisions: me, 20261208: Low. It takes an uninstall run by hand while an install is inside its last few commands. Nothing is lost, nothing wrong runs, the install exits non-zero, and a rerun of either cleans up. install.ps1's twin is 2026120808370014, where the uninstall stops on the held lock instead.
+	- Sweep: fLayDown's steps after its last mv (the drop-in and scripts removals, both links, fWidenModes, the olddest move), and install.ps1's steps after Install-ShclFile.
+
 - A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
 	- ID: 2026120810301438
 	- Type: Bug
@@ -841,6 +926,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261208: Low. It takes an uninstall run while an install lays down. Nothing wrong runs, and a rerun of either finishes. By reading, the install that holds the lock either puts its files in after the removals, or stops on its own line when the uninstall took one of its staged files. Only the line is wrong. Whether the uninstall should take the lock is left to 2026120416572529's call, which this doesn't reopen.
 	- Sweep: Remove-ShclFile's Stuck line, and install.bash's uninstall, which removes a held lock by decision.
+	- 20261208: pass 12 (2026120809423209) ran the uninstall inside a real lay-down on b29w, the install held at its first staging copy, before its first move, after the binary's move and before the last move, from empty and over 1.2.0, under pwsh 7 and 5.1 in the user target and pwsh 7 in the system target (`installer-fixture/win-stale-drive.bash FIX inlay:7 inlay:51 inlay:7:system`, 24 runs). It confirms the reading in Decisions. Every uninstall stopped at exit 1 on this item's line. Held at the first copy, the install then went on and ended whole at exit 0. Held at a move, it stopped at exit 1, since the uninstall took its staged files, and left DEST empty with no lock. Over a removed 1.2.0 that line says "nothing there was replaced", and after the binary's move it says "it's partly the new release" over an empty folder. A plain rerun gave beta.2 whole every time. install.bash's twin is 2026120818104791.
 
 - A system update under a umask such as 077 leaves shcl unrunnable by other users from its binary's rename until fLayDown widens the modes at its end
 	- ID: 2026120719151825
@@ -2606,6 +2692,412 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A pin no row has, spelled any way but exactly, as `## SHCL format 3.00-zzz` or `03.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120818280604
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-182806
+	- Opened by: me, in review pass 13 (2026120815104448)
+	- Related IDs: 2026120815104448, 2026120814031676, 2026120716044615
+	- Version and build: p13 on dec9 at 009cf8d0, whose source/ is dev's after dec8c's merge (26ce7144). Release builds of the 4 CLIs
+	- Steps to reproduce: `printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 3.00-zzz\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`. The control is the same file with `3.0-zzz` in place of `3.00-zzz`, and the file without its last line. `03.0-zzz`, `3.00-a99` and `3.000-1` give the same. `private/claude_simple/tools/rust-stamp-noname3-probe/` with `WIDE=1` finds it in the Rust library.
+	- Incorrect behavior: all 4 CLIs exit 0, write `q: "a,b"`, and turn the last line into `## SHCL format 3.0` beside the `2.0` line, as on the High's steps before its fix. With `3.0-zzz` they exit 7 and leave the file. In the Rust library `read_format_version` picks the `3.00-zzz` line, `find_format` gives a 3.0 pin and `unconverted_line` none. A `1.01-zzz` or `2.00-zzz` line beside an older stamp outranks it the same way, as 1.1 or 2.0.
+	- Expected behavior: design.md's 20261208 bullet for 2026120814031676 says a pin no format has names none, so beside a file's real stamp it never counts. `3.00-zzz` has a pin no row has. So the `2.0` stamp decides, and the save refuses as it does without the line.
+	- Reproduced: Yes, 20261208, on dec9 at 009cf8d0, through the Rust, Go, C and Python CLIs' `fmt --write`, and in the Rust library through the probe.
+	- Possible cause: `stamp_key` takes a line as a pin only when `stamp_rank` gives 1, which needs the number spelled exactly. Any other spelling ranks 0, as a major alone, so `named_formats` gives it every format of its major, or of its minor when that isn't 0, and the line names a format. The C, Go and Python twins have the same test. The 2 rules overlap here: 2026120716044615's says another spelling ranks as a major alone, and 2026120814031676's says a pin no row has names none.
+	- Estimated effort: Low
+	- Origin: 26ce7144 (dec8c), whose pin test reads the rank. Pass 12's probes and dec8c's tests used only exact pin spellings. Confirmed.
+	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, and `named_formats` and its twins for the lone line.
+	- Note: High by the reading kept on 2026120814031676, the same effect from a pin no row has. The other reading is Works as designed, since the line ranks as a major alone, as `## SHCL format 3.00` or `3` beside `2.0` does by design, and those exit 0 the same way. It's the fifth in the stamp ranking class. A `Check:` in questions.md gives both.
+	- Actual cause: confirmed. `stamp_key` and its twins took a line as a pin only when `stamp_rank` gave 1, which needs the number spelled exactly. Any other spelling with a pin suffix ranked as a major alone, so `named_formats` gave it formats and it named one, outranking an older real stamp by its number.
+	- Actual fix: a line with a pin suffix names a format for the rank only when it's spelled exactly as a row's name (`stamp_key` in Rust and Python, `stampNames` in Go, `stamp_names` in C). A line with no pin suffix keeps 2026120716044615's rule, and a lone pin-suffixed line still leaves its formats. design.md, spec.md and the format versions doc say so.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261208, from the round's call on JC's "use your judgement": High, fixed by the rank, not the repeat-High rule's refusal. It's the fifth High in the stamp ranking class and the fifth exception, recorded in design.md. Any line with a pin suffix not spelled exactly as a row's name, whatever the number's spelling (`3.00-zzz`, `03.0-zzz`, `3.000-1`, `03.0-a37`), names none for the rank.
+		- Decided against: a refusal that names the line. It would refuse a 2.0 or 1.1 file over a stray comment spec.md leaves alone, as for the third and fourth.
+		- me, 20261208: `03.0-a37` and `3.00-a37`, odd spellings of a real pin, name none for the rank too, per the call's wording, so beside a `3`, `2.0` or `1.1` stamp the stamp decides. Alone they read as before.
+	- Swept: the one pin test per binding, in `stamp_key`, `_stamp_key`, `stampNames` and `stamp_names`. The other `stamp_rank` callers are `named_formats` and its twins for a lone line, left as they are by design, and the rank inside `format_line_read`. The C++ interface wraps the C calls, and no CLI reads a stamp line itself.
+	- Test case: `dgc83` (Rust), `dgc84` (Go), `dgc85` (Python), `dgc86` (C), `dgc8g` (cli-regress)
+	- Verified: the 4 runner properties (93 generated pin spellings beside 7 real stamps, in either order, under either head, 1,302 cases each) fail on the libraries before the fix and pass after. cli-regress `dgc8g` fails on a C CLI built from the old header and passes on the 4 fixed CLIs. The issue's steps through the 4 CLIs' `fmt --write`, with `3.00-zzz`, `03.0-zzz`, `3.00-a99`, `3.000-1`, `03.0-a37`, `1.01-zzz` and `2.00-zzz` beside `2.0` and `1.1`, exit 7 and leave the file. `rust-stamp-noname3-probe` with `WIDE=1`, its REAL set now filtered by the same rule, gives 0 N and 0 L finds at seeds 13200001 and 13900001 (50,000 each).
+	- Branch: `dec9-2026120818280604`
+	- Commit: `34d4f37e`
+	- Acceptance signoff: Self-closed: reproduced, the new tests failed on the old code and pass on the fix in all 4 libraries and the CLIs.
+	- Note: `shcl.h` changed, so the round runs analyze-c, `--ctu` and cppcheck.
+	- Closed: 20261208-191338
+	- Closed reason: Done
+
+- Whole-tree review pass 12: installers
+	- ID: 2026120809423209
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-094232
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120723083867
+	- Related IDs: 2026120721441055, 2026120710403388
+	- Problem description: one area of the twelfth whole-tree review 2026112509394527. Pass 11 filed 1 High, 2026120723083867, fixed in round dec8b. So this is the first pass of a new pair. If this pass and pass 13 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec8b's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec8b's tree, and the full run and the hosted run start on that tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8b's fix where it reaches this area: a stamp line that names a format shcl has, or a newer one, ranks above a line that names none, wherever each line is. So `2.1` beside `2.0`, or `1.10` beside `1.0`, never outranks the real stamp, and a line naming no format counts only when no line names one (`stamp_key` and its twins, inside `format_line_read`) (2026120723083867). Pass 11 read dec8's fix, per its Coverage rows.
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: High
+	- Coverage: p12 on dev a19d42f6, `install.bash` 1.7.3 and `install.ps1` 1.4.3. Since pass 11's 5f6251be only 62ae8d46 changed an installer: install.bash 1.7.3 reads the lock through `${asroot}` (2026120709562818). Neither `source/man` nor `source/completions` changed. Methods new to this area: an uninstall run while an install is held inside its own lay-down, at chosen copies, moves and links into DEST, in both installers (`installer-fixture/unin-inlay.bash` and `installer-fixture/win-unin-inlay.ps1`, new, the second run by `win-stale-drive.bash FIX inlay:SH[:system]`). 1.7.3's lock on 2 real boxes through sudo under umask 077: b26's fault set, and on vmFreeBSD a dead run's lock in a 700 DEST, a live run's lock, and a Ctrl+C inside the lay-down (`installer-race-bsd.bash DIR install.bash sudo lk N`, new cases). A line-by-line read of 1.7.3's diff and of install.bash from the link check to fLayDown.
+		- Pass 11's Not covered line: install.ps1's uninstall inside a real lay-down ran on b29w, 24 runs under pwsh 7 and 5.1 in the user target and pwsh 7 in the system target, held at the first staging copy, the first move, after the binary's move and before the last move, from empty and over 1.2.0. Every uninstall stopped at exit 1 on 2026120808370014's line, no lock was left, and every rerun gave beta.2 whole. Noted there. install.bash's twin, 12 runs on b23 at 6 points, filed 2026120818104791.
+		- 1.7.3's fix, run: on vmFreeBSD through sudo under 077, a dead run's lock in a 700 DEST was taken over and the run installed whole, a live run's lock stopped the run on "(pid N on vmFreeBSD)", and 20 of 20 Ctrl+Cs inside the lay-down left no lock, with a whole rerun. The same cases on 1.7.2 failed all 5 checks, each on "(it just started)". 15 `ui` pairs left no lock, against 15 of 15 on 1.7.2 in pass 10, and 15 `sd` pairs named the owner. On b26, 120 fault runs under 077 gave no "(it just started)" and no lock but a SIGKILL at the lock's own rm, against 45 of 80 in pass 10; the 14 flags are 2026120117321263, noted there. In a shcl-cicd-ubuntu container under `!pam_session`, 45 `sd`, `ss` and `ud` pairs through sudo were each one release whole, with the losing run naming the owner's PID (20 of 30 said "(it just started)" on 1.7.1).
+		- Read line by line and found clean, install.bash 1.7.3: all 4 lock reads go through `${asroot}`, the same reads as before for the user target and root, where asroot is empty. The EXIT trap's read adds a sudo call only where the run already holds the lock and its rm used sudo. From the link check to fLayDown: the plan, the writable check, the signature before the sums, the smoke run before any write, and the drop-in unpack.
+		- Read and left alone: fLayDown's `[[ -d ${dst[i]} ]]` runs as the caller, so it can't see into a 700 DEST, and a folder at a payload name there would take the mv inside it. Only root can put one in a new DEST, before fWidenModes widens it. install.ps1's "nothing there was replaced" after an uninstall removed the old binary, noted on 2026120808370014.
+		- dec8b's and dec8c's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120818104791 (Low, install.bash's uninstall inside an install's last steps leaves 2 links to nothing after the install prints "installed" and exits 127). Notes on 2026120808370014 and 2026120117321263. No Critical or High.
+		- Not covered: vmKt6m, which didn't answer ssh within 200 s of a resume, so the macOS runs went to b26. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261208: 1 Low Bug filed. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-182030
+	- Closed reason: Done
+
+- Whole-tree review pass 13: C core and C CLI
+	- ID: 2026120815104252
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151042
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423122, 2026120721440966
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 6c7c6c3e, whose `source/c` is dev a19d42f6's with this round's fcc37002. Since pass 12's a9716a66, `main.c` changed only for dec8c's guard on NULL diagnostics in `do_upgrade` (99b7ad7d), and `shcl.h` for dec8c's `\\?\` dot-part branch (99b7ad7d), `stamp_names` and the pick after the loop in `format_line_read` (26ce7144), and dec9's pin test in `stamp_names` (fcc37002). The C CLI built with clang 19's ASan and UBSan at -O1, recovery off, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a b29w run of every open the library makes in a read, a load, saves to a new and an existing file and an upgrade, each followed by a child started with inherited handles (`winbox-c-inherit/c-inherit-win.c`, new), which was pass 12's Not covered line; and the implementation built after the system headers a consumer may include first: 17 POSIX, curses and X11 ones with gcc, and windows.h, winsock2.h and shlobj.h with mingw gcc here and gcc and g++ 16.2 on b29w (`windows-h-first.c` and `winbox-c-inherit/run-windows-h-first.ps1`, new). That found 2026120820430587.
+		- Read line by line, dec8c's and dec9's C changes: `stamp_names` with fcc37002's `-` test, both compares in `format_line_read` and the pick after its loop, against Rust's `stamp_key` and `format_line_read`. C returns the older group's line only when it names a format and the major-3 line doesn't, which is Rust's `names(found) && !names(newest)`, and the loop's compare orders lines as Rust's tuple does. A newer format names one before the pin test, as in Rust. `stamp_names` still allocates nothing. `s_win_dot_part` and the `dotted` branch of `shcl_resolve_path`: the scan starts past the 4-character prefix its caller checked, and a long plain path reaches it folded, since `s_win_long` takes the full path first. In `do_upgrade`, the other `say_diagnostics_from` of an upgrade comes after the current-file return. Nothing looked wrong.
+		- Read line by line, which no pass named: `sb_put`, `sb_reserve`, `sb_putc`, `sb_puts`, `sb_putS`, `sb_S`, `sb_put_u64`, `sb_put_cp`, `arena_mark`, `arena_guard` with `arena_grow`'s in-place arm, `indents_resize`, `split_byte`, `split_ws`, `stamp_read`, `restamp_list` with its 2 callers, `migrate_load`, `migrate_unload` and `fields_beside_items` (its marks hold nlines + 1, and it skips a line past them), `src_line`, `tabs_of`, the `tok_*` helpers, `emit_mark`, `emit_near`, `emit_span` and `emit_trailing`. Nothing looked wrong.
+		- b29w: the read's `_wfopen` and a new file's temp `_wopen` are inheritable, and the child holds the file. The temp file of a save over a file, the backup and the `CreateFileW` probes aren't. Noted on 2026120812352780, the open Avg for the same class.
+		- `c-rs-stamp-diff` with `MULTI=1`: 419,584 cases at MAXLEN 5 and seeds 61 to 68, and 45,144 over `0123.-az` at MAXLEN 4 and seeds 51 to 54. C, under ASan and UBSan, and Rust agree on every case. Watched to fail: C built on the header from before dec9 (`fcc37002^`) differs on 21 of 22,572.
+		- Probed and found clean with the ASan C CLI: `cli-mutdiff.py` 1,000 documents at seed 13210001 through the 4 CLIs with no disagreement, `cli-save-reload.py` 3,000 at seed 13230001 with 2,654 writes at exit 0 read back, and `cli-stamp-noname-save.py` with `PINS=1`, 400 cases at seed 13240001 through the 4 CLIs, with no NONAME or AGREE find. No sanitizer report.
+		- Found: 2026120820430587 (Avg), and a note on 2026120812352780. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), so MSVC's `near` define is read only. 2026120819370936, from this pass's format area, is in `stamp_names` too, and wasn't probed again here.
+	- Progress log: 20261208: filed 2026120820430587 (Avg) and a b29w note on 2026120812352780. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261208-205300
+	- Closed reason: Done
+
+- Whole-tree review pass 13: Go binding and CLI
+	- ID: 2026120815104280
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151042
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423151, 2026120721440995
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 257f69a9, whose `source/go` is fcc37002's: dev after dec8c's merge, with this round's fix of High 2026120818280604. The Go, C and Python CLIs and a release Rust CLI built from that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods new to this area: generated schemas through `init` and `check --schema` of the 4 CLIs, pass 12's first Not covered line (`py-schema-gen-fuzz.py` with `INIT_GOOD=1`, a new mode that keeps each schema inside the vocabulary with its paths quoted, so about half reach `Generate`); 139 hand cases from spec.md's Schema-driven generation section through the 4 CLIs (`cli-init-spec-cases.py`, new); a coverage profile of the Go CLI's `Generate` under both; and a b29w run of the Go library's saves, `UpgradeFile` and `WriteBackup` over 15 spellings of one path (`winbox-go-review/verbatim-dot2/`, new).
+		- Pass 12's Not covered lines: `Generate` against Rust past the corpus is below. Python on b29w is the Python area's, which ran it in this pass. A box with LongPathsEnabled off: not run, since vm925w needs its key loaded by hand and b29w's setting is shared. dec8c's change only adds a stat of the path as given before EvalSymlinks, and Go's own long-path handling covers that stat.
+		- `py-schema-gen-fuzz.py` through the 4 CLIs: 3,600 schemas in 6 runs of 600 from seeds 13811000 to 13816000 in the default mode, and 2,400 with `INIT_GOOD=1` in 4 runs from 13851000 to 13854000. `init`, `init --no-banner` and `check --schema` at 3 levels agree on exit code, stdout and stderr in all 4, and the Python library's `generate` gives a starter that loads and validates clean. Watched to fail: a Go CLI wrapper that changes one line of `init`'s output gives a find on 2 of 15 seeds.
+		- `cli-init-spec-cases.py`, 139 cases: the annotation line (types, `allowed` with escapes, bounds as written, repeat, required, units, decimal), defaults (quoted, backtick, escaped newline, out of bounds), wildcard paths under live, valued, commented and array-valued parents, a value selector with and without a default, 2 fields on one line, `*` and index paths, fragment mounts and cycles, schema faults, a BOM and CRLF, and a control character by escape in a desc, an allowed value, a default, a parent value, a selector body and a name. The 4 CLIs agree on every case, and every output given at exit 0 loads and validates clean in all 4 but for the documented repeat shortfall. Watched to fail with `FAULT=1`. Read against spec.md's section: each answer is what it says, but for a raw-block `desc`, filed below.
+		- Fragment chains through the 4 CLIs: a chain of 250 to 510 levels generates the same bytes in all 4 (532 KB at 505 levels, under 2 s in Go), and 511 levels is a `V097` at the depth cap in all 4. A fragment mounted twice at each of 12, 16 and 30 levels is `V096` in all 4 in under 0.1 s, with the same stderr, and `check --schema` of a 30-level document against it gives the same 30 diagnostics in all 4.
+		- Coverage profile (`go build -cover`) over the hand cases and 500 more generated schemas: 250 of 272 blocks from `allowedJoin` to `expandMounts` ran. Of the 22 left, the load fault is the CLI's own check before the library, and the `V096` cap ran in the chains above. The rest are arms for text that doesn't read back or doesn't load, which no generated or hand schema reached, and `genDefaultText`'s quote arm, since a default with a real line break can only come from a raw block, which is `V092`.
+		- b29w, `verbatim-dot2`: the Go library on `\\?\`, `\??\` and `\\.\` paths with a `.` or `..` part, the plain spellings, a `/` inside `\\?\`, and a trailing dot or space, plain and under `\\?\`, through `SaveFile` from a parse and from a load, a create-only save, `SaveFileKeepLines`, `SaveFileWith` with `Force`, `UpgradeFile` and `WriteBackup`. No call wrote anywhere but the file the path names. Where Windows folds the dot parts (plain and `\\.\`) the save rules hold as on a plain path, and where it doesn't (`\\?\`, `\??\`) every save refuses or fails with nothing written. Under `\\?\` a trailing dot or space makes a new file of that name, as Windows names it. Watched to fail: the library at 99b7ad7d^ wrote `c: 2` over `a.shcl` through `\\?\D\.\a.shcl` and `\??\D\.\a.shcl` from a parse, a load, the line-keeping save and `Force`. This runs what the format area only read of dec8c's fix through `UpgradeFile`, and the Go half of 2026120814032864's Sweep for a file that's there: with a `.` part, Go loads NotFound and every save fails, as Rust does.
+		- Read line by line against Rust and found the same, none named by an earlier pass: dec8c's stat gate in `resolveTarget`; fcc37002's `stampNames` against `stamp_key`, whose newer test comes first in both; `genAnnotation`, `genDefaultText`, `allowedJoin` and `v007Sanctioned`; the date cluster `monthFromName`, `daysInMonth`, `validDate`, `parseYear4`, `parseNum2`, `parseDatePart`, `datetimeReadsBack` and `daysFromCivil`, whose era step matches Rust's `div_euclid`; and `setOpt.apply` in main.go, the one main.go function no pass named, run with `--remove`, `--set-default` and `--set-literal-default` together through the 4 CLIs to the same bytes.
+		- Found: Low 2026120821043005 (a raw-block `desc` is dropped from `init`'s output with no fault, in all 4) and Low 2026120821042333 (on Windows, the backup of a path spelled `a.shcl.` has no extension). No Critical or High.
+		- Not covered: a box with LongPathsEnabled off, a Go save to a new file through `\??\`, and the Rust, C and Python backup names on b29w for a trailing dot.
+	- Progress log: 20261208: 2 Low Bugs filed. No Critical or High.
+	- Test case: n/a, a review. The Bugs it filed name their own reproductions, and its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-210513
+	- Closed reason: Done
+
+- Whole-tree review pass 13: C++ interface
+	- ID: 2026120815104308
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151043
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423180, 2026120721441024
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at f62713b4, whose `source/` is dev a19d42f6's with this round's fcc37002. `shcl.hpp` is unchanged since pass 9 (81f70ec5), and `shcl.h` changed since pass 12 only for dec8c's 26ce7144, which pass 12's High fix brought, and fcc37002's `stamp_names`. g++ 14.2, msys2 mingw64 g++ 16.2 on b29w, and the Rust library from the same tree, for Linux and cross-built for Windows. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a spec-model property (`cxx-p13-spec-rank-prop/`, new). Its generator models spec.md's rank sentence apart from the bindings, and the driver checks that a text with 2 or 3 stamp lines gives the same answers through the veneer as the same text with only the line the model picks. Also the C++ against Rust differential over pin-suffixed spellings up to 7 characters, and pass 12's b29w dot-path differential with every spelling past MAX_PATH (`LONG=1` in `cxx-win-dotpath.cpp` and `rs-win-dotpath/`, run by `run-dotpath-long.ps1`, new), from pass 12's Not covered line.
+		- Read line by line: fcc37002's `stamp_names`. It only sees a number `stamp_format` read, so a `-` in it is always the pin's, and the newer-format test comes first, so `3.1-zzz` still names a newer format. `format_line_read`'s 2 compares and its return across the 2 groups take its answer as before. A save restamps the deciding line as `3.0`, which names a format and wins its group, so `restamp_as`'s check still holds. The veneer reaches it through `find_format`, `read_format_version`, `format_version`, `unconverted_line`, `upgrade_dated`, `migrate`, the load and save gate and `upgrade_file`, each passing the text as a pointer and a length. `find_format`'s answer points into a static table.
+		- `cxx-p13-spec-rank-prop`: 48,000 cases (seeds 13100001 to 13100004) from 936 spellings, with majors spelled with leading zeros and past 32 bits, minors spelled 7 ways and 10 pin suffixes, beside 12 real stamps, in a random order, under either head, at random places in 3 bodies, at 4 mtimes, sometimes with CRLF or a BOM. Each compares `find_format`, `read_format_version`, `format_version`, `unconverted_line`, `upgrade_dated` and `migrate` with no `from`, then as a file a plain load's status, error codes and `old_format_line()`, a save after an edit and the saved stamp, and `upgrade_file`. None apart. 1,500 more under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 13900001) gave no report. Watched to fail: on the headers from before fcc37002 (26ce7144), 95 of 2,000, and with `FAULT=1`, which models the rank from before it, 95 of 2,000.
+		- `cxx-rs-stamp-load-diff` with `ALPHA='03.-az'`, MAXLEN 7 and `MULTI=1`: 73,040 cases from 1,660 names (seeds 13101 and 13102), through the 5 text calls and the 3 file calls. C++ and Rust give the same line on every case, and its G and V properties hold. Watched to fail: the C++ side on 26ce7144's headers differs on 88 of 11,198 at MAXLEN 6.
+		- b29w, each case folder under 2 folders of 120 characters, so every spelling is past MAX_PATH, about 330 characters, with a run at a short path as the control: 14 calls on 7 spellings, on a current and a `2.0` file. Every `\\?\` spelling with a `.` or `..` part finds nothing or refuses, writes nothing and leaves the folder as it was, as at the short path, and C++ gives Rust's answer for those and for the plain `\\?\` spelling. The `\??\` spellings differ as they do at the short path, noted on Avg 2026120814032864. On the plain spellings past MAX_PATH, C++ writes `write_backup`, a save to a new file, and `upgrade_file`'s upgrade and backup, where the Rust library fails each with NotFound, noted on Avg 2026112914530435.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at -Wall -Wextra -Werror, 31 PASS.
+		- Found: no Critical or High. Notes on Avg 2026120814032864 and Avg 2026112914530435.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. aarch64, since nothing since pass 9 changed platform code there. The C CLI on `\??\` paths. A veneer smoke row for fcc37002's spellings, since the C runner's `dgc86` holds the C the veneer calls.
+	- Progress log: 20261208: no Critical or High filed. Notes on Avg 2026120814032864 and Avg 2026112914530435.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Actual effort: Low
+	- Closed: 20261208-212800
+	- Closed reason: Done
+
+- Whole-tree review pass 13: installers
+	- ID: 2026120815104335
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151043
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423209, 2026120721441055
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 55c73980, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 12's a19d42f6, and neither `source/man` nor `source/completions` changed. Methods new to this area: the caller's own shell state, which both installers inherit. install.bash ran in 20 caller environments on b23 (`installer-callerenv.bash`, new). install.ps1's iex form ran after 9 caller session states on b29w under pwsh 7.6 and 5.1 (`installer-fixture/win-callerenv.ps1`, new, run by `SHCL_FIX_RUNNER=win-callerenv.ps1 win-drive.bash FIX 7:user 51:user`). Hand cases of install.bash's curl line under a user's `~/.curlrc`, against a local https server.
+		- Pass 12's Not covered line: vmKt6m answered this time. On macOS 15.8.1, as `collierjr` through sudo under umask 077 with the stock Bash 3.2, a Ctrl+C at each copy, move, link and chmod of a new install and of the uninstall, 44 runs (`installer-faults-mac.bash DIR install.bash new unin int`). Every run left no lock and no temp folder, and 40 reruns gave the whole tree. The 4 flags are 2026120117321263's link refusal, noted there, one of them after a Ctrl+C inside `chmod -R`.
+		- The caller environments, install.bash: a new install of stable, a rerun, a move to dev, back to stable, and the uninstall, under each of CDPATH, POSIXLY_CORRECT, SHELLOPTS=noclobber, SHELLOPTS=xtrace, a BASH_ENV that sets noclobber, one that sets failglob, nullglob, extglob and globstar, TAR_OPTIONS=-v and `--keep-newer-files`, a relative TMPDIR, a TMPDIR with doubled and trailing slashes, one with `..`, a HOME with a trailing or doubled slash, umask 077 and 027, LC_ALL=C, no LANG or LC_ALL, an empty PATH element, and IFS in the environment. All 100 steps ended at exit 0 with the release asked for whole, with its link, drop-ins and man page, and nothing left in TMPDIR. Each uninstall left nothing.
+		- The caller session states, install.ps1's iex form: `$PSNativeCommandUseErrorActionPreference`, the tr-TR culture held for the whole run (`'I'.ToLower()` gave U+0131), `$OFS`, `$WarningPreference = 'Stop'`, `$PSDefaultParameterValues` with `*:ErrorAction`, and with `*:Force` and `*:Recurse`, and a location in `HKCU:\`. Under pwsh 7.6 and 5.1, each new install, move to dev and uninstall ended at exit 0 with the release whole, the user PATH came back as found, and no temp folder was left. No native command failed in these runs, so the native preference ran only on the passing path.
+		- Read and left alone: a caller session with `$WhatIfPreference = $true` or `$ConfirmPreference = 'Low'` stops install.ps1 before it writes anything, with a message that blames the download: "download failed: sha256sums" under WhatIf, since the temp folder was never made, and "can't fetch the stable release" under Low. Nothing is written, and the user set those by hand. With the native preference on, a failing `tar` would throw past "can't unpack", still before the lay-down. install.bash's curl calls read the user's `~/.curlrc`, since they don't pass `-q`. `include` writes the headers into each file, so the signature check refuses, and `output-dir` or `max-filesize` fail the download. `-w`, `remote-name-all`, `create-dirs`, `compressed`, `remote-time`, `no-clobber` and `-v` left the file as served. Every file is checked against the signed sums, so a curlrc can stop a run but not change what it installs.
+		- Read line by line and found clean, install.bash 1.7.3: fLayDown after the moves (the removals by version, the man and bin links, fWidenModes, the move from olddest and the lock's release) and the receipt to the end. It has no process substitution, so a POSIXLY_CORRECT Bash 3.2 doesn't reach one.
+		- dec8c's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: nothing new. A note on 2026120117321263. No Critical or High.
+		- Not covered: the wget arm under a user's `~/.wgetrc`, the caller environments on macOS and FreeBSD, install.ps1's system target under the caller states, and `$PSModuleAutoLoadingPreference = 'None'`, which stops the harness before install.ps1 runs. Pass 4's localized Windows (tr-TR stands in for case mapping only, not a code page), a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261208: no Bug filed, a note on an open installer Avg. No Critical or High.
+	- Test case: n/a, a review. The Bug it noted names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings noted.
+	- Closed: 20261208-213807
+	- Closed reason: Done
+
+- Whole-tree review pass 13: Rust write half and CLI
+	- ID: 2026120815104362
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151043
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423265, 2026120721440878
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 at fcc37002, the round branch dec9, which is dev after dec8c's merge with this round's fix of High 2026120818280604. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, and the Rust CLI at fcc37002's parent b4586d33, dec8c's tree, as the control. The tools named below are in the private tools folder.
+		- Pass 12's Not covered line names Windows, the stream case and MAX_PATH. The last 2 are open Lows 2026120516471304 and 2026112914411028 and Avg 2026112914530435. Rust's save path hasn't changed since pass 9 ran it on b29w, and dec8c's Windows fixes are in Go and C, so this pass left Windows too.
+		- Methods new to this area: fcc37002's rule at the save and upgrade steps through the 4 CLIs, with the misspelled head as the oracle, over pin-suffixed spellings no row has. Texts whose stamp lines all name no format, through the Rust CLI before and after fcc37002. shcl.1's SYNOPSIS and EXIT STATUS as the oracle for the write commands' option combinations.
+		- Probed and found clean, a new method: `cli-stamp-noname-save.py` with `PINS=1` (new mode), whose lines naming none are 328 pin-suffixed spellings no row has, majors 0 to 3, as `3.00-zzz`, `03.0-a37`, `003.0-9ef0`, `01.1-a370` and `1.0-1`, plus `3.0-`, `3.0-A37` and `3-zzz`. 1,500 cases at seed 13500001 through the 4 CLIs: no CLI differs from the others, and no command acts apart on A and B but the upgrade, whose banner takes off stamp lines, as pass 12 found. `LAYER=1`: 1,000 cases at seed 13600001, with the same one gap pass 12 noted, the merge's print dropping a footer stamp line. Watched to fail: on the Rust CLI at b4586d33, 300 cases give 39 finds. The tool's NAMING list lost `2.0-zz` and `1.1-zz`, which name none since dec8c.
+		- Found, a new method: `LONE=1` (new mode) leaves out the line naming a format, and compares the Rust CLI at fcc37002 with b4586d33, 1,500 cases at seed 13700001. 130 differ, each with 2 or more stamp-like lines. Where beta1's `Format 3` is there, fcc37002 reads it over a pin-suffixed line such as `3.00-a370`, so only the restamped line moves, as the fix intends. Where no line names a format, the line with the higher number is read, even when it leaves no formats and the other alone would: Low 2026120819370936.
+		- Probed and found clean, a new method: `cli-man-synopsis-grid.bash` (new), 27 option combinations of `set`, `fmt`, `migrate` and `upgrade`, 13 of them ones the synopsis leaves out, on a clean 3.0 file, a 2.0 file the gate refuses, a 3.1 file and a missing path, 108 rows through the 4 CLIs. They agree on every exit code, stdout and the bytes left. Every combination the synopsis leaves out exits 1, the rest give the codes EXIT STATUS names, and `set` without `--write` exits 7 where its write does, as WRITING IN PLACE says.
+		- Probed and found clean, at new seeds: `rust-reload-fuzz` with comments left out, at seeds 13810000 to 13900000. 40,000 documents each with the kept-line check at Loose after a merge with 8 mutations and 20 edits, the fixpoint at Strict after a merge, 40 edits at Standard after a merge with 8 mutations, the fixpoint at Loose on the files holding a dash item, and the kept-line check at Strict with 8 mutations. Every reload read as the edited document. The 8 kept-line finds are each a same-named kept line written as a comment, as design.md's Kept lines table says. With comments counted, a merge's commented-out kept line moves a comment, as passes 3 and 6 found.
+		- Read line by line: dec8c's pick after the loop in `format_line_read` and fcc37002's `pin_known` in `stamp_key`, against what takes the line read on the write side: `stamped_eol`, `restamp_as`'s check that the written line is the one read, `names_this`, `unconverted_line`, `first_line_apart` and `lines_apart`, `kept_by_stamp`, `repeat_line`, and the CLI's `older_line`, `file_mtime` and `do_migrate`'s stamp check and backup name. When the older group's line is read beside a major-3 line naming none, the restamped line reads back as the stamp, and where a raw body hides it the save adds the stamp at the end. Nothing looked wrong but the order above.
+		- Looked at and left alone: `fmt` without `--write` prints an older file stamped 3.0 at exit 0 where `fmt --write` exits 7. WRITING IN PLACE names only `set` and `migrate`, and 2026100717500003 says `fmt` to stdout is canonical by design and has `--check`. A trailing blank after a stamp is taken off, so `3.0-a37 ` is the pin itself.
+		- Not covered: Windows, the stream case and MAX_PATH, as above. Miri, since fcc37002's Rust change is string code with no file or OS call.
+	- Progress log: 20261208: 1 Low Bug filed, 2026120819370936. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Actual effort: Low
+	- Closed: 20261208-193900
+	- Closed reason: Done
+
+- Whole-tree review pass 13: Python binding and CLI
+	- ID: 2026120815104390
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151043
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423293, 2026120721440909
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 at d9e9b76c on round dec9, whose `source/` and `project/conformance/` are dev a19d42f6's with dec9's fix of 2026120818280604 (fcc37002). Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Pass 12's Not covered line: b29w ran, below. The Go and C libraries on the insertion files are their own areas'.
+		- Methods new to this area: a real box, b29w, on path spellings no pass ran here; the insertion property with pin-suffixed lines naming none, 1 or 2 of them; and hand cases from spec.md's pin sentence through the 4 CLIs.
+		- dec8c's and dec9's fixes, read against Rust line by line and found the same: `_stamp_key`'s `pin_known`, and the pick after `_format_line_read`'s loop, which takes the older group's line only when it names a format and the major-3 line names none. dec8c's `\\?\` fixes are in Go and C. Python's `_resolve_target` already took `realpath` only for a path that's there.
+		- Probed and found clean, a new method: `py-stamp-insert-prop13.py` (new). Pass 12's property, with every pin-suffixed spelling no row has, as `3.0-zzz`, `3.00-a37`, `03.0-a37`, `2.0-zzz` and `3.0-1`, moved to the lines naming none (39 spellings), 21 real stamps, and `4294967295.0-zzz` and `3.1-zzz` among the newer ones. 35,385 cases at seed 13200001, and 33,950 with `TWO=1`, which adds a second line naming none at another place (13300001). Watched to fail: `FAULT=1`, the rank before dec8b, 1,049 of 3,539, and `FAULT=2`, the pin test before dec9's fix, 260.
+		- Probed and found clean: 12,682 of its files (13400001 with `TWO=1`, and 13600001) through py-rs-savegate-diff's 2 drivers. Python and Rust agree on every `unconverted_line`, the 4 loads and the gate, over 25,328 refusals, 15,012 texts and 10,388 `TooNew`. 260 of them through the 4 CLIs by `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1`, picked by `manifest-hand-cases.py` at 13500001: all 1,820 commands agree, with 711 refusals at exit 7.
+		- Probed and found clean, a new method: `cli-p13-pin-hand.txt` (new), 18 hand cases from spec.md's pin sentence through the 4 CLIs. `03.0-a37`, `3.00-zzz`, `3.000-1` and `2.0-zzz` beside a `2.0` or `1.1` stamp, in both orders; a real `3.0-a37` between 2 `03.0-a37` lines; 2 of them alone, in 2 eras; `3.00` beside `2.0`, which decides; beta1's `3` beside `03.0-a37`; `3.0-zzz` with `3.0-a37` and `2.0`; an unread `3.0-A37`; CRLF; a BOM; an indented line; and `migrate`, `upgrade --from` and `set --write`. All 66 commands agree, and each refuses or writes as the sentence says.
+		- Probed on b29w, a new method here: `winbox-py-review/run-p13-spellings.ps1` (new). The Python library, 5 calls, and the Python and Go CLIs, `set --write`, `fmt --write`, `upgrade --write` and `get`, on 8 spellings: a `/` or a doubled separator inside `\\?\`, `\??\` with and without a `.` part, `\\.\` with a `.` part, and a trailing dot or space under `\\?\`. No call wrote anywhere but the file the path names. The trailing dot and space create a new file beside `a.shcl` in both CLIs, `a.shcl.` or the name with a space on the end, as Windows names them. A `\??\` path to a file that's there reads but won't save in Python, where Go writes it: noted on 2026120814032864, the open item for that prefix. Python's library gives `Changed` for a `\\?\` path holding `/`. Rust's `holds` reads the same, counting any read error but not-found as a change (read, not run).
+		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 240,000 documents with 226,969 saves read back (131100001 to 131400001). `py-api-exc-fuzz.py`, 240,000 documents (132100001 to 132400001). Lone surrogates in a value, a path and a stamp through the file calls give `NotUtf8` or `SaveFailed`, and nothing else escapes.
+		- Read against Rust line by line and found the same, not named by earlier passes: in shcl.py, `_read_regular` with `holds`, `_keep_lines_text` and `_keep_lines_stamped`. In main.py, `slot_at`, `json_at` and `_BestEffort.__getattr__`.
+		- Not covered: Rust and C on the b29w spellings, and the Go and C libraries on the insertion files, which are their own areas'.
+	- Progress log: 20261208: no Critical or High in this area, and nothing filed. One note on 2026120814032864.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261208-195652
+	- Closed reason: Done
+
+- Whole-tree review pass 13: format detection, migrate and upgrade
+	- ID: 2026120815104419
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151044
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423322, 2026120721440938
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 at 80e47f09 on round dec9, whose `source/` and `project/conformance/` are fcc37002's: dev after dec8c's merge, with this round's fix of High 2026120818280604. Release builds of the 4 CLIs from `git archive` of that tree. The controls are the Rust library at dev a19d42f6 and the Go library at b4586d33, both before fcc37002. The tools named below are in the private tools folder.
+		- Methods new to this area: fcc37002's spellings through `c-rs-stamp-diff`, `go-rs-stamp-diff` and `cxx-rs-stamp-load-diff` with a new alphabet, through `py-rs-stamp-odd` with `PINS=1` (new mode), and through Go's `FuzzUpgrade` with `FUZZ_NONAME_PINS=1` (new mode); the C upgrade fuzz harness under ASan and UBSan seeded with them; Miri over the stamp rank tests; hand cases from the format versions doc's stamp bullet through the 4 CLIs; and a line-by-line read of fcc37002's twins.
+		- Pass 12's Not covered line: Miri is below. The Rust CLI on FreeBSD and macOS and the CLIs on b29w stay as pass 12 left them. dec8c's Windows fixes reach this area through Go's `UpgradeFile`, whose backup and write go through `resolveTarget`, and C's `shcl_upgrade_file`, whose read and write go through `shcl_resolve_path`. Read, not run.
+		- Read line by line against Rust and found the same: fcc37002's pin test in Go `stampNames`, C `stamp_names` and Python `_stamp_key`, and the pick after the loop in Go `formatLineRead`, C `format_line_read` and Python `_format_line_read`. A newer format names one first, a line with a `-` names one only when spelled exactly as a row's name, and the older group's line wins only when it names a format and the major-3 line doesn't.
+		- Probed and found clean at new seeds, with fcc37002's spellings: `c-rs-stamp-diff` and `go-rs-stamp-diff` with `ALPHA='013.-z'` and `MULTI=1`, so every name up to 5 characters over those, as `03.0-z` or `1.1-z`, sits beside 11 anchors and in sets of 3 to 5 lines. C at seeds 2026120808 and 20261208911 to 20261208914 (81,290 cases) and Go at 901 to 904 (65,032) give Rust's answers on every case. Watched to fail: against the Rust library at a19d42f6, C differs on 14 of 16,258 and Go on 23 of 32,516, each with `03.0-a37` beside an older stamp.
+		- Probed and found clean at new seeds: `cxx-rs-stamp-load-diff` with the same alphabet at seeds 921 and 922, 32,516 cases. The C++ interface gives Rust's answers on every case, with no G or V property failure. The 6 `V-converse-ambiguous` are texts whose every change reads 2 ways, which the tool counts apart by design.
+		- Probed and found clean, a new mode: `py-rs-stamp-odd` with `PINS=1`, which adds 21 pin-suffixed spellings that name no format, as `03.0-a37`, `3.00-zzz`, `1.01-zzz` and `3.1-zzz`, and more real 1.x and 2.0 stamps. 3,000 documents (18,000 files) at seed 13900101: Python gives Rust's answers on every file but 281, each with a stamp line led by a CR, open Low 2026120316044622.
+		- Probed and found clean, a new mode: `go-native-fuzz` `FuzzUpgrade` with `FUZZ_NONAME=1` and `FUZZ_NONAME_PINS=1`, whose lines naming none are 23 spellings, fcc37002's among them, with seeds from `FUZZ_NONAME_SEED=13900001`. With each line naming none written as `# c`, the text upgrades the same. 1,839,279 runs in 150 s at parallel 6, no find. Watched to fail: on the Go library at b4586d33 (`3.00-zzz` above `01.1`), and with `FUZZ_NONAME_FAULT=1`.
+		- Probed and found clean: `c-upgrade-era-fuzz.c` under ASan and UBSan, seeded with 600 texts from `c-upgrade-era-pin-seeds.py` (new): 1 or 2 real stamp lines and 1 or 2 lines naming none in fcc37002's spellings, some under beta1's block, with CRLF, a BOM, an indent or a raw body. About 559,000 runs in 208 s at fork 6, with no property failure or report. `PLANT=1` still fails it.
+		- Probed and found clean, a new method here: Miri, through `sanitize-rust.bash --miri-all --only='stamp_naming_no_format|pin_suffixed_stamp_naming|stamp_order|format_line'`, which ran every test the pattern matches that Miri doesn't ignore, `dgbzh` among them, with nothing reported. `dgc83`, which Miri ignores, run by hand with `--include-ignored`, gave no report in 1,500 s and was stopped before it finished.
+		- Hand cases, a new method: `cli-p13-format-hand.txt` (new), 49 cases from the stamp bullet of the format versions doc, through `get`, `fmt --write`, `migrate`, `upgrade` and `upgrade --write`, 250 commands, with `cli-hand-batch.py`'s `BYTES=1` and `MASK_BACKUP=1`. The 4 CLIs agree on all. 8 odd pin spellings beside a `2.0` or `1.1` stamp, in either order and under either head, refuse the save at exit 7 naming line 2, and `upgrade` and `migrate` convert by the real stamp, as without the line. `03.0-a37` beside `3.0-a37` reads as 3.0-a37 in either order, and `3.00-zzz` beside `3.0` as 3.0.
+		- Looked at and left alone:
+			- A lone odd spelling, as `03.0-a37`, `3.00`, `3.0-zzz` or beta1's `Format 3`, leaves 3.0 among its formats, so at a recent mtime the save writes the file while `upgrade` converts a comma list by its tells. That's design.md's rule that only a stamp or mtime that rules this format out refuses, and a file with no stamp acts the same.
+			- `3.1-zzz`, `03.1-zzz` or `4.0-zzz` beside a `2.0` stamp reads as a newer format, `H006`, so every save refuses and the upgrade leaves the file, as with `3.1`. The doc's sentence that any line with a pin suffix not spelled as a row's name names none reads as applying up to this format, since its earlier sentence ranks a newer one with the lines naming one. Nothing is written either way.
+			- `upgrade --write` takes off the odd pin line with the old stamp, as the banner takes any stamp line, which pass 13's Rust write area left alone.
+		- `c-rs-stamp-diff` and `go-rs-stamp-diff` built their Rust side from the main checkout, not REPO, so a run in a worktree compared C or Go on the round's tree with Rust on dev. Both now build it from REPO, or from `RS_REPO`. 13 other Rust probes in the tools folder name the main checkout's `source/rust` in their Cargo.toml.
+		- Found: nothing. No Critical or High.
+		- Not covered: the Rust CLI on FreeBSD and macOS, and the CLIs on b29w, so dec8c's `\\?\` fix through `upgrade --write` and `UpgradeFile` was read only. A whole Miri run of `dgc83` and of 2026120723083867's test, which Miri ignores.
+	- Progress log: 20261208: nothing filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261208-202934
+	- Closed reason: Done
+
+- Whole-tree review pass 13: Rust parse and read half
+	- ID: 2026120815104448
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-151044
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120813202613, 2026120813203719, 2026120814031676, 2026120809423209
+	- Related IDs: 2026120809423236, 2026120721440501
+	- Problem description: one area of the thirteenth whole-tree review 2026112509394527. Pass 12 filed 3 Highs, 2026120813202613, 2026120813203719 and 2026120814031676, fixed in round dec8c. So this is the first pass of a new pair. If this pass and pass 14 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec8c's merge and this item's Prereq IDs, pass 12's installers area 2026120809423209 included. The 2M release fuzz passed on round dec8c's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec8c's fixes where they reach this area. A pin no row has, such as `3.0-zzz`, names no format for the rank, and a line naming a format beats a major-3 line naming none, in either order (`stamp_key` and its twins, inside `format_line_read`) (2026120814031676). On Windows a `\\?\` path with a `.` or `..` part names no file in any binding: Go's `resolveTarget` and C's `shcl_resolve_path` keep it as given, and the C CLI's upgrade error branch skips empty diagnostics (2026120813202613, 2026120813203719).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p13 at 009cf8d0 on dec9, whose `source/` is dev's after dec8c's merge, with 26ce7144 the last change to `lib.rs`. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, with the new one also built on the library before dec8c's fix (26ce7144^) as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 11 and 12 name Windows, Miri, and the upgrade and save steps. This area has no path code, so dec8c's `\\?\` fixes don't reach it, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, dec8c's rule as a no-op property (`rust-stamp-noname3-probe/`, new, from pass 12's `rust-stamp-noname-probe`). Its N set adds pins no row has, in every major and with either head, as `3.0-zzz`, `3.0-a99`, `3.0-1` and `2.0-zzz`, plus 939 generated pin spellings, beside a real stamp of any major, which pass 12's N set left out. 360,000 cases at seeds 13200001, 13300001 and 13400001 made 600,000 N runs and 573,285 L runs. Nothing broke. On the library before dec8c's fix the same probe gives 1,760 N finds in 50,000 runs.
+		- With `WIDE=1`, which also counts a pin no row has spelled any way but exactly, as `3.00-zzz` or `03.0-zzz`, as naming none, it gives 225 N finds in 50,000 runs, all from such lines: 2026120818280604 (High). All 4 CLIs' `fmt --write` give it.
+		- Those pairs through the 4 CLIs (`cli-stamp-pairs-diff.py`, 2,605 N and L pairs at seed 13200001): no file differs between the CLIs, stderr included. 34 pairs per CLI read apart in the upgrade's text, all by layout, as in pass 12. The 5 still apart after `fmt` give the same `paths` and `get` values.
+		- New method, Miri on dec8c's Rust test `dgbzh`, which isn't ignored there as `dgbmy` and `dgay1` are (`sanitize-rust.bash --miri --only=`): passed, nothing reported.
+		- dec8c's fix, read line by line: `stamp_key`, `stamp_rank`, `named_formats` and the pick after the loop in `format_line_read`, and the pin test in Go `stampNames`, C `stamp_names` and Python `_stamp_key`. All 4 take a line as a pin only when its rank is 1, which needs the exact spelling, and that is the High. `find_format`, `step_of`, `stamped_eol`, `stamp_hint` and `names_newer` take the pick as before.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 13520001 and 200,000 Loose at 13560001, `inline` 300,000 at 13530001, `api` 300,000 at 13540001 and 200,000 Strict at 13570001, and `caps` 300,000 at 13550001. No finding.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 13600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 13610001) and `cli-schema-difffuzz.py` (300 at 13620001). No disagreement.
+		- Found: 2026120818280604 (High). So pass 13 isn't clean.
+		- Looked at and left alone: a `2.1` line beside a `3.0-zzz` line, where neither names a format, reads by the `3.0-zzz` line, and a plain save at a recent mtime writes as it does for the file with neither line. The probe's U finds are Low 2026120810301438's class, or a lone pin no row has, which design.md says still leaves its minor's formats.
+		- Not covered: Windows, the upgrade and save steps, and Miri over the rest of the Rust suite.
+	- Progress log: 20261208: filed High 2026120818280604, a pin no row has spelled any way but exactly outranks a file's older real stamp. So pass 13 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction, and the probe is in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-184007
+	- Closed reason: Done
 
 - A stamp line naming no format with major 3, as `## SHCL format 3.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120814031676

@@ -10377,6 +10377,57 @@ int main(int argc, char **argv) {
 		snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format 3.0-zzz\n");
 		if (shcl_unconverted_line(text, strlen(text), &recent) != 0) fail(at, text);
 	}
+	test_id("dgc86", "a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one");
+	{
+		/* The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and shcl_find_format and shcl_unconverted_line give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner. */
+		const char *at = "a pin suffixed stamp naming no format is a no-op beside a real one";
+		const int64_t recent = 1796428800;
+		const char *ms[] = {"1", "2", "3"}, *minors[] = {"0", "00", "1"}, *pins[] = {"zzz", "a99", "1", "a37", "1f8", "231"};
+		const char *reals[] = {"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"};
+		char odds[108][16], text[256], control[256];
+		size_t n_odds = 0, i = 0;
+		for (size_t m = 0; m < 3; m++) {
+			for (int zero = 0; zero < 2; zero++) {
+				for (size_t mi = 0; mi < 3; mi++) {
+					for (size_t pn = 0; pn < 6; pn++) {
+						char odd[16];
+						snprintf(odd, sizeof odd, "%s%s.%s-%s", zero ? "0" : "", ms[m], minors[mi], pins[pn]);
+						int row = 0;
+						for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) row = row || strcmp(shcl_format_names[k][0], odd) == 0;
+						if ((m == 2 && mi == 2) || row) continue;
+						memcpy(odds[n_odds++], odd, sizeof odd);
+					}
+				}
+			}
+		}
+		if (n_odds != 93) fail(at, "odd spellings");
+		for (size_t k = 0; k < n_odds; k++) {
+			snprintf(text, sizeof text, "l: a, b\nq: a,b\n## SHCL format %.15s\n", odds[k]);
+			shcl_read_i64 lone = shcl_read_format_version(text, strlen(text));
+			if (lone.status != SHCL_GOOD || lone.value != odds[k][odds[k][0] == '0' ? 1 : 0] - '0') fail(at, text);
+			for (size_t r = 0; r < 7; r++) {
+				for (int real_first = 1; real_first >= 0; real_first--) {
+					const char *head = i % 2 == 0 ? SHCL_STAMP_HEAD : SHCL_FORMAT_LINE_HEAD;
+					const int64_t *mtime = i % 3 == 0 ? NULL : &recent;
+					i++;
+					if (real_first) {
+						snprintf(text, sizeof text, "## SHCL format %s\nl: a, b\nq: a,b\n%s%.15s\n", reals[r], head, odds[k]);
+						snprintf(control, sizeof control, "## SHCL format %s\nl: a, b\nq: a,b\n# c\n", reals[r]);
+					} else {
+						snprintf(text, sizeof text, "%s%.15s\nl: a, b\nq: a,b\n## SHCL format %s\n", head, odds[k], reals[r]);
+						snprintf(control, sizeof control, "# c\nl: a, b\nq: a,b\n## SHCL format %s\n", reals[r]);
+					}
+					size_t tn = strlen(text), ctn = strlen(control);
+					shcl_read_i64 st = shcl_read_format_version(text, tn);
+					if (st.status != SHCL_GOOD || st.value != reals[r][0] - '0') fail(at, text);
+					const char *got = shcl_find_format(text, tn, mtime), *want = shcl_find_format(control, ctn, mtime);
+					if ((got == NULL) != (want == NULL) || (got && strcmp(got, want) != 0)) fail(at, text);
+					if (shcl_unconverted_line(text, tn, mtime) != shcl_unconverted_line(control, ctn, mtime)) fail(at, text);
+				}
+			}
+		}
+		if (i != 1302) fail(at, "case count");
+	}
 	test_id("dgbn1", "a_stamp_naming_no_format_never_outranks_a_real_one");
 	{
 		/* A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner. */

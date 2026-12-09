@@ -4217,12 +4217,12 @@ func stampRank(n string, major, minor int) int {
 	return 0
 }
 
-// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676).
+// stampNames says whether a stamp's format n, which stampFormat reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604).
 func stampNames(n string, major, minor int) bool {
 	if major > FormatMajor || (major == FormatMajor && minor > FormatMinor) {
 		return true
 	}
-	if stampRank(n, major, minor) == 1 {
+	if strings.Contains(n, "-") {
 		known := false
 		for _, row := range FormatNames {
 			known = known || row[0] == n
