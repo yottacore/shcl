@@ -410,7 +410,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: Python binding and CLI
 	- ID: 2026120815104390
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151043
@@ -431,6 +431,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 at d9e9b76c on round dec9, whose `source/` and `project/conformance/` are dev a19d42f6's with dec9's fix of 2026120818280604 (fcc37002). Release Rust CLI, the Go and C CLIs, and the Python CLI and library under Python 3.13, from `git archive` into one run dir. The tools named below are in the private tools folder.
+		- Pass 12's Not covered line: b29w ran, below. The Go and C libraries on the insertion files are their own areas'.
+		- Methods new to this area: a real box, b29w, on path spellings no pass ran here; the insertion property with pin-suffixed lines naming none, 1 or 2 of them; and hand cases from spec.md's pin sentence through the 4 CLIs.
+		- dec8c's and dec9's fixes, read against Rust line by line and found the same: `_stamp_key`'s `pin_known`, and the pick after `_format_line_read`'s loop, which takes the older group's line only when it names a format and the major-3 line names none. dec8c's `\\?\` fixes are in Go and C. Python's `_resolve_target` already took `realpath` only for a path that's there.
+		- Probed and found clean, a new method: `py-stamp-insert-prop13.py` (new). Pass 12's property, with every pin-suffixed spelling no row has, as `3.0-zzz`, `3.00-a37`, `03.0-a37`, `2.0-zzz` and `3.0-1`, moved to the lines naming none (39 spellings), 21 real stamps, and `4294967295.0-zzz` and `3.1-zzz` among the newer ones. 35,385 cases at seed 13200001, and 33,950 with `TWO=1`, which adds a second line naming none at another place (13300001). Watched to fail: `FAULT=1`, the rank before dec8b, 1,049 of 3,539, and `FAULT=2`, the pin test before dec9's fix, 260.
+		- Probed and found clean: 12,682 of its files (13400001 with `TWO=1`, and 13600001) through py-rs-savegate-diff's 2 drivers. Python and Rust agree on every `unconverted_line`, the 4 loads and the gate, over 25,328 refusals, 15,012 texts and 10,388 `TooNew`. 260 of them through the 4 CLIs by `cli-hand-batch.py` with `BYTES=1` and `MASK_BACKUP=1`, picked by `manifest-hand-cases.py` at 13500001: all 1,820 commands agree, with 711 refusals at exit 7.
+		- Probed and found clean, a new method: `cli-p13-pin-hand.txt` (new), 18 hand cases from spec.md's pin sentence through the 4 CLIs. `03.0-a37`, `3.00-zzz`, `3.000-1` and `2.0-zzz` beside a `2.0` or `1.1` stamp, in both orders; a real `3.0-a37` between 2 `03.0-a37` lines; 2 of them alone, in 2 eras; `3.00` beside `2.0`, which decides; beta1's `3` beside `03.0-a37`; `3.0-zzz` with `3.0-a37` and `2.0`; an unread `3.0-A37`; CRLF; a BOM; an indented line; and `migrate`, `upgrade --from` and `set --write`. All 66 commands agree, and each refuses or writes as the sentence says.
+		- Probed on b29w, a new method here: `winbox-py-review/run-p13-spellings.ps1` (new). The Python library, 5 calls, and the Python and Go CLIs, `set --write`, `fmt --write`, `upgrade --write` and `get`, on 8 spellings: a `/` or a doubled separator inside `\\?\`, `\??\` with and without a `.` part, `\\.\` with a `.` part, and a trailing dot or space under `\\?\`. No call wrote anywhere but the file the path names. The trailing dot and space create a new file beside `a.shcl` in both CLIs, `a.shcl.` or the name with a space on the end, as Windows names them. A `\??\` path to a file that's there reads but won't save in Python, where Go writes it: noted on 2026120814032864, the open item for that prefix. Python's library gives `Changed` for a `\\?\` path holding `/`. Rust's `holds` reads the same, counting any read error but not-found as a change (read, not run).
+		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 240,000 documents with 226,969 saves read back (131100001 to 131400001). `py-api-exc-fuzz.py`, 240,000 documents (132100001 to 132400001). Lone surrogates in a value, a path and a stamp through the file calls give `NotUtf8` or `SaveFailed`, and nothing else escapes.
+		- Read against Rust line by line and found the same, not named by earlier passes: in shcl.py, `_read_regular` with `holds`, `_keep_lines_text` and `_keep_lines_stamped`. In main.py, `slot_at`, `json_at` and `_BestEffort.__getattr__`.
+		- Not covered: Rust and C on the b29w spellings, and the Go and C libraries on the insertion files, which are their own areas'.
+	- Progress log: 20261208: no Critical or High in this area, and nothing filed. One note on 2026120814032864.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261208-195652
+	- Closed reason: Done
 
 - Whole-tree review pass 13: format detection, migrate and upgrade
 	- ID: 2026120815104419
@@ -520,6 +537,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. The fix of 2026120813203719 says a `\??\` path with a dot part wasn't run. Confirmed.
 	- Sweep: the C CLI's `--write` commands on a `\??\` path to a new file, and Go and Python on the same spellings. Not run.
 	- Note: Avg: a wrong answer with nothing written, for a rare spelling, with the `\\?\` or plain spelling as a workaround.
+	- Note: 20261208, review pass 13 (2026120815104390), on b29w: in Python, a file that's there through `\??\D\a.shcl` loads and `get` reads it, but a save of the loaded document gives `SaveFailed`, and the Python CLI's `set --write` and `fmt --write` exit 8 with "can't create a temporary file: No such file or directory", writing nothing. The Go CLI writes the file. With a `.` part, Python reads NotFound and every save gives `SaveFailed`, and the Go CLI exits 8. A Python save to a new file through `\??\` wasn't run, nor were the Rust and C CLIs. Likely cause, not confirmed: `os.path.exists` finds the file, so `_resolve_target` takes `os.path.realpath`, and ntpath reads a `\??\` path as having no drive, so it joins the current drive and the temp goes in a folder that isn't there. `winbox-py-review/run-p13-spellings.ps1` in the private tools folder runs it.
 
 - The C file tier opens a save's temp file, the file it reads and the save's folder without close-on-exec, so a program another thread starts during a save or a read inherits them
 	- ID: 2026120812352780
