@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
+	- ID: 2026120820430587
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261208-204305
+	- Opened by: me, in review pass 13 (2026120815104252)
+	- Related IDs: 2026120815104252, 2026113012554159
+	- Target OS: Windows
+	- Test environment: this box and b29w
+	- Version and build: p13 on dec9 at 6c7c6c3e, whose shcl.h is fcc37002's. x86_64-w64-mingw32-gcc 14 here, and msys2 mingw64 gcc and g++ 16.2 on b29w
+	- Steps to reproduce: `printf '#include <windows.h>\n#define SHCL_IMPLEMENTATION\n#include "shcl.h"\nint main(void) { return 0; }\n' > t.c`, then `x86_64-w64-mingw32-gcc -c -I source/c t.c`. The same with `shcl.hpp` and g++. `windows-h-first.c` and `winbox-c-inherit/run-windows-h-first.ps1` in the private tools folder run it. The control is the same file with windows.h after the include.
+	- Incorrect behavior: 9 errors in C and 10 in C++, starting with "expected identifier before '.' token" at the emitter's `e->near.len`. Nothing names windows.h or the include order. `winsock2.h` or `shlobj.h` first fails the same. With windows.h after the include it builds clean, and so does a C++ file that includes shcl.hpp after windows.h without the implementation.
+	- Expected behavior: the implementation builds after windows.h, or the header refuses with a message naming the order, as it does after a POSIX header with no feature level. The usage comment at the top of shcl.h names no order for Windows.
+	- Reproduced: Yes, 20261208, here with mingw gcc, and on b29w with gcc and g++.
+	- Possible cause: minwindef.h has `#define near` and `#define far`, left from 16-bit pointers. `ShclEmit` has a field `near`, so `e->near.len` reads as `e->.len`. No other name in shcl.h clashes with what these headers define, and 17 common POSIX, curses and X11 headers before the implementation build clean. MSVC's headers have the same define (read, not run).
+	- Estimated effort: Low
+	- Note: Avg: a build failure with a diagnostic and an easy workaround, such as including windows.h after shcl.h or `#undef near`. Nothing goes wrong at run time. A Windows program whose precompiled header or first include is windows.h meets it on the first build of its implementation file.
+	- Origin: the field came with 51197bc8 (2026-09-24), so beta1 has it. The cross builds and the hosted windows job include the header first. Confirmed.
+	- Sweep: every identifier in shcl.h and shcl.hpp against the object-like macros windows.h and what it includes define, such as `far`, `small`, `interface`, `IN`, `OUT`, `ERROR`, `DELETE`, `min` and `max`. The compile names only `near`.
+
 - Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120819370936
 	- Type: Bug
@@ -269,7 +291,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: C core and C CLI
 	- ID: 2026120815104252
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151042
@@ -290,6 +312,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 6c7c6c3e, whose `source/c` is dev a19d42f6's with this round's fcc37002. Since pass 12's a9716a66, `main.c` changed only for dec8c's guard on NULL diagnostics in `do_upgrade` (99b7ad7d), and `shcl.h` for dec8c's `\\?\` dot-part branch (99b7ad7d), `stamp_names` and the pick after the loop in `format_line_read` (26ce7144), and dec9's pin test in `stamp_names` (fcc37002). The C CLI built with clang 19's ASan and UBSan at -O1, recovery off, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a b29w run of every open the library makes in a read, a load, saves to a new and an existing file and an upgrade, each followed by a child started with inherited handles (`winbox-c-inherit/c-inherit-win.c`, new), which was pass 12's Not covered line; and the implementation built after the system headers a consumer may include first: 17 POSIX, curses and X11 ones with gcc, and windows.h, winsock2.h and shlobj.h with mingw gcc here and gcc and g++ 16.2 on b29w (`windows-h-first.c` and `winbox-c-inherit/run-windows-h-first.ps1`, new). That found 2026120820430587.
+		- Read line by line, dec8c's and dec9's C changes: `stamp_names` with fcc37002's `-` test, both compares in `format_line_read` and the pick after its loop, against Rust's `stamp_key` and `format_line_read`. C returns the older group's line only when it names a format and the major-3 line doesn't, which is Rust's `names(found) && !names(newest)`, and the loop's compare orders lines as Rust's tuple does. A newer format names one before the pin test, as in Rust. `stamp_names` still allocates nothing. `s_win_dot_part` and the `dotted` branch of `shcl_resolve_path`: the scan starts past the 4-character prefix its caller checked, and a long plain path reaches it folded, since `s_win_long` takes the full path first. In `do_upgrade`, the other `say_diagnostics_from` of an upgrade comes after the current-file return. Nothing looked wrong.
+		- Read line by line, which no pass named: `sb_put`, `sb_reserve`, `sb_putc`, `sb_puts`, `sb_putS`, `sb_S`, `sb_put_u64`, `sb_put_cp`, `arena_mark`, `arena_guard` with `arena_grow`'s in-place arm, `indents_resize`, `split_byte`, `split_ws`, `stamp_read`, `restamp_list` with its 2 callers, `migrate_load`, `migrate_unload` and `fields_beside_items` (its marks hold nlines + 1, and it skips a line past them), `src_line`, `tabs_of`, the `tok_*` helpers, `emit_mark`, `emit_near`, `emit_span` and `emit_trailing`. Nothing looked wrong.
+		- b29w: the read's `_wfopen` and a new file's temp `_wopen` are inheritable, and the child holds the file. The temp file of a save over a file, the backup and the `CreateFileW` probes aren't. Noted on 2026120812352780, the open Avg for the same class.
+		- `c-rs-stamp-diff` with `MULTI=1`: 419,584 cases at MAXLEN 5 and seeds 61 to 68, and 45,144 over `0123.-az` at MAXLEN 4 and seeds 51 to 54. C, under ASan and UBSan, and Rust agree on every case. Watched to fail: C built on the header from before dec9 (`fcc37002^`) differs on 21 of 22,572.
+		- Probed and found clean with the ASan C CLI: `cli-mutdiff.py` 1,000 documents at seed 13210001 through the 4 CLIs with no disagreement, `cli-save-reload.py` 3,000 at seed 13230001 with 2,654 writes at exit 0 read back, and `cli-stamp-noname-save.py` with `PINS=1`, 400 cases at seed 13240001 through the 4 CLIs, with no NONAME or AGREE find. No sanitizer report.
+		- Found: 2026120820430587 (Avg), and a note on 2026120812352780. No Critical or High.
+		- Not covered: an MSVC build (2026113012554159), so MSVC's `near` define is read only. 2026120819370936, from this pass's format area, is in `stamp_names` too, and wasn't probed again here.
+	- Progress log: 20261208: filed 2026120820430587 (Avg) and a b29w note on 2026120812352780. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261208-205300
+	- Closed reason: Done
 
 - Whole-tree review pass 13: Go binding and CLI
 	- ID: 2026120815104280
@@ -581,6 +617,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: Avg by the reading note that a secret only another account on the same box can read is Avg: a child that drops its privileges keeps a read descriptor on a private config and a write descriptor on the temp file that replaces it. It takes a program that starts other programs from another thread while it saves or reads. No value changes, and nothing is lost.
 	- Sweep: every open in `shcl.h` and `main.c`: `shcl_fopen_rb` (both arms), the temp file in `s_write_file_atomic` (both arms, `shcl_create_like` sets bInheritHandle FALSE already), `shcl_sync_dir`, `shcl_write_backup`, and the CLI's own probe and read in `main.c`, which start no program, so only for parity.
+	- Note: the Windows half ran on b29w in review pass 13 (2026120815104252), with mingw `-static -O1` on dec9's shcl.h. `winbox-c-inherit/c-inherit-win.c` wraps each open and starts a child with inherited handles right after it. The read's `_wfopen` in `shcl_read_file`, a load, a save over a file and `shcl_upgrade_file`, and the temp file's `_wopen` in a save to a new path, are inheritable, and the child holds `f.shcl` or the temp file open. The temp file of a save over a file (`shcl_create_like`), the backup, and every `CreateFileW` probe aren't. Control: `"rbN"` and `_O_NOINHERIT` on the 2 opens, and no child holds anything.
 
 - In a Windows process that sees cloud placeholders, the Go library refuses to save or upgrade a file in a synced folder such as OneDrive's, as not a regular file
 	- ID: 2026120718120366
