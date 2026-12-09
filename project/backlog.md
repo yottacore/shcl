@@ -53,6 +53,37 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
+- Stamp lines: only a stamp shcl has written decides the format, other SHCL format lines go on save, and an unstamped file's content beats its mtime when the mtime's format plainly refuses it
+	- ID: 2026120908123388
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-081233
+	- Opened by: JC
+	- Related IDs: 2026120818280604, 2026120814031676, 2026120723083867, 2026120716044615, 2026120517484212, 2026120819370936
+	- Problem description: the stamp ranking class filed 5 Highs from pass 9 to pass 13, each a stamp spelling the rank read wrong, fixed by a narrower rank each time. This replaces the rank with a short rule from JC, so no spelling can decide the format unless shcl wrote it. It's the user-facing bug behind the behavior change, under the plan's repeat-High rule.
+	- Requirements:
+		- Only a stamp spelled as shcl has written one counts: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Any other stamp, exact or not, as `2.0`, `1.1` or `3.0-a37`, is ignored for the format, since shcl never wrote one below 3 (JC, 2026-12-09).
+		- Of several such stamps, the newest decides.
+		- When the content is invalid for that stamp, the stamp still decides and the bad lines are reported as errors. The content isn't used to guess another format (JC).
+		- With no such stamp, the content decides. When it's valid in more than one format, the mtime decides, unless the content is plainly invalid in the mtime's format. Then the highest format it's valid in decides (JC).
+		- A stamp naming a future format, as `## SHCL format 5.4`, is never removed. The document is read-only (`H006`, `TooNew`) and reads what it can (JC).
+		- On save, a line that's clearly a SHCL format line but whose version is malformed or one shcl never wrote, as `3.00-zzz`, `2.0` or `3.0-a37`, is removed. A slight bending of the rule against dropping a comment, to avoid user, developer and program confusion (JC).
+		- An upgrade of the content removes the valid older stamps, as beta1's `Format 3`, and writes the one current stamp where it's expected (JC).
+		- No test looks for a stamp below 3 any more (JC). Tests that pin the old rank are commented out with the reason, per the rule on old tests. No corpus `input.shcl` or `init-schema.shcl` changes; expected outputs may.
+		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc, design.md, and the severity reading notes in the template.
+	- Estimated effort: High
+	- Decisions:
+		- A clearly SHCL format line is a comment whose whole text after the marker is `SHCL format` and one version, or the info block's `Format` row with one version. A line with more words is a discussion and stays (me).
+		- A future version reads as MAJOR.MINOR above the reader's 3.0, with or without a suffix (me).
+		- Of several written stamps, the newest decides and the content never overrides it. JC's 2026-12-09 rule that the stamp decides when the content is invalid for it replaces the earlier 'unless it plainly conflicts with content' (me, reading JC).
+		- When no format reads the content clean, the mtime's format decides, with the refused lines reported, as today (me).
+		- `--from=FORMAT` and `upgrade --from` don't change. They're how a person names an old format by hand (me).
+		- Removing such a line isn't a dropped comment for the severity reading notes, and a line there says so (me).
+		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot. It reverses the 2026-11-17 order where content that looks newer than the mtime didn't beat it (JC).
+		- Likely too big for one worker: split into the docs and Rust first, then Go, C and Python, each with the same tests (me).
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -161,7 +192,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215122
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104252, 2026120809423122
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -176,6 +207,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: Go binding and CLI
 	- ID: 2026120821512285
@@ -186,7 +218,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215122
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104280, 2026120809423151
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -201,6 +233,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: C++ interface
 	- ID: 2026120821512312
@@ -211,7 +244,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104308, 2026120809423180
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -226,6 +259,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: installers
 	- ID: 2026120821512338
@@ -236,7 +270,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104335, 2026120809423209
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -251,6 +285,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: Rust write half and CLI
 	- ID: 2026120821512366
@@ -261,7 +296,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104362, 2026120809423265
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -276,6 +311,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: Python binding and CLI
 	- ID: 2026120821512393
@@ -286,7 +322,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215123
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104390, 2026120809423293
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -301,6 +337,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: format detection, migrate and upgrade
 	- ID: 2026120821512422
@@ -311,7 +348,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215124
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104419, 2026120809423322
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -326,6 +363,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - Whole-tree review pass 14: Rust parse and read half
 	- ID: 2026120821512449
@@ -336,7 +374,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Opened: 20261208-215124
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604
+	- Prereq IDs: 2026120818280604, 2026120908123388
 	- Related IDs: 2026120815104448, 2026120809423236
 	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
 	- Requirements:
@@ -351,6 +389,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
@@ -861,6 +900,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 26ce7144 (dec8c) for a pin spelled exactly, as `1.1-zzz`, and fcc37002 (dec9) for other spellings, as `01.0-a37`. Before dec8c, by its diff, such a line named a format and outranked `2.1`. The probes of dec8b, dec8c and dec9 always put a real stamp beside the line naming none. Confirmed.
 	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, the pick after the loop in `format_line_read` and its twins, and `named_formats` and its twins for the line read.
 	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
+	- Prereq IDs: 2026120908123388
+	- 20261209: JC's stamp rule 2026120908123388 ignores both lines, so this closes Moot once that's in.
 
 - An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
 	- ID: 2026120818104791
