@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
+	- ID: 2026120818104791
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-181047
+	- Opened by: me, whole-tree review pass 12 2026120809423209
+	- Related IDs: 2026120809423209, 2026120808370014, 2026120719150600, 2026120416572529
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, an `installer-fixture/build.bash` tree, with cp, mv and ln stand-ins first on PATH that hold the install at a chosen call into DEST
+	- Version and build: p12 on dev a19d42f6, install.bash 1.7.3
+	- Steps to reproduce: `installer-fixture/unin-inlay.bash FIX 20,21` holds `install.bash --release dev --yes` just before its `ln -sfn` of the man link or the bin link, runs `install.bash --uninstall --yes` to the end, then lets the install go on. By hand: run the uninstall while an install has moved its files in and not yet linked them.
+	- Incorrect behavior: the uninstall removes DEST, the live run's `.shcl.lock` included, and ends on "removed" at exit 0. The held install then makes `~/.local/bin/shcl` and `man1/shcl.1` as links into the DEST that's gone, prints "installed shcl 3.0.0-beta.2 -> ~/.local/bin/shcl", and exits 127 on bash's "DEST/shcl: No such file or directory" from its receipt line. The 2 dangling links stay. Held at any earlier cp or mv (points 2, 11, 12, 19), the install stops at exit 1 on its own line, with nothing left. From empty and from 1.2.0 alike.
+	- Expected behavior: after the 2 runs, either the install is whole or nothing of shcl is left, and a run that ends with no binary doesn't print "installed".
+	- Reproduced: Yes, 20261208, on b23, 4 of 4 runs held at points 20 and 21. A plain rerun of either installs whole or removes both links.
+	- Possible cause: the uninstall takes no lock and removes a live run's lock by decision (2026120416572529), so nothing stops it inside fLayDown. fLayDown's `ln -sfn` lines don't check that DEST still has the binary, and the "installed" line prints before the receipt's `--version` runs.
+	- Estimated effort: Low
+	- Decisions: me, 20261208: Low. It takes an uninstall run by hand while an install is inside its last few commands. Nothing is lost, nothing wrong runs, the install exits non-zero, and a rerun of either cleans up. install.ps1's twin is 2026120808370014, where the uninstall stops on the held lock instead.
+	- Sweep: fLayDown's steps after its last mv (the drop-in and scripts removals, both links, fWidenModes, the olddest move), and install.ps1's steps after Install-ShclFile.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -154,7 +175,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 12: installers
 	- ID: 2026120809423209
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-094232
@@ -175,6 +196,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: High
+	- Coverage: p12 on dev a19d42f6, `install.bash` 1.7.3 and `install.ps1` 1.4.3. Since pass 11's 5f6251be only 62ae8d46 changed an installer: install.bash 1.7.3 reads the lock through `${asroot}` (2026120709562818). Neither `source/man` nor `source/completions` changed. Methods new to this area: an uninstall run while an install is held inside its own lay-down, at chosen copies, moves and links into DEST, in both installers (`installer-fixture/unin-inlay.bash` and `installer-fixture/win-unin-inlay.ps1`, new, the second run by `win-stale-drive.bash FIX inlay:SH[:system]`). 1.7.3's lock on 2 real boxes through sudo under umask 077: b26's fault set, and on vmFreeBSD a dead run's lock in a 700 DEST, a live run's lock, and a Ctrl+C inside the lay-down (`installer-race-bsd.bash DIR install.bash sudo lk N`, new cases). A line-by-line read of 1.7.3's diff and of install.bash from the link check to fLayDown.
+		- Pass 11's Not covered line: install.ps1's uninstall inside a real lay-down ran on b29w, 24 runs under pwsh 7 and 5.1 in the user target and pwsh 7 in the system target, held at the first staging copy, the first move, after the binary's move and before the last move, from empty and over 1.2.0. Every uninstall stopped at exit 1 on 2026120808370014's line, no lock was left, and every rerun gave beta.2 whole. Noted there. install.bash's twin, 12 runs on b23 at 6 points, filed 2026120818104791.
+		- 1.7.3's fix, run: on vmFreeBSD through sudo under 077, a dead run's lock in a 700 DEST was taken over and the run installed whole, a live run's lock stopped the run on "(pid N on vmFreeBSD)", and 20 of 20 Ctrl+Cs inside the lay-down left no lock, with a whole rerun. The same cases on 1.7.2 failed all 5 checks, each on "(it just started)". 15 `ui` pairs left no lock, against 15 of 15 on 1.7.2 in pass 10, and 15 `sd` pairs named the owner. On b26, 120 fault runs under 077 gave no "(it just started)" and no lock but a SIGKILL at the lock's own rm, against 45 of 80 in pass 10; the 14 flags are 2026120117321263, noted there. In a shcl-cicd-ubuntu container under `!pam_session`, 45 `sd`, `ss` and `ud` pairs through sudo were each one release whole, with the losing run naming the owner's PID (20 of 30 said "(it just started)" on 1.7.1).
+		- Read line by line and found clean, install.bash 1.7.3: all 4 lock reads go through `${asroot}`, the same reads as before for the user target and root, where asroot is empty. The EXIT trap's read adds a sudo call only where the run already holds the lock and its rm used sudo. From the link check to fLayDown: the plan, the writable check, the signature before the sums, the smoke run before any write, and the drop-in unpack.
+		- Read and left alone: fLayDown's `[[ -d ${dst[i]} ]]` runs as the caller, so it can't see into a 700 DEST, and a folder at a payload name there would take the mv inside it. Only root can put one in a new DEST, before fWidenModes widens it. install.ps1's "nothing there was replaced" after an uninstall removed the old binary, noted on 2026120808370014.
+		- dec8b's and dec8c's library fixes don't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120818104791 (Low, install.bash's uninstall inside an install's last steps leaves 2 links to nothing after the install prints "installed" and exits 127). Notes on 2026120808370014 and 2026120117321263. No Critical or High.
+		- Not covered: vmKt6m, which didn't answer ssh within 200 s of a resume, so the macOS runs went to b26. Pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261208: 1 Low Bug filed. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-182030
+	- Closed reason: Done
 
 - Whole-tree review pass 13: C core and C CLI
 	- ID: 2026120815104252
@@ -523,6 +557,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261201: Avg. Nothing is lost, and the installed shcl runs for every user. The refusal says to move the link aside, and what the uninstall leaves is 2 dangling links. It takes umask 077 on macOS with the system target through sudo, the umask fWidenModes was written for.
 	- Sweep: both `ln -sfn` in fLayDown, and every fLinkOwner call: the bin link check before the downloads, the man link in fLayDown, the 4 in the uninstall, and the old install's man link.
 	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
+	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -841,6 +876,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261208: Low. It takes an uninstall run while an install lays down. Nothing wrong runs, and a rerun of either finishes. By reading, the install that holds the lock either puts its files in after the removals, or stops on its own line when the uninstall took one of its staged files. Only the line is wrong. Whether the uninstall should take the lock is left to 2026120416572529's call, which this doesn't reopen.
 	- Sweep: Remove-ShclFile's Stuck line, and install.bash's uninstall, which removes a held lock by decision.
+	- 20261208: pass 12 (2026120809423209) ran the uninstall inside a real lay-down on b29w, the install held at its first staging copy, before its first move, after the binary's move and before the last move, from empty and over 1.2.0, under pwsh 7 and 5.1 in the user target and pwsh 7 in the system target (`installer-fixture/win-stale-drive.bash FIX inlay:7 inlay:51 inlay:7:system`, 24 runs). It confirms the reading in Decisions. Every uninstall stopped at exit 1 on this item's line. Held at the first copy, the install then went on and ended whole at exit 0. Held at a move, it stopped at exit 1, since the uninstall took its staged files, and left DEST empty with no lock. Over a removed 1.2.0 that line says "nothing there was replaced", and after the binary's move it says "it's partly the new release" over an empty folder. A plain rerun gave beta.2 whole every time. install.bash's twin is 2026120818104791.
 
 - A system update under a umask such as 077 leaves shcl unrunnable by other users from its binary's rename until fLayDown widens the modes at its end
 	- ID: 2026120719151825
