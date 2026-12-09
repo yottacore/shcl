@@ -452,7 +452,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: format detection, migrate and upgrade
 	- ID: 2026120815104419
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151044
@@ -473,6 +473,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 at 80e47f09 on round dec9, whose `source/` and `project/conformance/` are fcc37002's: dev after dec8c's merge, with this round's fix of High 2026120818280604. Release builds of the 4 CLIs from `git archive` of that tree. The controls are the Rust library at dev a19d42f6 and the Go library at b4586d33, both before fcc37002. The tools named below are in the private tools folder.
+		- Methods new to this area: fcc37002's spellings through `c-rs-stamp-diff`, `go-rs-stamp-diff` and `cxx-rs-stamp-load-diff` with a new alphabet, through `py-rs-stamp-odd` with `PINS=1` (new mode), and through Go's `FuzzUpgrade` with `FUZZ_NONAME_PINS=1` (new mode); the C upgrade fuzz harness under ASan and UBSan seeded with them; Miri over the stamp rank tests; hand cases from the format versions doc's stamp bullet through the 4 CLIs; and a line-by-line read of fcc37002's twins.
+		- Pass 12's Not covered line: Miri is below. The Rust CLI on FreeBSD and macOS and the CLIs on b29w stay as pass 12 left them. dec8c's Windows fixes reach this area through Go's `UpgradeFile`, whose backup and write go through `resolveTarget`, and C's `shcl_upgrade_file`, whose read and write go through `shcl_resolve_path`. Read, not run.
+		- Read line by line against Rust and found the same: fcc37002's pin test in Go `stampNames`, C `stamp_names` and Python `_stamp_key`, and the pick after the loop in Go `formatLineRead`, C `format_line_read` and Python `_format_line_read`. A newer format names one first, a line with a `-` names one only when spelled exactly as a row's name, and the older group's line wins only when it names a format and the major-3 line doesn't.
+		- Probed and found clean at new seeds, with fcc37002's spellings: `c-rs-stamp-diff` and `go-rs-stamp-diff` with `ALPHA='013.-z'` and `MULTI=1`, so every name up to 5 characters over those, as `03.0-z` or `1.1-z`, sits beside 11 anchors and in sets of 3 to 5 lines. C at seeds 2026120808 and 20261208911 to 20261208914 (81,290 cases) and Go at 901 to 904 (65,032) give Rust's answers on every case. Watched to fail: against the Rust library at a19d42f6, C differs on 14 of 16,258 and Go on 23 of 32,516, each with `03.0-a37` beside an older stamp.
+		- Probed and found clean at new seeds: `cxx-rs-stamp-load-diff` with the same alphabet at seeds 921 and 922, 32,516 cases. The C++ interface gives Rust's answers on every case, with no G or V property failure. The 6 `V-converse-ambiguous` are texts whose every change reads 2 ways, which the tool counts apart by design.
+		- Probed and found clean, a new mode: `py-rs-stamp-odd` with `PINS=1`, which adds 21 pin-suffixed spellings that name no format, as `03.0-a37`, `3.00-zzz`, `1.01-zzz` and `3.1-zzz`, and more real 1.x and 2.0 stamps. 3,000 documents (18,000 files) at seed 13900101: Python gives Rust's answers on every file but 281, each with a stamp line led by a CR, open Low 2026120316044622.
+		- Probed and found clean, a new mode: `go-native-fuzz` `FuzzUpgrade` with `FUZZ_NONAME=1` and `FUZZ_NONAME_PINS=1`, whose lines naming none are 23 spellings, fcc37002's among them, with seeds from `FUZZ_NONAME_SEED=13900001`. With each line naming none written as `# c`, the text upgrades the same. 1,839,279 runs in 150 s at parallel 6, no find. Watched to fail: on the Go library at b4586d33 (`3.00-zzz` above `01.1`), and with `FUZZ_NONAME_FAULT=1`.
+		- Probed and found clean: `c-upgrade-era-fuzz.c` under ASan and UBSan, seeded with 600 texts from `c-upgrade-era-pin-seeds.py` (new): 1 or 2 real stamp lines and 1 or 2 lines naming none in fcc37002's spellings, some under beta1's block, with CRLF, a BOM, an indent or a raw body. About 559,000 runs in 208 s at fork 6, with no property failure or report. `PLANT=1` still fails it.
+		- Probed and found clean, a new method here: Miri, through `sanitize-rust.bash --miri-all --only='stamp_naming_no_format|pin_suffixed_stamp_naming|stamp_order|format_line'`, which ran every test the pattern matches that Miri doesn't ignore, `dgbzh` among them, with nothing reported. `dgc83`, which Miri ignores, run by hand with `--include-ignored`, gave no report in 1,500 s and was stopped before it finished.
+		- Hand cases, a new method: `cli-p13-format-hand.txt` (new), 49 cases from the stamp bullet of the format versions doc, through `get`, `fmt --write`, `migrate`, `upgrade` and `upgrade --write`, 250 commands, with `cli-hand-batch.py`'s `BYTES=1` and `MASK_BACKUP=1`. The 4 CLIs agree on all. 8 odd pin spellings beside a `2.0` or `1.1` stamp, in either order and under either head, refuse the save at exit 7 naming line 2, and `upgrade` and `migrate` convert by the real stamp, as without the line. `03.0-a37` beside `3.0-a37` reads as 3.0-a37 in either order, and `3.00-zzz` beside `3.0` as 3.0.
+		- Looked at and left alone:
+			- A lone odd spelling, as `03.0-a37`, `3.00`, `3.0-zzz` or beta1's `Format 3`, leaves 3.0 among its formats, so at a recent mtime the save writes the file while `upgrade` converts a comma list by its tells. That's design.md's rule that only a stamp or mtime that rules this format out refuses, and a file with no stamp acts the same.
+			- `3.1-zzz`, `03.1-zzz` or `4.0-zzz` beside a `2.0` stamp reads as a newer format, `H006`, so every save refuses and the upgrade leaves the file, as with `3.1`. The doc's sentence that any line with a pin suffix not spelled as a row's name names none reads as applying up to this format, since its earlier sentence ranks a newer one with the lines naming one. Nothing is written either way.
+			- `upgrade --write` takes off the odd pin line with the old stamp, as the banner takes any stamp line, which pass 13's Rust write area left alone.
+		- `c-rs-stamp-diff` and `go-rs-stamp-diff` built their Rust side from the main checkout, not REPO, so a run in a worktree compared C or Go on the round's tree with Rust on dev. Both now build it from REPO, or from `RS_REPO`. 13 other Rust probes in the tools folder name the main checkout's `source/rust` in their Cargo.toml.
+		- Found: nothing. No Critical or High.
+		- Not covered: the Rust CLI on FreeBSD and macOS, and the CLIs on b29w, so dec8c's `\\?\` fix through `upgrade --write` and `UpgradeFile` was read only. A whole Miri run of `dgc83` and of 2026120723083867's test, which Miri ignores.
+	- Progress log: 20261208: nothing filed. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261208-202934
+	- Closed reason: Done
 
 - Whole-tree review pass 13: Rust parse and read half
 	- ID: 2026120815104448
