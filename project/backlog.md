@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A schema `desc` written as a raw block is left out of `init`'s output with no fault, in all 4 bindings
+	- ID: 2026120821043005
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-210430
+	- Opened by: me, in review pass 13 (2026120815104280)
+	- Related IDs: 2026120815104280
+	- Version and build: p13 on dec9 at 257f69a9, the 4 CLIs built from that tree
+	- Steps to reproduce: `printf 'field: a\n\tdesc: ~~~\n\t\tline one\n\n\t\tline three\n\t~~~\n\ttype: int\n' > s.shcl`, then `shcl init --schema=s.shcl`. `cli-init-spec-cases.py` in the private tools folder runs it as `desc-raw`. The control is the same desc as a quoted value with the newline escape, which gives `## line one`, `##` and `## line three`.
+	- Incorrect behavior: all 4 CLIs exit 0 and print `## int` and `# a:`, with no desc line and nothing on stderr. The `desc` arm of `buildSchema` and its twins takes a cell or an array only.
+	- Expected behavior: spec.md says a `desc` goes in the comment as written, and a `default` with no spelling on a value line is a `V092` rather than silently dropped. So a raw desc becomes `##` lines, or is a `V092`.
+	- Reproduced: Yes, 20261208, through the 4 CLIs.
+	- Estimated effort: Low
+	- Origin: not blamed. Confirmed.
+	- Sweep: the `desc` arm of Rust `build_schema`, Go `buildSchema`, C and Python, and what `check --schema` says about such a desc.
+	- Note: Low: a comment lost from a starter config, with no read changed.
+
+- On Windows, the backup of a path spelled with a trailing dot, as `a.shcl.`, is named without the file's extension
+	- ID: 2026120821042333
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-210423
+	- Opened by: me, in review pass 13 (2026120815104280)
+	- Related IDs: 2026120815104280
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: p13 on dec9 at 257f69a9. A Go library probe built with GOOS=windows and go 1.26.2
+	- Steps to reproduce: in a folder D holding `a.shcl` with `## SHCL format 2.0` and `l: a, b`, call `UpgradeFile` on `D\a.shcl.`, or `WriteBackup` on it with format 2. `winbox-go-review/verbatim-dot2/` in the private tools folder runs both as `plain-trail-dot`. The control is the same calls on `D\a.shcl`, and on the same path with a trailing space, whose backup is `a_backup_YYYYmmDD-HHMMSS_format-v2.shcl`.
+	- Incorrect behavior: the upgrade rewrites `a.shcl`, and its backup lands as `a.shcl_backup_20261004-001500_format-v2`, with no `.shcl`. Windows takes the trailing dot off the path, so `a.shcl.` opens `a.shcl`, but `BackupFileName` puts the tag before the last dot of the text as given.
+	- Expected behavior: the backup of the file `a.shcl` is `a_backup_YYYYmmDD-HHMMSS_format-v2.shcl` however the path spells it, as spec.md's migrate section names it.
+	- Reproduced: Yes, 20261208, on b29w, through the Go library.
+	- Estimated effort: Low
+	- Origin: not blamed. Confirmed.
+	- Sweep: Rust `backup_file_name`, C `shcl_backup_file_name` and Python `backup_file_name` put the tag before the last dot the same way (read, not run), and the 4 CLIs' `upgrade --write` and `migrate --write`.
+	- Note: Low: the backup is whole and beside the file under an odd name, for a rare spelling.
+
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
 	- Type: Bug
@@ -330,7 +370,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: Go binding and CLI
 	- ID: 2026120815104280
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151042
@@ -351,6 +391,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 on dec9 at 257f69a9, whose `source/go` is fcc37002's: dev after dec8c's merge, with this round's fix of High 2026120818280604. The Go, C and Python CLIs and a release Rust CLI built from that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods new to this area: generated schemas through `init` and `check --schema` of the 4 CLIs, pass 12's first Not covered line (`py-schema-gen-fuzz.py` with `INIT_GOOD=1`, a new mode that keeps each schema inside the vocabulary with its paths quoted, so about half reach `Generate`); 139 hand cases from spec.md's Schema-driven generation section through the 4 CLIs (`cli-init-spec-cases.py`, new); a coverage profile of the Go CLI's `Generate` under both; and a b29w run of the Go library's saves, `UpgradeFile` and `WriteBackup` over 15 spellings of one path (`winbox-go-review/verbatim-dot2/`, new).
+		- Pass 12's Not covered lines: `Generate` against Rust past the corpus is below. Python on b29w is the Python area's, which ran it in this pass. A box with LongPathsEnabled off: not run, since vm925w needs its key loaded by hand and b29w's setting is shared. dec8c's change only adds a stat of the path as given before EvalSymlinks, and Go's own long-path handling covers that stat.
+		- `py-schema-gen-fuzz.py` through the 4 CLIs: 3,600 schemas in 6 runs of 600 from seeds 13811000 to 13816000 in the default mode, and 2,400 with `INIT_GOOD=1` in 4 runs from 13851000 to 13854000. `init`, `init --no-banner` and `check --schema` at 3 levels agree on exit code, stdout and stderr in all 4, and the Python library's `generate` gives a starter that loads and validates clean. Watched to fail: a Go CLI wrapper that changes one line of `init`'s output gives a find on 2 of 15 seeds.
+		- `cli-init-spec-cases.py`, 139 cases: the annotation line (types, `allowed` with escapes, bounds as written, repeat, required, units, decimal), defaults (quoted, backtick, escaped newline, out of bounds), wildcard paths under live, valued, commented and array-valued parents, a value selector with and without a default, 2 fields on one line, `*` and index paths, fragment mounts and cycles, schema faults, a BOM and CRLF, and a control character by escape in a desc, an allowed value, a default, a parent value, a selector body and a name. The 4 CLIs agree on every case, and every output given at exit 0 loads and validates clean in all 4 but for the documented repeat shortfall. Watched to fail with `FAULT=1`. Read against spec.md's section: each answer is what it says, but for a raw-block `desc`, filed below.
+		- Fragment chains through the 4 CLIs: a chain of 250 to 510 levels generates the same bytes in all 4 (532 KB at 505 levels, under 2 s in Go), and 511 levels is a `V097` at the depth cap in all 4. A fragment mounted twice at each of 12, 16 and 30 levels is `V096` in all 4 in under 0.1 s, with the same stderr, and `check --schema` of a 30-level document against it gives the same 30 diagnostics in all 4.
+		- Coverage profile (`go build -cover`) over the hand cases and 500 more generated schemas: 250 of 272 blocks from `allowedJoin` to `expandMounts` ran. Of the 22 left, the load fault is the CLI's own check before the library, and the `V096` cap ran in the chains above. The rest are arms for text that doesn't read back or doesn't load, which no generated or hand schema reached, and `genDefaultText`'s quote arm, since a default with a real line break can only come from a raw block, which is `V092`.
+		- b29w, `verbatim-dot2`: the Go library on `\\?\`, `\??\` and `\\.\` paths with a `.` or `..` part, the plain spellings, a `/` inside `\\?\`, and a trailing dot or space, plain and under `\\?\`, through `SaveFile` from a parse and from a load, a create-only save, `SaveFileKeepLines`, `SaveFileWith` with `Force`, `UpgradeFile` and `WriteBackup`. No call wrote anywhere but the file the path names. Where Windows folds the dot parts (plain and `\\.\`) the save rules hold as on a plain path, and where it doesn't (`\\?\`, `\??\`) every save refuses or fails with nothing written. Under `\\?\` a trailing dot or space makes a new file of that name, as Windows names it. Watched to fail: the library at 99b7ad7d^ wrote `c: 2` over `a.shcl` through `\\?\D\.\a.shcl` and `\??\D\.\a.shcl` from a parse, a load, the line-keeping save and `Force`. This runs what the format area only read of dec8c's fix through `UpgradeFile`, and the Go half of 2026120814032864's Sweep for a file that's there: with a `.` part, Go loads NotFound and every save fails, as Rust does.
+		- Read line by line against Rust and found the same, none named by an earlier pass: dec8c's stat gate in `resolveTarget`; fcc37002's `stampNames` against `stamp_key`, whose newer test comes first in both; `genAnnotation`, `genDefaultText`, `allowedJoin` and `v007Sanctioned`; the date cluster `monthFromName`, `daysInMonth`, `validDate`, `parseYear4`, `parseNum2`, `parseDatePart`, `datetimeReadsBack` and `daysFromCivil`, whose era step matches Rust's `div_euclid`; and `setOpt.apply` in main.go, the one main.go function no pass named, run with `--remove`, `--set-default` and `--set-literal-default` together through the 4 CLIs to the same bytes.
+		- Found: Low 2026120821043005 (a raw-block `desc` is dropped from `init`'s output with no fault, in all 4) and Low 2026120821042333 (on Windows, the backup of a path spelled `a.shcl.` has no extension). No Critical or High.
+		- Not covered: a box with LongPathsEnabled off, a Go save to a new file through `\??\`, and the Rust, C and Python backup names on b29w for a trailing dot.
+	- Progress log: 20261208: 2 Low Bugs filed. No Critical or High.
+	- Test case: n/a, a review. The Bugs it filed name their own reproductions, and its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-210513
+	- Closed reason: Done
 
 - Whole-tree review pass 13: C++ interface
 	- ID: 2026120815104308
