@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A pin no row has, spelled any way but exactly, as `## SHCL format 3.00-zzz` or `03.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120818280604
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-182806
+	- Opened by: me, in review pass 13 (2026120815104448)
+	- Related IDs: 2026120815104448, 2026120814031676, 2026120716044615
+	- Version and build: p13 on dec9 at 009cf8d0, whose source/ is dev's after dec8c's merge (26ce7144). Release builds of the 4 CLIs
+	- Steps to reproduce: `printf '## SHCL format 2.0\nl: a, b\nq: a,b\n## SHCL format 3.00-zzz\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`. The control is the same file with `3.0-zzz` in place of `3.00-zzz`, and the file without its last line. `03.0-zzz`, `3.00-a99` and `3.000-1` give the same. `private/claude_simple/tools/rust-stamp-noname3-probe/` with `WIDE=1` finds it in the Rust library.
+	- Incorrect behavior: all 4 CLIs exit 0, write `q: "a,b"`, and turn the last line into `## SHCL format 3.0` beside the `2.0` line, as on the High's steps before its fix. With `3.0-zzz` they exit 7 and leave the file. In the Rust library `read_format_version` picks the `3.00-zzz` line, `find_format` gives a 3.0 pin and `unconverted_line` none. A `1.01-zzz` or `2.00-zzz` line beside an older stamp outranks it the same way, as 1.1 or 2.0.
+	- Expected behavior: design.md's 20261208 bullet for 2026120814031676 says a pin no format has names none, so beside a file's real stamp it never counts. `3.00-zzz` has a pin no row has. So the `2.0` stamp decides, and the save refuses as it does without the line.
+	- Reproduced: Yes, 20261208, on dec9 at 009cf8d0, through the Rust, Go, C and Python CLIs' `fmt --write`, and in the Rust library through the probe.
+	- Possible cause: `stamp_key` takes a line as a pin only when `stamp_rank` gives 1, which needs the number spelled exactly. Any other spelling ranks 0, as a major alone, so `named_formats` gives it every format of its major, or of its minor when that isn't 0, and the line names a format. The C, Go and Python twins have the same test. The 2 rules overlap here: 2026120716044615's says another spelling ranks as a major alone, and 2026120814031676's says a pin no row has names none.
+	- Estimated effort: Low
+	- Origin: 26ce7144 (dec8c), whose pin test reads the rank. Pass 12's probes and dec8c's tests used only exact pin spellings. Confirmed.
+	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, and `named_formats` and its twins for the lone line.
+	- Note: High by the reading kept on 2026120814031676, the same effect from a pin no row has. The other reading is Works as designed, since the line ranks as a major alone, as `## SHCL format 3.00` or `3` beside `2.0` does by design, and those exit 0 the same way. It's the fifth in the stamp ranking class. A `Check:` in questions.md gives both.
+
 - An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
 	- ID: 2026120818104791
 	- Type: Bug
@@ -388,7 +408,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 13: Rust parse and read half
 	- ID: 2026120815104448
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-151044
@@ -409,6 +429,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p13 at 009cf8d0 on dec9, whose `source/` is dev's after dec8c's merge, with 26ce7144 the last change to `lib.rs`. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, with the new one also built on the library before dec8c's fix (26ce7144^) as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 11 and 12 name Windows, Miri, and the upgrade and save steps. This area has no path code, so dec8c's `\\?\` fixes don't reach it, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, dec8c's rule as a no-op property (`rust-stamp-noname3-probe/`, new, from pass 12's `rust-stamp-noname-probe`). Its N set adds pins no row has, in every major and with either head, as `3.0-zzz`, `3.0-a99`, `3.0-1` and `2.0-zzz`, plus 939 generated pin spellings, beside a real stamp of any major, which pass 12's N set left out. 360,000 cases at seeds 13200001, 13300001 and 13400001 made 600,000 N runs and 573,285 L runs. Nothing broke. On the library before dec8c's fix the same probe gives 1,760 N finds in 50,000 runs.
+		- With `WIDE=1`, which also counts a pin no row has spelled any way but exactly, as `3.00-zzz` or `03.0-zzz`, as naming none, it gives 225 N finds in 50,000 runs, all from such lines: 2026120818280604 (High). All 4 CLIs' `fmt --write` give it.
+		- Those pairs through the 4 CLIs (`cli-stamp-pairs-diff.py`, 2,605 N and L pairs at seed 13200001): no file differs between the CLIs, stderr included. 34 pairs per CLI read apart in the upgrade's text, all by layout, as in pass 12. The 5 still apart after `fmt` give the same `paths` and `get` values.
+		- New method, Miri on dec8c's Rust test `dgbzh`, which isn't ignored there as `dgbmy` and `dgay1` are (`sanitize-rust.bash --miri --only=`): passed, nothing reported.
+		- dec8c's fix, read line by line: `stamp_key`, `stamp_rank`, `named_formats` and the pick after the loop in `format_line_read`, and the pin test in Go `stampNames`, C `stamp_names` and Python `_stamp_key`. All 4 take a line as a pin only when its rank is 1, which needs the exact spelling, and that is the High. `find_format`, `step_of`, `stamped_eol`, `stamp_hint` and `names_newer` take the pick as before.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 13520001 and 200,000 Loose at 13560001, `inline` 300,000 at 13530001, `api` 300,000 at 13540001 and 200,000 Strict at 13570001, and `caps` 300,000 at 13550001. No finding.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 13600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 13610001) and `cli-schema-difffuzz.py` (300 at 13620001). No disagreement.
+		- Found: 2026120818280604 (High). So pass 13 isn't clean.
+		- Looked at and left alone: a `2.1` line beside a `3.0-zzz` line, where neither names a format, reads by the `3.0-zzz` line, and a plain save at a recent mtime writes as it does for the file with neither line. The probe's U finds are Low 2026120810301438's class, or a lone pin no row has, which design.md says still leaves its minor's formats.
+		- Not covered: Windows, the upgrade and save steps, and Miri over the rest of the Rust suite.
+	- Progress log: 20261208: filed High 2026120818280604, a pin no row has spelled any way but exactly outranks a file's older real stamp. So pass 13 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction, and the probe is in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261208-184007
+	- Closed reason: Done
 
 - On Windows, a C++ or C save to a new file through a `\??\` path refuses as Changed, where Rust writes it, and a `\??\` path with a `.` part reads as Unreadable
 	- ID: 2026120814032864
