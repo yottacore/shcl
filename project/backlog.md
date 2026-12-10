@@ -35,82 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
-	- ID: 2026120917322234
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261209-173222
-	- Opened by: me, in review pass 14 (2026120821512256)
-	- Related IDs: 2026120821512256, 2026101514324710
-	- Target OS: Windows
-	- Version and build: p14 on dec9b at e03f715e, `source/c/cmd/shcl/main.c`
-	- Steps to reproduce: `private/claude_simple/tools/c-probe-trunc/c-probe-trunc.c` builds `main.c` in and calls `dir_takes_a_temp` on a file 2 missing folders below a real 3,990-byte folder: `cc -I source/c -o c-probe-trunc c-probe-trunc.c -lm`, then `./c-probe-trunc EMPTY_DIR`. It prints `probe answered 1` and exits 1. On Windows the CLI reaches it with `shcl set --write --set=a=1` on a `\\?\` path over 4,096 bytes whose folder is missing or refuses a new file while a folder above it takes one. On Linux the read before the save fails first on such a path, so the CLI doesn't reach it.
-	- Incorrect behavior: `dir_takes_a_temp` builds `DIR/.shcl-probe<pid>` with `snprintf` into a 4,096-byte buffer. Past that the cut lands inside the folder part, so the probe creates and removes a file in a folder above the target's and answers that the folder takes a temp file. The message is then the bare system error, where Rust, Go and Python say "can't create a temporary file".
-	- Expected behavior: the probe asks the target's own folder at any path length, or the message comes from the failed temp create, as in the other 3 CLIs.
-	- Reproduced: Yes, 20261209, the probe on Linux through the harness. The Windows CLI case is read only.
-	- Possible cause: the fixed `probe[4096]` buffer in `dir_takes_a_temp`, sized for POSIX's PATH_MAX, where Windows takes `\\?\` paths to about 32,767 characters.
-	- Estimated effort: Low
-	- Origin: 722a2cd8 (2026-09-03), which added the probe with this buffer. No earlier pass named it. Confirmed for the probe, Plausible for the Windows CLI.
-
-- The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
-	- ID: 2026120916490490
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261209-164904
-	- Opened by: me, in review pass 14 (2026120821512393)
-	- Related IDs: 2026120821512393, 2026120908123388
-	- Version and build: dec9b at 398aec50, after the stamp rule (1d8e75a8)
-	- Steps to reproduce: read the branch after `_migrate_text` in Python `_upgrade_at` (`clean and m.text == text`), Rust `upgrade_at`, Go's twin and C's in shcl.h. Then run any text through `read_format_version`: a Good read is 3 or newer. On py-rs-stamp-odd's driver output over 33,332 files with ignored stamp lines (pass 14, seed 14700001), every Good read is 3, 4, 5 or 4294967295.
-	- Incorrect behavior: the branch restamps the line `read_format_version` found only when it names a major below 3, which the stamp rule never returns, so it never runs. Its comment says an older Format line would keep the load's H007 hint, which is retired.
-	- Expected behavior: code and comments say what the rule does: such a file is current, and a later save adds the stamp beside its ignored line.
-	- Reproduced: Yes, 20261209, by reading the 4 bindings and by the count above.
-	- Possible cause: 1d8e75a8 retired H007 and narrowed the stamp read, and left this branch and its comment as they were.
-	- Estimated effort: Low
-	- Origin: 1d8e75a8 (dec9b, the stamp rule). Confirmed.
-	- Sweep: `upgrade_at` in Rust, Python, Go and C. The 4 comments that name H007 are lib.rs, shcl.py, shcl.go and shcl.h, and `grep -n H007 source/` finds no other outside the stamp hint docs.
-	- Note: Low: no behavior. Released code changes only for a Critical or High until the cut, so this waits for 3.0.0.
-	- Closed reason: Duplicate
-	- Superseded by ID: 2026120915161709
-	- Closed: 20261209
-	- Test case: dgddq (the stamp read never returns a format below 3)
-	- 20261209: same dead branch as 2026120915161709, filed earlier this round by the stamp fix; that item also takes the H007 comment
-
-- A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
-	- ID: 2026120916181539
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261209-161815
-	- Opened by: me, in review pass 14 (2026120821512366)
-	- Related IDs: 2026120908123388, 2026120810301438
-	- Version and build: p14 on dec9b at 854319ba, after JC's stamp rule (1d8e75a8). Release builds of the 4 CLIs
-	- Steps to reproduce: `printf 't: "a\\\\tb"\n' > f.shcl; touch -d '2026-10-05 12:00' f.shcl; shcl upgrade --write f.shcl`. Also `upgrade --from=3.0-a37 --write` and `migrate --from=3.0-a37 --write` on the same file, and the file with a first line `## SHCL format 3.0-a37`, which the rule ignores.
-	- Incorrect behavior: all 4 CLIs convert the file from 3.0-a37 at exit 0 and name the backup `f_backup_<time>_format-v2.shcl`. Before the rule, the file with the `3.0-a37` line got `format-v3`. The file was never 2.x, so the name points at `--from=2.0` for anyone who reads it to redo the upgrade by hand.
-	- Expected behavior: the help's paragraph on in-place writes, in all 4 CLIs, says "N is the format the original was written for, and 2 for a file from 1.x", so a 3.0 pin's file is `format-v3`. spec.md's Migrating section says instead "what its Format line names, or 2 when it has none", which the code follows. One of the 2 has to change.
-	- Reproduced: Yes, 20261209, the 4 CLIs at 854319ba, and the Rust CLI at 1d8e75a8^ as the control.
-	- Possible cause: `upgrade_at` sets `format: version.unwrap_or(2)` from the stamp read alone, and the CLI's `migrate --write` passes `format_version(&text).unwrap_or(2)`. Neither asks the format found or `from`. The twins in Go, C and Python give the same.
-	- Estimated effort: Low
-	- Note: Low, since the backup holds the original bytes and only its name is off. The rule made it reach a hand-typed pin line too, which gave v3 before.
-	- Sweep: `up.format` in `upgrade_at` and its twins, the CLIs' `write_backup` call in `migrate --write`, the help text in the 4 CLIs, spec.md's Migrating section and design.md's backup bullet.
-
-- Upgrade still holds a branch that rewrites an older Format line in place, which no stamp read can reach since only a stamp shcl wrote counts
-	- ID: 2026120915161709
-	- Type: Enhancement
-	- Status: Queued
-	- Priority: Low
-	- Target version: v3.0.0
-	- Opened: 20261209-151617
-	- Opened by: me
-	- Related IDs: 2026120908123388, 2026100717500017
-	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
-	- Estimated effort: Low
-	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
-
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -128,56 +52,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Held for the beta.2 cut's push to main, whose hosted run closes it.
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
-
-- Stamp lines: only a stamp shcl has written decides the format, and every other stamp line is ignored
-	- ID: 2026120908123388
-	- Type: Bug
-	- Status: Closed
-	- Needs local test suite run?: No. Passed on 20261209.
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-081233
-	- Opened by: JC
-	- Related IDs: 2026120818280604, 2026120814031676, 2026120723083867, 2026120716044615, 2026120517484212, 2026120819370936
-	- Problem description: the stamp ranking class filed 5 Highs from pass 9 to pass 13, each a stamp spelling the rank read wrong, fixed by a narrower rank each time. This replaces the rank with a short rule from JC, so no spelling can decide the format unless shcl wrote it. It's the user-facing bug behind the behavior change, under the plan's repeat-High rule.
-	- Requirements:
-		- Only a stamp spelled as shcl has written one counts: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Any other stamp, exact or not, as `2.0`, `1.1` or `3.0-a37`, is ignored for the format, since shcl never wrote one below 3 (JC, 2026-12-09).
-		- Of several such stamps, the newest decides.
-		- When the content is invalid for that stamp, the stamp still decides and the bad lines are reported as errors. The content isn't used to guess another format (JC).
-		- With no such stamp, the format comes from the content and the mtime by the settled steps in the format versions doc, unchanged (JC, 2026-12-09). JC's idea of letting the content beat the mtime is dropped for good, since it's an edge case that may never be met and isn't worth the churn.
-		- A stamp naming a future format, as `## SHCL format 5.4`, still makes the document read-only (`H006`, `TooNew`), and it reads what it can, as now (JC).
-		- Every other SHCL format line stays in the file as typed and is ignored. Removing such lines on save is deferred to v4, where the lines are what's stored and a removal is one line edit, with no rebuilt tree or line-keeping splice for it to go wrong in (JC, 2026-12-09, 2026120908215549).
-		- An upgrade keeps replacing the old stamp lines with the one current stamp in the info block, as it does now (JC).
-		- No test looks for a stamp below 3 any more (JC). Tests that pin the old rank are commented out with the reason, per the rule on old tests. No corpus `input.shcl` or `init-schema.shcl` changes; expected outputs may.
-		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc and design.md.
-	- Estimated effort: High
-	- Actual effort: High
-	- Decisions:
-		- A future version reads as MAJOR.MINOR above the reader's 3.0, with or without a suffix (me).
-		- Of several written stamps, the newest decides and the content never overrides it. JC's 2026-12-09 rule that the stamp decides when the content is invalid for it replaces the earlier 'unless it plainly conflicts with content' (me, reading JC).
-		- `--from=FORMAT` and `upgrade --from` don't change. They're how a person names an old format by hand (me).
-		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot (me).
-		- One worker over the 4 bindings, as the earlier stamp fixes were, since the rank shrinks to an exact match on 3 spellings (me).
-		- me, 20261209: a written stamp is `## SHCL format 3.0`, `##    Format   3.0` or `##    Format   3`, matched whole after the indent and trailing blanks come off, as the read already did. `## SHCL format 3` and `##    Format   3.0-a37` aren't, since no shcl wrote them.
-		- me, 20261209: a newer format is any stamp `stamp_format` reads above 3.0, under either head, as before, so `4`, `3.1` and `5.4-x9` all count and give `H006` and `TooNew`.
-		- me, 20261209: `3.0` beats beta1's `3`, and the first of equals decides. That's the newest-wins rule, not a rank of spellings.
-		- me, 20261209: a line whose number doesn't read, as `##    Format   3x`, still gives `Empty` or `BadType` from `read_format_version` when no stamp counts, so a damaged stamp and none still read apart. It never decided the format, and still doesn't.
-		- me, 20261209: `H007` is retired, since no stamp that counts names an older format, and `shcl explain H007` says so. A `Check:` in questions.md gives the other option.
-		- me, 20261209: a save keeps an ignored line and adds this format's stamp at the end, and `migrate` no longer writes its stamp over an older Format line, which 2026100916475300 built. Both follow from the rule's "stays as typed". `upgrade` with the info block still drops an old Format line with the old block, as before.
-		- me, 20261209: `named_formats` and its twins take only a `FORMAT_NAMES` name or a major alone, since a stamp that counts gives only `3.0` or `3`, and `known_format` checks `from` first. So `stamp_rank`, `stamp_key`, Go `stampRank` and `stampNames`, and C `stamp_rank` and `stamp_names` go.
-		- me, 20261209: the old asserts on a stamp below 3 or a pin were commented out with the reason, or given the new value where the item plainly asks for it. Rows that read the old stamps as ignored keep the stamp, as the item's rule is what they pin.
-	- Actual cause: confirmed. `format_line_read` and its twins ranked every stamp line by spelling, so each odd spelling the rank misread could outrank the file's real stamp or stand in for one.
-	- Actual fix: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read` count only a line in `WRITTEN_STAMPS` (each binding's spelling) or one naming a newer format, and take the newest, then the first. The rank code is gone, and the stamp hint gives only `H006`. The 4 CLIs list `H007` as retired. spec.md, design.md, the format versions doc, the corpus README and the changelog say so. Corpus `205-format-older-hint`'s `expected.shcl` and `expected-diags.txt` changed, and its input didn't.
-	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. The C++ interface wraps the C calls, and no CLI reads a stamp line itself. `named_formats` and its twins, and every caller of the removed rank functions (grep for `stamp_rank`, `stamp_key`, `stampRank`, `stampNames`, `stamp_names` in `source/` finds none). The dead branch that restamps an older Format line in `upgrade` is Low 2026120915161709.
-	- Test case: `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`), cli-regress `dgded` and `dgdee`, and corpus `205-format-older-hint`.
-	- Verified: the new Rust test fails on the library before the fix and passes after. The 4 conformance suites, the C++ interface smoke test in both arms, cli-regress over the 4 rebuilt CLIs (718 rows) and the crosscheck over the corpus (24,243 comparisons) passed, as did `--backlog-run-quick rust go python c cli`, check-docs, a 200,000 release fuzz of all fuzz_smoke (35 passed) and Miri's `format_version_caps_at_32_bits`. 2026120819370936's steps through the 4 CLIs' `fmt --write` give the same with and without its `2.1` line.
-	- Verified: 20261209: analyze-c 0 (592 s), --ctu 0 and cppcheck 0 (2849 s) on 1d8e75a8; check-migrate OK on 1d8e75a8 (646 documents); on 3bdd87c0 (same source/), --backlog-run-quick over all 6 areas CLEAN, cli-regress 718 rows, crosscheck 24243 comparisons, 2M release fuzz_smoke 35 passed (702 s).
-	- 20261209: asserts given the new value, as the item asks: `format_names_read` (`dfdqv` to `dfdqy`) now wants only `3.0` read and every other name `NotFound`, `a_file_format_comes_from_its_stamp_and_mtime` (`dfgvd` to `dfgvh`) wants the mtime's answer for a pin's or older stamp, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree` (`dfj90` to `dfj93`) has every stamp shcl never wrote leave all formats, and `stamp_reads_say_why` (`ddqh8` to `ddqhb`) wants `NotFound` and no hint for a stamp below 3 or a pin. `a_save_names_this_format` (`dfe62` to `dfe66`) wants a pin's stamp kept with this format's added. `a_format_line_at_the_top_goes_when_the_block_goes_on` and `banner_on_agrees_with_a_reload` use beta1's `Format 3` in place of `Format 2`. Nothing else they check changed.
-	- 20261209: taken out with the reason: `a_major_3_stamp_naming_no_format_never_outranks_a_real_one`, `a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one`, `a_stamp_naming_no_format_never_outranks_a_real_one` and `an_older_format_line_becomes_this_one_in_place` in every runner, the rows of other tests stamped 2.0 or with a pin, and cli-regress `ddqhf`, `ddqhk`, `ddqrt`, `ddqrv`, `ddqrx`, `ddqry`, `ddqrz`, `de0zk`, `dg4hh`, `dg4hm`, `dgbn3`, `dgbzn` and `dgc8g`.
-	- Branch: `dec9b-2026120908123388`
-	- Closed reason: Done
-	- Acceptance signoff: me, 20261209
-	- Closed: 20261209
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -278,44 +152,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 12 isn't clean. Its Go area filed 2026120813202613 and 2026120813203719, and its C++ area filed 2026120814031676. All 3 are fixed in round dec8c, the stamp one by a ranking (its Decisions row). Pass 12's installers area 2026120809423209 is still open. Pass 13 is the first of a new pair, filed as 2026120815104252 to 2026120815104448, each with that area and the 3 Highs as Prereq IDs.
 	- 20261209: pass 12's installers area 2026120809423209 closed with no High, so pass 12 ends with the 3 Highs fixed in dec8c. Pass 13 isn't clean. Its Rust read area filed 2026120818280604 (a pin no row has, spelled other than exactly, outranks a real stamp), fixed in round dec9 by a ranking, the fifth in that class (its Decisions row). The other 7 areas filed no High. Pass 14 is the first of a new pair, filed as 2026120821512256 to 2026120821512449, Medium, each with that High as a Prereq ID.
 
-- Whole-tree review pass 14: C core and C CLI
-	- ID: 2026120821512256
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215122
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104252, 2026120809423122
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Coverage: p14 on dec9b at e03f715e, whose `source/c` is 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Since pass 13's 6c7c6c3e, `main.c` changed only for `H007`'s retired entry, and `shcl.h` only for the stamp read (`written_stamps`, `format_line_read`, `named_formats` and `stamp_hint`), which this pass's format area diffed against Rust. The C CLI built with clang 19's MSan with origins, and with ASan and UBSan at -O1, recovery off, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
-		- Methods no earlier pass used here: the C CLI under MSan through the 4-CLI differential, where pass 8 ran MSan only on a library harness; and the C CLI built on b29w with MSVC 14.44, plain at /std:c17 /O2 and with MSVC's own /fsanitize=address (`winbox-c-msvc/`, new). An MSVC build was pass 12's and 13's Not covered line.
-		- b29w: both MSVC builds ran the 225 corpus inputs through `fmt`, `paths --json`, `check`, `tokens`, `upgrade`, `migrate --from=2.0` and `fmt --write`, 3,150 runs. Exit codes, stdout and the bytes written match the Linux Rust CLI's in every run (`winbox-c-msvc/msvc-c-ref.bash`), and MSVC's ASan reported nothing. Watched to fail: a heap overrun built the same way reports, and a C build with a planted stamp fault differs from Rust on 24 runs. `main.c` includes windows.h after the implementation, so 2026120820430587's `near` doesn't reach it. MSVC links the CLI only with `shell32.lib` named, since mingw links it by default. No doc names an MSVC build of the CLI.
-		- MSVC's C4701 lines, all read: `r` in `shcl_read_child_fields` is set before use, `idx` in `shcl_set_stacked` and `re` in `migrate` are pass 12's 2, and Windows `local_clock` reads `utc` unset only when `FileTimeToSystemTime` fails on the system clock's own time. None is a defect.
-		- Probed and found clean: `cli-mutdiff.py` with `STAMPS=1` (new: the stamp lines `cli-save-reload.py` inserts), 1,500 documents at seeds 14220001 to 14280250 through the Rust, Go and Python CLIs and the C CLI under MSan and under ASan and UBSan, with no disagreement. Watched to fail: a C build whose `written_stamps` drops beta1's `Format 3` differs on 11 of 60. `cli-save-reload.py` with `STAMPS=1`, 3,000 documents at seeds 14260001 and 14270001 through the MSan C CLI and 3,000 at 14280001 and 14290001 through the ASan C CLI, 5,354 writes at exit 0 read back, with every sanitizer report sent to a log folder that stayed empty.
-		- Read line by line, which no pass named: in `main.c`, `open_rb`, `path_absent`, `put_shown` with `quoted`'s buffer (its output is never longer than its input, so `w.n + 48` holds it and the count), `leading_zero_fix`, `dir_takes_a_temp`, `holds_bytes`, `unchanged_since_read`, `op_text` (18 bytes per input byte, the most a `"` takes), `utf8_valid` and `cli_main`. In `shcl.h`, `arena_alloc`, `arena_free`, `arena_release`, `arena_reset_largest`, `arena_reset_smallest`, `s_dup` and `s_keep`, with each `arena_release` caller: every refusal gives the arena back before anything is pushed, so no vector grown in place after a mark outlives the release. The file tier's `shcl_resolve_target`, `shcl_names_a_directory`, `s_write_file_atomic` (its temp name fits `strlen(target) + 48` at any pid width), `shcl_last_sep`, `s_tmp_base`, `shcl_narrow`, `shcl_win_stat`, `shcl_path_there`, `s_unnamed`, `s_something_at`, `s_same_bytes`, `s_file_holds` and the save wrappers. The copy-out reads `shcl_read_string_to` and `read_copied` with its 5 callers (`shcl_read_string_array_to` hands out element texts from the document's arena, not the read arena it gives back), `array_elements`, `instances_in`, `shcl_read_lines`, `shcl_read_children`, `shcl_quote_segment`, `shcl_format_diagnostic`, the suggestion index (`suggest_push`, `deletion_spellings` under its length cap, `suggest_file` and `suggest_find`), `quote_close`, `lex_line`, `tok_adopt` and `find_mark`. Found Low 2026120917322234 in `dir_takes_a_temp`. Nothing else looked wrong.
-		- Not covered: MSVC's C++ build of the interface (2026113012554159), and a b29w run of 2026120917322234's long path through the CLI.
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-	- Progress log: 20261209: filed 2026120917322234 (Low). No Critical or High in this area.
-	- Test case: n/a, a review. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, its finding filed.
-	- Closed: 20261209-173411
-	- Closed reason: Done
-
 - Whole-tree review pass 14: Go binding and CLI
 	- ID: 2026120821512285
 	- Type: Task
@@ -393,181 +229,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-
-- Whole-tree review pass 14: Rust write half and CLI
-	- ID: 2026120821512366
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215123
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104362, 2026120809423265
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-	- Coverage: p14 at 854319ba on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule at the write steps and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, `rust-migrate-save-probe` built on it, and the Rust CLI at 1d8e75a8^ as the control. The tools named below are in the private tools folder.
-		- The Not covered lines of passes 12 and 13 and of pass 14's read area name Windows, the upgrade and save steps, and Miri over the rest of the suite. The rule changes no path or file code, and Rust's save path hasn't changed since pass 9 ran it on b29w, so this pass left Windows. The upgrade and save steps and Miri are below.
-		- Methods new to this area: the rule as a no-op property at the write steps through the 4 CLIs, the save-reload property with stamp lines among its inserts, Miri over the save tests the rule changed, and the write commands run against the build before the rule.
-		- Probed and found clean, a new method: `cli-stamp-ignored-save.py` (new, from `cli-stamp-noname-save.py`, whose rank oracle it replaces). Text A has 1 to 3 stamp lines the rule ignores (27 spellings under either head, as `2.0`, `1.1`, `3.0-a37`, `3.00`, `03.0-a37` and `## SHCL format 3`) beside a written stamp, a newer one or none. Text B has the same lines with the head spelled `formax`. Each runs through `upgrade`, `migrate`, `fmt`, `check`, `fmt --write`, `set --write` adding a key and editing one, `upgrade --write`, `migrate --write` and `fmt --check`, with 8 `from` values or none, at 9 mtimes, LF or CRLF. 4,000 cases at seeds 14810001 and 14870001: no CLI differs from the others, and no command acts apart on A and B but the upgrade's print and write, whose banner takes off stamp lines, as passes 12 and 13 found (2,128 finds by stamp lines and blanks alone, 60 by layout that read the same after `fmt`). `LAYER=1`: 1,000 cases at 14860001, whose only gap is the merged print dropping a footer stamp line of the top file, ignored lines included, as in passes 12 and 13. Watched to fail: on the Rust CLI at 1d8e75a8^, 300 cases give 68 finds, and `FAULT=1` gives 48 in 40.
-		- Probed and found clean, a new method: `cli-save-reload.py` with `STAMPS=1` (new mode), which adds written, newer and ignored stamp lines to its inserts. Every write at exit 0 reloads as the in-memory edit read: the Rust CLI on 20,000 documents (seeds 14820001 and 14850001, 17,758 writes), Go and C on 4,000 each (14830001 and 14840001, 3,558 and 3,570 writes).
-		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the save tests the rule changed, `dg4h2`, `dg4kn`, `dg6mh`, `dfj9k`, `dfe62` and upgrade.rs's `ddy7s`. All 6 pass, with no UB reported.
-		- Probed, a new method: `cli-p14-write-hand.txt` (new), 17 cases and 45 commands from spec.md's "Name this format" bullet and migrate's Format line bullet, through `cli-hand-batch.py` with `BYTES=1`. They cover ignored lines beside a save, a set, `migrate` with and without `from`, `upgrade` with an old block, an open raw body, CRLF, 2 beta1 lines, a newer stamp and a nested ignored line. The 4 CLIs agree. Against the Rust CLI at 1d8e75a8^, 48 commands differ, each by the rule: no `H007`, an ignored line kept with `## SHCL format 3.0` added at the end, `migrate` no longer writing over an older Format line, and a block's `Format 3.0-a37` no longer refusing a save at a 3.0-9ef mtime. A file with a BOM, CRLF and an ignored line keeps all 3 through `set --write` in the 4 CLIs.
-		- Found: Low 2026120916181539. A file the upgrade takes as a 3.0 pin's, by its mtime or `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for. spec.md says the Format line's number, or 2, which the code follows. The rule made a hand-typed `3.0-a37` line give v2 where it gave v3.
-		- Probed, the reload property at new seeds: `rust-migrate-save-probe` with `CURRENT`, `MEMORY`, `NEWER`, `TIES` and `ODD` in 4 mixes at seeds 148100001 to 148400001, 200,000 documents, 104,330 saves and 55,488 `OldFormat` refusals. Its stamps below 3.0 are now lines the rule ignores. The 1,817 plain-load finds are each undated by `_dated_formats` (`classify-finds.py`), the tells-alone case dec3c saves on purpose. The other 31 are each a load with `migrate` and no `from` that reads apart from a plain load where the upgrade says current, each at a 1.0 to 3.0-a37 era mtime, the class of open Avg 2026112914090753.
-		- Read line by line against the rule: `stamped_eol`, `restamp_as`, `restamp_leads`, `keep_lines_stamped`, `unconverted_line`, `lines_apart`, `kept_by_stamp`, `migrate_text`'s stamp read, `step_of`, `convert`, `told_and_left`, `upgrade_at`'s early returns, and the `migrate --write` backup call in main.rs. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes, which a rewritten ignored line never gives, since the save adds its stamp beside it. `lines_apart` compares an ignored line as any other line, since it isn't the stamp it skips. Nothing looked wrong but the Low above.
-		- Looked at and left alone: `migrate --check` exits 0 on a file that only gains its Format line, with or without an ignored line, as for an unstamped file. A clean file with an ignored `2.0` line and a 2.x-era mtime saves `q: a,b` as `q: "a,b"` at exit 0, as the file without the line does, and as it did with the line before the rule, since the upgrade leaves a clean 2.x file (dec3c's call on 2026120215010501).
-		- Not covered: Windows, and Miri over the rest of the Rust suite.
-	- Progress log: 20261209: one Low filed, 2026120916181539. No Critical or High in this area.
-	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
-	- Acceptance signoff: Self-closed: review done, one Low filed.
-	- Closed: 20261209-162627
-	- Closed reason: Done
-
-- Whole-tree review pass 14: Python binding and CLI
-	- ID: 2026120821512393
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215123
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104390, 2026120809423293
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-	- Coverage: p14 at 398aec50 on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. The Python library under Python 3.13 from the worktree, beside Rust library drivers built on the same tree. The tools named below are in the private tools folder.
-		- Pass 13's Not covered line names Rust and C on the b29w spellings and the Go and C libraries, which are their own areas'. The rule changes no path or file code, so this pass left b29w.
-		- Methods new to this area: a Python against Rust differential on the rule's no-op files, and the rule as a no-op property on the Python library's file calls, which no CLI reaches.
-		- The rule, read against Rust line by line and found the same: `_WRITTEN_STAMPS`, the loop and pick in `_format_line_read` (the `(v, "." in n)` key, `current` only for a stamp, `unread` from either rule set), `_named_formats` with its digits-only guard, `find_format`, `_stamp_hint`, `_names_this`, `_stamped`, `_restamp_as` and `_upgrade_at`'s returns. In main.py, the H007 move to `RETIRED`, `retired_entry`, and `do_migrate`'s stamp checks. `known_format` refuses `03`, so `from_` never reaches the guard with a name it would take.
-		- Probed and found clean, a new method: `rust-stamp-ignored-probe` at seed 14700001 (200,000 runs, 0 finds), with its DUMP pairs through py-rs-stamp-odd's and py-rs-savegate-diff's Python and Rust drivers: 33,332 files over its 3 kinds (written stamp, none that counts, newer), with 8 `from` values or none. Python and Rust agree on every read, `find_format`, `upgrade_dated` with and without `from`, `unconverted_line`, the 4 loads and the gate, over 23,022 refusals and 33,336 `TooNew`. Watched to fail with the drivers' `FAULT=1`.
-		- Probed and found clean, a new method: `py-stamp-ignored-file.py` (new). A dump base at its mtime gets 1 to 3 ignored stamp lines (28 spellings under either head, with indents, trailing blanks and CRLF), against a control with the head spelled `formax`. `load_file`, 3 `load_file_opts` loads with `to_text_keep_lines`, a `set_string` edit saved by `save_file_with` with and without `keep_lines` and read back, `upgrade_file` with and without a random `from_`, and `merge` as base and as layer agree. 60,000 cases at seeds 14900001 and 14910001. The one find is an upgrade's layout, kept lines on one side and canonical on the other, with the same paths and values, the class the Rust areas recorded. Watched to fail with `FAULT=1`.
-		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 240,000 documents with 227,035 saves read back (141100001 to 141400001). `py-api-exc-fuzz.py`, 240,000 documents (142100001 to 142400001).
-		- Hand cases from the rule's sentences through the library API: a written stamp over invalid content, a lone `2.0`, `## SHCL format 3`, `3.0` over beta1's `3` in either order, the first of equals, a newer stamp beside `3.0` (H006, `newer_format`, `SaveTooNew`), a lone pin, a stamp in a raw body, a damaged stamp beside an ignored one, no H007, `from_` `03`, and a keep-lines save over a BOM, CRLF and an ignored line. Each answers as the rule says.
-		- Read against Rust line by line, which no pass named: `merge`'s stamp handling, `_merge_top` and `_repeat_line`. Python builds a layer's footer line without its line number, where Rust clones it, but a merge clears the kept source, so nothing reads it.
-		- Found: Low 2026120916490490, a branch in the upgrade that restamps a stamp older than 3, which the rule never reads, under a comment naming H007, in all 4 bindings.
-		- Looked at and left alone: a clean file with an ignored `2.0` line at a 2.x-era mtime is current to `upgrade_file`, and a plain save writes `q: a,b` as `q: "a,b"`, by dec3c's call on 2026120215010501, as the Rust write area noted. `set_banner(True)` takes off a lone ignored stamp line at the top, as its doc and JC's upgrade sentence say.
-		- Not covered: Windows, since the rule changes no path code.
-	- Progress log: 20261209: one Low filed, 2026120916490490. No Critical or High in this area.
-	- Test case: n/a, a review that filed nothing above Low. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
-	- Actual effort: Low
-	- Closed: 20261209-164908
-	- Closed reason: Done
-
-- Whole-tree review pass 14: format detection, migrate and upgrade
-	- ID: 2026120821512422
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215124
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104419, 2026120809423322
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-	- Coverage: p14 at 3d5e48ec on dec9b, whose `source/`, `project/conformance/` and `cicd/` are 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree. The tools named below are in the private tools folder.
-		- Pass 13's Not covered line names Windows, the Rust CLI on FreeBSD and macOS, and the CLIs on b29w. The rule changes no path, file or mtime code, so this pass left them.
-		- Methods new to this area: the C, Go and C++ libraries against Rust on stamp lines spelled with other blanks, a line-by-line read of the rule's Go and C twins, an upgrade and migrate fixpoint property through the 4 CLIs on files with ignored stamp lines, and a cause for the upgrade layout class.
-		- Read line by line against Rust and found the same: Go `formatLineRead`, `writtenStamps`, `stampFormat` and `namedFormats`, and C `format_line_read`, `written_stamps` and `stamp_format`. Each matches a written stamp against the line its rule set's step gives, counts a line only under these rules, takes the newest by major, minor and then a dot, keeps the first of equals, and keeps the first unread line. No pass had read the Go and C twins of the rule.
-		- Probed and found clean, a new mode: `c-rs-stamp-diff` and `go-rs-stamp-diff` with `gen.py`'s `WS=1` (new), which spells about half the stamp lines with an indent, trailing blanks, a CR, NBSP, a form feed or vertical tab, or a tab or other spacing inside the head, with `MULTI=1`. C at seeds 20261208014221 to 20261208014224 and Go at 14231 to 14234, 209,792 cases each: both give Rust's answers on every case. Watched to fail: C with the written-stamp match made against the line as typed differs on 1,198 of 52,448 with `WS=1`, and 349 without it.
-		- Probed and found clean: `cxx-rs-stamp-load-diff` with `WS=1` and `MULTI=1` at seed 1442, 52,448 cases through the 5 text calls, the keep-lines loads and `upgrade_file`: no case apart, and no G or V property failure apart from the 4,923 `V-converse-ambiguous` it counts apart by design.
-		- Probed and found clean, a new method: an upgrade and migrate fixpoint (`cli-upgrade-fixpoint.py`, new) on 1,200 of `rust-stamp-ignored-probe`'s files with ignored lines (seed 14420001), under no `from`, `2.0`, `3.0-a37`, `1` and `3`. After a `--write` at exit 0, the same command exits 0 and leaves the bytes, and after `upgrade --write` a plain `upgrade` says nothing to upgrade. Rust, Go and C on all 1,200, Python on 300: no find. Watched to fail with a CLI wrapper that adds a line on each write.
-		- Probed and found clean at a new seed: `cli-stamp-ignored-diff.py` on 1,200 pairs from `rust-stamp-ignored-probe` at seed 14420001 (80,000 runs, 0 finds): the 4 CLIs agree on every file. Its line-number filter now takes `line(s) N` too, which made 40 of the 64 read-apart pairs here.
-		- The upgrade layout class, judged: Works as designed, not filed. In 24 of the 64 pairs the upgrade writes the canonical form where the text without the ignored lines gets its lines kept. With each ignored line written as `## c`, the upgrade keeps the lines as for the text without them. So the cause is the stamp lines, which the upgrade takes off with the old block, as JC's rule keeps ("An upgrade keeps replacing the old stamp lines"), and a text with a line taken off has no kept-lines form, so `upgrade_text` writes the canonical one, as its doc says. Values and paths are the same, and the upgrade keeps a backup. The class predates the rule for real old stamps.
-		- Low 2026120810301438 no longer reproduces under the rule, closed Moot with what was run.
-		- Looked at and left alone: in 1 pair, a comment line indented with 2 spaces makes the upgrade write the line it splits from `k[x].c: 1` with a 2-space indent, where the text without it gets a tab. A `## c` in its place does the same, so it's the keep-lines save's indent and not this area. `migrate` on beta1's block with `q: a,b` says the file names its format in the 4 CLIs, and `upgrade_dated` at a 3.0-30d mtime converts `q` by the pins the mtime leaves, as the format versions doc's steps give.
-		- Not covered: Windows, the CLIs on b29w, FreeBSD and macOS, since the rule changes no path or mtime code, and Python's fixpoint on the other 900 files.
-	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438 closed Moot. Known open Lows 2026120915161709 and 2026120916181539 not refiled.
-	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
-	- Actual effort: Low
-	- Closed: 20261209-170501
-	- Closed reason: Done
-
-- Whole-tree review pass 14: Rust parse and read half
-	- ID: 2026120821512449
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215124
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104448, 2026120809423236
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
-	- Coverage: p14 at 1d8e75a8 on dec9b, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, with the new one also built on the library before the rule (1d8e75a8^) as the control. The tools named below are in the private tools folder.
-		- The Not covered lines of passes 12 and 13 name Windows, the upgrade and save steps, and Miri over the rest of the Rust suite. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
-		- New method, the rule as a no-op property (`rust-stamp-ignored-probe/`, new). A body with or without tells, at 5 mtimes, has a written stamp (`3.0` under either head, or beta1's `Format 3`, with an indent and trailing blanks now and then), no stamp that counts, or a newer one. It gets 1 to 3 ignored lines from 888 spellings at or below 3.0 under either head, as `2.0`, `3.0-a37`, `3.00` or `## SHCL format 3`. `read_format_version` (status, name, line text), `find_format`, `unconverted_line`, `upgrade_dated` with and without the banner, `migrate`, a parse's diagnostics and `newer_format`, `to_canonical`'s values and stamp, and `to_text_keep_lines` stay as they were, and each added line is still in `to_canonical` and the kept text as typed. 315,000 cases at seeds 14100001, 14200001 and 14300001 made 1,575,000 runs. Nothing broke. On the library before the rule the same probe gives 4,465 finds in 15,000 runs.
-		- Those pairs through the 4 CLIs (`cli-stamp-ignored-diff.py`, new, 2,625 pairs at seeds 14200001 and 14300001), through `check`, `paths`, `fmt`, `upgrade` and `fmt --write`: no file differs between the CLIs, stderr and written bytes included, and no `fmt --write` drops an added line. 43 pairs read apart in the upgrade's text, all by layout, as in passes 12 and 13. After `fmt`, all 43 give the same values and paths.
-		- New method, hand cases from the rule's sentences in spec.md, design.md and the format versions doc (`cli-p14-stamp-rule-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 20 cases, 46 commands. They cover a written stamp over invalid content, beta1's block beside an ignored pin, `3.0` over beta1's `3` in either order, the first of 2 equal stamps, a lone `2.0` at a recent and an old mtime, `## SHCL format 3`, a block's `Format 3.0-a37`, an indented and a CRLF stamp, a tab after `Format`, newer stamps with and without a pin suffix, stamps in raw bodies, a damaged stamp beside an ignored one, `explain H007`, and `set --write` beside an ignored line. The 4 agree, written bytes included, and each answer matches the rule.
-		- New method, Miri on 8 stamp tests that still run there (`sanitize-rust.bash --miri --only=` with `stamp_reads_say_why`, `stamp_hints_quote_digits`, `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format`, `a_save_names_this_format`, `a_merge_keeps_one_format_line`, `format_version_caps_at_32_bits`, `a_stamp_goes_where_a_format_line_goes` and `upgrade_leaves_a_clean_or_stamped_file`): passed, nothing reported. The rule's own `dgddq` is ignored under Miri for its 1,000 stamp reads.
-		- The rule, read line by line: `WRITTEN_STAMPS`, the loop and pick in `format_line_read`, `named_formats`, `find_format`, `stamp_hint`, `names_this`, `stamped_eol`, `restamp_as`, `step_of` and `restamp_leads`. Only a line outside the parser's raw blocks counts, as before. `stamped_eol` only rewrites beta1's `Format 3`, since any other line it finds names this format or a newer one. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes. A merge still drops a layer's stamp lines, ignored ones included, by its rule that a layer's stamp names the layer's file.
-		- Read line by line, which no pass named: `month_from_name`, `days_in_month`, `valid_date`, `parse_date_part`, `parse_year4`, `parse_num2`, `parse_time_part`, `datetime_reads_back`, `parse_datetime`, `parse_int_text_wide` against `radix_body`, `parse_bool_text`, and the duration and size units' `spelling` and `from_spelling`. Nothing looked wrong.
-		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 14520001 and 200,000 Loose at 14560001, `inline` 300,000 at 14530001, `api` 300,000 at 14540001 and 200,000 Strict at 14570001, and `caps` 300,000 at 14550001. No finding.
-		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 14600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 14610001) and `cli-schema-difffuzz.py` (300 at 14620001). No disagreement.
-		- Found: nothing. No Critical or High.
-		- Looked at and left alone: the upgrade's layout with ignored stamp lines, above, which changes no value and is the format area's. Where an author's comment is indented with spaces, the upgrade's canonical layout indents a new child line with those spaces, with the same values.
-		- Not covered: Windows, the upgrade and save steps, and Miri over the rest of the Rust suite.
-	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438's 2 steps give the same answer with the line and without it in the 4 CLIs, since the rule ignores that line.
-	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
-	- Acceptance signoff: Self-closed: review done, nothing filed.
-	- Closed: 20261209-155844
-	- Closed reason: Done
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
@@ -1019,6 +680,44 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
+	- ID: 2026120917322234
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-173222
+	- Opened by: me, in review pass 14 (2026120821512256)
+	- Related IDs: 2026120821512256, 2026101514324710
+	- Target OS: Windows
+	- Version and build: p14 on dec9b at e03f715e, `source/c/cmd/shcl/main.c`
+	- Steps to reproduce: `private/claude_simple/tools/c-probe-trunc/c-probe-trunc.c` builds `main.c` in and calls `dir_takes_a_temp` on a file 2 missing folders below a real 3,990-byte folder: `cc -I source/c -o c-probe-trunc c-probe-trunc.c -lm`, then `./c-probe-trunc EMPTY_DIR`. It prints `probe answered 1` and exits 1. On Windows the CLI reaches it with `shcl set --write --set=a=1` on a `\\?\` path over 4,096 bytes whose folder is missing or refuses a new file while a folder above it takes one. On Linux the read before the save fails first on such a path, so the CLI doesn't reach it.
+	- Incorrect behavior: `dir_takes_a_temp` builds `DIR/.shcl-probe<pid>` with `snprintf` into a 4,096-byte buffer. Past that the cut lands inside the folder part, so the probe creates and removes a file in a folder above the target's and answers that the folder takes a temp file. The message is then the bare system error, where Rust, Go and Python say "can't create a temporary file".
+	- Expected behavior: the probe asks the target's own folder at any path length, or the message comes from the failed temp create, as in the other 3 CLIs.
+	- Reproduced: Yes, 20261209, the probe on Linux through the harness. The Windows CLI case is read only.
+	- Possible cause: the fixed `probe[4096]` buffer in `dir_takes_a_temp`, sized for POSIX's PATH_MAX, where Windows takes `\\?\` paths to about 32,767 characters.
+	- Estimated effort: Low
+	- Origin: 722a2cd8 (2026-09-03), which added the probe with this buffer. No earlier pass named it. Confirmed for the probe, Plausible for the Windows CLI.
+
+- A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
+	- ID: 2026120916181539
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-161815
+	- Opened by: me, in review pass 14 (2026120821512366)
+	- Related IDs: 2026120908123388, 2026120810301438
+	- Version and build: p14 on dec9b at 854319ba, after JC's stamp rule (1d8e75a8). Release builds of the 4 CLIs
+	- Steps to reproduce: `printf 't: "a\\\\tb"\n' > f.shcl; touch -d '2026-10-05 12:00' f.shcl; shcl upgrade --write f.shcl`. Also `upgrade --from=3.0-a37 --write` and `migrate --from=3.0-a37 --write` on the same file, and the file with a first line `## SHCL format 3.0-a37`, which the rule ignores.
+	- Incorrect behavior: all 4 CLIs convert the file from 3.0-a37 at exit 0 and name the backup `f_backup_<time>_format-v2.shcl`. Before the rule, the file with the `3.0-a37` line got `format-v3`. The file was never 2.x, so the name points at `--from=2.0` for anyone who reads it to redo the upgrade by hand.
+	- Expected behavior: the help's paragraph on in-place writes, in all 4 CLIs, says "N is the format the original was written for, and 2 for a file from 1.x", so a 3.0 pin's file is `format-v3`. spec.md's Migrating section says instead "what its Format line names, or 2 when it has none", which the code follows. One of the 2 has to change.
+	- Reproduced: Yes, 20261209, the 4 CLIs at 854319ba, and the Rust CLI at 1d8e75a8^ as the control.
+	- Possible cause: `upgrade_at` sets `format: version.unwrap_or(2)` from the stamp read alone, and the CLI's `migrate --write` passes `format_version(&text).unwrap_or(2)`. Neither asks the format found or `from`. The twins in Go, C and Python give the same.
+	- Estimated effort: Low
+	- Note: Low, since the backup holds the original bytes and only its name is off. The rule made it reach a hand-typed pin line too, which gave v3 before.
+	- Sweep: `up.format` in `upgrade_at` and its twins, the CLIs' `write_backup` call in `migrate --write`, the help text in the 4 CLIs, spec.md's Migrating section and design.md's backup bullet.
+
 - A schema `desc` written as a raw block is left out of `init`'s output with no fault, in all 4 bindings
 	- ID: 2026120821043005
 	- Type: Bug
@@ -1059,35 +758,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: Rust `backup_file_name`, C `shcl_backup_file_name` and Python `backup_file_name` put the tag before the last dot the same way (read, not run), and the 4 CLIs' `upgrade --write` and `migrate --write`.
 	- Note: Low: the backup is whole and beside the file under an odd name, for a rare spelling.
 
-- Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
-	- ID: 2026120819370936
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261208-193709
-	- Opened by: me, in review pass 13 (2026120815104362)
-	- Related IDs: 2026120815104362, 2026120818280604, 2026120814031676, 2026120810301438
-	- Version and build: p13 on dec9 at fcc37002. Release builds of the 4 CLIs, and the Rust CLI at fcc37002^ (b4586d33, dec8c's tree) as the control
-	- Steps to reproduce: `printf '## SHCL format 1.1-zzz\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`, or `set --write --set=zz=1`. The control is the same file without the `2.1` line. `2.0-zzz` in place of `1.1-zzz`, `1.2` or `2.9-1f8` in place of `2.1`, either order, and `## SHCL format 2.1` above `## SHCL format 01.0-a37` give the same. `PINS=1 LONE=1` in `private/claude_simple/tools/cli-stamp-noname-save.py` finds more.
-	- Incorrect behavior: the 4 CLIs exit 0, write `q: "a,b"` and turn the `2.1` line into `## SHCL format 3.0`. The Rust CLI prints `H007` naming 2.1 and `E026` on line 2. `upgrade` on the same file reads `q` as `[a, b]`. Without the `2.1` line all 4 exit 7 naming line 2, and with `## SHCL format 0` in its place too, since the line with the higher number is the one read.
-	- Expected behavior: a second line naming no format doesn't change what the file reads as. spec.md says a lone pin-suffixed line still leaves its formats, so `1.1-zzz` beside `2.1` should refuse the save as `1.1-zzz` alone does. Or neither leaves a format, and the 2 cases agree the other way.
-	- Reproduced: Yes, 20261208, on dec9 at fcc37002, through the 4 CLIs. The Rust CLI at b4586d33 gives the same for exact pin spellings, as `1.1-zzz`. For other spellings, as `01.0-a37` beside `2.9-1f8`, it refused, since `01.0-a37` still named a format there.
-	- Possible cause: `stamp_key` and its twins give a line naming no format the key `(false, v, rank)`, so among lines naming none the higher number wins. A pin-suffixed line names none for the rank since 26ce7144 and fcc37002, but `named_formats` still gives it formats when it's read. So the line read can be one that gives no formats, over one that gives some. Across the 2 groups, `format_line_read` takes the major-3 line, so `3.0-zzz` beside `1.1-zzz` reads as 3.0 the same way.
-	- Estimated effort: Low
-	- Origin: 26ce7144 (dec8c) for a pin spelled exactly, as `1.1-zzz`, and fcc37002 (dec9) for other spellings, as `01.0-a37`. Before dec8c, by its diff, such a line named a format and outranked `2.1`. The probes of dec8b, dec8c and dec9 always put a real stamp beside the line naming none. Confirmed.
-	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, the pick after the loop in `format_line_read` and its twins, and `named_formats` and its twins for the line read.
-	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
-	- Prereq IDs: 2026120908123388
-	- 20261209: JC's stamp rule 2026120908123388 ignores both lines, so this closes Moot once that's in.
-	- Swept: `stamp_key` and its twins are gone with the rank (2026120908123388), and so is the pick after the loop.
-	- Verified: 20261209, the steps through the 4 CLIs' `fmt --write` at a 2026-12-01 mtime, with the `2.1` line and without: all 4 exit 0 both ways, write `q: "a,b"`, keep both odd lines and add `## SHCL format 3.0` at the end. So the 2 cases agree, as neither line counts, and the file reads as unstamped by the settled steps.
-	- Test case: the case's 2 lines in `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`).
-	- Acceptance signoff: Self-closed: moot by JC's rule, whose test covers this case in all 4.
-	- Closed: 20261209-151623
-	- Note: moot by JC's stamp rule 2026120908123388, which ignores every stamp line shcl never wrote, so neither line names a format and the file reads as one without them. There's no rank left for one line to win.
-	- Closed reason: Moot
-
 - An install.bash uninstall that runs while an install is making its links removes that run's files, and the install then links bin and man1 to nothing, prints "installed" and exits 127
 	- ID: 2026120818104791
 	- Type: Bug
@@ -1108,33 +778,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261208: Low. It takes an uninstall run by hand while an install is inside its last few commands. Nothing is lost, nothing wrong runs, the install exits non-zero, and a rerun of either cleans up. install.ps1's twin is 2026120808370014, where the uninstall stops on the held lock instead.
 	- Sweep: fLayDown's steps after its last mv (the drop-in and scripts removals, both links, fWidenModes, the olddest move), and install.ps1's steps after Install-ShclFile.
-
-- A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
-	- ID: 2026120810301438
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261208-103014
-	- Opened by: me, in review pass 12 (2026120809423236)
-	- Related IDs: 2026120723083867, 2026120809423322
-	- Version and build: p12 on dec8b at 27b42d81, after the fix of 2026120723083867
-	- Steps to reproduce: `printf '## SHCL format 1.2\nq: a,b\n' > b.shcl; shcl migrate b.shcl`, and the same file without its first line. Also `` printf '## SHCL format 1.10\nk[x].c: 1\nr: `x`\n' > e.shcl; touch -d '2026-07-20 12:00 UTC' e.shcl; shcl upgrade e.shcl ``, and the same without its first line. Through the 4 CLIs. In a library, `migrate` and `upgrade_dated` on the same texts, or `private/claude_simple/tools/rust-stamp-noname-probe/` (its U property).
-	- Incorrect behavior: without the line, `migrate` exits 7 and leaves `q: a,b`, which reads 2 ways. With `1.2` it writes `q: [a, b]` at exit 0, as a real `1.1` stamp does. Without the line, the upgrade names `r` as reading 2 ways and writes nothing. With `1.10` it converts the file and writes ``r: "`x`"``. A file with only a line naming no format, at a 3.0-30d mtime, is rewritten to restamp that line, where without it the upgrade leaves the file. `find_format` gives the same format with the line and without. The 4 CLIs agree.
-	- Expected behavior: the format versions doc and spec.md say a name no format has counts as no stamp, so the file reads as one without the line. spec.md says too that the major a Format line names decides for `migrate`, so the 2 sentences leave such a line unclear there.
-	- Reproduced: Yes, 20261208, release builds of the 4 CLIs at 27b42d81. The probe gives about 170,000 such finds in 533,000 runs at seeds 12100001 to 12400001, all in `migrate` and `upgrade_dated`, none in `find_format`.
-	- Possible cause: `migrate_text` takes any Format line that reads as the file saying it is 2.x (`from_v2`), and `upgrade_at` restamps any such line under major 3 as an older Format line. Neither asks `named_formats`. The twins in C, Go and Python look the same, by the CLIs.
-	- Estimated effort: Low
-	- Note: Low, since the conversion follows the major the line names, and for the upgrade the format the mtime gives. A value changes against what the file meant only for a 3.0 file with a hand-typed line naming no format and no real stamp. The same class as 2026120723083867: a line naming no format counts in one path and not another.
-	- 20261208: 3 more cases, through the 4 CLIs at c7eca0f9, which agree (format review pass 12, 2026120809423322, `cli-p12-format-hand.txt`):
-		- The backup takes the line's major: `migrate --write` on a lone `## SHCL format 1.10` above `q: a,b` keeps `format-v1`, a lone `0.9` keeps `format-v0`, and `upgrade --from=2.0 --write` on a lone `1.10` keeps `format-v1`. spec.md's Migrating section gives 2 for a file with no Format line.
-		- A lone info block line, `##    Format   2.1`, does the same: `migrate` writes `q: [a, b]` at exit 0.
-		- So does a line naming none beside a real stamp that's inside a raw body: with `## SHCL format 2.0` in a `~~~` body and `## SHCL format 2.1` below it, `migrate` writes `q: [a, b]` at exit 0.
-	- Sweep: the line that sets `from_v2` from the stamp read, `from_v2 || version.is_some()` in Rust `migrate_text`, `fromV2 || hasVersion` in Go `migrateText`, `version is not None` in Python `_migrate_text`, and `if (version >= 0) st->from_v2 = 1` in C `migrate`, read on 20261208. Also `up.format` from the same read, which names the backup, and the restamp in `upgrade_at` and its twins.
-	- 20261209: no longer reproduces on dec9b at 3d5e48ec, after JC's stamp rule 2026120908123388 (1d8e75a8), under which a line naming no format is ignored, so the stamp read never returns it. Through the 4 CLIs, which agree: `migrate` on `q: a,b` under a lone `## SHCL format 1.2`, `1.10`, `0.9` or `##    Format   2.1` exits 7 and leaves `q: a,b`, as without the line. The upgrade of the `1.10` text at its 2026-07-20 mtime exits 7 and names `r`, as without it. A lone `1.10` above `q: 1` at a 3.0-30d mtime is left as is. `upgrade --from=2.0 --write` keeps the original as `format-v2` with any of the 4 lines. A `2.1` line beside a `2.0` line inside a raw body gives the same `migrate` answer as the file without it. `rust-stamp-ignored-probe`'s O kind, which adds such lines to a text with no stamp that counts, gave 0 finds in 26,665 runs at seed 14420001.
-	- Test case: `dgddq` (Rust), `dgddr` (Go), `dgdds` (Python), `dgddt` (C), `dgddv` (C++ interface): `upgrade_dated` and the stamp read with lines like `2.1`, `0` and `1.1-zzz` beside no written stamp give the same as without them.
-	- Closed reason: Moot
-	- Closed: 20261209-170501
 
 - install.ps1's uninstall, run while an install holds its lock, removes the binary and drop-ins, then stops naming the lock file and a running shcl as the cause
 	- ID: 2026120808370014
@@ -2557,6 +2200,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
+- Upgrade still holds a branch that rewrites an older Format line in place, which no stamp read can reach since only a stamp shcl wrote counts
+	- ID: 2026120915161709
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-151617
+	- Opened by: me
+	- Related IDs: 2026120908123388, 2026100717500017
+	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
+	- Estimated effort: Low
+	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
+
 - On save, remove a SHCL format line whose version is malformed or one shcl never wrote
 	- ID: 2026120908215549
 	- Type: Enhancement
@@ -2937,6 +2593,350 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
+	- ID: 2026120916490490
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-164904
+	- Opened by: me, in review pass 14 (2026120821512393)
+	- Related IDs: 2026120821512393, 2026120908123388
+	- Version and build: dec9b at 398aec50, after the stamp rule (1d8e75a8)
+	- Steps to reproduce: read the branch after `_migrate_text` in Python `_upgrade_at` (`clean and m.text == text`), Rust `upgrade_at`, Go's twin and C's in shcl.h. Then run any text through `read_format_version`: a Good read is 3 or newer. On py-rs-stamp-odd's driver output over 33,332 files with ignored stamp lines (pass 14, seed 14700001), every Good read is 3, 4, 5 or 4294967295.
+	- Incorrect behavior: the branch restamps the line `read_format_version` found only when it names a major below 3, which the stamp rule never returns, so it never runs. Its comment says an older Format line would keep the load's H007 hint, which is retired.
+	- Expected behavior: code and comments say what the rule does: such a file is current, and a later save adds the stamp beside its ignored line.
+	- Reproduced: Yes, 20261209, by reading the 4 bindings and by the count above.
+	- Possible cause: 1d8e75a8 retired H007 and narrowed the stamp read, and left this branch and its comment as they were.
+	- Estimated effort: Low
+	- Origin: 1d8e75a8 (dec9b, the stamp rule). Confirmed.
+	- Sweep: `upgrade_at` in Rust, Python, Go and C. The 4 comments that name H007 are lib.rs, shcl.py, shcl.go and shcl.h, and `grep -n H007 source/` finds no other outside the stamp hint docs.
+	- Note: Low: no behavior. Released code changes only for a Critical or High until the cut, so this waits for 3.0.0.
+	- Closed reason: Duplicate
+	- Superseded by ID: 2026120915161709
+	- Closed: 20261209
+	- Test case: dgddq (the stamp read never returns a format below 3)
+	- 20261209: same dead branch as 2026120915161709, filed earlier this round by the stamp fix; that item also takes the H007 comment
+
+- Stamp lines: only a stamp shcl has written decides the format, and every other stamp line is ignored
+	- ID: 2026120908123388
+	- Type: Bug
+	- Status: Closed
+	- Needs local test suite run?: No. Passed on 20261209.
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-081233
+	- Opened by: JC
+	- Related IDs: 2026120818280604, 2026120814031676, 2026120723083867, 2026120716044615, 2026120517484212, 2026120819370936
+	- Problem description: the stamp ranking class filed 5 Highs from pass 9 to pass 13, each a stamp spelling the rank read wrong, fixed by a narrower rank each time. This replaces the rank with a short rule from JC, so no spelling can decide the format unless shcl wrote it. It's the user-facing bug behind the behavior change, under the plan's repeat-High rule.
+	- Requirements:
+		- Only a stamp spelled as shcl has written one counts: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Any other stamp, exact or not, as `2.0`, `1.1` or `3.0-a37`, is ignored for the format, since shcl never wrote one below 3 (JC, 2026-12-09).
+		- Of several such stamps, the newest decides.
+		- When the content is invalid for that stamp, the stamp still decides and the bad lines are reported as errors. The content isn't used to guess another format (JC).
+		- With no such stamp, the format comes from the content and the mtime by the settled steps in the format versions doc, unchanged (JC, 2026-12-09). JC's idea of letting the content beat the mtime is dropped for good, since it's an edge case that may never be met and isn't worth the churn.
+		- A stamp naming a future format, as `## SHCL format 5.4`, still makes the document read-only (`H006`, `TooNew`), and it reads what it can, as now (JC).
+		- Every other SHCL format line stays in the file as typed and is ignored. Removing such lines on save is deferred to v4, where the lines are what's stored and a removal is one line edit, with no rebuilt tree or line-keeping splice for it to go wrong in (JC, 2026-12-09, 2026120908215549).
+		- An upgrade keeps replacing the old stamp lines with the one current stamp in the info block, as it does now (JC).
+		- No test looks for a stamp below 3 any more (JC). Tests that pin the old rank are commented out with the reason, per the rule on old tests. No corpus `input.shcl` or `init-schema.shcl` changes; expected outputs may.
+		- All 4 bindings, the 4 CLIs' messages, spec.md, the format versions doc and design.md.
+	- Estimated effort: High
+	- Actual effort: High
+	- Decisions:
+		- A future version reads as MAJOR.MINOR above the reader's 3.0, with or without a suffix (me).
+		- Of several written stamps, the newest decides and the content never overrides it. JC's 2026-12-09 rule that the stamp decides when the content is invalid for it replaces the earlier 'unless it plainly conflicts with content' (me, reading JC).
+		- `--from=FORMAT` and `upgrade --from` don't change. They're how a person names an old format by hand (me).
+		- This replaces the rank's 5 exceptions and makes 2026120819370936's case moot (me).
+		- One worker over the 4 bindings, as the earlier stamp fixes were, since the rank shrinks to an exact match on 3 spellings (me).
+		- me, 20261209: a written stamp is `## SHCL format 3.0`, `##    Format   3.0` or `##    Format   3`, matched whole after the indent and trailing blanks come off, as the read already did. `## SHCL format 3` and `##    Format   3.0-a37` aren't, since no shcl wrote them.
+		- me, 20261209: a newer format is any stamp `stamp_format` reads above 3.0, under either head, as before, so `4`, `3.1` and `5.4-x9` all count and give `H006` and `TooNew`.
+		- me, 20261209: `3.0` beats beta1's `3`, and the first of equals decides. That's the newest-wins rule, not a rank of spellings.
+		- me, 20261209: a line whose number doesn't read, as `##    Format   3x`, still gives `Empty` or `BadType` from `read_format_version` when no stamp counts, so a damaged stamp and none still read apart. It never decided the format, and still doesn't.
+		- me, 20261209: `H007` is retired, since no stamp that counts names an older format, and `shcl explain H007` says so. A `Check:` in questions.md gives the other option.
+		- me, 20261209: a save keeps an ignored line and adds this format's stamp at the end, and `migrate` no longer writes its stamp over an older Format line, which 2026100916475300 built. Both follow from the rule's "stays as typed". `upgrade` with the info block still drops an old Format line with the old block, as before.
+		- me, 20261209: `named_formats` and its twins take only a `FORMAT_NAMES` name or a major alone, since a stamp that counts gives only `3.0` or `3`, and `known_format` checks `from` first. So `stamp_rank`, `stamp_key`, Go `stampRank` and `stampNames`, and C `stamp_rank` and `stamp_names` go.
+		- me, 20261209: the old asserts on a stamp below 3 or a pin were commented out with the reason, or given the new value where the item plainly asks for it. Rows that read the old stamps as ignored keep the stamp, as the item's rule is what they pin.
+	- Actual cause: confirmed. `format_line_read` and its twins ranked every stamp line by spelling, so each odd spelling the rank misread could outrank the file's real stamp or stand in for one.
+	- Actual fix: `format_line_read` in Rust and C, Go `formatLineRead` and Python `_format_line_read` count only a line in `WRITTEN_STAMPS` (each binding's spelling) or one naming a newer format, and take the newest, then the first. The rank code is gone, and the stamp hint gives only `H006`. The 4 CLIs list `H007` as retired. spec.md, design.md, the format versions doc, the corpus README and the changelog say so. Corpus `205-format-older-hint`'s `expected.shcl` and `expected-diags.txt` changed, and its input didn't.
+	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. The C++ interface wraps the C calls, and no CLI reads a stamp line itself. `named_formats` and its twins, and every caller of the removed rank functions (grep for `stamp_rank`, `stamp_key`, `stampRank`, `stampNames`, `stamp_names` in `source/` finds none). The dead branch that restamps an older Format line in `upgrade` is Low 2026120915161709.
+	- Test case: `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`), cli-regress `dgded` and `dgdee`, and corpus `205-format-older-hint`.
+	- Verified: the new Rust test fails on the library before the fix and passes after. The 4 conformance suites, the C++ interface smoke test in both arms, cli-regress over the 4 rebuilt CLIs (718 rows) and the crosscheck over the corpus (24,243 comparisons) passed, as did `--backlog-run-quick rust go python c cli`, check-docs, a 200,000 release fuzz of all fuzz_smoke (35 passed) and Miri's `format_version_caps_at_32_bits`. 2026120819370936's steps through the 4 CLIs' `fmt --write` give the same with and without its `2.1` line.
+	- Verified: 20261209: analyze-c 0 (592 s), --ctu 0 and cppcheck 0 (2849 s) on 1d8e75a8; check-migrate OK on 1d8e75a8 (646 documents); on 3bdd87c0 (same source/), --backlog-run-quick over all 6 areas CLEAN, cli-regress 718 rows, crosscheck 24243 comparisons, 2M release fuzz_smoke 35 passed (702 s).
+	- 20261209: asserts given the new value, as the item asks: `format_names_read` (`dfdqv` to `dfdqy`) now wants only `3.0` read and every other name `NotFound`, `a_file_format_comes_from_its_stamp_and_mtime` (`dfgvd` to `dfgvh`) wants the mtime's answer for a pin's or older stamp, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree` (`dfj90` to `dfj93`) has every stamp shcl never wrote leave all formats, and `stamp_reads_say_why` (`ddqh8` to `ddqhb`) wants `NotFound` and no hint for a stamp below 3 or a pin. `a_save_names_this_format` (`dfe62` to `dfe66`) wants a pin's stamp kept with this format's added. `a_format_line_at_the_top_goes_when_the_block_goes_on` and `banner_on_agrees_with_a_reload` use beta1's `Format 3` in place of `Format 2`. Nothing else they check changed.
+	- 20261209: taken out with the reason: `a_major_3_stamp_naming_no_format_never_outranks_a_real_one`, `a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one`, `a_stamp_naming_no_format_never_outranks_a_real_one` and `an_older_format_line_becomes_this_one_in_place` in every runner, the rows of other tests stamped 2.0 or with a pin, and cli-regress `ddqhf`, `ddqhk`, `ddqrt`, `ddqrv`, `ddqrx`, `ddqry`, `ddqrz`, `de0zk`, `dg4hh`, `dg4hm`, `dgbn3`, `dgbzn` and `dgc8g`.
+	- Branch: `dec9b-2026120908123388`
+	- Closed reason: Done
+	- Acceptance signoff: me, 20261209
+	- Closed: 20261209
+
+- Whole-tree review pass 14: C core and C CLI
+	- ID: 2026120821512256
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215122
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104252, 2026120809423122
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p14 on dec9b at e03f715e, whose `source/c` is 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Since pass 13's 6c7c6c3e, `main.c` changed only for `H007`'s retired entry, and `shcl.h` only for the stamp read (`written_stamps`, `format_line_read`, `named_formats` and `stamp_hint`), which this pass's format area diffed against Rust. The C CLI built with clang 19's MSan with origins, and with ASan and UBSan at -O1, recovery off, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: the C CLI under MSan through the 4-CLI differential, where pass 8 ran MSan only on a library harness; and the C CLI built on b29w with MSVC 14.44, plain at /std:c17 /O2 and with MSVC's own /fsanitize=address (`winbox-c-msvc/`, new). An MSVC build was pass 12's and 13's Not covered line.
+		- b29w: both MSVC builds ran the 225 corpus inputs through `fmt`, `paths --json`, `check`, `tokens`, `upgrade`, `migrate --from=2.0` and `fmt --write`, 3,150 runs. Exit codes, stdout and the bytes written match the Linux Rust CLI's in every run (`winbox-c-msvc/msvc-c-ref.bash`), and MSVC's ASan reported nothing. Watched to fail: a heap overrun built the same way reports, and a C build with a planted stamp fault differs from Rust on 24 runs. `main.c` includes windows.h after the implementation, so 2026120820430587's `near` doesn't reach it. MSVC links the CLI only with `shell32.lib` named, since mingw links it by default. No doc names an MSVC build of the CLI.
+		- MSVC's C4701 lines, all read: `r` in `shcl_read_child_fields` is set before use, `idx` in `shcl_set_stacked` and `re` in `migrate` are pass 12's 2, and Windows `local_clock` reads `utc` unset only when `FileTimeToSystemTime` fails on the system clock's own time. None is a defect.
+		- Probed and found clean: `cli-mutdiff.py` with `STAMPS=1` (new: the stamp lines `cli-save-reload.py` inserts), 1,500 documents at seeds 14220001 to 14280250 through the Rust, Go and Python CLIs and the C CLI under MSan and under ASan and UBSan, with no disagreement. Watched to fail: a C build whose `written_stamps` drops beta1's `Format 3` differs on 11 of 60. `cli-save-reload.py` with `STAMPS=1`, 3,000 documents at seeds 14260001 and 14270001 through the MSan C CLI and 3,000 at 14280001 and 14290001 through the ASan C CLI, 5,354 writes at exit 0 read back, with every sanitizer report sent to a log folder that stayed empty.
+		- Read line by line, which no pass named: in `main.c`, `open_rb`, `path_absent`, `put_shown` with `quoted`'s buffer (its output is never longer than its input, so `w.n + 48` holds it and the count), `leading_zero_fix`, `dir_takes_a_temp`, `holds_bytes`, `unchanged_since_read`, `op_text` (18 bytes per input byte, the most a `"` takes), `utf8_valid` and `cli_main`. In `shcl.h`, `arena_alloc`, `arena_free`, `arena_release`, `arena_reset_largest`, `arena_reset_smallest`, `s_dup` and `s_keep`, with each `arena_release` caller: every refusal gives the arena back before anything is pushed, so no vector grown in place after a mark outlives the release. The file tier's `shcl_resolve_target`, `shcl_names_a_directory`, `s_write_file_atomic` (its temp name fits `strlen(target) + 48` at any pid width), `shcl_last_sep`, `s_tmp_base`, `shcl_narrow`, `shcl_win_stat`, `shcl_path_there`, `s_unnamed`, `s_something_at`, `s_same_bytes`, `s_file_holds` and the save wrappers. The copy-out reads `shcl_read_string_to` and `read_copied` with its 5 callers (`shcl_read_string_array_to` hands out element texts from the document's arena, not the read arena it gives back), `array_elements`, `instances_in`, `shcl_read_lines`, `shcl_read_children`, `shcl_quote_segment`, `shcl_format_diagnostic`, the suggestion index (`suggest_push`, `deletion_spellings` under its length cap, `suggest_file` and `suggest_find`), `quote_close`, `lex_line`, `tok_adopt` and `find_mark`. Found Low 2026120917322234 in `dir_takes_a_temp`. Nothing else looked wrong.
+		- Not covered: MSVC's C++ build of the interface (2026113012554159), and a b29w run of 2026120917322234's long path through the CLI.
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Progress log: 20261209: filed 2026120917322234 (Low). No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261209-173411
+	- Closed reason: Done
+
+- Whole-tree review pass 14: Rust write half and CLI
+	- ID: 2026120821512366
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215123
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104362, 2026120809423265
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 854319ba on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule at the write steps and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, `rust-migrate-save-probe` built on it, and the Rust CLI at 1d8e75a8^ as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 12 and 13 and of pass 14's read area name Windows, the upgrade and save steps, and Miri over the rest of the suite. The rule changes no path or file code, and Rust's save path hasn't changed since pass 9 ran it on b29w, so this pass left Windows. The upgrade and save steps and Miri are below.
+		- Methods new to this area: the rule as a no-op property at the write steps through the 4 CLIs, the save-reload property with stamp lines among its inserts, Miri over the save tests the rule changed, and the write commands run against the build before the rule.
+		- Probed and found clean, a new method: `cli-stamp-ignored-save.py` (new, from `cli-stamp-noname-save.py`, whose rank oracle it replaces). Text A has 1 to 3 stamp lines the rule ignores (27 spellings under either head, as `2.0`, `1.1`, `3.0-a37`, `3.00`, `03.0-a37` and `## SHCL format 3`) beside a written stamp, a newer one or none. Text B has the same lines with the head spelled `formax`. Each runs through `upgrade`, `migrate`, `fmt`, `check`, `fmt --write`, `set --write` adding a key and editing one, `upgrade --write`, `migrate --write` and `fmt --check`, with 8 `from` values or none, at 9 mtimes, LF or CRLF. 4,000 cases at seeds 14810001 and 14870001: no CLI differs from the others, and no command acts apart on A and B but the upgrade's print and write, whose banner takes off stamp lines, as passes 12 and 13 found (2,128 finds by stamp lines and blanks alone, 60 by layout that read the same after `fmt`). `LAYER=1`: 1,000 cases at 14860001, whose only gap is the merged print dropping a footer stamp line of the top file, ignored lines included, as in passes 12 and 13. Watched to fail: on the Rust CLI at 1d8e75a8^, 300 cases give 68 finds, and `FAULT=1` gives 48 in 40.
+		- Probed and found clean, a new method: `cli-save-reload.py` with `STAMPS=1` (new mode), which adds written, newer and ignored stamp lines to its inserts. Every write at exit 0 reloads as the in-memory edit read: the Rust CLI on 20,000 documents (seeds 14820001 and 14850001, 17,758 writes), Go and C on 4,000 each (14830001 and 14840001, 3,558 and 3,570 writes).
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the save tests the rule changed, `dg4h2`, `dg4kn`, `dg6mh`, `dfj9k`, `dfe62` and upgrade.rs's `ddy7s`. All 6 pass, with no UB reported.
+		- Probed, a new method: `cli-p14-write-hand.txt` (new), 17 cases and 45 commands from spec.md's "Name this format" bullet and migrate's Format line bullet, through `cli-hand-batch.py` with `BYTES=1`. They cover ignored lines beside a save, a set, `migrate` with and without `from`, `upgrade` with an old block, an open raw body, CRLF, 2 beta1 lines, a newer stamp and a nested ignored line. The 4 CLIs agree. Against the Rust CLI at 1d8e75a8^, 48 commands differ, each by the rule: no `H007`, an ignored line kept with `## SHCL format 3.0` added at the end, `migrate` no longer writing over an older Format line, and a block's `Format 3.0-a37` no longer refusing a save at a 3.0-9ef mtime. A file with a BOM, CRLF and an ignored line keeps all 3 through `set --write` in the 4 CLIs.
+		- Found: Low 2026120916181539. A file the upgrade takes as a 3.0 pin's, by its mtime or `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for. spec.md says the Format line's number, or 2, which the code follows. The rule made a hand-typed `3.0-a37` line give v2 where it gave v3.
+		- Probed, the reload property at new seeds: `rust-migrate-save-probe` with `CURRENT`, `MEMORY`, `NEWER`, `TIES` and `ODD` in 4 mixes at seeds 148100001 to 148400001, 200,000 documents, 104,330 saves and 55,488 `OldFormat` refusals. Its stamps below 3.0 are now lines the rule ignores. The 1,817 plain-load finds are each undated by `_dated_formats` (`classify-finds.py`), the tells-alone case dec3c saves on purpose. The other 31 are each a load with `migrate` and no `from` that reads apart from a plain load where the upgrade says current, each at a 1.0 to 3.0-a37 era mtime, the class of open Avg 2026112914090753.
+		- Read line by line against the rule: `stamped_eol`, `restamp_as`, `restamp_leads`, `keep_lines_stamped`, `unconverted_line`, `lines_apart`, `kept_by_stamp`, `migrate_text`'s stamp read, `step_of`, `convert`, `told_and_left`, `upgrade_at`'s early returns, and the `migrate --write` backup call in main.rs. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes, which a rewritten ignored line never gives, since the save adds its stamp beside it. `lines_apart` compares an ignored line as any other line, since it isn't the stamp it skips. Nothing looked wrong but the Low above.
+		- Looked at and left alone: `migrate --check` exits 0 on a file that only gains its Format line, with or without an ignored line, as for an unstamped file. A clean file with an ignored `2.0` line and a 2.x-era mtime saves `q: a,b` as `q: "a,b"` at exit 0, as the file without the line does, and as it did with the line before the rule, since the upgrade leaves a clean 2.x file (dec3c's call on 2026120215010501).
+		- Not covered: Windows, and Miri over the rest of the Rust suite.
+	- Progress log: 20261209: one Low filed, 2026120916181539. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261209-162627
+	- Closed reason: Done
+
+- Whole-tree review pass 14: Python binding and CLI
+	- ID: 2026120821512393
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215123
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104390, 2026120809423293
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 398aec50 on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. The Python library under Python 3.13 from the worktree, beside Rust library drivers built on the same tree. The tools named below are in the private tools folder.
+		- Pass 13's Not covered line names Rust and C on the b29w spellings and the Go and C libraries, which are their own areas'. The rule changes no path or file code, so this pass left b29w.
+		- Methods new to this area: a Python against Rust differential on the rule's no-op files, and the rule as a no-op property on the Python library's file calls, which no CLI reaches.
+		- The rule, read against Rust line by line and found the same: `_WRITTEN_STAMPS`, the loop and pick in `_format_line_read` (the `(v, "." in n)` key, `current` only for a stamp, `unread` from either rule set), `_named_formats` with its digits-only guard, `find_format`, `_stamp_hint`, `_names_this`, `_stamped`, `_restamp_as` and `_upgrade_at`'s returns. In main.py, the H007 move to `RETIRED`, `retired_entry`, and `do_migrate`'s stamp checks. `known_format` refuses `03`, so `from_` never reaches the guard with a name it would take.
+		- Probed and found clean, a new method: `rust-stamp-ignored-probe` at seed 14700001 (200,000 runs, 0 finds), with its DUMP pairs through py-rs-stamp-odd's and py-rs-savegate-diff's Python and Rust drivers: 33,332 files over its 3 kinds (written stamp, none that counts, newer), with 8 `from` values or none. Python and Rust agree on every read, `find_format`, `upgrade_dated` with and without `from`, `unconverted_line`, the 4 loads and the gate, over 23,022 refusals and 33,336 `TooNew`. Watched to fail with the drivers' `FAULT=1`.
+		- Probed and found clean, a new method: `py-stamp-ignored-file.py` (new). A dump base at its mtime gets 1 to 3 ignored stamp lines (28 spellings under either head, with indents, trailing blanks and CRLF), against a control with the head spelled `formax`. `load_file`, 3 `load_file_opts` loads with `to_text_keep_lines`, a `set_string` edit saved by `save_file_with` with and without `keep_lines` and read back, `upgrade_file` with and without a random `from_`, and `merge` as base and as layer agree. 60,000 cases at seeds 14900001 and 14910001. The one find is an upgrade's layout, kept lines on one side and canonical on the other, with the same paths and values, the class the Rust areas recorded. Watched to fail with `FAULT=1`.
+		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 240,000 documents with 227,035 saves read back (141100001 to 141400001). `py-api-exc-fuzz.py`, 240,000 documents (142100001 to 142400001).
+		- Hand cases from the rule's sentences through the library API: a written stamp over invalid content, a lone `2.0`, `## SHCL format 3`, `3.0` over beta1's `3` in either order, the first of equals, a newer stamp beside `3.0` (H006, `newer_format`, `SaveTooNew`), a lone pin, a stamp in a raw body, a damaged stamp beside an ignored one, no H007, `from_` `03`, and a keep-lines save over a BOM, CRLF and an ignored line. Each answers as the rule says.
+		- Read against Rust line by line, which no pass named: `merge`'s stamp handling, `_merge_top` and `_repeat_line`. Python builds a layer's footer line without its line number, where Rust clones it, but a merge clears the kept source, so nothing reads it.
+		- Found: Low 2026120916490490, a branch in the upgrade that restamps a stamp older than 3, which the rule never reads, under a comment naming H007, in all 4 bindings.
+		- Looked at and left alone: a clean file with an ignored `2.0` line at a 2.x-era mtime is current to `upgrade_file`, and a plain save writes `q: a,b` as `q: "a,b"`, by dec3c's call on 2026120215010501, as the Rust write area noted. `set_banner(True)` takes off a lone ignored stamp line at the top, as its doc and JC's upgrade sentence say.
+		- Not covered: Windows, since the rule changes no path code.
+	- Progress log: 20261209: one Low filed, 2026120916490490. No Critical or High in this area.
+	- Test case: n/a, a review that filed nothing above Low. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-164908
+	- Closed reason: Done
+
+- Whole-tree review pass 14: format detection, migrate and upgrade
+	- ID: 2026120821512422
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215124
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104419, 2026120809423322
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 3d5e48ec on dec9b, whose `source/`, `project/conformance/` and `cicd/` are 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree. The tools named below are in the private tools folder.
+		- Pass 13's Not covered line names Windows, the Rust CLI on FreeBSD and macOS, and the CLIs on b29w. The rule changes no path, file or mtime code, so this pass left them.
+		- Methods new to this area: the C, Go and C++ libraries against Rust on stamp lines spelled with other blanks, a line-by-line read of the rule's Go and C twins, an upgrade and migrate fixpoint property through the 4 CLIs on files with ignored stamp lines, and a cause for the upgrade layout class.
+		- Read line by line against Rust and found the same: Go `formatLineRead`, `writtenStamps`, `stampFormat` and `namedFormats`, and C `format_line_read`, `written_stamps` and `stamp_format`. Each matches a written stamp against the line its rule set's step gives, counts a line only under these rules, takes the newest by major, minor and then a dot, keeps the first of equals, and keeps the first unread line. No pass had read the Go and C twins of the rule.
+		- Probed and found clean, a new mode: `c-rs-stamp-diff` and `go-rs-stamp-diff` with `gen.py`'s `WS=1` (new), which spells about half the stamp lines with an indent, trailing blanks, a CR, NBSP, a form feed or vertical tab, or a tab or other spacing inside the head, with `MULTI=1`. C at seeds 20261208014221 to 20261208014224 and Go at 14231 to 14234, 209,792 cases each: both give Rust's answers on every case. Watched to fail: C with the written-stamp match made against the line as typed differs on 1,198 of 52,448 with `WS=1`, and 349 without it.
+		- Probed and found clean: `cxx-rs-stamp-load-diff` with `WS=1` and `MULTI=1` at seed 1442, 52,448 cases through the 5 text calls, the keep-lines loads and `upgrade_file`: no case apart, and no G or V property failure apart from the 4,923 `V-converse-ambiguous` it counts apart by design.
+		- Probed and found clean, a new method: an upgrade and migrate fixpoint (`cli-upgrade-fixpoint.py`, new) on 1,200 of `rust-stamp-ignored-probe`'s files with ignored lines (seed 14420001), under no `from`, `2.0`, `3.0-a37`, `1` and `3`. After a `--write` at exit 0, the same command exits 0 and leaves the bytes, and after `upgrade --write` a plain `upgrade` says nothing to upgrade. Rust, Go and C on all 1,200, Python on 300: no find. Watched to fail with a CLI wrapper that adds a line on each write.
+		- Probed and found clean at a new seed: `cli-stamp-ignored-diff.py` on 1,200 pairs from `rust-stamp-ignored-probe` at seed 14420001 (80,000 runs, 0 finds): the 4 CLIs agree on every file. Its line-number filter now takes `line(s) N` too, which made 40 of the 64 read-apart pairs here.
+		- The upgrade layout class, judged: Works as designed, not filed. In 24 of the 64 pairs the upgrade writes the canonical form where the text without the ignored lines gets its lines kept. With each ignored line written as `## c`, the upgrade keeps the lines as for the text without them. So the cause is the stamp lines, which the upgrade takes off with the old block, as JC's rule keeps ("An upgrade keeps replacing the old stamp lines"), and a text with a line taken off has no kept-lines form, so `upgrade_text` writes the canonical one, as its doc says. Values and paths are the same, and the upgrade keeps a backup. The class predates the rule for real old stamps.
+		- Low 2026120810301438 no longer reproduces under the rule, closed Moot with what was run.
+		- Looked at and left alone: in 1 pair, a comment line indented with 2 spaces makes the upgrade write the line it splits from `k[x].c: 1` with a 2-space indent, where the text without it gets a tab. A `## c` in its place does the same, so it's the keep-lines save's indent and not this area. `migrate` on beta1's block with `q: a,b` says the file names its format in the 4 CLIs, and `upgrade_dated` at a 3.0-30d mtime converts `q` by the pins the mtime leaves, as the format versions doc's steps give.
+		- Not covered: Windows, the CLIs on b29w, FreeBSD and macOS, since the rule changes no path or mtime code, and Python's fixpoint on the other 900 files.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438 closed Moot. Known open Lows 2026120915161709 and 2026120916181539 not refiled.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-170501
+	- Closed reason: Done
+
+- Whole-tree review pass 14: Rust parse and read half
+	- ID: 2026120821512449
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215124
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104448, 2026120809423236
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 1d8e75a8 on dec9b, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, with the new one also built on the library before the rule (1d8e75a8^) as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 12 and 13 name Windows, the upgrade and save steps, and Miri over the rest of the Rust suite. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, the rule as a no-op property (`rust-stamp-ignored-probe/`, new). A body with or without tells, at 5 mtimes, has a written stamp (`3.0` under either head, or beta1's `Format 3`, with an indent and trailing blanks now and then), no stamp that counts, or a newer one. It gets 1 to 3 ignored lines from 888 spellings at or below 3.0 under either head, as `2.0`, `3.0-a37`, `3.00` or `## SHCL format 3`. `read_format_version` (status, name, line text), `find_format`, `unconverted_line`, `upgrade_dated` with and without the banner, `migrate`, a parse's diagnostics and `newer_format`, `to_canonical`'s values and stamp, and `to_text_keep_lines` stay as they were, and each added line is still in `to_canonical` and the kept text as typed. 315,000 cases at seeds 14100001, 14200001 and 14300001 made 1,575,000 runs. Nothing broke. On the library before the rule the same probe gives 4,465 finds in 15,000 runs.
+		- Those pairs through the 4 CLIs (`cli-stamp-ignored-diff.py`, new, 2,625 pairs at seeds 14200001 and 14300001), through `check`, `paths`, `fmt`, `upgrade` and `fmt --write`: no file differs between the CLIs, stderr and written bytes included, and no `fmt --write` drops an added line. 43 pairs read apart in the upgrade's text, all by layout, as in passes 12 and 13. After `fmt`, all 43 give the same values and paths.
+		- New method, hand cases from the rule's sentences in spec.md, design.md and the format versions doc (`cli-p14-stamp-rule-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 20 cases, 46 commands. They cover a written stamp over invalid content, beta1's block beside an ignored pin, `3.0` over beta1's `3` in either order, the first of 2 equal stamps, a lone `2.0` at a recent and an old mtime, `## SHCL format 3`, a block's `Format 3.0-a37`, an indented and a CRLF stamp, a tab after `Format`, newer stamps with and without a pin suffix, stamps in raw bodies, a damaged stamp beside an ignored one, `explain H007`, and `set --write` beside an ignored line. The 4 agree, written bytes included, and each answer matches the rule.
+		- New method, Miri on 8 stamp tests that still run there (`sanitize-rust.bash --miri --only=` with `stamp_reads_say_why`, `stamp_hints_quote_digits`, `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format`, `a_save_names_this_format`, `a_merge_keeps_one_format_line`, `format_version_caps_at_32_bits`, `a_stamp_goes_where_a_format_line_goes` and `upgrade_leaves_a_clean_or_stamped_file`): passed, nothing reported. The rule's own `dgddq` is ignored under Miri for its 1,000 stamp reads.
+		- The rule, read line by line: `WRITTEN_STAMPS`, the loop and pick in `format_line_read`, `named_formats`, `find_format`, `stamp_hint`, `names_this`, `stamped_eol`, `restamp_as`, `step_of` and `restamp_leads`. Only a line outside the parser's raw blocks counts, as before. `stamped_eol` only rewrites beta1's `Format 3`, since any other line it finds names this format or a newer one. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes. A merge still drops a layer's stamp lines, ignored ones included, by its rule that a layer's stamp names the layer's file.
+		- Read line by line, which no pass named: `month_from_name`, `days_in_month`, `valid_date`, `parse_date_part`, `parse_year4`, `parse_num2`, `parse_time_part`, `datetime_reads_back`, `parse_datetime`, `parse_int_text_wide` against `radix_body`, `parse_bool_text`, and the duration and size units' `spelling` and `from_spelling`. Nothing looked wrong.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 14520001 and 200,000 Loose at 14560001, `inline` 300,000 at 14530001, `api` 300,000 at 14540001 and 200,000 Strict at 14570001, and `caps` 300,000 at 14550001. No finding.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 14600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 14610001) and `cli-schema-difffuzz.py` (300 at 14620001). No disagreement.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: the upgrade's layout with ignored stamp lines, above, which changes no value and is the format area's. Where an author's comment is indented with spaces, the upgrade's canonical layout indents a new child line with those spaces, with the same values.
+		- Not covered: Windows, the upgrade and save steps, and Miri over the rest of the Rust suite.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438's 2 steps give the same answer with the line and without it in the 4 CLIs, since the rule ignores that line.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-155844
+	- Closed reason: Done
+
+- Of 2 stamp lines that both name no format, a `2.1` line outranks a pin-suffixed one such as `1.1-zzz` or `01.0-a37` that alone reads as 1.x, so the file reads as unstamped and a plain save at a recent mtime writes the 3.0 stamp over lines the upgrade converts
+	- ID: 2026120819370936
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-193709
+	- Opened by: me, in review pass 13 (2026120815104362)
+	- Related IDs: 2026120815104362, 2026120818280604, 2026120814031676, 2026120810301438
+	- Version and build: p13 on dec9 at fcc37002. Release builds of the 4 CLIs, and the Rust CLI at fcc37002^ (b4586d33, dec8c's tree) as the control
+	- Steps to reproduce: `printf '## SHCL format 1.1-zzz\nl: a, b\nq: a,b\n## SHCL format 2.1\n' > f.shcl`, `touch -d 2026-12-01 f.shcl`, then `shcl fmt --write f.shcl`, or `set --write --set=zz=1`. The control is the same file without the `2.1` line. `2.0-zzz` in place of `1.1-zzz`, `1.2` or `2.9-1f8` in place of `2.1`, either order, and `## SHCL format 2.1` above `## SHCL format 01.0-a37` give the same. `PINS=1 LONE=1` in `private/claude_simple/tools/cli-stamp-noname-save.py` finds more.
+	- Incorrect behavior: the 4 CLIs exit 0, write `q: "a,b"` and turn the `2.1` line into `## SHCL format 3.0`. The Rust CLI prints `H007` naming 2.1 and `E026` on line 2. `upgrade` on the same file reads `q` as `[a, b]`. Without the `2.1` line all 4 exit 7 naming line 2, and with `## SHCL format 0` in its place too, since the line with the higher number is the one read.
+	- Expected behavior: a second line naming no format doesn't change what the file reads as. spec.md says a lone pin-suffixed line still leaves its formats, so `1.1-zzz` beside `2.1` should refuse the save as `1.1-zzz` alone does. Or neither leaves a format, and the 2 cases agree the other way.
+	- Reproduced: Yes, 20261208, on dec9 at fcc37002, through the 4 CLIs. The Rust CLI at b4586d33 gives the same for exact pin spellings, as `1.1-zzz`. For other spellings, as `01.0-a37` beside `2.9-1f8`, it refused, since `01.0-a37` still named a format there.
+	- Possible cause: `stamp_key` and its twins give a line naming no format the key `(false, v, rank)`, so among lines naming none the higher number wins. A pin-suffixed line names none for the rank since 26ce7144 and fcc37002, but `named_formats` still gives it formats when it's read. So the line read can be one that gives no formats, over one that gives some. Across the 2 groups, `format_line_read` takes the major-3 line, so `3.0-zzz` beside `1.1-zzz` reads as 3.0 the same way.
+	- Estimated effort: Low
+	- Origin: 26ce7144 (dec8c) for a pin spelled exactly, as `1.1-zzz`, and fcc37002 (dec9) for other spellings, as `01.0-a37`. Before dec8c, by its diff, such a line named a format and outranked `2.1`. The probes of dec8b, dec8c and dec9 always put a real stamp beside the line naming none. Confirmed.
+	- Sweep: `stamp_key` in Rust and Python, Go `stampNames`, C `stamp_names`, the pick after the loop in `format_line_read` and its twins, and `named_formats` and its twins for the line read.
+	- Note: Low by the reading recorded on 2026120810301438: a value changes against what the file meant only where no real stamp is there, since no shcl ever wrote a pin suffix on 1.x or 2.x. The load gives `H007` and the error line. The other reading is High, by the reading kept on 2026120814031676 and 2026120818280604, the same effect from a hand-typed line. It would be the sixth High in the stamp ranking class. A `Check:` in questions.md gives both.
+	- Prereq IDs: 2026120908123388
+	- 20261209: JC's stamp rule 2026120908123388 ignores both lines, so this closes Moot once that's in.
+	- Swept: `stamp_key` and its twins are gone with the rank (2026120908123388), and so is the pick after the loop.
+	- Verified: 20261209, the steps through the 4 CLIs' `fmt --write` at a 2026-12-01 mtime, with the `2.1` line and without: all 4 exit 0 both ways, write `q: "a,b"`, keep both odd lines and add `## SHCL format 3.0` at the end. So the 2 cases agree, as neither line counts, and the file reads as unstamped by the settled steps.
+	- Test case: the case's 2 lines in `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`).
+	- Acceptance signoff: Self-closed: moot by JC's rule, whose test covers this case in all 4.
+	- Closed: 20261209-151623
+	- Note: moot by JC's stamp rule 2026120908123388, which ignores every stamp line shcl never wrote, so neither line names a format and the file reads as one without them. There's no rank left for one line to win.
+	- Closed reason: Moot
+
+- A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
+	- ID: 2026120810301438
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261208-103014
+	- Opened by: me, in review pass 12 (2026120809423236)
+	- Related IDs: 2026120723083867, 2026120809423322
+	- Version and build: p12 on dec8b at 27b42d81, after the fix of 2026120723083867
+	- Steps to reproduce: `printf '## SHCL format 1.2\nq: a,b\n' > b.shcl; shcl migrate b.shcl`, and the same file without its first line. Also `` printf '## SHCL format 1.10\nk[x].c: 1\nr: `x`\n' > e.shcl; touch -d '2026-07-20 12:00 UTC' e.shcl; shcl upgrade e.shcl ``, and the same without its first line. Through the 4 CLIs. In a library, `migrate` and `upgrade_dated` on the same texts, or `private/claude_simple/tools/rust-stamp-noname-probe/` (its U property).
+	- Incorrect behavior: without the line, `migrate` exits 7 and leaves `q: a,b`, which reads 2 ways. With `1.2` it writes `q: [a, b]` at exit 0, as a real `1.1` stamp does. Without the line, the upgrade names `r` as reading 2 ways and writes nothing. With `1.10` it converts the file and writes ``r: "`x`"``. A file with only a line naming no format, at a 3.0-30d mtime, is rewritten to restamp that line, where without it the upgrade leaves the file. `find_format` gives the same format with the line and without. The 4 CLIs agree.
+	- Expected behavior: the format versions doc and spec.md say a name no format has counts as no stamp, so the file reads as one without the line. spec.md says too that the major a Format line names decides for `migrate`, so the 2 sentences leave such a line unclear there.
+	- Reproduced: Yes, 20261208, release builds of the 4 CLIs at 27b42d81. The probe gives about 170,000 such finds in 533,000 runs at seeds 12100001 to 12400001, all in `migrate` and `upgrade_dated`, none in `find_format`.
+	- Possible cause: `migrate_text` takes any Format line that reads as the file saying it is 2.x (`from_v2`), and `upgrade_at` restamps any such line under major 3 as an older Format line. Neither asks `named_formats`. The twins in C, Go and Python look the same, by the CLIs.
+	- Estimated effort: Low
+	- Note: Low, since the conversion follows the major the line names, and for the upgrade the format the mtime gives. A value changes against what the file meant only for a 3.0 file with a hand-typed line naming no format and no real stamp. The same class as 2026120723083867: a line naming no format counts in one path and not another.
+	- 20261208: 3 more cases, through the 4 CLIs at c7eca0f9, which agree (format review pass 12, 2026120809423322, `cli-p12-format-hand.txt`):
+		- The backup takes the line's major: `migrate --write` on a lone `## SHCL format 1.10` above `q: a,b` keeps `format-v1`, a lone `0.9` keeps `format-v0`, and `upgrade --from=2.0 --write` on a lone `1.10` keeps `format-v1`. spec.md's Migrating section gives 2 for a file with no Format line.
+		- A lone info block line, `##    Format   2.1`, does the same: `migrate` writes `q: [a, b]` at exit 0.
+		- So does a line naming none beside a real stamp that's inside a raw body: with `## SHCL format 2.0` in a `~~~` body and `## SHCL format 2.1` below it, `migrate` writes `q: [a, b]` at exit 0.
+	- Sweep: the line that sets `from_v2` from the stamp read, `from_v2 || version.is_some()` in Rust `migrate_text`, `fromV2 || hasVersion` in Go `migrateText`, `version is not None` in Python `_migrate_text`, and `if (version >= 0) st->from_v2 = 1` in C `migrate`, read on 20261208. Also `up.format` from the same read, which names the backup, and the restamp in `upgrade_at` and its twins.
+	- 20261209: no longer reproduces on dec9b at 3d5e48ec, after JC's stamp rule 2026120908123388 (1d8e75a8), under which a line naming no format is ignored, so the stamp read never returns it. Through the 4 CLIs, which agree: `migrate` on `q: a,b` under a lone `## SHCL format 1.2`, `1.10`, `0.9` or `##    Format   2.1` exits 7 and leaves `q: a,b`, as without the line. The upgrade of the `1.10` text at its 2026-07-20 mtime exits 7 and names `r`, as without it. A lone `1.10` above `q: 1` at a 3.0-30d mtime is left as is. `upgrade --from=2.0 --write` keeps the original as `format-v2` with any of the 4 lines. A `2.1` line beside a `2.0` line inside a raw body gives the same `migrate` answer as the file without it. `rust-stamp-ignored-probe`'s O kind, which adds such lines to a text with no stamp that counts, gave 0 finds in 26,665 runs at seed 14420001.
+	- Test case: `dgddq` (Rust), `dgddr` (Go), `dgdds` (Python), `dgddt` (C), `dgddv` (C++ interface): `upgrade_dated` and the stamp read with lines like `2.1`, `0` and `1.1-zzz` beside no written stamp give the same as without them.
+	- Closed reason: Moot
+	- Closed: 20261209-170501
 
 - A pin no row has, spelled any way but exactly, as `## SHCL format 3.00-zzz` or `03.0-zzz`, beside a file's `2.0` or `1.1` stamp outranks it, so a plain save writes the 3.0 stamp over lines the upgrade converts
 	- ID: 2026120818280604
