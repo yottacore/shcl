@@ -449,7 +449,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: format detection, migrate and upgrade
 	- ID: 2026120821512422
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215124
@@ -471,6 +471,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 3d5e48ec on dec9b, whose `source/`, `project/conformance/` and `cicd/` are 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree. The tools named below are in the private tools folder.
+		- Pass 13's Not covered line names Windows, the Rust CLI on FreeBSD and macOS, and the CLIs on b29w. The rule changes no path, file or mtime code, so this pass left them.
+		- Methods new to this area: the C, Go and C++ libraries against Rust on stamp lines spelled with other blanks, a line-by-line read of the rule's Go and C twins, an upgrade and migrate fixpoint property through the 4 CLIs on files with ignored stamp lines, and a cause for the upgrade layout class.
+		- Read line by line against Rust and found the same: Go `formatLineRead`, `writtenStamps`, `stampFormat` and `namedFormats`, and C `format_line_read`, `written_stamps` and `stamp_format`. Each matches a written stamp against the line its rule set's step gives, counts a line only under these rules, takes the newest by major, minor and then a dot, keeps the first of equals, and keeps the first unread line. No pass had read the Go and C twins of the rule.
+		- Probed and found clean, a new mode: `c-rs-stamp-diff` and `go-rs-stamp-diff` with `gen.py`'s `WS=1` (new), which spells about half the stamp lines with an indent, trailing blanks, a CR, NBSP, a form feed or vertical tab, or a tab or other spacing inside the head, with `MULTI=1`. C at seeds 20261208014221 to 20261208014224 and Go at 14231 to 14234, 209,792 cases each: both give Rust's answers on every case. Watched to fail: C with the written-stamp match made against the line as typed differs on 1,198 of 52,448 with `WS=1`, and 349 without it.
+		- Probed and found clean: `cxx-rs-stamp-load-diff` with `WS=1` and `MULTI=1` at seed 1442, 52,448 cases through the 5 text calls, the keep-lines loads and `upgrade_file`: no case apart, and no G or V property failure apart from the 4,923 `V-converse-ambiguous` it counts apart by design.
+		- Probed and found clean, a new method: an upgrade and migrate fixpoint (`cli-upgrade-fixpoint.py`, new) on 1,200 of `rust-stamp-ignored-probe`'s files with ignored lines (seed 14420001), under no `from`, `2.0`, `3.0-a37`, `1` and `3`. After a `--write` at exit 0, the same command exits 0 and leaves the bytes, and after `upgrade --write` a plain `upgrade` says nothing to upgrade. Rust, Go and C on all 1,200, Python on 300: no find. Watched to fail with a CLI wrapper that adds a line on each write.
+		- Probed and found clean at a new seed: `cli-stamp-ignored-diff.py` on 1,200 pairs from `rust-stamp-ignored-probe` at seed 14420001 (80,000 runs, 0 finds): the 4 CLIs agree on every file. Its line-number filter now takes `line(s) N` too, which made 40 of the 64 read-apart pairs here.
+		- The upgrade layout class, judged: Works as designed, not filed. In 24 of the 64 pairs the upgrade writes the canonical form where the text without the ignored lines gets its lines kept. With each ignored line written as `## c`, the upgrade keeps the lines as for the text without them. So the cause is the stamp lines, which the upgrade takes off with the old block, as JC's rule keeps ("An upgrade keeps replacing the old stamp lines"), and a text with a line taken off has no kept-lines form, so `upgrade_text` writes the canonical one, as its doc says. Values and paths are the same, and the upgrade keeps a backup. The class predates the rule for real old stamps.
+		- Low 2026120810301438 no longer reproduces under the rule, closed Moot with what was run.
+		- Looked at and left alone: in 1 pair, a comment line indented with 2 spaces makes the upgrade write the line it splits from `k[x].c: 1` with a 2-space indent, where the text without it gets a tab. A `## c` in its place does the same, so it's the keep-lines save's indent and not this area. `migrate` on beta1's block with `q: a,b` says the file names its format in the 4 CLIs, and `upgrade_dated` at a 3.0-30d mtime converts `q` by the pins the mtime leaves, as the format versions doc's steps give.
+		- Not covered: Windows, the CLIs on b29w, FreeBSD and macOS, since the rule changes no path or mtime code, and Python's fixpoint on the other 900 files.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438 closed Moot. Known open Lows 2026120915161709 and 2026120916181539 not refiled.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-170501
+	- Closed reason: Done
 
 - Whole-tree review pass 14: Rust parse and read half
 	- ID: 2026120821512449
@@ -1059,7 +1077,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A Format line or stamp naming no format, such as `## SHCL format 1.2`, makes migrate and the upgrade read the file as 2.x, though find_format and the save gate read it as no stamp
 	- ID: 2026120810301438
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0
 	- Opened: 20261208-103014
@@ -1078,6 +1096,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A lone info block line, `##    Format   2.1`, does the same: `migrate` writes `q: [a, b]` at exit 0.
 		- So does a line naming none beside a real stamp that's inside a raw body: with `## SHCL format 2.0` in a `~~~` body and `## SHCL format 2.1` below it, `migrate` writes `q: [a, b]` at exit 0.
 	- Sweep: the line that sets `from_v2` from the stamp read, `from_v2 || version.is_some()` in Rust `migrate_text`, `fromV2 || hasVersion` in Go `migrateText`, `version is not None` in Python `_migrate_text`, and `if (version >= 0) st->from_v2 = 1` in C `migrate`, read on 20261208. Also `up.format` from the same read, which names the backup, and the restamp in `upgrade_at` and its twins.
+	- 20261209: no longer reproduces on dec9b at 3d5e48ec, after JC's stamp rule 2026120908123388 (1d8e75a8), under which a line naming no format is ignored, so the stamp read never returns it. Through the 4 CLIs, which agree: `migrate` on `q: a,b` under a lone `## SHCL format 1.2`, `1.10`, `0.9` or `##    Format   2.1` exits 7 and leaves `q: a,b`, as without the line. The upgrade of the `1.10` text at its 2026-07-20 mtime exits 7 and names `r`, as without it. A lone `1.10` above `q: 1` at a 3.0-30d mtime is left as is. `upgrade --from=2.0 --write` keeps the original as `format-v2` with any of the 4 lines. A `2.1` line beside a `2.0` line inside a raw body gives the same `migrate` answer as the file without it. `rust-stamp-ignored-probe`'s O kind, which adds such lines to a text with no stamp that counts, gave 0 finds in 26,665 runs at seed 14420001.
+	- Test case: `dgddq` (Rust), `dgddr` (Go), `dgdds` (Python), `dgddt` (C), `dgddv` (C++ interface): `upgrade_dated` and the stamp read with lines like `2.1`, `0` and `1.1-zzz` beside no written stamp give the same as without them.
+	- Closed reason: Moot
+	- Closed: 20261209-170501
 
 - install.ps1's uninstall, run while an install holds its lock, removes the binary and drop-ins, then stops naming the lock file and a running shcl as the cause
 	- ID: 2026120808370014
