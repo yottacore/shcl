@@ -132,8 +132,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Stamp lines: only a stamp shcl has written decides the format, and every other stamp line is ignored
 	- ID: 2026120908123388
 	- Type: Bug
-	- Status: Waiting on automated testing
-	- Needs local test suite run?: analyze-c with `--ctu` and cppcheck on `shcl.h`, the 2M release fuzz of all fuzz_smoke, and check-migrate.bash, all for the round to run after the squash.
+	- Status: Closed
+	- Needs local test suite run?: No. Passed on 20261209.
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-081233
@@ -171,9 +171,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: the one stamp read per binding, which `find_format`, `unconverted_line`, `step_of`, `stamped_eol`, `restamp`, `stamp_hint`, `names_this` and `told_and_left` go through. The C++ interface wraps the C calls, and no CLI reads a stamp line itself. `named_formats` and its twins, and every caller of the removed rank functions (grep for `stamp_rank`, `stamp_key`, `stampRank`, `stampNames`, `stamp_names` in `source/` finds none). The dead branch that restamps an older Format line in `upgrade` is Low 2026120915161709.
 	- Test case: `a_written_stamp_decides_and_any_other_is_ignored` (Rust `dgddq`, Go `dgddr`, Python `dgdds`, C `dgddt`, C++ interface `dgddv`), cli-regress `dgded` and `dgdee`, and corpus `205-format-older-hint`.
 	- Verified: the new Rust test fails on the library before the fix and passes after. The 4 conformance suites, the C++ interface smoke test in both arms, cli-regress over the 4 rebuilt CLIs (718 rows) and the crosscheck over the corpus (24,243 comparisons) passed, as did `--backlog-run-quick rust go python c cli`, check-docs, a 200,000 release fuzz of all fuzz_smoke (35 passed) and Miri's `format_version_caps_at_32_bits`. 2026120819370936's steps through the 4 CLIs' `fmt --write` give the same with and without its `2.1` line.
+	- Verified: 20261209: analyze-c 0 (592 s), --ctu 0 and cppcheck 0 (2849 s) on 1d8e75a8; check-migrate OK on 1d8e75a8 (646 documents); on 3bdd87c0 (same source/), --backlog-run-quick over all 6 areas CLEAN, cli-regress 718 rows, crosscheck 24243 comparisons, 2M release fuzz_smoke 35 passed (702 s).
 	- 20261209: asserts given the new value, as the item asks: `format_names_read` (`dfdqv` to `dfdqy`) now wants only `3.0` read and every other name `NotFound`, `a_file_format_comes_from_its_stamp_and_mtime` (`dfgvd` to `dfgvh`) wants the mtime's answer for a pin's or older stamp, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree` (`dfj90` to `dfj93`) has every stamp shcl never wrote leave all formats, and `stamp_reads_say_why` (`ddqh8` to `ddqhb`) wants `NotFound` and no hint for a stamp below 3 or a pin. `a_save_names_this_format` (`dfe62` to `dfe66`) wants a pin's stamp kept with this format's added. `a_format_line_at_the_top_goes_when_the_block_goes_on` and `banner_on_agrees_with_a_reload` use beta1's `Format 3` in place of `Format 2`. Nothing else they check changed.
 	- 20261209: taken out with the reason: `a_major_3_stamp_naming_no_format_never_outranks_a_real_one`, `a_pin_suffixed_stamp_naming_no_format_is_a_no_op_beside_a_real_one`, `a_stamp_naming_no_format_never_outranks_a_real_one` and `an_older_format_line_becomes_this_one_in_place` in every runner, the rows of other tests stamped 2.0 or with a pin, and cli-regress `ddqhf`, `ddqhk`, `ddqrt`, `ddqrv`, `ddqrx`, `ddqry`, `ddqrz`, `de0zk`, `dg4hh`, `dg4hm`, `dgbn3`, `dgbzn` and `dgc8g`.
 	- Branch: `dec9b-2026120908123388`
+	- Closed reason: Done
+	- Acceptance signoff: me, 20261209
+	- Closed: 20261209
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
