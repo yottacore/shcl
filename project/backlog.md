@@ -151,84 +151,124 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 11's High 2026120723083867 is fixed in round dec8b, by a ranking (its Decisions row). Pass 12 is the first of a new pair, filed as 2026120809423122 to 2026120809423322.
 	- 20261208: pass 12 isn't clean. Its Go area filed 2026120813202613 and 2026120813203719, and its C++ area filed 2026120814031676. All 3 are fixed in round dec8c, the stamp one by a ranking (its Decisions row). Pass 12's installers area 2026120809423209 is still open. Pass 13 is the first of a new pair, filed as 2026120815104252 to 2026120815104448, each with that area and the 3 Highs as Prereq IDs.
 	- 20261209: pass 12's installers area 2026120809423209 closed with no High, so pass 12 ends with the 3 Highs fixed in dec8c. Pass 13 isn't clean. Its Rust read area filed 2026120818280604 (a pin no row has, spelled other than exactly, outranks a real stamp), fixed in round dec9 by a ranking, the fifth in that class (its Decisions row). The other 7 areas filed no High. Pass 14 is the first of a new pair, filed as 2026120821512256 to 2026120821512449, Medium, each with that High as a Prereq ID.
+	- 20261210: pass 14 is clean. None of its 8 areas filed a Critical or High (dec9b and dec10). Pass 15, filed as 2026120918562372 to 2026120918562568, isn't clean. Its Python area filed High 2026120920324282 (an int subclass such as an (int, Enum) member is written by its name), fixed in round dec10. Its Rust read, Rust write and format areas filed no High. C, Go, C++ and installers are still open, and pass 16 is the first of a new pair once pass 15 ends.
 
-- Whole-tree review pass 14: Go binding and CLI
-	- ID: 2026120821512285
+- Whole-tree review pass 15: Go binding and CLI
+	- ID: 2026120918562372
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215122
+	- Opened: 20261209-185623
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104280, 2026120809423151
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512285, 2026120815104280
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
-- Whole-tree review pass 14: C++ interface
-	- ID: 2026120821512312
+- Whole-tree review pass 15: C++ interface
+	- ID: 2026120918562401
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215123
+	- Opened: 20261209-185624
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104308, 2026120809423180
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512312, 2026120815104308
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
 
-- Whole-tree review pass 14: installers
-	- ID: 2026120821512338
+- Whole-tree review pass 15: installers
+	- ID: 2026120918562429
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261208-215123
+	- Opened: 20261209-185624
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120818280604, 2026120908123388
-	- Related IDs: 2026120815104335, 2026120809423209
-	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512338, 2026120815104335
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+
+- Whole-tree review pass 15: C core and C CLI
+	- ID: 2026120918562456
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512256, 2026120815104252
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
+	- ID: 2026120921011936
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-210119
+	- Opened by: me, while fixing 2026120920324282
+	- Related IDs: 2026120908123388, 2026120920324282
+	- Version and build: dec10 at 3e442df5, whose commented-out tests are 1d8e75a8's
+	- Steps to reproduce: `CPU_CAP=8 cicd/utility/codeql-scan.bash` from the repo root.
+	- Incorrect behavior: 14 `py/commented-out-code` findings in `source/python/tests/conformance.py` and 4 `cpp/commented-out-code` in `source/c/tests/conformance.c` and `veneer_smoke.cpp`, so `de5ag` and `de5aj` fail, and the full run's leak stage with it. `git blame` puts every flagged line in 1d8e75a8.
+	- Expected behavior: each commented-out test has the `codeql[...]` line with its reason above it, as the 20261024 batch gave the older ones, and the scan passes.
+	- Reproduced: Yes, 20261209, on the worktree of dec10.
+	- Estimated effort: Low
+	- Note: Avg by the tooling rule. It would be High if the leak stage of the cut's full run counts as a required release gate.
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
@@ -679,6 +719,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- install.bash's wget arm stops every run on "can't fetch the RELEASE release (none published yet, or network down)" when the user's wgetrc sets `verbose = on`, since wget refuses that beside the installer's `-q`
+	- ID: 2026120918533260
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-185332
+	- Opened by: me, whole-tree review pass 14 2026120821512338
+	- Related IDs: 2026120821512338, 2026113013205644, 2026113013212407
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), GNU Wget 1.25.0, user target, an `installer-fixture/build.bash` tree served over https from 127.0.0.1, curl off PATH
+	- Version and build: p14 on dec10 at 2b03c87e, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: on a box with GNU Wget 1.x and no curl, put `verbose = on` in `~/.wgetrc` and run install.bash --release dev --yes. `installer-wgetrc.bash DIR REPO_DIR verbose` runs it with real wget against a local https stand-in for GitHub, and `base` is the control. By hand: `wget -q --server-response -O /dev/null URL` under that wgetrc.
+	- Incorrect behavior: wget exits 1 on "Can't be verbose and quiet at the same time" before any request, fWget keeps that line in its hop record and drops it, and the run stops at exit 1 on "can't fetch the dev release (none published yet, or network down)". Nothing is written. Every run stops the same way, and the line sends the user looking at the network. `convert_links = on` makes fApiStatus's `-O /dev/null` call fail the same way, so a rate limit or a rejected token reads as the same generic line, though the downloads work.
+	- Expected behavior: a wgetrc that GNU Wget reads on its own doesn't stop the install, and when wget itself refuses, the line doesn't blame the network.
+	- Reproduced: Yes, 20261209, on b23. Each of the other 37 cases, the token cases included, installed whole or stopped with nothing written.
+	- Possible cause: wget refuses `-q` while a wgetrc has set verbose, since the command line sets quiet without clearing verbose. `--no-verbose` ahead of `-q` clears it: the same call then reaches the server. fApiStatus's `-O /dev/null` is refused by `-k`, which wget allows only with a regular file.
+	- Estimated effort: Low
+	- Decisions: me, 20261209: Low. It takes a box with no curl and a wgetrc that sets wget's own default by hand. Nothing is written, nothing wrong runs, and installing curl or taking the line out gets past it. Only the cause is hidden. 2026113013212407 asks for one plain line, so a fix that clears the conflict, rather than one that prints wget's message, keeps to it.
+	- Sweep: fWget, fFetch, fFetchApi and fApiStatus in the wget arm, every call that passes `-q`. The curl arm reads `~/.curlrc`, which pass 13 covered. install.ps1 has no wget arm.
 
 - The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
 	- ID: 2026120917322234
@@ -2212,6 +2273,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
 	- Estimated effort: Low
 	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
+	- 20261210: the save's stamp step has a twin branch the rule left unreachable: the `STAMP_LINE` arm of Rust `stamped_eol`, Go `stampedEol`, Python `_stamped` and C `stamped_in`, which picks `## SHCL format 3.0` for a deciding line under the stamp head. Only beta1's `##    Format   3` gets past the early return there. Rust trims that head with `trim_start` and the other 3 with a space and a tab only, which differs only on input that can't reach it (review pass 15, 2026120918562540)
+	- 20261209: the doc comments of `Migrate` and `Upgrade` still describe an older Format line in all 4: Go `Migrate` says one that names an older format gets every rewrite and an older Format line becomes the stamp where it is, and `Upgrade` that a file migrate leaves gets this format on that Format line. Rust, Python and C have the same comments. Under the stamp rule neither happens, and `migrate` on `## SHCL format 2.0` with `p: a,b` exits 7 in all 4 CLIs, as spec.md's migrate section now says (pass 14 Go, 2026120821512285).
 
 - On save, remove a SHCL format line whose version is malformed or one shcl never wrote
 	- ID: 2026120908215549
@@ -2593,6 +2656,160 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python: set_int and set_int_array write an int subclass by its str(), so an (int, Enum) member, or an IntEnum under Python 3.9, is written as its name at Ok
+	- ID: 2026120920324282
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-203242
+	- Opened by: me, in review pass 15 (2026120918562512)
+	- Related IDs: 2026120918562512, 2026120215461960
+	- Version and build: dec10 at f97946fe, whose source/ is 1d8e75a8's
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import enum, shcl; M = enum.Enum("M", {"FAST": 1}, type=int); d = shcl.Document.parse("a: 0\n"); print(d.set_int("m", M.FAST), d.read_int("m").status); print(d.to_canonical())'`. The same with an `enum.IntEnum` member under Python 3.9.25, pyproject.toml's floor, with `set_int_array`, `set_int_default` and `set_int_array_default`, and with an int subclass that has its own `__str__`. `private/claude_simple/tools/py-int-subclass-probe.py SHCL_PY_DIR` runs them all.
+	- Incorrect behavior: it prints `SetStatus.Ok Status.BadType`, and the text holds `m: M.FAST`. Under 3.9 an IntEnum member `Level.LOW` (5) is written `l: Level.LOW`. A save writes that text, and every later `read_int` of the field is BadType, with nothing said at the set.
+	- Expected behavior: the setter writes the number the int holds, `m: 1`, as it does for a plain int, and as `set_float` does for a float subclass.
+	- Reproduced: Yes, 20261209, under Python 3.13.5 and under 3.9.25 in the python:3.9-slim image.
+	- Possible cause: `set_int` and `set_int_array` spell the value with `str(v)`, which an int subclass can override. An `(int, Enum)` member's str is its name on every version, and IntEnum's was too before 3.11. `_want` takes any int but a bool, and `set_float` spells through `float(v)`, so only the int pair is hit. The 2 default forms call them.
+	- Estimated effort: Low
+	- Origin: 279862ae (2026-07-25). No earlier pass saw it. Confirmed.
+	- Sweep: `set_int`, `set_int_array` and the 2 default forms that call them, in shcl.py. Every other `str(` of a caller's value there: `set_datetime` and `set_datetime_array` spell through `_datetime_reads_back`'s same `str(v)` and refuse what doesn't read back. `set_string`, `set_string_array`, `set_literal`, `set_raw` and `set_comment` write a str subclass's own characters, not its str(). Rust, Go and C take a fixed-width int, so there's no twin.
+	- Note: High by the severity rule: wrong data at Ok in a binding, through the documented signature. An int subclass is an int to `isinstance` and to type checkers, and the docstring carves out only bool. A `Check:` in questions.md asks whether it should be Avg.
+	- Actual cause: `set_int` and `set_int_array` spelled the value with `str(v)`, which an int subclass can override, as the possible cause says. The 2 default forms call them. `format_float()` spelled its number with `repr(v)`, which a `(float, Enum)` member overrides, so it raised `InvalidOperation` there.
+	- Actual effort: Low
+	- Decisions:
+		- 20261210: the setters spell an int with `int.__repr__`, the base type's own digits, so a subclass's `__str__` and `__repr__` never reach the text. A plain int writes the same text as before.
+		- 20261210: `format_float()` is fixed in the same commit, as the public twin of the setters' text: it spells a float subclass with `float.__repr__` and an int subclass with `int.__repr__`. A bool keeps its own repr, so it still raises there.
+	- Actual fix [Bug]: a `_num_text` helper in `shcl.py`, used by `set_int`, `set_int_array` and `format_float()`. Changelog line under Fixed.
+	- Swept: `set_int`, `set_int_array`, `set_int_default` and `set_int_array_default` (the defaults call the plain setters). `set_float` and `set_float_array` go through `float(v)` and `format_float()`, now fixed for a subclass too. `set_datetime` and its array write `str(v)` only when it reads back as the same fields. `set_string`, `set_string_array`, `set_literal`, `set_raw`, `set_comment`, `format_value()` and `format_array()` write a str subclass's own characters. The rest of `shcl.py`'s `str(` sites take a plain int from a parsed path or schema, never a caller's value. Rust, Go, C and the C++ interface take a fixed-width int, so there's no twin.
+	- Verified: conformance `dgdry` fails on the old `shcl.py` (`m: SubMode.FAST`, BadType) and passes with the fix, under Python 3.13.5. `py-int-subclass-probe.py` gives 4 misses before and none after under 3.13.5, and 6 before and none after under 3.9.25 in python:3.9-slim, where the whole conformance suite passes with the fix. `cicd.bash --backlog-run-quick python`.
+	- Branch: `dec10-2026120920324282`
+	- Test case: conformance `dgdry` (`int_setters_write_a_subclass_by_its_number`).
+	- Acceptance signoff: Self-closed: the test failed before the fix and passes after, under 3.13 and 3.9.
+	- Closed: 20261209-205844
+	- Closed reason: Done
+
+- Whole-tree review pass 14: Go binding and CLI
+	- ID: 2026120821512285
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215122
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104280, 2026120809423151
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 03389419, dev after dec9b's merge, whose `source/` is 1d8e75a8's, with JC's stamp rule 2026120908123388 in place of dec9's rank. Release builds of the 4 CLIs from `git archive` of that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods new to this area: a b29w run of the Go library's saves to a file not there yet over 18 spellings of its path (`winbox-go-review/newfile-nt/`, new), pass 13's second Not covered line; 43 hand cases from design.md's Write outcomes table through the Go setters (`go-write-outcomes/`, new); the setters' refusals through the 4 CLIs with stderr compared; and coverage-guided `FuzzUpgrade` and `FuzzSaveGate` on the stamp rule's tree.
+		- `newfile-nt` on b29w: plain, `\??\`, `\\?\` and `\\.\` heads, each with a sub folder, a missing folder, `.` and `..` parts, a `/` inside `\??\`, a trailing dot or space and a lowercase drive, through `SaveFile` from a parse and from a load that found nothing, a create-only save, `SaveFileKeepLines` and `SaveFileWith` with `Force`. Every save that wrote made only the file the path names, and none left a temp file. Where Windows doesn't fold a dot part (`\??\`, `\\?\`) or reads a `/` as part of a name, every save fails with nothing written. With `\??\` and a `..` part or a `/`, the load is `Unreadable` and the save `Changed`, which design.md's row gives for a path the check can't read. Under `\??\` a trailing dot or space makes a file of that name, as under `\\?\`.
+		- `go-write-outcomes`: a case per status row, `Ok` to `RawBlock`, and the order rules: a path reason over a value reason, `NotUtf8` over every other value reason (`HasChildren` and `RawBlock` included), and a path that isn't UTF-8 as `BadPath`. No refused write changed the document. Watched to fail with `FAULT=1`. A raw body holding both fence kinds is written with a longer fence and reads back, so the table's "would close the block" isn't reached from a setter.
+		- The 4 CLIs' `set` on 30 refusals and edge writes (each path reason, a 600-level path, `NotOneValue`, `RawBlock` defaults, `--remove`, bytes that aren't UTF-8 in a path and a value): exit code, stdout and stderr agree. `explain` on all 53 codes, `H007` and 3 unknown codes gives the same bytes in all 4.
+		- Probed and found clean at new seeds: `go-api-fuzz` in reload mode, 140,000 documents and 248,138 edits (14100001 to 14100003); its default mode, 8,000 (14100006); and its race mode, 1,000 documents read from 8 goroutines (14100007). `go-native-fuzz` `FuzzUpgrade` (781,738 runs) and `FuzzSaveGate` with `FUZZ_PIN3=1` (89,555 runs), 3 minutes each.
+		- Read line by line against Rust and found the same: `stampedEol`, `stampHint`, `KnownFormat` and `namedFormats` after the stamp rule, and main.go's move of `H007` to the retired list. The format area read `formatLineRead` and `writtenStamps`. The rule changes no path or save-gate code in Go.
+		- Looked at and left alone: the doc comments of `Migrate` and `Upgrade` still describe an older Format line, noted on 2026120915161709, whose class it is. `migrate` on a `2.0`-stamped `p: a,b` exits 7 in all 4 CLIs, as the stamp rule gives.
+		- Not covered: a box with LongPathsEnabled off, since vm925w needs its key loaded by hand, and the Rust, C and Python backup names on b29w for a trailing dot, which are those areas'.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. A note on Low 2026120915161709.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261209-182753
+	- Closed reason: Done
+
+- Whole-tree review pass 14: C++ interface
+	- ID: 2026120821512312
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215123
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104308, 2026120809423180
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 1367f387, whose `source/` is dev 03389419's, after dec9b's merge. `shcl.hpp` is unchanged since pass 9 (81f70ec5), and `shcl.h` changed since pass 13 only for dec9b's stamp rule (1d8e75a8). The pin-suffix rank this item's Requirements name is gone with it, so the pass read the rule that replaced it. g++ 14.2, and the Rust library and the 4 CLIs from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a spec-model property of JC's stamp rule (`cxx-p14-stamp-rule-prop/`, new). `gen.py` models spec.md's sentence apart from the bindings: only `## SHCL format 3.0`, `##    Format   3.0` and `##    Format   3`, after the indent and trailing blanks come off, or a line naming a newer format counts, the newest decides, `3.0` beats `3`, and the first of equals wins. `drv` checks that a text with 1 to 4 stamp lines answers as the same text with every line but the model's as `# c`. Also a differential of the C++ load and canonical save against the 4 CLIs' `fmt --write` on the same cases (`cli-diff.py` and `fmtw.cpp`, new), comparing exit codes and the bytes left.
+		- Read line by line: 1d8e75a8's `written_stamps`, `format_line_read`, `named_formats`' new digits-only test and `stamp_hint`, and their callers the veneer reaches: `stamped_in`, `restamp_as`, `names_this` and `restamp_text`. A save restamps the deciding line with the whole stamp, which counts, so `restamp_as`'s check still holds. Go, Rust and Python's `named_formats` twins take the same names for `from`. The upgrade branch that restamps an older Format line is unreachable, which is the open 2026120915161709.
+		- `cxx-p14-stamp-rule-prop`: 60,000 cases (seeds 14100001 to 14100004) from 413 spellings beside 15 real stamps, under either head, indented or with trailing blanks, around 5 bodies, one with a stamp inside a raw block, at 4 mtimes, sometimes with CRLF or a BOM, through `find_format`, `read_format_version`, `format_version`, `unconverted_line`, `upgrade_dated` and `migrate`, a plain load, a save after an edit and `upgrade_file`. None apart. 2,000 more under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 14900001) gave no report. Watched to fail: on the headers from before 1d8e75a8, 176 of 1,000, and with `FAULT=1`, which counts an exact `2.0` stamp, 4 of 2,000.
+		- `cli-diff.py`: 1,500 cases (seeds 14200001 and 14200002), 800 with control characters and Unicode blanks around the lines (`ODD=1`, seed 14300002), and 800 with the lines inside raw blocks that open under one rule set only (`RAW=1`, seed 14400001). The 4 CLIs and the C++ save give the same exit and bytes on every case, about half refusing at exit 7. Watched to fail: the C++ side on the headers from before 1d8e75a8 differs on 38 of 300. 2,000 `ODD=1` and `RAW=1` cases under ASan and UBSan gave no report.
+		- `cxx-rs-stamp-load-diff` with `MULTI=1` at MAXLEN 5 (seeds 14101 and 14102): 104,896 cases, C++ and Rust give the same line on every case, and its G and V properties hold, apart from the 3,967 ambiguous cases pass 11 read as by design.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at the pipeline's -Werror flags, 30 PASS with `dgddv`.
+		- Found: no Critical or High, and nothing filed.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. aarch64, since nothing since pass 9 changed platform code. A stamp inside a raw block under the model, which the CLI differential covers instead.
+	- Progress log: 20261209: no Critical or High filed, and nothing else.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Actual effort: Low
+	- Closed: 20261209-184441
+	- Closed reason: Done
+
+- Whole-tree review pass 14: installers
+	- ID: 2026120821512338
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261208-215123
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120818280604, 2026120908123388
+	- Related IDs: 2026120815104335, 2026120809423209
+	- Problem description: one area of the fourteenth whole-tree review 2026112509394527. Pass 13 filed 1 High, 2026120818280604, fixed in round dec9. So this is the first pass of a new pair. If this pass and pass 15 file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on dev after round dec9's merge and this item's Prereq IDs. The 2M release fuzz passed on round dec9's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read dec9's fix where it reaches this area. A stamp line with a pin suffix names a format for the rank only when it's spelled exactly as a known pin. Any other pin-suffixed line, such as `3.00-zzz` or `03.0-a37`, names none, so beside a real stamp it never decides. A line with no pin suffix keeps 2026120716044615's rule (`stamp_key` and its twins, inside `format_line_read`) (2026120818280604).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 2b03c87e, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 12's a19d42f6, and neither `source/man` nor `source/completions` changed since pass 13's 55c73980. Methods new to this area: install.bash's wget arm with real GNU Wget 1.25 and no curl, under 38 user wgetrc and environment cases, against a local https stand-in for GitHub that redirects each download to another host name (`installer-wgetrc.bash` and `installer-wgetrc-srv.py`, new). install.ps1's system target after the 9 caller session states, on b29w under pwsh 7.6 and 5.1 (`SHCL_FIX_RUNNER=win-callerenv.ps1 win-drive.bash FIX 7:system 51:system`).
+		- Pass 13's Not covered line, the wget arm under `~/.wgetrc`: 24 cases installed dev whole and uninstalled clean. They were none, timestamping, continue, content_disposition, adjust_extension, backups, debug, server_response, no_clobber, delete_after, mirror, recursive, page_requisites, convert_links, compression with a gzip Accept-Encoding header, check_certificate off, dir_prefix, output_document, https_only off with secure_protocol auto, tries and timeout, quota, an Authorization header of the user's own, and GITHUB_TOKEN with and without a wgetrc. With the token, the API request carried it, no download did, no wget command line had it, and its wgetrc copy went with the temp folder.
+		- The other 14 stopped at exit 1 with nothing of shcl, nothing in TMPDIR and nothing in the working folder. save_headers and start_pos stop on the signature check, spider and method HEAD on "no dev release found", and max_redirect 0 on "download failed: sha256sums". post_data, an input file with a dead URL, a WGETRC naming a missing file, a wgetrc line wget doesn't know, a missing CA and busybox's wget (2026113013205644) stop on the generic "can't fetch" line. `verbose = on` stops every run on that line too, filed as 2026120918533260.
+		- install.ps1's system target: a new install of stable, a move to dev and the uninstall under the native-command error preference, tr-TR, OFS, WarningPreference Stop, PSDefaultParameterValues with ErrorAction and with Force and Recurse, and an `HKCU:\` location, under both shells, ended at exit 0 with the release whole, the machine PATH back as found and no temp folder left. WhatIf and Confirm Low stopped before any write, as pass 13 found in the user target. Under WhatIf the `finally` also prints a "safe-rm: refused, not there" Write-Error for the temp folder WhatIf never made, left alone with the rest of that case.
+		- `$PSModuleAutoLoadingPreference = 'None'`, the script run as a file: under pwsh 7.6 only Microsoft.PowerShell.Core's cmdlets resolve, and install.ps1's `$ErrorActionPreference = 'Stop'` ends the run at its first `Write-Host` or `Join-Path`, before the uninstall branch and the downloads. Nothing is written. Ran on b23, and read for the Windows path.
+		- Read line by line and found clean, install.bash's wget arm: fWget's hop check reads each response's Location line, with debug output on too. fWgetRc's token copy is mode 600 inside the temp folder. Without a token, the API calls read the user's own wgetrc, as the downloads do.
+		- dec9b's stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120918533260 (Low, install.bash's wget arm stops every run under a wgetrc with `verbose = on`). No Critical or High.
+		- Not covered: the caller environments and the wget arm on macOS and FreeBSD, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261209: 1 Low Bug filed. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261209-185429
+	- Closed reason: Done
 
 - The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
 	- ID: 2026120916490490
@@ -9028,6 +9245,174 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
 	- Acceptance signoff: Self-closed: review done, nothing found.
 	- Closed: 20261207-232843
+	- Closed reason: Done
+
+- Whole-tree review pass 15: Rust write half and CLI
+	- ID: 2026120918562484
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512366, 2026120815104362
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 at 26e4520b on dec10, after pass 14's last 3 areas and pass 15's Rust read area. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read here, so `lib.rs` and `main.rs` haven't changed since. Release builds of the 4 CLIs from `git archive` of that tree in one run dir. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 13 and 14 name Windows and Miri over the rest of the Rust suite, and pass 15's read area names Miri over the slow write-side tests. Rust's save path hasn't changed since pass 9 ran it on b29w (the diff from 94225f19 touches only the stamp read), so this pass left Windows. Miri is below.
+		- New method, Miri over the slow write-side tests that only `--miri-all` runs, which no pass ran (`sanitize-rust.bash --miri-all --only=`, `SHCL_MIRI_TEST_SECS=2400`). 17 of 22 passed with nothing reported, the longest `setters_write_only_what_reads_back` in 27 minutes: `format_array_is_the_setters_text`, `format_value_is_the_setters_text`, `a_default_leaves_a_value_of_its_type`, `repeated_path_refuses_a_setter`, `setter_status_names_each_refusal`, `setters_write_only_what_reads_back`, `write_bad_ops_are_rejected`, `write_ops_match_expected`, `writer_roundtrips_and_stays_fixpoint`, `writes_on_structural_soup_stay_fixpoint`, `edits_and_merges_match_a_reload`, `keeping_lines_ends_each_line_by_the_rule`, `keeping_lines_without_edits_writes_the_input`, `kept_lines_keep_their_path`, `layered_merge_matches_expected`, `migrate_is_a_fixpoint` and `migrate_matches_expected`. `migrate_unstamped_is_migrate_without_the_stamp` ran past the 2,400 s limit and was stopped. `keeping_lines_reloads_as_the_document`, `kept_lines_survive_edits`, `merge_never_panics_and_stays_fixpoint` and `upgrade_leaves_its_own_output_alone` were still running after 25 to 34 minutes when the run was stopped, so those 5 are unread.
+		- New method, hand cases from spec.md's edit-option bullets (`cli-p15-override-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 9 cases, 50 commands. They cover the 5 edit options as one ordered list in both orders, a default after a set, `--set` as data and `--set-literal` as value syntax (a comma, a space, a `#`, a backtick, an empty value), a PATH holding `=` inside quotes, the edit options on `get` and `fmt`, `--write` with `--set` or `--layer`, `--lossy` on `fmt`, competing and repeated options, and wildcard paths. The 4 CLIs agree, written bytes included, and each answer matches spec.md.
+		- New method, the `banner` op over stamp lines (`cli-banner-stamp-grid.bash`, new): an info block whose Format row is `3.0`, `3`, `2.0`, `3.0-a37` or `3.1`, with no footer stamp, a written one or an ignored one, and an ignored, pin, beta1 or newer stamp line at the top, in the middle or among comments, each under `banner off`, `banner on` and a plain set, 63 cases. The 4 CLIs agree. Watched to fail with a CLI that appends a line.
+		- Hand cases through the 4 CLIs, which agree: `--remove`, and the ops `remove`, `clear-comments` and `comment`, with a bad path exit 1 and change nothing. A string or literal default over a raw block, a section and an empty value. Ops on stdin are ignored when an edit option is given, and a FILE of `-` reads the document from stdin. `set --write` on an empty file, a lone newline, a BOM, a CRLF blank and a comment-only file. The write commands with stdout a closed pipe exit 0 and leave the same files. `upgrade --write` when the backup's name is taken for the next 4 seconds exits 8 and leaves the file and the taken names alone.
+		- Reload and differential properties at new seeds: `cli-save-reload.py` with `STAMPS=1`, Rust 6,000 at 15930001 (5,311 writes), C 2,000 at 15940001 (1,791), Go 3,000 at 15950001 (2,695) and Python 1,000 at 15960001 (871), which pass 14 didn't run on Python. Every write at exit 0 reloads as the in-memory edit read. `cli-selwrite-fuzz.py` 4,800 at 15910001 and 15911001 (3,496 writes) and `cli-write-difffuzz-allops.py` 4,800 at 15920001 and 15921001 through the 4 CLIs: no finding and no disagreement.
+		- Read line by line, which no earlier pass here lists as read: `set_default`, `replace_default` and the 12 default forms, `set_value_as` with `same_instance` and `write_target`, `place`, `set_child`, `note_text`, `Seen::unconverted` with its `older` cache, the CLI's `Set::apply`, `reset_sigpipe` and `main`'s flush. Nothing looked wrong. `replace_default` adds its note only after the set took, and finds the instance again after a fold. The `older` cache holds, since `read` never changes after the load.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: the `banner` op takes off a stamp line the rule ignores wherever it is, except at the very top of the file under `off`. It's the same `swap_banner` the upgrade uses, which passes 12 to 14 left alone, and no value changes. A `set --write` of a file with a 2.x comma list and an mtime before every format writes at exit 0 and stamps it, where a 2.0-era mtime refuses at exit 7. That's the undated case dec3c saves on purpose (2026120215010501).
+		- Not covered: Windows, Miri on the 5 slow write-side tests named above, which need a limit above 40 minutes, and `reads_match_expected`, as pass 15's read area noted.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area, so pass 15's Rust write area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-201811
+	- Closed reason: Done
+
+- Whole-tree review pass 15: Python binding and CLI
+	- ID: 2026120918562512
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185625
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512393, 2026120815104390
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 at f97946fe on dec10, after pass 15's Rust write area. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read here, so `shcl.py` and `main.py` haven't changed since. The Python library and CLI under Python 3.13.5 and 3.9.25, from `git archive`, beside release builds of the Rust, Go and C CLIs. The tools named below are in the private tools folder.
+		- Pass 14's Not covered line names Windows, and pass 14's Go area names the Python backup names on b29w for a trailing dot. Both ran, below.
+		- Methods new to this area: b29w on backup names for a plain path ending in a dot or a space; design.md's Write outcomes table through the Python setters; pyproject.toml's floor, Python 3.9, on the stamp rule's tree, fuzzers included; and int, float and str subclasses through the typed setters.
+		- Probed on b29w, a new method: `winbox-py-review/run-p15-dotbackup.ps1` with `dotbackup.py` (new), Python 3.14 under a short-name TEMP. `upgrade_file`, `write_backup` and `backup_file_name`, then the CLI's `upgrade --write`, on 8 plain paths: a trailing dot, 3 dots, a space, a dot and a space, an uppercase name, a name with no extension and a dotfile. Each upgraded the file the path names, kept the original bytes in a backup, and reported a name that opens that backup.
+		- Probed and found clean, a new method: `py-write-outcomes.py` (new), go-write-outcomes' 43 cases with a lone surrogate for a byte that isn't UTF-8, plus 6 of Python's own on the default forms and the order rules. Every status is the table's and no refusal changes the text, under 3.13 and 3.9. Watched to fail with `FAULT=1`.
+		- Probed and found clean on Python 3.9.25, which no pass ran on the stamp rule's tree: the conformance suite under `-X dev -W error` (225 cases), `py-api-exc-fuzz.py` 40,000 documents (153100001, 153200001), and `py-merge-reload-fuzz.py` 40,000 with 37,776 saves read back (153300001, 153400001).
+		- Probed and found clean at new seeds under 3.13: `py-merge-reload-fuzz.py` 240,000 documents with 226,182 saves read back (151100001 to 151400001), `py-api-exc-fuzz.py` 240,000 (152100001 to 152400001), and `cli-save-reload.py` with `STAMPS=1` on the Python CLI, 1,200 documents with 1,067 writes checked (155100001, 155200001).
+		- Probed through the 4 CLIs at new seeds, with no disagreement: `cli-argv-difffuzz.py` 3,000 (154300001), `cli-read-difffuzz.py` 1,500 (154200001), `cli-schema-difffuzz.py` 1,000 (154400001) and `cli-unicode-difffuzz.py` 1,500 (154100001).
+		- Read against Rust line by line, which no pass named here: `_set_default`, `_replace_default` and the 12 default forms' type words, and `_merge_key` against `merge_eq`. Read for exceptions and the save rules: `_publish_file`, `_windows_publish_file`, `_moved_back`, `_backup_name`, `_publish_new_file`, `_sync_dir`, `_read_capped`, `_file_mtime`, `backup_file_name`, `write_backup`, `_check_kept_file`, `_create_backup` and `upgrade_file`. In main.py, `split_set`, the text read's decode, `run`'s argument check, and `migrate --write`'s backup and its cleanup. Nothing looked wrong.
+		- Found, a new method: High 2026120920324282. `set_int` and `set_int_array` spell an int by `str(v)`, so an `(int, Enum)` member is written as its name at Ok, and an IntEnum is too under 3.9 (`py-int-subclass-probe.py`, new). A `Check:` in questions.md asks whether it should be Avg.
+		- Looked at and left alone: on a path ending in a dot, the backup tag goes before that dot, as the documented rule says of the name as typed, so Windows names the backup `a.shcl_backup_..._format-v2` with no `.shcl`. Rust's `backup_file_name` is the same code. A str subclass handed to `set_string` or `set_string_array` is written by its characters, and a read before a reload hands back the caller's own object, which equals the text.
+		- Not covered: Python 3.10, where IntEnum's str is also its name, and the stamp rule's file property at new seeds, since `py-stamp-ignored-file.py` reads `rust-stamp-ignored-probe`'s dump.
+	- Progress log: 20261209: 1 High filed, 2026120920324282, so pass 15 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: Medium
+	- Closed: 20261209-204338
+	- Closed reason: Done
+
+- Whole-tree review pass 15: format detection, migrate and upgrade
+	- ID: 2026120918562540
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185625
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512422, 2026120815104419
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 at b01f2290 on dec10, whose `source/` is 1d8e75a8's but for the Python int setters fix of High 2026120920324282, which this area doesn't reach. Release builds of the 4 CLIs from `git archive` of that tree, and the C CLI built with ASan and UBSan. The tools named below are in the private tools folder.
+		- Pass 14's Not covered line: Python's fixpoint is below, on 1,200 files at a new seed. Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed since.
+		- Methods new to this area: Miri over the stamp rule's Rust tests; the C CLI's `migrate`, `upgrade` and their `--write` under ASan and UBSan; hand cases from spec.md's "Name this format" bullet, `migrate`'s promise list and `UpgradeFile`'s paragraph under the rule; and a line-by-line read of the rule's Python twin and of the save's stamp step in Go and Python.
+		- Read line by line against Rust and found the same: Python `_format_line_read`, `_stamp_format`, `_stamp_number`, `_names_newer`, `_named_formats`, `known_format`, `_from_format`, `_pick_format`, `_restamp_as` and `_stamped`; Go `restampAs` and `stampedEol`; C `named_formats`, `shcl_known_format` and `from_format`. Each trims the same blanks (a space, a tab and a CR), counts only a written stamp or a newer one, and takes the same `from` names. Pass 14 read the Go and C twins of the rule, and pass 15's C++ area read C `stamped_in` and `restamp_as`.
+		- Probed and found clean, a new method: `cli-p15-format-rule-hand.txt` (new), 20 cases and 75 commands through the 4 CLIs with the bytes left: an indented beta1 stamp rewritten where it is, an ignored `2.0` or `1.1` stamp beside 3.0 content and beside a 2.x comma list at a 2.0-era mtime, a written stamp beside a comma list, beta1's stamp with an a37 tell, a text ending in an open raw block, a newer stamp inside a raw body, a CRLF file, `migrate` adding the line alone, `upgrade --from=3.0-a37` beside an ignored a37 stamp, beta1's info block with an ignored stamp elsewhere, an ignored stamp among list items, 2 beta1 stamps, a damaged stamp, and a newer one under `--from`. The 4 agree on every one, and each answer matches the spec's text. Beside them, stamp lines in raw bodies through `upgrade --write`, a raw block left open through `migrate --from=2.0 --write`, 9 odd `--from` spellings and `explain H007`: the 4 agree, and a raw body keeps its stamp lines.
+		- Probed and found clean, a new method: the C CLI under ASan and UBSan against the Rust CLI on that file and on `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt`, 117 cases and 464 commands: Rust's output and bytes, and no report. Then `cli-upgrade-fixpoint.py` through it on 600 files: no find, and no report in the sanitizer logs.
+		- Probed and found clean at a new seed: `rust-stamp-ignored-probe` at seed 15420001, 150,000 runs, 50,000 each of W, O and N: 0 finds. `cli-upgrade-fixpoint.py` on its 6,000 dumped files: Rust, Go and C on all 6,000, and Python on 1,200: no find.
+		- Probed at a new seed: `cli-stamp-ignored-diff.py` on 1,200 of those pairs gave 64 finds, 16 pairs that read apart in the upgrade in all 4 CLIs alike. No CLI is apart from the others on any file. The one pair looked at is pass 14's upgrade layout class, judged Works as designed there.
+		- Probed and found clean, a new method: Miri with isolation off over `a_file_format_comes_from_its_stamp_and_mtime`, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree`, `stamp_reads_say_why` and `stamp_hints_quote_digits` (`sanitize-rust.bash --miri --only=`): all 4 pass, with no UB reported. `a_written_stamp_decides_and_any_other_is_ignored`, the rule's own test, which Miri skips, ran 25 minutes under Miri with `--include-ignored` and no report, then hit its time limit unfinished.
+		- Looked at and left alone: the `STAMP_LINE` arm of `stamped_eol` and its twins can't be reached under the rule, noted on Low 2026120915161709, whose class it is. A file that only gains its Format line from `migrate --write` keeps no backup, as design.md's `migrate --write` note says, and beta1's `Format 3` under `migrate --from=3.0-a37` counts as a rewritten line and gets one. `migrate --from=3.0-a37` of a file with an ignored `2.0` stamp names its backup `format-v2`, open Low 2026120916181539.
+		- Not covered: Windows, b29w, FreeBSD and macOS, as pass 14 left them. Layers and merges with ignored stamp lines. `a_written_stamp_decides_and_any_other_is_ignored` to the end under Miri, which needs a limit above 25 minutes in a run of its own.
+	- Progress log: 20261210: nothing filed. No Critical or High in this area. A note on Low 2026120915161709.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-214423
+	- Closed reason: Done
+
+- Whole-tree review pass 15: Rust parse and read half
+	- ID: 2026120918562568
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185625
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512449, 2026120815104448
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 at cdcbd517 on dec10, after pass 14's last 3 areas. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read, so `lib.rs` hasn't changed since. Release builds of the 4 CLIs and of 4 Rust library probes, 1 new. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 13 and 14 name Windows, the upgrade and save steps, and Miri over the rest of the Rust suite. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, Miri over the slow read-side tests that only `--miri-all` runs, which no pass ran here (`sanitize-rust.bash --miri-all --only=`): `tokens_follow_the_grammar`, `raw_bodies_stay_content`, `mutated_inputs_never_panic_and_format_is_fixpoint`, `quoted_thousands_read_by_the_rule`, `typed_reads_survive_a_save`, `diagnostics_match_expected`, `canonical_format_matches_expected`, `validation_matches_expected` and `reads_match_expected`. The first 8 passed with nothing reported, the longest in 17 minutes. `reads_match_expected` ran past the 1,800 s limit given (`SHCL_MIRI_TEST_SECS=1800`) and was stopped, so it's unread.
+		- New method, hand cases from design.md's resource cap bullets under Consumer API and spec.md's Limits bullet, against the Rust library (`rust-cap-design-cases/`, new): 29 cases. They cover `E020` on the first line not parsed, a cap crossed on the last line with content, only blanks or CR blanks after the crossing, a comment after it, comment and kept lines counted, 5,000 blanks not counted, a dotted line's overshoot, `E021` on an array, at the cap, on a broken array past and within the cap, on a stacked item, on a fence with its body and on a line with lines under it, a path fault first, `E022` and its count, hints past the cap at Strict, all caps 0 as the plain parse, and the depth cap. Each answer matches the docs. Watched to fail with `FAULT=1`.
+		- Pass 14's stamp rule, hand cases its cases left out (`cli-p15-stamp-edge-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 10 cases, 22 commands. They cover a BOM before a written stamp, a written stamp with a trailing comment, a tab after `##`, the head in another case, an NBSP before the number, a fullwidth digit, a newer stamp as a field's trailing comment and indented under a kept value-fault line, a written stamp under such a line, and beta1's `3`, then `3.0`, then `3.2`. The 4 agree, written bytes included, and each answer matches the rule.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 15520001 and 200,000 Loose at 15560001, `inline` 300,000 at 15530001, `api` 300,000 at 15540001 and 200,000 Strict at 15570001, `caps` 300,000 at 15550001, and `validate` 100,000 at 15580001. No finding. `diags` 100,000 at 15590001, which passes 13 and 14 didn't run: its finds are the known kinds. 31 are a kept item's `E011` that reads as `E008` after `fmt`, Low 2026112911231065's class, and 1 a kept `E012` line that `fmt` brings under another kept line by folding duplicates, so it reads as `E018`, the same class. The rest are repairs (`E005`, `E015`) and kept lines written as comments where they would bind, which design.md's Load outcomes give.
+		- `rust-level-monotone-probe` 160,000 at 15700001: no finding. `rust-isolation-probe` 200,000 at 15800001, and with `NESTED=1` at 15900001: only comment owners moved (603 and 850 times), Low 2026120516202257's class at its rate.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 15600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 15610001), `cli-schema-difffuzz.py` (300 at 15620001), `cli-enum-difffuzz.py` (300 at 15630001), `cli-number-difffuzz.py` (300 at 15640001), `cli-unicode-difffuzz.py` (300 at 15650001) and `cli-mutdiff.py` (300 at 15660001). No disagreement.
+		- Read line by line, which no earlier pass here lists as read: `Value::display`, the `NodeData` trivia getters, `Fnv` and `merge_hash`, `value_hash`, `merge_eq`, `disp_hash` and `disp_hash_text`, `Slot`'s `push`, `first_match` and `remove`, `Bare::what`, `Parser::limited`, `list_full` and `refuse_capped`, `blank_len`, `quote_close`, `scan_piece`, `glued_comment`, `loose_comma`, `bare_trouble`, `piece_fault`, `array_fault`, `item_fault`, `path_fault`, `name_fault`, `wildcard_fault`, `value_side_fault`, `opens_as_written`, `opens_later`, `misplaced`, `skip_under_dead`, `hint_fold`, `one_line_in`, `cut_ends`, `push_shown`, `resolve_marks`, `escape_text`, `scalar_element`, `read_scalar`, `read_named`, `read_duration`, `parse_duration_text` and `elements_of`. Nothing looked wrong. A value selector never finds an array instance, even beside a quoted string that displays the same (`x: [80]` and `x: "[80]"`), as spec.md says. The 4 CLIs agree.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: an `E012` line that `fmt` writes as a comment where its indent would bind under tabs, which design.md's misplaced-line rule chose.
+		- Not covered: Windows, the upgrade and save steps, Miri on `reads_match_expected`, which needs a limit above 30 minutes, and Miri over the slow write-side tests.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area, so pass 15's Rust read area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-192949
 	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it

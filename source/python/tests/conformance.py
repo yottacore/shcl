@@ -9,6 +9,7 @@
 import ast
 import collections
 import contextlib
+import enum
 import errno
 import gc
 import math
@@ -2263,6 +2264,40 @@ def main():
 	tdoc = shcl.Document.parse("p: 1\np: 2\n")
 	if tdoc.set_int("p", 3) or not tdoc.set_int("q", 3):
 		raise SystemExit(f"a setter's truth value: {tdoc.to_canonical()!r}")
+	test_id("dgdry", "int_setters_write_a_subclass_by_its_number")
+	# Python-only: an int subclass can spell itself otherwise. An (int, Enum) member's str is its name, an IntEnum's was too before 3.11, and set_int wrote `m: M.FAST` at Ok, which reads back BadType (2026120920324282). format_float raised on a (float, Enum) member, whose repr isn't a number.
+	class SubMode(int, enum.Enum):
+		FAST = 1
+		SLOW = 2
+
+	class SubOdd(int):
+		def __str__(self):
+			return "odd"
+
+		def __repr__(self):
+			return "odd"
+
+	class SubHalf(float, enum.Enum):
+		HALF = 0.5
+
+	for iscname, iscset, iscread, iscwant, isctext in (
+		("m", lambda d: d.set_int("m", SubMode.FAST), lambda d: d.read_int("m"), 1, "m: 1"),
+		("o", lambda d: d.set_int("o", SubOdd(-7)), lambda d: d.read_int("o"), -7, "o: -7"),
+		("a", lambda d: d.set_int_array("a", [SubMode.SLOW, SubOdd(3), 4]), lambda d: d.read_int_array("a"), [2, 3, 4], "a: [2, 3, 4]"),
+		("md", lambda d: d.set_int_default("md", SubMode.SLOW), lambda d: d.read_int("md"), 2, "md: 2"),
+		("ad", lambda d: d.set_int_array_default("ad", [SubOdd(9)]), lambda d: d.read_int_array("ad"), [9], "ad: [9]"),
+		("f", lambda d: d.set_float("f", SubHalf.HALF), lambda d: d.read_float("f"), 0.5, "f: 0.5"),
+	):
+		iscdoc = shcl.Document.parse("z: 0\n")
+		iscst = iscset(iscdoc)
+		isctxt = iscdoc.to_canonical()
+		for iscd in (iscdoc, shcl.Document.parse(isctxt)):
+			iscr = iscread(iscd)
+			if iscst is not shcl.SetStatus.Ok or iscr.status is not shcl.Status.Good or iscr.value != iscwant or isctext not in isctxt.split("\n"):
+				raise SystemExit(f"{iscname}: {iscst}, read {iscr.status} {iscr.value!r}, text {isctxt!r}")
+	for iscf, iscfwant in ((SubHalf.HALF, "0.5"), (SubMode.SLOW, "2"), (SubOdd(12), "12"), (0.25, "0.25"), (3, "3")):
+		if shcl.format_float(iscf) != iscfwant:
+			raise SystemExit(f"format_float({iscf!r}) {shcl.format_float(iscf)!r}, want {iscfwant!r}")
 	test_id("ddq7r", "setter_status_names_each_refusal")
 	# A setter's status names why it wrote nothing. A path reason is the one
 	# check_set_path gives, and wins over a value reason when both apply, since
