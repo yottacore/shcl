@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
+	- ID: 2026120917322234
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-173222
+	- Opened by: me, in review pass 14 (2026120821512256)
+	- Related IDs: 2026120821512256, 2026101514324710
+	- Target OS: Windows
+	- Version and build: p14 on dec9b at e03f715e, `source/c/cmd/shcl/main.c`
+	- Steps to reproduce: `private/claude_simple/tools/c-probe-trunc/c-probe-trunc.c` builds `main.c` in and calls `dir_takes_a_temp` on a file 2 missing folders below a real 3,990-byte folder: `cc -I source/c -o c-probe-trunc c-probe-trunc.c -lm`, then `./c-probe-trunc EMPTY_DIR`. It prints `probe answered 1` and exits 1. On Windows the CLI reaches it with `shcl set --write --set=a=1` on a `\\?\` path over 4,096 bytes whose folder is missing or refuses a new file while a folder above it takes one. On Linux the read before the save fails first on such a path, so the CLI doesn't reach it.
+	- Incorrect behavior: `dir_takes_a_temp` builds `DIR/.shcl-probe<pid>` with `snprintf` into a 4,096-byte buffer. Past that the cut lands inside the folder part, so the probe creates and removes a file in a folder above the target's and answers that the folder takes a temp file. The message is then the bare system error, where Rust, Go and Python say "can't create a temporary file".
+	- Expected behavior: the probe asks the target's own folder at any path length, or the message comes from the failed temp create, as in the other 3 CLIs.
+	- Reproduced: Yes, 20261209, the probe on Linux through the harness. The Windows CLI case is read only.
+	- Possible cause: the fixed `probe[4096]` buffer in `dir_takes_a_temp`, sized for POSIX's PATH_MAX, where Windows takes `\\?\` paths to about 32,767 characters.
+	- Estimated effort: Low
+	- Origin: 722a2cd8 (2026-09-03), which added the probe with this buffer. No earlier pass named it. Confirmed for the probe, Plausible for the Windows CLI.
+
 - The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
 	- ID: 2026120916490490
 	- Type: Bug
@@ -258,7 +277,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: C core and C CLI
 	- ID: 2026120821512256
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215122
@@ -279,7 +298,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p14 on dec9b at e03f715e, whose `source/c` is 1d8e75a8's, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Since pass 13's 6c7c6c3e, `main.c` changed only for `H007`'s retired entry, and `shcl.h` only for the stamp read (`written_stamps`, `format_line_read`, `named_formats` and `stamp_hint`), which this pass's format area diffed against Rust. The C CLI built with clang 19's MSan with origins, and with ASan and UBSan at -O1, recovery off, beside a release Rust CLI, the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: the C CLI under MSan through the 4-CLI differential, where pass 8 ran MSan only on a library harness; and the C CLI built on b29w with MSVC 14.44, plain at /std:c17 /O2 and with MSVC's own /fsanitize=address (`winbox-c-msvc/`, new). An MSVC build was pass 12's and 13's Not covered line.
+		- b29w: both MSVC builds ran the 225 corpus inputs through `fmt`, `paths --json`, `check`, `tokens`, `upgrade`, `migrate --from=2.0` and `fmt --write`, 3,150 runs. Exit codes, stdout and the bytes written match the Linux Rust CLI's in every run (`winbox-c-msvc/msvc-c-ref.bash`), and MSVC's ASan reported nothing. Watched to fail: a heap overrun built the same way reports, and a C build with a planted stamp fault differs from Rust on 24 runs. `main.c` includes windows.h after the implementation, so 2026120820430587's `near` doesn't reach it. MSVC links the CLI only with `shell32.lib` named, since mingw links it by default. No doc names an MSVC build of the CLI.
+		- MSVC's C4701 lines, all read: `r` in `shcl_read_child_fields` is set before use, `idx` in `shcl_set_stacked` and `re` in `migrate` are pass 12's 2, and Windows `local_clock` reads `utc` unset only when `FileTimeToSystemTime` fails on the system clock's own time. None is a defect.
+		- Probed and found clean: `cli-mutdiff.py` with `STAMPS=1` (new: the stamp lines `cli-save-reload.py` inserts), 1,500 documents at seeds 14220001 to 14280250 through the Rust, Go and Python CLIs and the C CLI under MSan and under ASan and UBSan, with no disagreement. Watched to fail: a C build whose `written_stamps` drops beta1's `Format 3` differs on 11 of 60. `cli-save-reload.py` with `STAMPS=1`, 3,000 documents at seeds 14260001 and 14270001 through the MSan C CLI and 3,000 at 14280001 and 14290001 through the ASan C CLI, 5,354 writes at exit 0 read back, with every sanitizer report sent to a log folder that stayed empty.
+		- Read line by line, which no pass named: in `main.c`, `open_rb`, `path_absent`, `put_shown` with `quoted`'s buffer (its output is never longer than its input, so `w.n + 48` holds it and the count), `leading_zero_fix`, `dir_takes_a_temp`, `holds_bytes`, `unchanged_since_read`, `op_text` (18 bytes per input byte, the most a `"` takes), `utf8_valid` and `cli_main`. In `shcl.h`, `arena_alloc`, `arena_free`, `arena_release`, `arena_reset_largest`, `arena_reset_smallest`, `s_dup` and `s_keep`, with each `arena_release` caller: every refusal gives the arena back before anything is pushed, so no vector grown in place after a mark outlives the release. The file tier's `shcl_resolve_target`, `shcl_names_a_directory`, `s_write_file_atomic` (its temp name fits `strlen(target) + 48` at any pid width), `shcl_last_sep`, `s_tmp_base`, `shcl_narrow`, `shcl_win_stat`, `shcl_path_there`, `s_unnamed`, `s_something_at`, `s_same_bytes`, `s_file_holds` and the save wrappers. The copy-out reads `shcl_read_string_to` and `read_copied` with its 5 callers (`shcl_read_string_array_to` hands out element texts from the document's arena, not the read arena it gives back), `array_elements`, `instances_in`, `shcl_read_lines`, `shcl_read_children`, `shcl_quote_segment`, `shcl_format_diagnostic`, the suggestion index (`suggest_push`, `deletion_spellings` under its length cap, `suggest_file` and `suggest_find`), `quote_close`, `lex_line`, `tok_adopt` and `find_mark`. Found Low 2026120917322234 in `dir_takes_a_temp`. Nothing else looked wrong.
+		- Not covered: MSVC's C++ build of the interface (2026113012554159), and a b29w run of 2026120917322234's long path through the CLI.
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Progress log: 20261209: filed 2026120917322234 (Low). No Critical or High in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261209-173411
+	- Closed reason: Done
 
 - Whole-tree review pass 14: Go binding and CLI
 	- ID: 2026120821512285
