@@ -2326,6 +2326,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
 	- Estimated effort: Low
 	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
+	- 20261210: the save's stamp step has a twin branch the rule left unreachable: the `STAMP_LINE` arm of Rust `stamped_eol`, Go `stampedEol`, Python `_stamped` and C `stamped_in`, which picks `## SHCL format 3.0` for a deciding line under the stamp head. Only beta1's `##    Format   3` gets past the early return there. Rust trims that head with `trim_start` and the other 3 with a space and a tab only, which differs only on input that can't reach it (review pass 15, 2026120918562540)
 	- 20261209: the doc comments of `Migrate` and `Upgrade` still describe an older Format line in all 4: Go `Migrate` says one that names an older format gets every rewrite and an older Format line becomes the stamp where it is, and `Upgrade` that a file migrate leaves gets this format on that Format line. Rust, Python and C have the same comments. Under the stamp rule neither happens, and `migrate` on `## SHCL format 2.0` with `p: a,b` exits 7 in all 4 CLIs, as spec.md's migrate section now says (pass 14 Go, 2026120821512285).
 
 - On save, remove a SHCL format line whose version is malformed or one shcl never wrote
@@ -9332,7 +9333,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: format detection, migrate and upgrade
 	- ID: 2026120918562540
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185625
@@ -9353,6 +9354,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 at b01f2290 on dec10, whose `source/` is 1d8e75a8's but for the Python int setters fix of High 2026120920324282, which this area doesn't reach. Release builds of the 4 CLIs from `git archive` of that tree, and the C CLI built with ASan and UBSan. The tools named below are in the private tools folder.
+		- Pass 14's Not covered line: Python's fixpoint is below, on 1,200 files at a new seed. Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed since.
+		- Methods new to this area: Miri over the stamp rule's Rust tests; the C CLI's `migrate`, `upgrade` and their `--write` under ASan and UBSan; hand cases from spec.md's "Name this format" bullet, `migrate`'s promise list and `UpgradeFile`'s paragraph under the rule; and a line-by-line read of the rule's Python twin and of the save's stamp step in Go and Python.
+		- Read line by line against Rust and found the same: Python `_format_line_read`, `_stamp_format`, `_stamp_number`, `_names_newer`, `_named_formats`, `known_format`, `_from_format`, `_pick_format`, `_restamp_as` and `_stamped`; Go `restampAs` and `stampedEol`; C `named_formats`, `shcl_known_format` and `from_format`. Each trims the same blanks (a space, a tab and a CR), counts only a written stamp or a newer one, and takes the same `from` names. Pass 14 read the Go and C twins of the rule, and pass 15's C++ area read C `stamped_in` and `restamp_as`.
+		- Probed and found clean, a new method: `cli-p15-format-rule-hand.txt` (new), 20 cases and 75 commands through the 4 CLIs with the bytes left: an indented beta1 stamp rewritten where it is, an ignored `2.0` or `1.1` stamp beside 3.0 content and beside a 2.x comma list at a 2.0-era mtime, a written stamp beside a comma list, beta1's stamp with an a37 tell, a text ending in an open raw block, a newer stamp inside a raw body, a CRLF file, `migrate` adding the line alone, `upgrade --from=3.0-a37` beside an ignored a37 stamp, beta1's info block with an ignored stamp elsewhere, an ignored stamp among list items, 2 beta1 stamps, a damaged stamp, and a newer one under `--from`. The 4 agree on every one, and each answer matches the spec's text. Beside them, stamp lines in raw bodies through `upgrade --write`, a raw block left open through `migrate --from=2.0 --write`, 9 odd `--from` spellings and `explain H007`: the 4 agree, and a raw body keeps its stamp lines.
+		- Probed and found clean, a new method: the C CLI under ASan and UBSan against the Rust CLI on that file and on `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt`, 117 cases and 464 commands: Rust's output and bytes, and no report. Then `cli-upgrade-fixpoint.py` through it on 600 files: no find, and no report in the sanitizer logs.
+		- Probed and found clean at a new seed: `rust-stamp-ignored-probe` at seed 15420001, 150,000 runs, 50,000 each of W, O and N: 0 finds. `cli-upgrade-fixpoint.py` on its 6,000 dumped files: Rust, Go and C on all 6,000, and Python on 1,200: no find.
+		- Probed at a new seed: `cli-stamp-ignored-diff.py` on 1,200 of those pairs gave 64 finds, 16 pairs that read apart in the upgrade in all 4 CLIs alike. No CLI is apart from the others on any file. The one pair looked at is pass 14's upgrade layout class, judged Works as designed there.
+		- Probed and found clean, a new method: Miri with isolation off over `a_file_format_comes_from_its_stamp_and_mtime`, `a_file_format_reads_through_a_stamp_mtime_and_body_that_disagree`, `stamp_reads_say_why` and `stamp_hints_quote_digits` (`sanitize-rust.bash --miri --only=`): all 4 pass, with no UB reported. `a_written_stamp_decides_and_any_other_is_ignored`, the rule's own test, which Miri skips, ran 25 minutes under Miri with `--include-ignored` and no report, then hit its time limit unfinished.
+		- Looked at and left alone: the `STAMP_LINE` arm of `stamped_eol` and its twins can't be reached under the rule, noted on Low 2026120915161709, whose class it is. A file that only gains its Format line from `migrate --write` keeps no backup, as design.md's `migrate --write` note says, and beta1's `Format 3` under `migrate --from=3.0-a37` counts as a rewritten line and gets one. `migrate --from=3.0-a37` of a file with an ignored `2.0` stamp names its backup `format-v2`, open Low 2026120916181539.
+		- Not covered: Windows, b29w, FreeBSD and macOS, as pass 14 left them. Layers and merges with ignored stamp lines. `a_written_stamp_decides_and_any_other_is_ignored` to the end under Miri, which needs a limit above 25 minutes in a run of its own.
+	- Progress log: 20261210: nothing filed. No Critical or High in this area. A note on Low 2026120915161709.
+	- Test case: n/a, a review that filed nothing. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-214423
+	- Closed reason: Done
 
 - Whole-tree review pass 15: Rust parse and read half
 	- ID: 2026120918562568
