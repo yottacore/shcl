@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
 	- ID: 2026120916490490
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0
 	- Opened: 20261209-164904
@@ -54,6 +54,10 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 1d8e75a8 (dec9b, the stamp rule). Confirmed.
 	- Sweep: `upgrade_at` in Rust, Python, Go and C. The 4 comments that name H007 are lib.rs, shcl.py, shcl.go and shcl.h, and `grep -n H007 source/` finds no other outside the stamp hint docs.
 	- Note: Low: no behavior. Released code changes only for a Critical or High until the cut, so this waits for 3.0.0.
+	- Closed reason: Duplicate
+	- Superseded by ID: 2026120915161709
+	- Closed: 20261209
+	- 20261209: same dead branch as 2026120915161709, filed earlier this round by the stamp fix; that item also takes the H007 comment
 
 - A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
 	- ID: 2026120916181539
@@ -85,6 +89,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Related IDs: 2026120908123388, 2026100717500017
 	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
 	- Estimated effort: Low
+	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
