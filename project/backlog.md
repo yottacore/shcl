@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash's wget arm stops every run on "can't fetch the RELEASE release (none published yet, or network down)" when the user's wgetrc sets `verbose = on`, since wget refuses that beside the installer's `-q`
+	- ID: 2026120918533260
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-185332
+	- Opened by: me, whole-tree review pass 14 2026120821512338
+	- Related IDs: 2026120821512338, 2026113013205644, 2026113013212407
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), GNU Wget 1.25.0, user target, an `installer-fixture/build.bash` tree served over https from 127.0.0.1, curl off PATH
+	- Version and build: p14 on dec10 at 2b03c87e, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: on a box with GNU Wget 1.x and no curl, put `verbose = on` in `~/.wgetrc` and run install.bash --release dev --yes. `installer-wgetrc.bash DIR REPO_DIR verbose` runs it with real wget against a local https stand-in for GitHub, and `base` is the control. By hand: `wget -q --server-response -O /dev/null URL` under that wgetrc.
+	- Incorrect behavior: wget exits 1 on "Can't be verbose and quiet at the same time" before any request, fWget keeps that line in its hop record and drops it, and the run stops at exit 1 on "can't fetch the dev release (none published yet, or network down)". Nothing is written. Every run stops the same way, and the line sends the user looking at the network. `convert_links = on` makes fApiStatus's `-O /dev/null` call fail the same way, so a rate limit or a rejected token reads as the same generic line, though the downloads work.
+	- Expected behavior: a wgetrc that GNU Wget reads on its own doesn't stop the install, and when wget itself refuses, the line doesn't blame the network.
+	- Reproduced: Yes, 20261209, on b23. Each of the other 37 cases, the token cases included, installed whole or stopped with nothing written.
+	- Possible cause: wget refuses `-q` while a wgetrc has set verbose, since the command line sets quiet without clearing verbose. `--no-verbose` ahead of `-q` clears it: the same call then reaches the server. fApiStatus's `-O /dev/null` is refused by `-k`, which wget allows only with a regular file.
+	- Estimated effort: Low
+	- Decisions: me, 20261209: Low. It takes a box with no curl and a wgetrc that sets wget's own default by hand. Nothing is written, nothing wrong runs, and installing curl or taking the line out gets past it. Only the cause is hidden. 2026113013212407 asks for one plain line, so a fix that clears the conflict, rather than one that prints wget's message, keeps to it.
+	- Sweep: fWget, fFetch, fFetchApi and fApiStatus in the wget arm, every call that passes `-q`. The curl arm reads `~/.curlrc`, which pass 13 covered. install.ps1 has no wget arm.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -236,7 +257,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: installers
 	- ID: 2026120821512338
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215123
@@ -258,6 +279,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 2b03c87e, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 12's a19d42f6, and neither `source/man` nor `source/completions` changed since pass 13's 55c73980. Methods new to this area: install.bash's wget arm with real GNU Wget 1.25 and no curl, under 38 user wgetrc and environment cases, against a local https stand-in for GitHub that redirects each download to another host name (`installer-wgetrc.bash` and `installer-wgetrc-srv.py`, new). install.ps1's system target after the 9 caller session states, on b29w under pwsh 7.6 and 5.1 (`SHCL_FIX_RUNNER=win-callerenv.ps1 win-drive.bash FIX 7:system 51:system`).
+		- Pass 13's Not covered line, the wget arm under `~/.wgetrc`: 24 cases installed dev whole and uninstalled clean. They were none, timestamping, continue, content_disposition, adjust_extension, backups, debug, server_response, no_clobber, delete_after, mirror, recursive, page_requisites, convert_links, compression with a gzip Accept-Encoding header, check_certificate off, dir_prefix, output_document, https_only off with secure_protocol auto, tries and timeout, quota, an Authorization header of the user's own, and GITHUB_TOKEN with and without a wgetrc. With the token, the API request carried it, no download did, no wget command line had it, and its wgetrc copy went with the temp folder.
+		- The other 14 stopped at exit 1 with nothing of shcl, nothing in TMPDIR and nothing in the working folder. save_headers and start_pos stop on the signature check, spider and method HEAD on "no dev release found", and max_redirect 0 on "download failed: sha256sums". post_data, an input file with a dead URL, a WGETRC naming a missing file, a wgetrc line wget doesn't know, a missing CA and busybox's wget (2026113013205644) stop on the generic "can't fetch" line. `verbose = on` stops every run on that line too, filed as 2026120918533260.
+		- install.ps1's system target: a new install of stable, a move to dev and the uninstall under the native-command error preference, tr-TR, OFS, WarningPreference Stop, PSDefaultParameterValues with ErrorAction and with Force and Recurse, and an `HKCU:\` location, under both shells, ended at exit 0 with the release whole, the machine PATH back as found and no temp folder left. WhatIf and Confirm Low stopped before any write, as pass 13 found in the user target. Under WhatIf the `finally` also prints a "safe-rm: refused, not there" Write-Error for the temp folder WhatIf never made, left alone with the rest of that case.
+		- `$PSModuleAutoLoadingPreference = 'None'`, the script run as a file: under pwsh 7.6 only Microsoft.PowerShell.Core's cmdlets resolve, and install.ps1's `$ErrorActionPreference = 'Stop'` ends the run at its first `Write-Host` or `Join-Path`, before the uninstall branch and the downloads. Nothing is written. Ran on b23, and read for the Windows path.
+		- Read line by line and found clean, install.bash's wget arm: fWget's hop check reads each response's Location line, with debug output on too. fWgetRc's token copy is mode 600 inside the temp folder. Without a token, the API calls read the user's own wgetrc, as the downloads do.
+		- dec9b's stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026120918533260 (Low, install.bash's wget arm stops every run under a wgetrc with `verbose = on`). No Critical or High.
+		- Not covered: the caller environments and the wget arm on macOS and FreeBSD, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Progress log: 20261209: 1 Low Bug filed. No Critical or High.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261209-185429
+	- Closed reason: Done
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
