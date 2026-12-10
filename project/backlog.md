@@ -35,10 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
+	- ID: 2026120921011936
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-210119
+	- Opened by: me, while fixing 2026120920324282
+	- Related IDs: 2026120908123388, 2026120920324282
+	- Version and build: dec10 at 3e442df5, whose commented-out tests are 1d8e75a8's
+	- Steps to reproduce: `CPU_CAP=8 cicd/utility/codeql-scan.bash` from the repo root.
+	- Incorrect behavior: 14 `py/commented-out-code` findings in `source/python/tests/conformance.py` and 4 `cpp/commented-out-code` in `source/c/tests/conformance.c` and `veneer_smoke.cpp`, so `de5ag` and `de5aj` fail, and the full run's leak stage with it. `git blame` puts every flagged line in 1d8e75a8.
+	- Expected behavior: each commented-out test has the `codeql[...]` line with its reason above it, as the 20261024 batch gave the older ones, and the scan passes.
+	- Reproduced: Yes, 20261209, on the worktree of dec10.
+	- Estimated effort: Low
+	- Note: Avg by the tooling rule. It would be High if the leak stage of the cut's full run counts as a required release gate.
+
 - Python: set_int and set_int_array write an int subclass by its str(), so an (int, Enum) member, or an IntEnum under Python 3.9, is written as its name at Ok
 	- ID: 2026120920324282
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-203242
@@ -54,6 +71,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 279862ae (2026-07-25). No earlier pass saw it. Confirmed.
 	- Sweep: `set_int`, `set_int_array` and the 2 default forms that call them, in shcl.py. Every other `str(` of a caller's value there: `set_datetime` and `set_datetime_array` spell through `_datetime_reads_back`'s same `str(v)` and refuse what doesn't read back. `set_string`, `set_string_array`, `set_literal`, `set_raw` and `set_comment` write a str subclass's own characters, not its str(). Rust, Go and C take a fixed-width int, so there's no twin.
 	- Note: High by the severity rule: wrong data at Ok in a binding, through the documented signature. An int subclass is an int to `isinstance` and to type checkers, and the docstring carves out only bool. A `Check:` in questions.md asks whether it should be Avg.
+	- Actual cause: `set_int` and `set_int_array` spelled the value with `str(v)`, which an int subclass can override, as the possible cause says. The 2 default forms call them. `format_float()` spelled its number with `repr(v)`, which a `(float, Enum)` member overrides, so it raised `InvalidOperation` there.
+	- Actual effort: Low
+	- Decisions:
+		- 20261210: the setters spell an int with `int.__repr__`, the base type's own digits, so a subclass's `__str__` and `__repr__` never reach the text. A plain int writes the same text as before.
+		- 20261210: `format_float()` is fixed in the same commit, as the public twin of the setters' text: it spells a float subclass with `float.__repr__` and an int subclass with `int.__repr__`. A bool keeps its own repr, so it still raises there.
+	- Actual fix [Bug]: a `_num_text` helper in `shcl.py`, used by `set_int`, `set_int_array` and `format_float()`. Changelog line under Fixed.
+	- Swept: `set_int`, `set_int_array`, `set_int_default` and `set_int_array_default` (the defaults call the plain setters). `set_float` and `set_float_array` go through `float(v)` and `format_float()`, now fixed for a subclass too. `set_datetime` and its array write `str(v)` only when it reads back as the same fields. `set_string`, `set_string_array`, `set_literal`, `set_raw`, `set_comment`, `format_value()` and `format_array()` write a str subclass's own characters. The rest of `shcl.py`'s `str(` sites take a plain int from a parsed path or schema, never a caller's value. Rust, Go, C and the C++ interface take a fixed-width int, so there's no twin.
+	- Verified: conformance `dgdry` fails on the old `shcl.py` (`m: SubMode.FAST`, BadType) and passes with the fix, under Python 3.13.5. `py-int-subclass-probe.py` gives 4 misses before and none after under 3.13.5, and 6 before and none after under 3.9.25 in python:3.9-slim, where the whole conformance suite passes with the fix. `cicd.bash --backlog-run-quick python`.
+	- Branch: `dec10-2026120920324282`
+	- Test case: conformance `dgdry` (`int_setters_write_a_subclass_by_its_number`).
+	- Acceptance signoff: Self-closed: the test failed before the fix and passes after, under 3.13 and 3.9.
+	- Closed: 20261209-205844
+	- Closed reason: Done
 
 - install.bash's wget arm stops every run on "can't fetch the RELEASE release (none published yet, or network down)" when the user's wgetrc sets `verbose = on`, since wget refuses that beside the installer's `-q`
 	- ID: 2026120918533260

@@ -628,7 +628,16 @@ def format_float(v: float) -> str:
 		return "inf"
 	if v == -math.inf:
 		return "-inf"
-	return format(Decimal(repr(v)).normalize(), "f")
+	return format(Decimal(_num_text(v)).normalize(), "f")
+
+
+def _num_text(v):
+	# The digits of the number v holds. A subclass of int or float can spell itself otherwise: an (int, Enum) member's str is its name, and an IntEnum's was too before 3.11, so set_int wrote `m: M.FAST` at Ok (2026120920324282). A bool keeps its own repr.
+	if isinstance(v, float):
+		return float.__repr__(v)
+	if isinstance(v, int) and not isinstance(v, bool):
+		return int.__repr__(v)
+	return repr(v)
 
 
 def format_value(text: str) -> str | None:
@@ -10788,7 +10797,7 @@ class Document:
 		_want("set_int", v, "int")
 		if not _fits_i64(v):
 			return self._refuse(path, SetStatus.OutOfRange)
-		return self._set_value(path, _cell_of(str(v)))
+		return self._set_value(path, _cell_of(_num_text(v)))
 
 	def set_float(self, path: str, v: float) -> SetStatus:
 		"""Bind a float; an int is accepted and written as the float it converts
@@ -10844,7 +10853,7 @@ class Document:
 		v = _want_all("set_int_array", v, "int")
 		if not all(_fits_i64(x) for x in v):
 			return self._refuse(path, SetStatus.OutOfRange)
-		return self._set_value(path, _array_cell([str(x) for x in v]))
+		return self._set_value(path, _array_cell([_num_text(x) for x in v]))
 
 	def set_float_array(self, path: str, v: list[float]) -> SetStatus:
 		"""Bind an inline float array; every element is converted as set_float does."""

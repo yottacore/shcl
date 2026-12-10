@@ -208,6 +208,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In Python, a negative number for `parse_limited()`'s caps, `read_file()`'s `max_bytes`, the format of `backup_file_name()` and `write_backup()`, or `SaveOptions`' `mode` raises `ValueError`, and a value that isn't an int, a bool included, raises `TypeError`. In Go, `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup` panic on one. A mode of -1 made a file anyone could write, a cap of -1 dropped every line, and a format of -1 named a backup `format-v-1`. Rust and C take these unsigned.
 
+- In Python, `set_int`, `set_int_array` and their default forms wrote an int subclass by its own text, so an `(int, Enum)` member, or an `IntEnum` member before Python 3.11, was written as its name, such as `m: Mode.FAST`, and read back as the wrong type, though the set returned `Ok`. They write the number now. `format_float()` raised on a float or int subclass whose `repr()` isn't a number, such as a `(float, Enum)` member, and gives its number now.
+
 ## v3.0.0-beta1 - 2026-11-05
 
 This release is format 3. It fixes the 2.x design flaws that heavy use turned up. v4 will keep this format and settle the programming interface.
