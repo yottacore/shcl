@@ -534,6 +534,14 @@ if [[ -n "${STUB_HOSTED:-}" ]]; then
 fi
 ## A test box, which only --list reaches.
 if [[ -n "${STUB_BOXES:-}" ]]; then REMOTE_BOXES=("stubbox|u@stubbox|linux-x86_64"); fi
+## An ARM64 cross target and box, which only --long builds and uses.
+if [[ -n "${STUB_ARM:-}" ]]; then
+	RELEASE_NATIVE_CMD=(touch "${STUB_ARM}"); RELEASE_NATIVE_BIN="${STUB_ARM}"
+	CROSS_TARGETS=("stub arm|stub-arm64|${STUB_ARM}.arm|touch '${STUB_ARM}.arm'" "stub x86|stub-x86|${STUB_ARM}.x86|touch '${STUB_ARM}.x86'")
+	LONG_ONLY_OSARCH=(stub-arm64)
+	REMOTE_BOXES=("armbox|u@a|stub-arm64" "x86box|u@x|stub-x86")
+	RELEASE_CHECKS=(); RELEASE_ARTIFACT_DIR=""; PACKAGE_ENABLE=0
+fi
 ## The profiler, with a calibration that leaves a file behind when it runs.
 if [[ -n "${STUB_PROFILE:-}" ]]; then
 	PROFILE_ENABLE=1; PROFILE_BUILD_CMD=(true); PROFILE_BIN=cicd/cicd.bash; PROFILE_TIMED=()
@@ -667,6 +675,17 @@ if ((engRc != 0)) || ! grep -qxF 'Off ............: Test boxes (--quick)' "${wor
 	fail "a --quick run took the test boxes, or didn't say they were off: exit ${engRc}: $(tail -3 "${work}/eng.log")"
 fi
 rm -f "${work}/eng.rel"
+fTest dgejp the ARM64 builds and their box wait for --long
+## JC, 2026-12-10: config.bash's LONG_ONLY_OSARCH names what a run without
+## --long leaves out, in the list and in the run modes alike.
+for armCase in '-y --no-sync --list|0' '-y --no-sync --long --list|1' '--merge-gate --list|0' '--merge-gate --long --list|1'; do
+	read -r -a armArgs <<< "${armCase%%|*}"
+	fEngine STUB_ARM="${work}/eng.arm" -- "${armArgs[@]}"
+	armSeen=0; if grep -qF 'cross: stub arm' "${work}/eng.log" && grep -qxF "$(printf '\tarmbox')" "${work}/eng.log"; then armSeen=1; fi
+	armKept=0; if grep -qF 'cross: stub x86' "${work}/eng.log" && grep -qxF "$(printf '\tx86box')" "${work}/eng.log"; then armKept=1; fi
+	{ ((engRc == 0)) && [[ "${armSeen}" == "${armCase#*|}" && "${armKept}" == 1 ]]; } \
+		|| fail "cicd.bash ${armCase%%|*}: exit ${engRc}, ARM64 listed ${armSeen}, the other target and box listed ${armKept}: $(tail -3 "${work}/eng.log")"
+done
 fTest de582 --leakcheck adds the leak checks a run with no flags already has
 ## 2026101707582803: JC, 2026-10-18, a run with no flags does everything.
 ## --gate and --quick leave the slow leak checks out, --leakcheck adds them
@@ -2006,3 +2025,4 @@ exit "${rc}"
 ##		- 2026-11-09: The memory cap on each container, and the run under a user scope at it.
 ##		- 2026-11-22: --keep-temp keeps the image reads and fCtrRunSelf's container too (2026110218511914).
 ##		- 2026-11-26: The engine runs as on a workstation under a GitHub runner too (2026112514344606).
+##		- 2026-12-10 JC: The ARM64 builds and their box wait for --long.
