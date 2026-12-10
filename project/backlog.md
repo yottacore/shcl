@@ -155,7 +155,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: Go binding and CLI
 	- ID: 2026120821512285
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215122
@@ -177,6 +177,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 03389419, dev after dec9b's merge, whose `source/` is 1d8e75a8's, with JC's stamp rule 2026120908123388 in place of dec9's rank. Release builds of the 4 CLIs from `git archive` of that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods new to this area: a b29w run of the Go library's saves to a file not there yet over 18 spellings of its path (`winbox-go-review/newfile-nt/`, new), pass 13's second Not covered line; 43 hand cases from design.md's Write outcomes table through the Go setters (`go-write-outcomes/`, new); the setters' refusals through the 4 CLIs with stderr compared; and coverage-guided `FuzzUpgrade` and `FuzzSaveGate` on the stamp rule's tree.
+		- `newfile-nt` on b29w: plain, `\??\`, `\\?\` and `\\.\` heads, each with a sub folder, a missing folder, `.` and `..` parts, a `/` inside `\??\`, a trailing dot or space and a lowercase drive, through `SaveFile` from a parse and from a load that found nothing, a create-only save, `SaveFileKeepLines` and `SaveFileWith` with `Force`. Every save that wrote made only the file the path names, and none left a temp file. Where Windows doesn't fold a dot part (`\??\`, `\\?\`) or reads a `/` as part of a name, every save fails with nothing written. With `\??\` and a `..` part or a `/`, the load is `Unreadable` and the save `Changed`, which design.md's row gives for a path the check can't read. Under `\??\` a trailing dot or space makes a file of that name, as under `\\?\`.
+		- `go-write-outcomes`: a case per status row, `Ok` to `RawBlock`, and the order rules: a path reason over a value reason, `NotUtf8` over every other value reason (`HasChildren` and `RawBlock` included), and a path that isn't UTF-8 as `BadPath`. No refused write changed the document. Watched to fail with `FAULT=1`. A raw body holding both fence kinds is written with a longer fence and reads back, so the table's "would close the block" isn't reached from a setter.
+		- The 4 CLIs' `set` on 30 refusals and edge writes (each path reason, a 600-level path, `NotOneValue`, `RawBlock` defaults, `--remove`, bytes that aren't UTF-8 in a path and a value): exit code, stdout and stderr agree. `explain` on all 53 codes, `H007` and 3 unknown codes gives the same bytes in all 4.
+		- Probed and found clean at new seeds: `go-api-fuzz` in reload mode, 140,000 documents and 248,138 edits (14100001 to 14100003); its default mode, 8,000 (14100006); and its race mode, 1,000 documents read from 8 goroutines (14100007). `go-native-fuzz` `FuzzUpgrade` (781,738 runs) and `FuzzSaveGate` with `FUZZ_PIN3=1` (89,555 runs), 3 minutes each.
+		- Read line by line against Rust and found the same: `stampedEol`, `stampHint`, `KnownFormat` and `namedFormats` after the stamp rule, and main.go's move of `H007` to the retired list. The format area read `formatLineRead` and `writtenStamps`. The rule changes no path or save-gate code in Go.
+		- Looked at and left alone: the doc comments of `Migrate` and `Upgrade` still describe an older Format line, noted on 2026120915161709, whose class it is. `migrate` on a `2.0`-stamped `p: a,b` exits 7 in all 4 CLIs, as the stamp rule gives.
+		- Not covered: a box with LongPathsEnabled off, since vm925w needs its key loaded by hand, and the Rust, C and Python backup names on b29w for a trailing dot, which are those areas'.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. A note on Low 2026120915161709.
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261209-182753
+	- Closed reason: Done
 
 - Whole-tree review pass 14: C++ interface
 	- ID: 2026120821512312
@@ -2212,6 +2226,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Requirements: take out the branch in upgrade that restamps an older Format line when nothing else changes (Rust `upgrade_at`'s `version < FORMAT_MAJOR` test, Go's `hasVersion` test, Python's `_restamp` call and C's `restamp_text` call in the same spot), and its comment naming H007, in all 4, once a test shows each is unreachable. No behavior changes.
 	- Estimated effort: Low
 	- 20261209: pass 14's Python area found it too (2026120916490490, closed Duplicate); the branch comment still names the retired H007
+	- 20261209: the doc comments of `Migrate` and `Upgrade` still describe an older Format line in all 4: Go `Migrate` says one that names an older format gets every rewrite and an older Format line becomes the stamp where it is, and `Upgrade` that a file migrate leaves gets this format on that Format line. Rust, Python and C have the same comments. Under the stamp rule neither happens, and `migrate` on `## SHCL format 2.0` with `p: a,b` exits 7 in all 4 CLIs, as spec.md's migrate section now says (pass 14 Go, 2026120821512285).
 
 - On save, remove a SHCL format line whose version is malformed or one shcl never wrote
 	- ID: 2026120908215549
