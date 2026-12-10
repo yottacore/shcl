@@ -9273,7 +9273,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: Rust parse and read half
 	- ID: 2026120918562568
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185625
@@ -9294,6 +9294,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 at cdcbd517 on dec10, after pass 14's last 3 areas. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read, so `lib.rs` hasn't changed since. Release builds of the 4 CLIs and of 4 Rust library probes, 1 new. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 13 and 14 name Windows, the upgrade and save steps, and Miri over the rest of the Rust suite. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, Miri over the slow read-side tests that only `--miri-all` runs, which no pass ran here (`sanitize-rust.bash --miri-all --only=`): `tokens_follow_the_grammar`, `raw_bodies_stay_content`, `mutated_inputs_never_panic_and_format_is_fixpoint`, `quoted_thousands_read_by_the_rule`, `typed_reads_survive_a_save`, `diagnostics_match_expected`, `canonical_format_matches_expected`, `validation_matches_expected` and `reads_match_expected`. The first 8 passed with nothing reported, the longest in 17 minutes. `reads_match_expected` ran past the 1,800 s limit given (`SHCL_MIRI_TEST_SECS=1800`) and was stopped, so it's unread.
+		- New method, hand cases from design.md's resource cap bullets under Consumer API and spec.md's Limits bullet, against the Rust library (`rust-cap-design-cases/`, new): 29 cases. They cover `E020` on the first line not parsed, a cap crossed on the last line with content, only blanks or CR blanks after the crossing, a comment after it, comment and kept lines counted, 5,000 blanks not counted, a dotted line's overshoot, `E021` on an array, at the cap, on a broken array past and within the cap, on a stacked item, on a fence with its body and on a line with lines under it, a path fault first, `E022` and its count, hints past the cap at Strict, all caps 0 as the plain parse, and the depth cap. Each answer matches the docs. Watched to fail with `FAULT=1`.
+		- Pass 14's stamp rule, hand cases its cases left out (`cli-p15-stamp-edge-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 10 cases, 22 commands. They cover a BOM before a written stamp, a written stamp with a trailing comment, a tab after `##`, the head in another case, an NBSP before the number, a fullwidth digit, a newer stamp as a field's trailing comment and indented under a kept value-fault line, a written stamp under such a line, and beta1's `3`, then `3.0`, then `3.2`. The 4 agree, written bytes included, and each answer matches the rule.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 15520001 and 200,000 Loose at 15560001, `inline` 300,000 at 15530001, `api` 300,000 at 15540001 and 200,000 Strict at 15570001, `caps` 300,000 at 15550001, and `validate` 100,000 at 15580001. No finding. `diags` 100,000 at 15590001, which passes 13 and 14 didn't run: its finds are the known kinds. 31 are a kept item's `E011` that reads as `E008` after `fmt`, Low 2026112911231065's class, and 1 a kept `E012` line that `fmt` brings under another kept line by folding duplicates, so it reads as `E018`, the same class. The rest are repairs (`E005`, `E015`) and kept lines written as comments where they would bind, which design.md's Load outcomes give.
+		- `rust-level-monotone-probe` 160,000 at 15700001: no finding. `rust-isolation-probe` 200,000 at 15800001, and with `NESTED=1` at 15900001: only comment owners moved (603 and 850 times), Low 2026120516202257's class at its rate.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 15600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 15610001), `cli-schema-difffuzz.py` (300 at 15620001), `cli-enum-difffuzz.py` (300 at 15630001), `cli-number-difffuzz.py` (300 at 15640001), `cli-unicode-difffuzz.py` (300 at 15650001) and `cli-mutdiff.py` (300 at 15660001). No disagreement.
+		- Read line by line, which no earlier pass here lists as read: `Value::display`, the `NodeData` trivia getters, `Fnv` and `merge_hash`, `value_hash`, `merge_eq`, `disp_hash` and `disp_hash_text`, `Slot`'s `push`, `first_match` and `remove`, `Bare::what`, `Parser::limited`, `list_full` and `refuse_capped`, `blank_len`, `quote_close`, `scan_piece`, `glued_comment`, `loose_comma`, `bare_trouble`, `piece_fault`, `array_fault`, `item_fault`, `path_fault`, `name_fault`, `wildcard_fault`, `value_side_fault`, `opens_as_written`, `opens_later`, `misplaced`, `skip_under_dead`, `hint_fold`, `one_line_in`, `cut_ends`, `push_shown`, `resolve_marks`, `escape_text`, `scalar_element`, `read_scalar`, `read_named`, `read_duration`, `parse_duration_text` and `elements_of`. Nothing looked wrong. A value selector never finds an array instance, even beside a quoted string that displays the same (`x: [80]` and `x: "[80]"`), as spec.md says. The 4 CLIs agree.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: an `E012` line that `fmt` writes as a comment where its indent would bind under tabs, which design.md's misplaced-line rule chose.
+		- Not covered: Windows, the upgrade and save steps, Miri on `reads_match_expected`, which needs a limit above 30 minutes, and Miri over the slow write-side tests.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area, so pass 15's Rust read area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-192949
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
