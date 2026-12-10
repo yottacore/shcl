@@ -53,6 +53,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
+- codeql-scan leaves every run's query logs in the databases, 4.6 GB of 5.1 GB in cicd/artifacts/codeql
+	- ID: 2026121012535700
+	- Type: Bug
+	- Status: Queued
+	- Severity: Critical
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261210-125357
+	- Opened by: JC, 2026-12-10
+	- Steps to reproduce: run `cicd/utility/codeql-scan.bash` a few times, then `du -sh cicd/artifacts/codeql/db/*/log`.
+	- Incorrect behavior: each run adds an `execute-queries-<date>.log` of up to 96 MB per language to `db/<lang>/log/` and nothing removes them. On 2026-12-10 cpp held 1.6 GB, rust 1.4 GB, python 887 MB, go and go-win 374 MB each. The databases themselves are about 560 MB.
+	- Expected behavior: a run leaves one run's worth of logs.
+	- Possible cause: the script builds each database in place under `cicd/artifacts/codeql/db/` and never touches the log folder.
+	- Estimated effort: Low
+	- Decisions:
+		- JC, 2026-12-10: Critical, and fix it by emptying `db/<lang>/log/` after each language's analyze step.
+		- Follow-up, also JC's pick that day: drop the databases after the scan. Check first that nothing expects them, since the script's OK line says they are in `cicd/artifacts/codeql/`.
+		- me, 2026-12-10: `cicd/` otherwise changes only for a red required gate until the cut, so this is JC's exception. Not in git: `cicd/artifacts` is ignored, and `.git` is 209 MB.
+	- Test case: run the scan twice and check the log folders don't grow. A shell-regress row if one covers the script.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
