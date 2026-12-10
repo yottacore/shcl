@@ -57,6 +57,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed reason: Duplicate
 	- Superseded by ID: 2026120915161709
 	- Closed: 20261209
+	- Test case: dgddq (the stamp read never returns a format below 3)
 	- 20261209: same dead branch as 2026120915161709, filed earlier this round by the stamp fix; that item also takes the H007 comment
 
 - A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
