@@ -9198,7 +9198,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: Rust write half and CLI
 	- ID: 2026120918562484
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185624
@@ -9219,6 +9219,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 at 26e4520b on dec10, after pass 14's last 3 areas and pass 15's Rust read area. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read here, so `lib.rs` and `main.rs` haven't changed since. Release builds of the 4 CLIs from `git archive` of that tree in one run dir. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 13 and 14 name Windows and Miri over the rest of the Rust suite, and pass 15's read area names Miri over the slow write-side tests. Rust's save path hasn't changed since pass 9 ran it on b29w (the diff from 94225f19 touches only the stamp read), so this pass left Windows. Miri is below.
+		- New method, Miri over the slow write-side tests that only `--miri-all` runs, which no pass ran (`sanitize-rust.bash --miri-all --only=`, `SHCL_MIRI_TEST_SECS=2400`). 17 of 22 passed with nothing reported, the longest `setters_write_only_what_reads_back` in 27 minutes: `format_array_is_the_setters_text`, `format_value_is_the_setters_text`, `a_default_leaves_a_value_of_its_type`, `repeated_path_refuses_a_setter`, `setter_status_names_each_refusal`, `setters_write_only_what_reads_back`, `write_bad_ops_are_rejected`, `write_ops_match_expected`, `writer_roundtrips_and_stays_fixpoint`, `writes_on_structural_soup_stay_fixpoint`, `edits_and_merges_match_a_reload`, `keeping_lines_ends_each_line_by_the_rule`, `keeping_lines_without_edits_writes_the_input`, `kept_lines_keep_their_path`, `layered_merge_matches_expected`, `migrate_is_a_fixpoint` and `migrate_matches_expected`. `migrate_unstamped_is_migrate_without_the_stamp` ran past the 2,400 s limit and was stopped. `keeping_lines_reloads_as_the_document`, `kept_lines_survive_edits`, `merge_never_panics_and_stays_fixpoint` and `upgrade_leaves_its_own_output_alone` were still running after 25 to 34 minutes when the run was stopped, so those 5 are unread.
+		- New method, hand cases from spec.md's edit-option bullets (`cli-p15-override-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 9 cases, 50 commands. They cover the 5 edit options as one ordered list in both orders, a default after a set, `--set` as data and `--set-literal` as value syntax (a comma, a space, a `#`, a backtick, an empty value), a PATH holding `=` inside quotes, the edit options on `get` and `fmt`, `--write` with `--set` or `--layer`, `--lossy` on `fmt`, competing and repeated options, and wildcard paths. The 4 CLIs agree, written bytes included, and each answer matches spec.md.
+		- New method, the `banner` op over stamp lines (`cli-banner-stamp-grid.bash`, new): an info block whose Format row is `3.0`, `3`, `2.0`, `3.0-a37` or `3.1`, with no footer stamp, a written one or an ignored one, and an ignored, pin, beta1 or newer stamp line at the top, in the middle or among comments, each under `banner off`, `banner on` and a plain set, 63 cases. The 4 CLIs agree. Watched to fail with a CLI that appends a line.
+		- Hand cases through the 4 CLIs, which agree: `--remove`, and the ops `remove`, `clear-comments` and `comment`, with a bad path exit 1 and change nothing. A string or literal default over a raw block, a section and an empty value. Ops on stdin are ignored when an edit option is given, and a FILE of `-` reads the document from stdin. `set --write` on an empty file, a lone newline, a BOM, a CRLF blank and a comment-only file. The write commands with stdout a closed pipe exit 0 and leave the same files. `upgrade --write` when the backup's name is taken for the next 4 seconds exits 8 and leaves the file and the taken names alone.
+		- Reload and differential properties at new seeds: `cli-save-reload.py` with `STAMPS=1`, Rust 6,000 at 15930001 (5,311 writes), C 2,000 at 15940001 (1,791), Go 3,000 at 15950001 (2,695) and Python 1,000 at 15960001 (871), which pass 14 didn't run on Python. Every write at exit 0 reloads as the in-memory edit read. `cli-selwrite-fuzz.py` 4,800 at 15910001 and 15911001 (3,496 writes) and `cli-write-difffuzz-allops.py` 4,800 at 15920001 and 15921001 through the 4 CLIs: no finding and no disagreement.
+		- Read line by line, which no earlier pass here lists as read: `set_default`, `replace_default` and the 12 default forms, `set_value_as` with `same_instance` and `write_target`, `place`, `set_child`, `note_text`, `Seen::unconverted` with its `older` cache, the CLI's `Set::apply`, `reset_sigpipe` and `main`'s flush. Nothing looked wrong. `replace_default` adds its note only after the set took, and finds the instance again after a fold. The `older` cache holds, since `read` never changes after the load.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: the `banner` op takes off a stamp line the rule ignores wherever it is, except at the very top of the file under `off`. It's the same `swap_banner` the upgrade uses, which passes 12 to 14 left alone, and no value changes. A `set --write` of a file with a 2.x comma list and an mtime before every format writes at exit 0 and stamps it, where a 2.0-era mtime refuses at exit 7. That's the undated case dec3c saves on purpose (2026120215010501).
+		- Not covered: Windows, Miri on the 5 slow write-side tests named above, which need a limit above 40 minutes, and `reads_match_expected`, as pass 15's read area noted.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area, so pass 15's Rust write area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-201811
+	- Closed reason: Done
 
 - Whole-tree review pass 15: Python binding and CLI
 	- ID: 2026120918562512
