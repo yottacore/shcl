@@ -395,7 +395,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: Rust parse and read half
 	- ID: 2026120821512449
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215124
@@ -417,6 +417,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 1d8e75a8 on dec9b, with JC's stamp rule 2026120908123388, which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, with the new one also built on the library before the rule (1d8e75a8^) as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 12 and 13 name Windows, the upgrade and save steps, and Miri over the rest of the Rust suite. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Miri is below.
+		- New method, the rule as a no-op property (`rust-stamp-ignored-probe/`, new). A body with or without tells, at 5 mtimes, has a written stamp (`3.0` under either head, or beta1's `Format 3`, with an indent and trailing blanks now and then), no stamp that counts, or a newer one. It gets 1 to 3 ignored lines from 888 spellings at or below 3.0 under either head, as `2.0`, `3.0-a37`, `3.00` or `## SHCL format 3`. `read_format_version` (status, name, line text), `find_format`, `unconverted_line`, `upgrade_dated` with and without the banner, `migrate`, a parse's diagnostics and `newer_format`, `to_canonical`'s values and stamp, and `to_text_keep_lines` stay as they were, and each added line is still in `to_canonical` and the kept text as typed. 315,000 cases at seeds 14100001, 14200001 and 14300001 made 1,575,000 runs. Nothing broke. On the library before the rule the same probe gives 4,465 finds in 15,000 runs.
+		- Those pairs through the 4 CLIs (`cli-stamp-ignored-diff.py`, new, 2,625 pairs at seeds 14200001 and 14300001), through `check`, `paths`, `fmt`, `upgrade` and `fmt --write`: no file differs between the CLIs, stderr and written bytes included, and no `fmt --write` drops an added line. 43 pairs read apart in the upgrade's text, all by layout, as in passes 12 and 13. After `fmt`, all 43 give the same values and paths.
+		- New method, hand cases from the rule's sentences in spec.md, design.md and the format versions doc (`cli-p14-stamp-rule-hand.txt`, new, through `cli-hand-batch.py` with `BYTES=1`): 20 cases, 46 commands. They cover a written stamp over invalid content, beta1's block beside an ignored pin, `3.0` over beta1's `3` in either order, the first of 2 equal stamps, a lone `2.0` at a recent and an old mtime, `## SHCL format 3`, a block's `Format 3.0-a37`, an indented and a CRLF stamp, a tab after `Format`, newer stamps with and without a pin suffix, stamps in raw bodies, a damaged stamp beside an ignored one, `explain H007`, and `set --write` beside an ignored line. The 4 agree, written bytes included, and each answer matches the rule.
+		- New method, Miri on 8 stamp tests that still run there (`sanitize-rust.bash --miri --only=` with `stamp_reads_say_why`, `stamp_hints_quote_digits`, `a_whole_stamp_beats_a_major_alone_or_a_pin_of_its_format`, `a_save_names_this_format`, `a_merge_keeps_one_format_line`, `format_version_caps_at_32_bits`, `a_stamp_goes_where_a_format_line_goes` and `upgrade_leaves_a_clean_or_stamped_file`): passed, nothing reported. The rule's own `dgddq` is ignored under Miri for its 1,000 stamp reads.
+		- The rule, read line by line: `WRITTEN_STAMPS`, the loop and pick in `format_line_read`, `named_formats`, `find_format`, `stamp_hint`, `names_this`, `stamped_eol`, `restamp_as`, `step_of` and `restamp_leads`. Only a line outside the parser's raw blocks counts, as before. `stamped_eol` only rewrites beta1's `Format 3`, since any other line it finds names this format or a newer one. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes. A merge still drops a layer's stamp lines, ignored ones included, by its rule that a layer's stamp names the layer's file.
+		- Read line by line, which no pass named: `month_from_name`, `days_in_month`, `valid_date`, `parse_date_part`, `parse_year4`, `parse_num2`, `parse_time_part`, `datetime_reads_back`, `parse_datetime`, `parse_int_text_wide` against `radix_body`, `parse_bool_text`, and the duration and size units' `spelling` and `from_spelling`. Nothing looked wrong.
+		- Reload properties at new seeds (`rust-read-probe`): `meta` 300,000 at 14520001 and 200,000 Loose at 14560001, `inline` 300,000 at 14530001, `api` 300,000 at 14540001 and 200,000 Strict at 14570001, and `caps` 300,000 at 14550001. No finding.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 14600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 14610001) and `cli-schema-difffuzz.py` (300 at 14620001). No disagreement.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: the upgrade's layout with ignored stamp lines, above, which changes no value and is the format area's. Where an author's comment is indented with spaces, the upgrade's canonical layout indents a new child line with those spaces, with the same values.
+		- Not covered: Windows, the upgrade and save steps, and Miri over the rest of the Rust suite.
+	- Progress log: 20261209: nothing filed. No Critical or High in this area. Low 2026120810301438's 2 steps give the same answer with the line and without it in the 4 CLIs, since the rule ignores that line.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Closed: 20261209-155844
+	- Closed reason: Done
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
