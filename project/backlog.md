@@ -195,7 +195,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: C++ interface
 	- ID: 2026120821512312
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215123
@@ -217,6 +217,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 on dec10 at 1367f387, whose `source/` is dev 03389419's, after dec9b's merge. `shcl.hpp` is unchanged since pass 9 (81f70ec5), and `shcl.h` changed since pass 13 only for dec9b's stamp rule (1d8e75a8). The pin-suffix rank this item's Requirements name is gone with it, so the pass read the rule that replaced it. g++ 14.2, and the Rust library and the 4 CLIs from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a spec-model property of JC's stamp rule (`cxx-p14-stamp-rule-prop/`, new). `gen.py` models spec.md's sentence apart from the bindings: only `## SHCL format 3.0`, `##    Format   3.0` and `##    Format   3`, after the indent and trailing blanks come off, or a line naming a newer format counts, the newest decides, `3.0` beats `3`, and the first of equals wins. `drv` checks that a text with 1 to 4 stamp lines answers as the same text with every line but the model's as `# c`. Also a differential of the C++ load and canonical save against the 4 CLIs' `fmt --write` on the same cases (`cli-diff.py` and `fmtw.cpp`, new), comparing exit codes and the bytes left.
+		- Read line by line: 1d8e75a8's `written_stamps`, `format_line_read`, `named_formats`' new digits-only test and `stamp_hint`, and their callers the veneer reaches: `stamped_in`, `restamp_as`, `names_this` and `restamp_text`. A save restamps the deciding line with the whole stamp, which counts, so `restamp_as`'s check still holds. Go, Rust and Python's `named_formats` twins take the same names for `from`. The upgrade branch that restamps an older Format line is unreachable, which is the open 2026120915161709.
+		- `cxx-p14-stamp-rule-prop`: 60,000 cases (seeds 14100001 to 14100004) from 413 spellings beside 15 real stamps, under either head, indented or with trailing blanks, around 5 bodies, one with a stamp inside a raw block, at 4 mtimes, sometimes with CRLF or a BOM, through `find_format`, `read_format_version`, `format_version`, `unconverted_line`, `upgrade_dated` and `migrate`, a plain load, a save after an edit and `upgrade_file`. None apart. 2,000 more under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` (seed 14900001) gave no report. Watched to fail: on the headers from before 1d8e75a8, 176 of 1,000, and with `FAULT=1`, which counts an exact `2.0` stamp, 4 of 2,000.
+		- `cli-diff.py`: 1,500 cases (seeds 14200001 and 14200002), 800 with control characters and Unicode blanks around the lines (`ODD=1`, seed 14300002), and 800 with the lines inside raw blocks that open under one rule set only (`RAW=1`, seed 14400001). The 4 CLIs and the C++ save give the same exit and bytes on every case, about half refusing at exit 7. Watched to fail: the C++ side on the headers from before 1d8e75a8 differs on 38 of 300. 2,000 `ODD=1` and `RAW=1` cases under ASan and UBSan gave no report.
+		- `cxx-rs-stamp-load-diff` with `MULTI=1` at MAXLEN 5 (seeds 14101 and 14102): 104,896 cases, C++ and Rust give the same line on every case, and its G and V properties hold, apart from the 3,967 ambiguous cases pass 11 read as by design.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at the pipeline's -Werror flags, 30 PASS with `dgddv`.
+		- Found: no Critical or High, and nothing filed.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. aarch64, since nothing since pass 9 changed platform code. A stamp inside a raw block under the model, which the CLI differential covers instead.
+	- Progress log: 20261209: no Critical or High filed, and nothing else.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing filed.
+	- Actual effort: Low
+	- Closed: 20261209-184441
+	- Closed reason: Done
 
 - Whole-tree review pass 14: installers
 	- ID: 2026120821512338
