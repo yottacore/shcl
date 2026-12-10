@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The upgrade's step for a clean file migrate leaves as it was still restamps a stamp older than 3, which the stamp rule never reads, under a comment naming the retired H007, in all 4 bindings
+	- ID: 2026120916490490
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-164904
+	- Opened by: me, in review pass 14 (2026120821512393)
+	- Related IDs: 2026120821512393, 2026120908123388
+	- Version and build: dec9b at 398aec50, after the stamp rule (1d8e75a8)
+	- Steps to reproduce: read the branch after `_migrate_text` in Python `_upgrade_at` (`clean and m.text == text`), Rust `upgrade_at`, Go's twin and C's in shcl.h. Then run any text through `read_format_version`: a Good read is 3 or newer. On py-rs-stamp-odd's driver output over 33,332 files with ignored stamp lines (pass 14, seed 14700001), every Good read is 3, 4, 5 or 4294967295.
+	- Incorrect behavior: the branch restamps the line `read_format_version` found only when it names a major below 3, which the stamp rule never returns, so it never runs. Its comment says an older Format line would keep the load's H007 hint, which is retired.
+	- Expected behavior: code and comments say what the rule does: such a file is current, and a later save adds the stamp beside its ignored line.
+	- Reproduced: Yes, 20261209, by reading the 4 bindings and by the count above.
+	- Possible cause: 1d8e75a8 retired H007 and narrowed the stamp read, and left this branch and its comment as they were.
+	- Estimated effort: Low
+	- Origin: 1d8e75a8 (dec9b, the stamp rule). Confirmed.
+	- Sweep: `upgrade_at` in Rust, Python, Go and C. The 4 comments that name H007 are lib.rs, shcl.py, shcl.go and shcl.h, and `grep -n H007 source/` finds no other outside the stamp hint docs.
+	- Note: Low: no behavior. Released code changes only for a Critical or High until the cut, so this waits for 3.0.0.
+
 - A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
 	- ID: 2026120916181539
 	- Type: Bug
@@ -379,7 +399,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: Python binding and CLI
 	- ID: 2026120821512393
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215123
@@ -401,6 +421,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 398aec50 on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule and not the rank its Requirements name. The Python library under Python 3.13 from the worktree, beside Rust library drivers built on the same tree. The tools named below are in the private tools folder.
+		- Pass 13's Not covered line names Rust and C on the b29w spellings and the Go and C libraries, which are their own areas'. The rule changes no path or file code, so this pass left b29w.
+		- Methods new to this area: a Python against Rust differential on the rule's no-op files, and the rule as a no-op property on the Python library's file calls, which no CLI reaches.
+		- The rule, read against Rust line by line and found the same: `_WRITTEN_STAMPS`, the loop and pick in `_format_line_read` (the `(v, "." in n)` key, `current` only for a stamp, `unread` from either rule set), `_named_formats` with its digits-only guard, `find_format`, `_stamp_hint`, `_names_this`, `_stamped`, `_restamp_as` and `_upgrade_at`'s returns. In main.py, the H007 move to `RETIRED`, `retired_entry`, and `do_migrate`'s stamp checks. `known_format` refuses `03`, so `from_` never reaches the guard with a name it would take.
+		- Probed and found clean, a new method: `rust-stamp-ignored-probe` at seed 14700001 (200,000 runs, 0 finds), with its DUMP pairs through py-rs-stamp-odd's and py-rs-savegate-diff's Python and Rust drivers: 33,332 files over its 3 kinds (written stamp, none that counts, newer), with 8 `from` values or none. Python and Rust agree on every read, `find_format`, `upgrade_dated` with and without `from`, `unconverted_line`, the 4 loads and the gate, over 23,022 refusals and 33,336 `TooNew`. Watched to fail with the drivers' `FAULT=1`.
+		- Probed and found clean, a new method: `py-stamp-ignored-file.py` (new). A dump base at its mtime gets 1 to 3 ignored stamp lines (28 spellings under either head, with indents, trailing blanks and CRLF), against a control with the head spelled `formax`. `load_file`, 3 `load_file_opts` loads with `to_text_keep_lines`, a `set_string` edit saved by `save_file_with` with and without `keep_lines` and read back, `upgrade_file` with and without a random `from_`, and `merge` as base and as layer agree. 60,000 cases at seeds 14900001 and 14910001. The one find is an upgrade's layout, kept lines on one side and canonical on the other, with the same paths and values, the class the Rust areas recorded. Watched to fail with `FAULT=1`.
+		- Probed and found clean at new seeds: `py-merge-reload-fuzz.py`, 240,000 documents with 227,035 saves read back (141100001 to 141400001). `py-api-exc-fuzz.py`, 240,000 documents (142100001 to 142400001).
+		- Hand cases from the rule's sentences through the library API: a written stamp over invalid content, a lone `2.0`, `## SHCL format 3`, `3.0` over beta1's `3` in either order, the first of equals, a newer stamp beside `3.0` (H006, `newer_format`, `SaveTooNew`), a lone pin, a stamp in a raw body, a damaged stamp beside an ignored one, no H007, `from_` `03`, and a keep-lines save over a BOM, CRLF and an ignored line. Each answers as the rule says.
+		- Read against Rust line by line, which no pass named: `merge`'s stamp handling, `_merge_top` and `_repeat_line`. Python builds a layer's footer line without its line number, where Rust clones it, but a merge clears the kept source, so nothing reads it.
+		- Found: Low 2026120916490490, a branch in the upgrade that restamps a stamp older than 3, which the rule never reads, under a comment naming H007, in all 4 bindings.
+		- Looked at and left alone: a clean file with an ignored `2.0` line at a 2.x-era mtime is current to `upgrade_file`, and a plain save writes `q: a,b` as `q: "a,b"`, by dec3c's call on 2026120215010501, as the Rust write area noted. `set_banner(True)` takes off a lone ignored stamp line at the top, as its doc and JC's upgrade sentence say.
+		- Not covered: Windows, since the rule changes no path code.
+	- Progress log: 20261209: one Low filed, 2026120916490490. No Critical or High in this area.
+	- Test case: n/a, a review that filed nothing above Low. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found at Critical or High.
+	- Actual effort: Low
+	- Closed: 20261209-164908
+	- Closed reason: Done
 
 - Whole-tree review pass 14: format detection, migrate and upgrade
 	- ID: 2026120821512422
