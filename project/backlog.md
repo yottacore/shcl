@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
+	- ID: 2026120916181539
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261209-161815
+	- Opened by: me, in review pass 14 (2026120821512366)
+	- Related IDs: 2026120908123388, 2026120810301438
+	- Version and build: p14 on dec9b at 854319ba, after JC's stamp rule (1d8e75a8). Release builds of the 4 CLIs
+	- Steps to reproduce: `printf 't: "a\\\\tb"\n' > f.shcl; touch -d '2026-10-05 12:00' f.shcl; shcl upgrade --write f.shcl`. Also `upgrade --from=3.0-a37 --write` and `migrate --from=3.0-a37 --write` on the same file, and the file with a first line `## SHCL format 3.0-a37`, which the rule ignores.
+	- Incorrect behavior: all 4 CLIs convert the file from 3.0-a37 at exit 0 and name the backup `f_backup_<time>_format-v2.shcl`. Before the rule, the file with the `3.0-a37` line got `format-v3`. The file was never 2.x, so the name points at `--from=2.0` for anyone who reads it to redo the upgrade by hand.
+	- Expected behavior: the help's paragraph on in-place writes, in all 4 CLIs, says "N is the format the original was written for, and 2 for a file from 1.x", so a 3.0 pin's file is `format-v3`. spec.md's Migrating section says instead "what its Format line names, or 2 when it has none", which the code follows. One of the 2 has to change.
+	- Reproduced: Yes, 20261209, the 4 CLIs at 854319ba, and the Rust CLI at 1d8e75a8^ as the control.
+	- Possible cause: `upgrade_at` sets `format: version.unwrap_or(2)` from the stamp read alone, and the CLI's `migrate --write` passes `format_version(&text).unwrap_or(2)`. Neither asks the format found or `from`. The twins in Go, C and Python give the same.
+	- Estimated effort: Low
+	- Note: Low, since the backup holds the original bytes and only its name is off. The rule made it reach a hand-typed pin line too, which gave v3 before.
+	- Sweep: `up.format` in `upgrade_at` and its twins, the CLIs' `write_backup` call in `migrate --write`, the help text in the 4 CLIs, spec.md's Migrating section and design.md's backup bullet.
+
 - Upgrade still holds a branch that rewrites an older Format line in place, which no stamp read can reach since only a stamp shcl wrote counts
 	- ID: 2026120915161709
 	- Type: Enhancement
@@ -317,7 +336,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 14: Rust write half and CLI
 	- ID: 2026120821512366
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261208-215123
@@ -339,6 +358,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 	- 20261209: waits for the stamp rule 2026120908123388 (JC), so the pass reads that code.
+	- Coverage: p14 at 854319ba on dec9b, with JC's stamp rule 2026120908123388 (1d8e75a8), which replaced dec9's rank, so this pass read that rule at the write steps and not the rank its Requirements name. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, `rust-migrate-save-probe` built on it, and the Rust CLI at 1d8e75a8^ as the control. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 12 and 13 and of pass 14's read area name Windows, the upgrade and save steps, and Miri over the rest of the suite. The rule changes no path or file code, and Rust's save path hasn't changed since pass 9 ran it on b29w, so this pass left Windows. The upgrade and save steps and Miri are below.
+		- Methods new to this area: the rule as a no-op property at the write steps through the 4 CLIs, the save-reload property with stamp lines among its inserts, Miri over the save tests the rule changed, and the write commands run against the build before the rule.
+		- Probed and found clean, a new method: `cli-stamp-ignored-save.py` (new, from `cli-stamp-noname-save.py`, whose rank oracle it replaces). Text A has 1 to 3 stamp lines the rule ignores (27 spellings under either head, as `2.0`, `1.1`, `3.0-a37`, `3.00`, `03.0-a37` and `## SHCL format 3`) beside a written stamp, a newer one or none. Text B has the same lines with the head spelled `formax`. Each runs through `upgrade`, `migrate`, `fmt`, `check`, `fmt --write`, `set --write` adding a key and editing one, `upgrade --write`, `migrate --write` and `fmt --check`, with 8 `from` values or none, at 9 mtimes, LF or CRLF. 4,000 cases at seeds 14810001 and 14870001: no CLI differs from the others, and no command acts apart on A and B but the upgrade's print and write, whose banner takes off stamp lines, as passes 12 and 13 found (2,128 finds by stamp lines and blanks alone, 60 by layout that read the same after `fmt`). `LAYER=1`: 1,000 cases at 14860001, whose only gap is the merged print dropping a footer stamp line of the top file, ignored lines included, as in passes 12 and 13. Watched to fail: on the Rust CLI at 1d8e75a8^, 300 cases give 68 finds, and `FAULT=1` gives 48 in 40.
+		- Probed and found clean, a new method: `cli-save-reload.py` with `STAMPS=1` (new mode), which adds written, newer and ignored stamp lines to its inserts. Every write at exit 0 reloads as the in-memory edit read: the Rust CLI on 20,000 documents (seeds 14820001 and 14850001, 17,758 writes), Go and C on 4,000 each (14830001 and 14840001, 3,558 and 3,570 writes).
+		- Probed and found clean, a new method: Miri with isolation off and `--include-ignored` over the save tests the rule changed, `dg4h2`, `dg4kn`, `dg6mh`, `dfj9k`, `dfe62` and upgrade.rs's `ddy7s`. All 6 pass, with no UB reported.
+		- Probed, a new method: `cli-p14-write-hand.txt` (new), 17 cases and 45 commands from spec.md's "Name this format" bullet and migrate's Format line bullet, through `cli-hand-batch.py` with `BYTES=1`. They cover ignored lines beside a save, a set, `migrate` with and without `from`, `upgrade` with an old block, an open raw body, CRLF, 2 beta1 lines, a newer stamp and a nested ignored line. The 4 CLIs agree. Against the Rust CLI at 1d8e75a8^, 48 commands differ, each by the rule: no `H007`, an ignored line kept with `## SHCL format 3.0` added at the end, `migrate` no longer writing over an older Format line, and a block's `Format 3.0-a37` no longer refusing a save at a 3.0-9ef mtime. A file with a BOM, CRLF and an ignored line keeps all 3 through `set --write` in the 4 CLIs.
+		- Found: Low 2026120916181539. A file the upgrade takes as a 3.0 pin's, by its mtime or `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for. spec.md says the Format line's number, or 2, which the code follows. The rule made a hand-typed `3.0-a37` line give v2 where it gave v3.
+		- Probed, the reload property at new seeds: `rust-migrate-save-probe` with `CURRENT`, `MEMORY`, `NEWER`, `TIES` and `ODD` in 4 mixes at seeds 148100001 to 148400001, 200,000 documents, 104,330 saves and 55,488 `OldFormat` refusals. Its stamps below 3.0 are now lines the rule ignores. The 1,817 plain-load finds are each undated by `_dated_formats` (`classify-finds.py`), the tells-alone case dec3c saves on purpose. The other 31 are each a load with `migrate` and no `from` that reads apart from a plain load where the upgrade says current, each at a 1.0 to 3.0-a37 era mtime, the class of open Avg 2026112914090753.
+		- Read line by line against the rule: `stamped_eol`, `restamp_as`, `restamp_leads`, `keep_lines_stamped`, `unconverted_line`, `lines_apart`, `kept_by_stamp`, `migrate_text`'s stamp read, `step_of`, `convert`, `told_and_left`, `upgrade_at`'s early returns, and the `migrate --write` backup call in main.rs. `restamp_leads` tries ignored lines too, but keeps a change only when the text is the one the save writes, which a rewritten ignored line never gives, since the save adds its stamp beside it. `lines_apart` compares an ignored line as any other line, since it isn't the stamp it skips. Nothing looked wrong but the Low above.
+		- Looked at and left alone: `migrate --check` exits 0 on a file that only gains its Format line, with or without an ignored line, as for an unstamped file. A clean file with an ignored `2.0` line and a 2.x-era mtime saves `q: a,b` as `q: "a,b"` at exit 0, as the file without the line does, and as it did with the line before the rule, since the upgrade leaves a clean 2.x file (dec3c's call on 2026120215010501).
+		- Not covered: Windows, and Miri over the rest of the Rust suite.
+	- Progress log: 20261209: one Low filed, 2026120916181539. No Critical or High in this area.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261209-162627
+	- Closed reason: Done
 
 - Whole-tree review pass 14: Python binding and CLI
 	- ID: 2026120821512393
