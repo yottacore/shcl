@@ -217,44 +217,45 @@ func TestUpgradeFromV2RewritesACleanFileThatReadsDifferently(t *testing.T) {
 	}
 }
 
-func TestAnOlderFormatLineBecomesThisOneInPlace(t *testing.T) {
-	defer testID(t, "ddqrq")
-	// Nothing else changes, so only the stamp does, and only with fromV2
-	// (2026100717500017).
-	old := "port: 80\n##    Format   2\n"
-	up := Upgrade(old, "2.0", true)
-	if up.Current || up.Format != 2 || up.Lost != 0 || up.Text != "port: 80\n##    Format   3.0\n" {
-		t.Fatalf("restamp: %+v", up)
-	}
-	h007 := false
-	for _, d := range up.Diagnostics {
-		h007 = h007 || d.Code == "H007"
-	}
-	if !h007 {
-		t.Fatalf("no H007 in %+v", up.Diagnostics)
-	}
-	if !Upgrade(up.Text, "2.0", true).Current {
-		t.Fatal("the restamped text is not current")
-	}
-	if up := Upgrade(old, "", true); !up.Current || up.Text != old {
-		t.Fatalf("without fromV2: %+v", up)
-	}
-	// Indent, trailing blanks, line end and BOM stay as they were.
-	if got, want := Upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", true).Text, "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2"; got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	// Migrate writes its stamp there too, and adds one only to a file with
-	// none (2026100916475300).
-	for _, c := range [][2]string{
-		{old, "port: 80\n##    Format   3.0\n"},
-		{"x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"},
-		{"port: 80\n", "port: 80\n##    Format   3.0\n"},
-	} {
-		if got := Migrate(c[0], "").Text; got != c[1] {
-			t.Fatalf("migrate %q: got %q, want %q", c[0], got, c[1])
-		}
-	}
-}
+// Taken out by 2026120908123388: a Format line naming an older format is ignored and kept as typed, so neither upgrade --from nor migrate rewrites it in place, and no H007 is given.
+// func TestAnOlderFormatLineBecomesThisOneInPlace(t *testing.T) {
+// 	defer testID(t, "ddqrq")
+// 	// Nothing else changes, so only the stamp does, and only with fromV2
+// 	// (2026100717500017).
+// 	old := "port: 80\n##    Format   2\n"
+// 	up := Upgrade(old, "2.0", true)
+// 	if up.Current || up.Format != 2 || up.Lost != 0 || up.Text != "port: 80\n##    Format   3.0\n" {
+// 		t.Fatalf("restamp: %+v", up)
+// 	}
+// 	h007 := false
+// 	for _, d := range up.Diagnostics {
+// 		h007 = h007 || d.Code == "H007"
+// 	}
+// 	if !h007 {
+// 		t.Fatalf("no H007 in %+v", up.Diagnostics)
+// 	}
+// 	if !Upgrade(up.Text, "2.0", true).Current {
+// 		t.Fatal("the restamped text is not current")
+// 	}
+// 	if up := Upgrade(old, "", true); !up.Current || up.Text != old {
+// 		t.Fatalf("without fromV2: %+v", up)
+// 	}
+// 	// Indent, trailing blanks, line end and BOM stay as they were.
+// 	if got, want := Upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", true).Text, "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2"; got != want {
+// 		t.Fatalf("got %q, want %q", got, want)
+// 	}
+// 	// Migrate writes its stamp there too, and adds one only to a file with
+// 	// none (2026100916475300).
+// 	for _, c := range [][2]string{
+// 		{old, "port: 80\n##    Format   3.0\n"},
+// 		{"x: a,b\n##    Format   2\ny: 1\n", "x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n"},
+// 		{"port: 80\n", "port: 80\n##    Format   3.0\n"},
+// 	} {
+// 		if got := Migrate(c[0], "").Text; got != c[1] {
+// 			t.Fatalf("migrate %q: got %q, want %q", c[0], got, c[1])
+// 		}
+// 	}
+// }
 
 func TestAFormatLineAtTheTopGoesWhenTheBlockGoesOn(t *testing.T) {
 	defer testID(t, "ddy7t")
@@ -267,8 +268,8 @@ func TestAFormatLineAtTheTopGoesWhenTheBlockGoesOn(t *testing.T) {
 		t.Fatalf("on: %d %q", n, doc.ToCanonical())
 	}
 	// Taking the block off leaves the top alone, as does putting one on over
-	// a whole block there.
-	doc = Parse("##    Format   2\nname: x\n")
+	// a whole block there. beta1's line, since an older format's is ignored (2026120908123388).
+	doc = Parse("##    Format   3\nname: x\n")
 	if n := doc.SetBanner(false); n != 0 || doc.ToCanonical() != "##    Format   3.0\nname: x\n" {
 		t.Fatalf("off: %d %q", n, doc.ToCanonical())
 	}
@@ -304,12 +305,12 @@ func TestAStampGoesWhereAFormatLineGoes(t *testing.T) {
 
 func TestBannerOnAgreesWithAReload(t *testing.T) {
 	defer testID(t, "dffsx")
-	// The save names this format on a Format line the document holds as an
-	// older one, so banner on reads the line the save writes, as a reload
+	// The save names this format on a Format line the document holds as
+	// beta1's, so banner on reads the line the save writes, as a reload
 	// does. A misplaced line under a field takes the block above it inside
 	// that field, and that block comes off as one above a field does. A
 	// beta1 block at the end that the save makes current stays.
-	under := "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   2\n##\n a note\n"
+	under := "a: 1\nc: 1\n##\n## This config file format is SHCL.\n##    Format   3\n##\n a note\n"
 	line := "##    Format   3.0\n"
 	owner := "##    Owner    ops\n"
 	beta1 := "a: 1\n\n" + strings.Replace(GenBanner, line, "##    Format   3\n"+owner, 1)

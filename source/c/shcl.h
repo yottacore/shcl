@@ -928,16 +928,17 @@ int64_t shcl_format_version(const char *text, size_t len);
 // when no line names a format, SHCL_EMPTY for a Format line with nothing after
 // the word, or SHCL_BAD_TYPE for one whose number does not read, such as
 // `##    Format   3x`, so an unstamped file and a damaged stamp read apart.
-// value is 0 unless SHCL_GOOD. The load's H006 and H007 hints come from this
-// same reading, and quote the number as written.
+// value is 0 unless SHCL_GOOD. The load's H006 hint comes from this same
+// reading, and quotes the number as written. Only a stamp shcl has written,
+// or one naming a newer format, counts (2026120908123388).
 shcl_read_i64 shcl_read_format_version(const char *text, size_t len);
 // The format a text was written in, by its stamp, *mtime in Unix seconds,
 // and its tells, as the 4 steps of the format versions design doc's Finding a
 // file's format give it: a name from shcl_format_names, or NULL for a stamp
-// naming a newer format than this reader's. A stamp naming a whole format, or
-// a pin's own name, settles it. beta1's `Format 3` names only a major, and
-// leaves every format of that major. A stamp naming no format shcl knows,
-// such as `1.2`, is no stamp. The mtime then takes off every format first
+// naming a newer format than this reader's. Only a stamp shcl has written
+// counts (2026120908123388). `3.0` settles it, and beta1's `Format 3` names
+// only a major, and leaves every format of that major. Any other stamp, such
+// as `2.0` or `3.0-a37`, is no stamp. The mtime then takes off every format first
 // written after it, counted from the day before, so the writer's time zone
 // doesn't matter. It doesn't take off an older format, since a program pinned
 // to an old shcl still writes one. An mtime that would take off every format
@@ -4340,48 +4341,25 @@ static int s_has(ShclStr text, ShclStr needle) {
 	return 0;
 }
 
-/* How fully a stamp's format n, which stamp_format() reads as major and minor, names one: 2 for a whole format spelled as they are, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615). */
-static int stamp_rank(ShclStr n, int64_t major, int64_t minor) {
-	char whole[48];
-	int len = snprintf(whole, sizeof whole, "%lld.%lld", (long long)major, (long long)minor);
-	if (len <= 0 || (size_t)len >= sizeof whole || n.n < (size_t)len || memcmp(n.p, whole, (size_t)len) != 0) return 0;
-	if (n.n == (size_t)len) return 2;
-	return n.p[len] == '-' ? 1 : 0;
-}
-
-/* Whether a stamp's format n, which stamp_format() reads as major and minor, names a format shcl has, or a newer one. A line that does beats one that doesn't before the numbers count, so a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604). */
-static uint32_t named_formats(ShclStr name);
-static int stamp_names(ShclStr n, int64_t major, int64_t minor) {
-	if (major > SHCL_FORMAT_MAJOR || (major == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR)) return 1;
-	if (n.n && memchr(n.p, '-', n.n)) {
-		int known = 0;
-		for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) known = known || s_eq(n, s_lit(shcl_format_names[k][0]));
-		if (!known) return 0;
-	}
-	return named_formats(n) != 0;
-}
+/* The stamp lines shcl has written, head and format: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Of the stamp lines, only these and one naming a newer format decide a file's format. Any other, as `2.0`, `1.1`, `3.0-a37` or `3.00`, is ignored and kept as typed, since shcl never wrote it (2026120908123388). */
+static const char *const written_stamps[3] = {"## SHCL format 3.0", "##    Format   3.0", "##    Format   3"};
 
 /* shcl_read_format_version() on text with the BOM already off. Digits that do
    not fit 32 bits read as the largest number that does: a format newer than
    this one, so the file is left alone like any other newer one.
    A Format line pasted into a raw body is that block's content, and taking it
-   as the file's would rewrite a current file, or leave an old one alone. Where
-   the blocks are turns on the rules the file was written under, which is what
-   the line itself says: a line naming this format counts outside the blocks
-   the parser finds, and an older one outside the blocks the rewrite skips. The
-   two differ on a single-quoted name ending in a backslash. A file naming this
-   format on any line has nothing to migrate, so the highest line decides: the
-   stamp migrate adds comes after an older one, and the next run has to see it.
-   A line that names no number counts where either rule set reads it outside a
-   block, and only when no line names one.
-   Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676). */
+   as the file's would rewrite a current file, or leave an old one alone. A
+   stamp counts outside the blocks the parser finds. A line that names no
+   number counts where these rules or 2.x's read it outside a block, and only
+   when no stamp counts, and it never decides the format.
+   Only a stamp line in written_stamps, or one naming a newer format, counts, and every other is ignored. Of those, the newest decides, `3.0` over beta1's `3`, and the first of equals (2026120908123388). */
 static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 	size_t headn = sizeof(SHCL_FORMAT_LINE_HEAD) - 1, stampn = sizeof(SHCL_STAMP_HEAD) - 1, start = 0;
 	ShclStamp none; none.value = 0; none.minor = 0; none.status = SHCL_NOT_FOUND; none.line = 0; none.digits = s_empty();
 	/* Most documents have no Format line, and every load asks. */
 	if (!s_has(text, s_lit(SHCL_FORMAT_WORD)) && !s_has(text, s_lit(SHCL_STAMP_WORD))) return none;
-	ShclStamp found = none, newest = none, unread = none;
-	int found_rank = 0, newest_rank = 0, found_names = 0, newest_names = 0;
+	ShclStamp newest = none, unread = none;
+	int newest_dot = 0;
 	ShclRawLines now, then;
 	raw_lines_init(&now, SHCL_LEX_CURRENT);
 	raw_lines_init(&then, SHCL_LEX_V2);
@@ -4407,20 +4385,15 @@ static ShclStamp format_line_read(ShclArena *ta, ShclArena *sc, ShclStr text) {
 			if (!unread.line) { unread.status = n.n ? SHCL_BAD_TYPE : SHCL_EMPTY; unread.line = lineno; }
 			continue;
 		}
-		int rank = stamp_rank(n, v, minor);
-		int names = stamp_names(n, v, minor);
-		if (v >= SHCL_FORMAT_MAJOR) {
-			if (in_now && (!newest.line || (names && !newest_names) || (names == newest_names && (v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && rank > newest_rank))))))) {
-				newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_rank = rank; newest_names = names;
-			}
-		} else if (in_then && (!found.line || (names && !found_names) || (names == found_names && (v > found.value || (v == found.value && (minor > found.minor || (minor == found.minor && rank > found_rank))))))) {
-			found.value = v; found.minor = minor; found.status = SHCL_GOOD; found.line = lineno; found.digits = n; found_rank = rank; found_names = names;
+		int counts = v > SHCL_FORMAT_MAJOR || (v == SHCL_FORMAT_MAJOR && minor > SHCL_FORMAT_MINOR);
+		for (size_t k = 0; k < sizeof written_stamps / sizeof written_stamps[0]; k++) counts = counts || s_eq(line, s_lit(written_stamps[k]));
+		if (!in_now || !counts) continue;
+		int dot = n.n && memchr(n.p, '.', n.n) != NULL;
+		if (!newest.line || v > newest.value || (v == newest.value && (minor > newest.minor || (minor == newest.minor && dot && !newest_dot)))) {
+			newest.value = v; newest.minor = minor; newest.status = SHCL_GOOD; newest.line = lineno; newest.digits = n; newest_dot = dot;
 		}
 	}
-	/* A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676). */
-	if (newest.line && (newest_names || !found.line || !found_names)) return newest;
-	if (found.line) return found;
-	return unread;
+	return newest.line ? newest : unread;
 }
 
 /* The text with the Format line format_line_read found on `line` naming this
@@ -5816,10 +5789,7 @@ const char *shcl_find_format(const char *text, size_t len, const int64_t *mtime)
 	return pick_format(text, len, mtime, st.status == SHCL_GOOD ? named_formats(st.digits) : 0);
 }
 
-/* The formats of shcl_format_days a stamp naming name leaves, as bits: the
-   one a whole format's or a pin's name gives, or every format of a major
-   named alone or as minor 0 spelled another way, as `1.00`, or of a minor
-   whose pin no row has. 0 for a name no format has, such as `1.2`. */
+/* The formats of shcl_format_days a stamp or from naming name leaves, as bits: the one a whole format's or a pin's name gives, or every format of a major named alone, as beta1's `3`. 0 for any other name, such as `1.2`. */
 static uint32_t named_formats(ShclStr name) {
 	size_t count = sizeof shcl_format_days / sizeof shcl_format_days[0];
 	for (size_t k = 0; k < SHCL_FORMAT_NAME_COUNT; k++) {
@@ -5828,14 +5798,15 @@ static uint32_t named_formats(ShclStr name) {
 			if (strcmp(shcl_format_days[i].name, shcl_format_names[k][1]) == 0) return (uint32_t)1 << i;
 		break;
 	}
+	if (name.n == 0) return 0;
+	for (size_t i = 0; i < name.n; i++)
+		if (name.p[i] < '0' || name.p[i] > '9') return 0;
 	int64_t minor, fminor;
 	int64_t major = stamp_format(name, &minor);
-	/* `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615). */
-	int whole = major >= 0 && (minor != 0 || stamp_rank(name, major, minor) > 0);
 	uint32_t left = 0;
 	for (size_t k = 0; k < count; k++) {
 		int64_t fmajor = stamp_format(s_lit(shcl_format_days[k].name), &fminor);
-		if (major >= 0 && fmajor == major && (!whole || fminor == minor)) left |= (uint32_t)1 << k;
+		if (major >= 0 && fmajor == major) left |= (uint32_t)1 << k;
 	}
 	return left;
 }
@@ -8516,29 +8487,21 @@ static void diags_by_line(ShclArena *tmp, ShclVecDiag *v) {
 	if (src != v->data) memcpy(v->data, src, n * sizeof *src);
 }
 
-/* The load's hint for a file whose Format line names another format than
-   this one: H006 for a newer one, a newer minor of this major included, and
-   H007 for an older major. An older minor reads the same, so it gets none. It
-   reads the line the way
-   shcl_read_format_version does, so the two never disagree. The number is
-   quoted as written, leading zeros and all, since the read caps one too big
-   for 32 bits. The walk builds in the per-line arena and the hints one, both
-   free before the first line. */
+/* The load's hint for a file whose stamp names a newer format than this one, a newer minor of this major included: H006. It reads the line the way shcl_read_format_version does, so the two never disagree. The number is quoted as written, leading zeros and all, since the read caps one too big for 32 bits. Only a stamp shcl wrote or a newer one counts, so no stamp names an older format, and H007, which named one, is no longer given (2026120908123388). The walk builds in the per-line arena and the hints one, both free before the first line. */
 static void stamp_hint(ShclParser *P, ShclStr text) {
 	ShclStamp st = format_line_read(P->line, P->hints, text);
 	/* Read here, so the save's refusal and the hint come from one reading. */
 	int newer = names_newer(st);
 	P->d->newer = newer;
-	if (newer || (st.status == SHCL_GOOD && st.value < SHCL_FORMAT_MAJOR)) {
+	if (newer) {
 		ShclSB m = {0};
 		sb_puts(P->line, &m, "the file names format "); sb_putS(P->line, &m, v_one_line_in(P->line, st.digits, "", ""));
-		sb_puts(P->line, &m, newer ? ", newer than this reader's format " : ", older than this reader's format ");
+		sb_puts(P->line, &m, ", newer than this reader's format ");
 		sb_put_u64(P->line, &m, SHCL_FORMAT_MAJOR);
 		sb_puts(P->line, &m, ".");
 		sb_put_u64(P->line, &m, SHCL_FORMAT_MINOR);
 		sb_puts(P->line, &m, ", so some lines may read differently than written");
-		if (!newer) sb_puts(P->line, &m, "; shcl upgrade --from=FORMAT rewrites it");
-		p_diag(P, st.line, SHCL_SEV_HINT, newer ? "H006" : "H007", sb_S(&m));
+		p_diag(P, st.line, SHCL_SEV_HINT, "H006", sb_S(&m));
 	}
 	arena_reset(P->line);
 	arena_reset(P->hints);

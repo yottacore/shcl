@@ -4687,10 +4687,15 @@ func TestFormatNamesRead(t *testing.T) {
 		}
 		seen[name] = true
 		major, _ := strconv.Atoi(strings.Split(name, ".")[0])
+		// Only the stamps shcl wrote read; a pin's or an older format's name is ignored (2026120908123388).
 		for _, head := range []string{StampHead, FormatLineHead} {
 			text := "a: 1\n" + head + name + "\n"
 			r := ReadFormatVersion(text)
-			if r.Value != major || r.Status != Good || r.Line != 2 || r.Raw == nil || *r.Raw != name {
+			if name != current {
+				if r.Status != NotFound {
+					t.Errorf("%q: read %d %v line %d", text, r.Value, r.Status, r.Line)
+				}
+			} else if r.Value != major || r.Status != Good || r.Line != 2 || r.Raw == nil || *r.Raw != name {
 				t.Errorf("%q: read %d %v line %d", text, r.Value, r.Status, r.Line)
 			}
 		}
@@ -4725,9 +4730,10 @@ func TestAFileFormatComesFromItsStampAndMtime(t *testing.T) {
 		{beta1, at(1792800000), "3.0-a65"}, // 2026-10-24
 		{beta1, at(1792796400), "3.0-9ef"}, // 2026-10-23 23:00
 		{beta1, at(1788220800), "3.0"},     // 2026-09-01, older than the stamp
-		{"## SHCL format 3.0-231\n", at(1784505600), "3.0-a37"},
-		{"\ufeff## SHCL format 2.0\na: 1\n", at(1794268800), "2.0"},
-		{"##    Format   1\n", at(1794268800), "1.1"}, // 2026-11-10
+		// A pin's or an older format's stamp is ignored, so the mtime decides (2026120908123388).
+		{"## SHCL format 3.0-231\n", at(1784505600), "1.0"},
+		{"\ufeff## SHCL format 2.0\na: 1\n", at(1794268800), "3.0"},
+		{"##    Format   1\n", at(1794268800), "3.0"}, // 2026-11-10
 		{"##    Format   1\n", at(1784505600), "1.0"},
 		{"## SHCL format 3.0-zzz\n", at(1791158400), "3.0-a37"}, // 2026-10-05
 		{"## SHCL format 1.2\n", at(1788220800), "2.0"},
@@ -4742,9 +4748,14 @@ func TestAFileFormatComesFromItsStampAndMtime(t *testing.T) {
 			t.Errorf("%q at %v: %q %v, want %q", c.text, c.mtime, got, ok, c.want)
 		}
 	}
+	// Of FormatNames, only this format's stamp settles it; any other is ignored and the mtime decides (2026120908123388).
 	for _, row := range FormatNames {
 		text := "a: 1\n" + StampHead + row[0] + "\n"
-		if got, ok := FindFormat(text, at(1784505600)); !ok || got != row[1] {
+		want := "1.0"
+		if row[0] == "3.0" {
+			want = row[1]
+		}
+		if got, ok := FindFormat(text, at(1784505600)); !ok || got != want {
 			t.Errorf("%s: %q", row[0], got)
 		}
 	}
@@ -4988,18 +4999,18 @@ func TestAFileFormatReadsThroughAStampMtimeAndBodyThatDisagree(t *testing.T) {
 	f1f8 := "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0/project/spec.md\n"
 	fb1 := "##    Syntax   https://github.com/yottacore/shcl/blob/v3.0.0-beta1/project/spec.md\n"
 	// The stamp line, and the formats it leaves, oldest first. Empty for a
-	// newer format's, which reads as none.
+	// newer format's, which reads as none. A stamp shcl never wrote, as a pin's or an older format's, is ignored, so it leaves them all (2026120908123388).
 	stamps := [][2]string{
 		{"", "11111111111"},
-		{"##    Format   1\n", "11000000000"},
-		{"##    Format   2\n", "00100000000"},
+		{"##    Format   1\n", "11111111111"},
+		{"##    Format   2\n", "11111111111"},
 		{"##    Format   3\n", "00011111111"},
-		{"## SHCL format 2.0\n", "00100000000"},
-		{"## SHCL format 3.0-871\n", "00010000000"},
-		{"## SHCL format 3.0-a37\n", "00000001000"},
-		{"## SHCL format 3.0-ea0\n", "00000000100"},
+		{"## SHCL format 2.0\n", "11111111111"},
+		{"## SHCL format 3.0-871\n", "11111111111"},
+		{"## SHCL format 3.0-a37\n", "11111111111"},
+		{"## SHCL format 3.0-ea0\n", "11111111111"},
 		{"## SHCL format 3.0\n", "00000000001"},
-		{"## SHCL format 3.0-zzz\n", "00011111111"},
+		{"## SHCL format 3.0-zzz\n", "11111111111"},
 		{"## SHCL format 1.2\n", "11111111111"},
 		{"##    Format   3x\n", "11111111111"},
 		{"## SHCL format 3.1\n", ""},
@@ -5109,7 +5120,8 @@ func TestAFileFormatReadsThroughAStampMtimeAndBodyThatDisagree(t *testing.T) {
 		{"a: [1, 2]\n", nov20, "3.0-a37", "3.0"},
 		{"a: 1, 2\n", y2020, "2.0", "3.0-a37"},
 		{"a: 1\n##    Format   3\n" + fb1, at(1788220800), "3.0-b10", "3.0"},
-		{"a:\n\t- x\n## SHCL format 2.0\n", nil, "3.0", "2.0"},
+		// A hand-typed 2.0 stamp is ignored (2026120908123388).
+		{"a:\n\t- x\n## SHCL format 2.0\n", nil, "3.0", "3.0"},
 		{"a: it's ok\n", oct20, "3.0", "3.0-a37"},
 		{"a: 1, 2\n", oct10, "2.0", "3.0-a37"},
 	}
@@ -5136,18 +5148,19 @@ func TestStampReadsSayWhy(t *testing.T) {
 		{"a: 1\n", 0, NotFound, 0, ""},
 		{"a: 1\n##    Format   3\n", 3, Good, 2, ""},
 		{"##    Format   4\na: 1\n", 4, Good, 1, "H006"},
-		{"a: 1\n##    Format   2\n", 2, Good, 2, "H007"},
+		// A stamp shcl never wrote is ignored, and H007 is no longer given (2026120908123388).
+		{"a: 1\n##    Format   2\n", 0, NotFound, 0, ""},
 		{"a: 1\n##    Format   3x\n", 0, BadType, 2, ""},
 		{"a: 1\n##    Format\n", 0, Empty, 2, ""},
 		{"a: 1\n##    Format   \n", 0, Empty, 2, ""},
-		{"##    Format   x\n##    Format   2\n", 2, Good, 2, "H007"},
+		{"##    Format   x\n##    Format   2\n", 0, BadType, 1, ""},
 		{"note: ~~~\n##    Format   4\n~~~\n", 0, NotFound, 0, ""},
 		{"a: 1\n##    Format  3\n", 0, NotFound, 0, ""},
 		{"\ufeff##    Format   5\n", 5, Good, 1, "H006"},
 		// Was this major and no hint until 2026101514324705.
 		// {"##    Format   4294967296\n", FormatMajor, Good, 1, ""},
 		{"##    Format   4294967296\n", math.MaxUint32, Good, 1, "H006"},
-		{"a:\n\t##    Format   1\n\tb: 1\n", 1, Good, 2, "H007"},
+		{"a:\n\t##    Format   1\n\tb: 1\n", 0, NotFound, 0, ""},
 		// A refused line led by a fence character takes its block, as it does
 		// in the parser (2026101514324701).
 		{"~x: ```\n\tb\n\t```\n##    Format   4\n", 4, Good, 4, "H006"},
@@ -5160,9 +5173,9 @@ func TestStampReadsSayWhy(t *testing.T) {
 		// name read as their major (2026111702033119).
 		{"a: 1\n##    Format   3.0\n", 3, Good, 2, ""},
 		{"a: 1\n## SHCL format 3.0\n", 3, Good, 2, ""},
-		{"## SHCL format 3.0-a37\na: 1\n", 3, Good, 1, ""},
+		{"## SHCL format 3.0-a37\na: 1\n", 0, NotFound, 0, ""},
 		{"## SHCL format 4.2\n", 4, Good, 1, "H006"},
-		{"a:\n\t## SHCL format 2.0\n\tb: 1\n", 2, Good, 2, "H007"},
+		{"a:\n\t## SHCL format 2.0\n\tb: 1\n", 0, NotFound, 0, ""},
 		{"## SHCL format 1.1\n## SHCL format 3.0\n", 3, Good, 2, ""},
 		{"## SHCL format 4294967296.0\n", math.MaxUint32, Good, 1, "H006"},
 		{"a: 1\n## SHCL format\n", 0, Empty, 2, ""},
@@ -5170,7 +5183,7 @@ func TestStampReadsSayWhy(t *testing.T) {
 		// A carriage return after the indent is a blank, as in the parser
 		// (2026111809400100).
 		{"a: 1\n\r##    Format   4\n", 4, Good, 2, "H006"},
-		{"a:\n\t\r## SHCL format 2.0\n\tb: 1\n", 2, Good, 2, "H007"},
+		{"a:\n\t\r## SHCL format 3.0\n\tb: 1\n", 3, Good, 2, ""},
 		{"a: 1\n##    Format   3.0-\n", 0, BadType, 2, ""},
 		{"a: 1\n## SHCL format 3.0-A37\n", 0, BadType, 2, ""},
 		{"a: 1\n## SHCL format .0\n", 0, BadType, 2, ""},
@@ -5184,7 +5197,7 @@ func TestStampReadsSayWhy(t *testing.T) {
 		{"## SHCL format 3.0\n## SHCL format 3.1\n", 3, Good, 2, "H006"},
 		{"## SHCL format 3.1\n##    Format   3\n", 3, Good, 1, "H006"},
 		{"## SHCL format 3.99999999999\n", 3, Good, 1, "H006"},
-		{"## SHCL format 3.00\n", 3, Good, 1, ""},
+		{"## SHCL format 3.00\n", 0, NotFound, 0, ""},
 	}
 	for _, c := range formats {
 		r := ReadFormatVersion(c.text)
@@ -5252,7 +5265,8 @@ func TestStampHintsQuoteDigits(t *testing.T) {
 		{"##    Format   4294967296\n", math.MaxUint32, "H006", 1, "4294967296"},
 		{"##    Format   99999999999\n", math.MaxUint32, "H006", 1, "99999999999"},
 		{"##    Format   0004\n", 4, "H006", 1, "0004"},
-		{"a: 1\n##    Format   02\n", 2, "H007", 2, "02"},
+		// An older format's stamp is ignored and gets no H007 since 2026120908123388.
+		// {"a: 1\n##    Format   02\n", 2, "H007", 2, "02"},
 		{"##    Format   1" + zeros(200) + "\n", math.MaxUint32, "H006", 1, "1" + zeros(99) + "..." + zeros(100) + " (201 chars)"},
 	}
 	for _, c := range rows {
@@ -6910,7 +6924,9 @@ func TestMigrateWritesTheText2xRead(t *testing.T) {
 // A file that does not say it is 2.x could be a 3.0 one, where a backslash
 // is text. A piece that reads clean under these rules too is left and
 // counted, so the CLI asks for --from=2.0. A line these rules refuse is 2.x
-// either way, and converts, and a file that names format 2 converts whole.
+// either way, and converts, and from naming 2.0 converts it whole. A
+// hand-typed `Format 2` line is ignored, as no shcl wrote one
+// (2026120908123388), so it no longer stands in for from.
 func TestMigrateCountsABackslashPairInAnUnstampedFile(t *testing.T) {
 	defer testID(t, "de61b")
 	text := "p: \"C:\\\\new\"\nt: C:\\temp\nw: C:\\work\nb: \"say \\\"hi\\\"\"\nl: a\\tb, c\n"
@@ -6921,7 +6937,7 @@ func TestMigrateCountsABackslashPairInAnUnstampedFile(t *testing.T) {
 	if want := "p: \"C:\\\\new\"\nt: C:\\temp\nw: C:\\work\nb: 'say \"hi\"'\nl: [\"a\u25C9TAB\u25C9b\", c]\n"; m.Text != want {
 		t.Fatalf("got %q\nwant %q", m.Text, want)
 	}
-	m = Migrate(text+"##    Format   2\n", "")
+	m = Migrate(text, "2.0")
 	if m.Ambiguous != 0 || m.Lost != 0 {
 		t.Fatalf("ambiguous %d lost %d\n%s", m.Ambiguous, m.Lost, m.Text)
 	}
@@ -9205,7 +9221,8 @@ func TestUpgradeRefusesABlockAnA37Or2xFileReadsApart(t *testing.T) {
 		{item, a37, "3.0-a37", []int{2}, true},
 		{item, f8e, "", nil, false},
 		{field, a37, "", []int{1}, true},
-		{stamp + field, a37, "", nil, false},
+		// A pin's stamp is ignored since 2026120908123388, so only from names 3.0-a37 alone.
+		// {stamp + field, a37, "", nil, false},
 		{field, a37, "3.0-a37", []int{1}, false},
 		{field, a37, "3", []int{1}, true},
 		{field, f8e, "", []int{1}, true},
@@ -9259,7 +9276,8 @@ func TestUpgradeRefusesA2xScalarBesideAStarListOfIt(t *testing.T) {
 		{"p:\n\tk: v\n\tk:\n\t\t* v\n", v20, "", []int{2}, true, ""},
 		{"a: 1\na:\n\t* 1\nb: 2\nb:\n\t* 2\n", v20, "", []int{1, 4}, true, ""},
 		{pair, v20, "2.0", nil, false, "k: [v]"},
-		{"##    Format   2.0\n" + pair, v20, "", nil, false, "k: [v]"},
+		// A 2.0 stamp is ignored since 2026120908123388, so only from names 2.0.
+		// {"##    Format   2.0\n" + pair, v20, "", nil, false, "k: [v]"},
 		{"k: v\nk:\n\t* w\n", v20, "", nil, false, "\t- w"},
 		{"k: v\nk:\n\t- v\n", v20, "", nil, false, ""},
 	}
@@ -9453,17 +9471,18 @@ func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *te
 		text, from string
 		lines      []int
 	}{
+		// A pin's or 2.0's stamp is ignored since 2026120908123388, so the rows holding one are out.
 		{"p: a, b\n## SHCL format 3.0\n", "2.0", []int{1}},
 		{"p: a, b\n##    Format   3\n", "2.0", []int{1}},
-		{"p: a, b\n## SHCL format 3.0-a37\n", "1.1", []int{1}},
-		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", []int{2, 3}},
+		// {"p: a, b\n## SHCL format 3.0-a37\n", "1.1", []int{1}},
+		// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "2.0", []int{2, 3}},
 		{"## SHCL format 3.0\np: a,b\nk[x].n: 1\n", "2.0", []int{2, 3}},
-		{"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", []int{2, 3}},
+		// {"## SHCL format 3.0-a37\np: a,b\nk[x].n: 1\n", "2.0", []int{2, 3}},
 		{"##    Format   3\np: a,b\nk[x].n: 1\n", "1.1", []int{2, 3}},
-		{"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", []int{2, 3}},
+		// {"## SHCL format 3.0-9ef\np: a,b\nk[x].n: 1\n", "1.1", []int{2, 3}},
 		{"## SHCL format 3.0\np: a,b\nq: 1\n", "2.0", nil},
-		{"## SHCL format 3.0-9ef\np: a,b\n", "1.1", nil},
-		{"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", nil},
+		// {"## SHCL format 3.0-9ef\np: a,b\n", "1.1", nil},
+		// {"## SHCL format 2.0\np: a,b\nk[x].n: 1\n", "1.1", nil},
 		{"p: a, b\n## SHCL format 3.0\n", "3.0", nil},
 	}
 	f := filepath.Join(t.TempDir(), "m.shcl")
@@ -9601,9 +9620,10 @@ func TestAWholeStampBeatsAMajorAloneOrAPinOfItsFormat(t *testing.T) {
 		{body + beta1 + "## SHCL format 3.0\n", 7, "3.0", "3.0"},
 		{"## SHCL format 3.0\n" + body + block, 1, "3.0", "3.0"},
 		{"## SHCL format 3.0-a37\n" + body + "## SHCL format 3.0\n", 4, "3.0", "3.0"},
-		{block + body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"},
-		{"##    Format   3\n## SHCL format 3.0-a37\n" + body, 2, "3.0-a37", "3.0-a37"},
-		{"##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"},
+		// A pin's or 2.0's stamp is ignored since 2026120908123388, so it no longer decides over beta1's block or another line.
+		// {block + body + "## SHCL format 3.0-1f8\n", 7, "3.0-1f8", "3.0-1f8"},
+		// {"##    Format   3\n## SHCL format 3.0-a37\n" + body, 2, "3.0-a37", "3.0-a37"},
+		// {"##    Format   2\nx: 1\n## SHCL format 2.0\n", 3, "2.0", "2.0"},
 	}
 	at := func(v int64) *int64 { return &v }
 	for _, r := range rows {
@@ -9714,195 +9734,305 @@ func TestAWholeStampBeatsAnotherSpellingOfItsFormat(t *testing.T) {
 	}
 }
 
-// A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
-func TestAMajor3StampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
-	defer testID(t, "dgbzj")
+// TestAWrittenStampDecidesAndAnyOtherIsIgnored: only a stamp shcl has written decides a file's format: `## SHCL format 3.0`, `##    Format   3.0` and beta1's `##    Format   3`, or one naming a newer format. Any other stamp line, as an older format's, a pin's or another spelling, under either head and wherever it is, changes nothing the stamp read decides, beside each written stamp or none, at any mtime. Of written stamps the newest decides, and a newer format's beats them. With a written stamp the content never decides (2026120908123388). Rust's a_written_stamp_decides_and_any_other_is_ignored has the same rows.
+func TestAWrittenStampDecidesAndAnyOtherIsIgnored(t *testing.T) {
+	defer testID(t, "dgddr")
 	body := "l: a, b\nq: a,b\n"
-	recent := int64(1796428800)
-	for _, real := range []string{"2.0", "1.1", "3.0-a37"} {
-		for _, odd := range []string{"3.0-zzz", "3.0-a99", "3.0-1"} {
-			for _, realFirst := range []bool{true, false} {
-				text := "## SHCL format " + odd + "\n" + body + "## SHCL format " + real + "\n"
-				line := 4
-				if realFirst {
-					text = "## SHCL format " + real + "\n" + body + "## SHCL format " + odd + "\n"
-					line = 1
-				}
-				st := ReadFormatVersion(text)
-				if st.Line != line || st.Raw == nil || *st.Raw != real {
-					t.Errorf("%q: line %d", text, st.Line)
-				}
-				if got, ok := FindFormat(text, &recent); !ok || got != real {
-					t.Errorf("%q: find %q", text, got)
-				}
-				if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
-					t.Errorf("%q: unconverted %d %v", text, at, ok)
-				}
-			}
-		}
+	at := func(v int64) *int64 { return &v }
+	times := []*int64{nil, at(1787227200), at(1791201600), at(1796428800)}
+	ignored := []string{"2.0", "1.1", "1.0", "2", "1", "2.1", "0", "3.0-a37", "3.0-1f8", "3.0-zzz", "1.1-zzz", "3.00", "03.0"}
+	bases := [][2]string{{"", ""}, {"", "## SHCL format 3.0\n"}, {"##    Format   3\n", ""}, {"##    Format   3.0\n", ""}}
+	same := func(a, b Read[int]) bool {
+		return a.Status == b.Status && a.Line == b.Line && (a.Raw == nil) == (b.Raw == nil) && (a.Raw == nil || *a.Raw == *b.Raw)
 	}
-	text := body + "## SHCL format 3.0-zzz\n"
-	st := ReadFormatVersion(text)
-	if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != "3.0-zzz" || ok {
-		t.Errorf("%q: lone pin no row has", text)
-	}
-}
-
-// The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and FindFormat and UnconvertedLine give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
-func TestAPinSuffixedStampNamingNoFormatIsANoOpBesideARealOne(t *testing.T) {
-	defer testID(t, "dgc84")
-	body := "l: a, b\nq: a,b\n"
-	recent := int64(1796428800)
-	var odds []string
-	for _, m := range []string{"1", "2", "3"} {
-		for _, major := range []string{m, "0" + m} {
-			for _, minor := range []string{"0", "00", "1"} {
-				for _, pin := range []string{"zzz", "a99", "1", "a37", "1f8", "231"} {
-					odd := major + "." + minor + "-" + pin
-					row := false
-					for _, r := range FormatNames {
-						row = row || r[0] == odd
+	n := 0
+	for _, base := range bases {
+		top, end := base[0], base[1]
+		for _, odd := range ignored {
+			for _, head := range []string{StampHead, FormatLineHead} {
+				for _, oddFirst := range []bool{true, false} {
+					line := head + odd + "\n"
+					text, control := top+body+line+end, top+body+"# c\n"+end
+					if oddFirst {
+						text, control = line+top+body+end, "# c\n"+top+body+end
 					}
-					if (m == "3" && minor == "1") || row {
-						continue
+					if a, b := ReadFormatVersion(text), ReadFormatVersion(control); !same(a, b) {
+						t.Errorf("%q: read %v line %d, control %v line %d", text, a.Status, a.Line, b.Status, b.Line)
 					}
-					odds = append(odds, odd)
+					for _, m := range times {
+						n++
+						f1, ok1 := FindFormat(text, m)
+						f2, ok2 := FindFormat(control, m)
+						l1, k1 := UnconvertedLine(text, m)
+						l2, k2 := UnconvertedLine(control, m)
+						x, y := UpgradeDated(text, m, "", false), UpgradeDated(control, m, "", false)
+						if f1 != f2 || ok1 != ok2 || l1 != l2 || k1 != k2 || x.Current != y.Current || !reflect.DeepEqual(x.ErrorsLeft, y.ErrorsLeft) {
+							t.Errorf("%q at %v: %q %d %v, control %q %d %v", text, m, f1, l1, x.Current, f2, l2, y.Current)
+						}
+					}
 				}
 			}
 		}
 	}
-	if len(odds) != 93 {
-		t.Fatalf("%d odd spellings", len(odds))
+	if n != 832 {
+		t.Errorf("%d cases", n)
 	}
-	i := 0
-	for _, odd := range odds {
-		lone := body + "## SHCL format " + odd + "\n"
-		if st := ReadFormatVersion(lone); st.Raw == nil || *st.Raw != odd {
-			t.Errorf("%q: lone", lone)
-		}
-		for _, real := range []string{"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"} {
-			for _, realFirst := range []bool{true, false} {
-				head := StampHead
-				if i%2 != 0 {
-					head = FormatLineHead
-				}
-				var mtime *int64
-				if i%3 != 0 {
-					mtime = &recent
-				}
-				i++
-				text := head + odd + "\n" + body + "## SHCL format " + real + "\n"
-				control := "# c\n" + body + "## SHCL format " + real + "\n"
-				line := 4
-				if realFirst {
-					text = "## SHCL format " + real + "\n" + body + head + odd + "\n"
-					control = "## SHCL format " + real + "\n" + body + "# c\n"
-					line = 1
-				}
-				st := ReadFormatVersion(text)
-				if st.Line != line || st.Raw == nil || *st.Raw != real {
-					t.Errorf("%q: line %d", text, st.Line)
-				}
-				got, ok := FindFormat(text, mtime)
-				want, wantOK := FindFormat(control, mtime)
-				if got != want || ok != wantOK {
-					t.Errorf("%q: find %q, want %q", text, got, want)
-				}
-				at, ok := UnconvertedLine(text, mtime)
-				wantAt, wantOK := UnconvertedLine(control, mtime)
-				if at != wantAt || ok != wantOK {
-					t.Errorf("%q: unconverted %d, want %d", text, at, wantAt)
-				}
-			}
+	// 2 ignored lines read as none at all (2026120819370936).
+	both := "## SHCL format 1.1-zzz\n" + body + "## SHCL format 2.1\n"
+	none := "# c\n" + body + "# c\n"
+	if st := ReadFormatVersion(both); st.Status != NotFound {
+		t.Errorf("both: %v", st.Status)
+	}
+	for _, m := range times {
+		f1, _ := FindFormat(both, m)
+		f2, _ := FindFormat(none, m)
+		l1, _ := UnconvertedLine(both, m)
+		l2, _ := UnconvertedLine(none, m)
+		if f1 != f2 || l1 != l2 {
+			t.Errorf("both at %v: %q %d, none %q %d", m, f1, l1, f2, l2)
 		}
 	}
-	if i != 1302 {
-		t.Errorf("%d cases", i)
-	}
-}
-
-// A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
-func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
-	defer testID(t, "dgbmz")
-	body := "l: a, b\nq: a,b\n"
-	recent := int64(1796428800)
-	rows := []struct{ real, head, odd, want string }{
-		{"2.0", StampHead, "2.1", "2.0"},
-		{"2.0", StampHead, "2.01", "2.0"},
-		{"2.0", StampHead, "2.5", "2.0"},
-		{"2.0", StampHead, "02.1", "2.0"},
-		{"2.0", FormatLineHead, "2.1", "2.0"},
-		{"2", StampHead, "2.1", "2.0"},
-		{"1.1", StampHead, "1.2", "1.1"},
-		{"1.1", FormatLineHead, "1.2", "1.1"},
-		{"1.0", StampHead, "1.10", "1.0"},
-		{"1.1", StampHead, "2.1", "1.1"},
-	}
-	values := func(text string) string {
-		out := ""
-		for _, l := range strings.Split(text, "\n") {
-			if !strings.HasPrefix(l, "#") {
-				out += l + "\n"
-			}
-		}
-		return out
+	// The newest written stamp decides, then the first; a newer format's beats them.
+	rows := []struct {
+		text string
+		line int
+		raw  string
+	}{
+		{"##    Format   3\n" + body + "## SHCL format 3.0\n", 4, "3.0"},
+		{"## SHCL format 3.0\n" + body + "##    Format   3\n", 1, "3.0"},
+		{"##    Format   3.0\n" + body + "## SHCL format 3.0\n", 1, "3.0"},
+		{"##    Format   3\n" + body + "##    Format   3\n", 1, "3"},
+		{"## SHCL format 3.0\n" + body + "## SHCL format 3.1\n", 4, "3.1"},
+		{"## SHCL format 5.4\n" + body + "##    Format   3.0\n", 1, "5.4"},
+		{"##    Format   4\n" + body + "## SHCL format 5.4-x9\n", 4, "5.4-x9"},
+		{"## SHCL format 2.0\n" + body + "## SHCL format 4\n", 4, "4"},
 	}
 	for _, r := range rows {
-		control := "## SHCL format " + r.real + "\n" + body
-		for _, realFirst := range []bool{true, false} {
-			text, line := "## SHCL format "+r.real+"\n"+body+r.head+r.odd+"\n", 1
-			if !realFirst {
-				text, line = r.head+r.odd+"\n"+body+"## SHCL format "+r.real+"\n", 4
+		st := ReadFormatVersion(r.text)
+		if st.Status != Good || st.Line != r.line || st.Raw == nil || *st.Raw != r.raw {
+			t.Errorf("%q: read %v line %d", r.text, st.Status, st.Line)
+		}
+		newer := !strings.HasPrefix(r.raw, "3") || r.raw == "3.1"
+		if Parse(r.text).NewerFormat() != newer {
+			t.Errorf("%q: newer %v", r.text, !newer)
+		}
+		for _, m := range times {
+			want, wantOK := "", false
+			switch {
+			case newer:
+			case r.raw == "3.0":
+				want, wantOK = "3.0", true
+			default:
+				want, wantOK = FindFormat("##    Format   3\n"+body, m)
 			}
-			st := ReadFormatVersion(text)
-			if st.Line != line || st.Raw == nil || *st.Raw != r.real {
-				t.Fatalf("%q: line %d", text, st.Line)
-			}
-			for _, m := range []*int64{nil, &recent} {
-				if got, ok := FindFormat(text, m); !ok || got != r.want {
-					t.Fatalf("%q at %v: %q", text, m, got)
-				}
-			}
-			if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
-				t.Fatalf("%q: unconverted %d %v", text, at, ok)
-			}
-			up, was := UpgradeDated(text, &recent, "", false), UpgradeDated(control, &recent, "", false)
-			if up.Current || values(up.Text) != values(was.Text) {
-				t.Fatalf("%q: upgraded %q, control %q", text, up.Text, was.Text)
+			if got, ok := FindFormat(r.text, m); got != want || ok != wantOK {
+				t.Errorf("%q at %v: %q, want %q", r.text, m, got, want)
 			}
 		}
 	}
-	for _, odd := range []string{"2.1", "1.2", "1.10"} {
-		text := body + "## SHCL format " + odd + "\n"
-		st := ReadFormatVersion(text)
-		if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != odd || ok {
-			t.Fatalf("%q: alone", text)
+	// With a written stamp, content another format reads is still this format's, with its errors.
+	text := "a: 1, 2\nb: \"x\\ty\"\n" + body + "## SHCL format 3.0\n"
+	for _, m := range times {
+		f, _ := FindFormat(text, m)
+		_, older := UnconvertedLine(text, m)
+		if f != "3.0" || older || !UpgradeDated(text, m, "", false).Current {
+			t.Errorf("content at %v: %q %v", m, f, older)
 		}
-	}
-	for _, text := range []string{"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"} {
-		st := ReadFormatVersion(text)
-		if _, ok := FindFormat(text, nil); st.Raw == nil || *st.Raw != "3.1" || ok {
-			t.Fatalf("%q: not newer", text)
-		}
-	}
-	f := filepath.Join(t.TempDir(), "n.shcl")
-	text := "## SHCL format 2.0\n" + body + "## SHCL format 2.1\n"
-	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mt := time.Unix(recent, 0)
-	if err := os.Chtimes(f, mt, mt); err != nil {
-		t.Fatal(err)
-	}
-	doc, _ := LoadFile(f)
-	var old *SaveOldFormat
-	if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != 2 || old.Path != f {
-		t.Fatalf("save %v", err)
-	}
-	if b, _ := os.ReadFile(f); string(b) != text {
-		t.Fatalf("file now %q", b)
 	}
 }
+
+// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. TestAWrittenStampDecidesAndAnyOtherIsIgnored pins the rule.
+// // A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
+// func TestAMajor3StampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
+// 	defer testID(t, "dgbzj")
+// 	body := "l: a, b\nq: a,b\n"
+// 	recent := int64(1796428800)
+// 	for _, real := range []string{"2.0", "1.1", "3.0-a37"} {
+// 		for _, odd := range []string{"3.0-zzz", "3.0-a99", "3.0-1"} {
+// 			for _, realFirst := range []bool{true, false} {
+// 				text := "## SHCL format " + odd + "\n" + body + "## SHCL format " + real + "\n"
+// 				line := 4
+// 				if realFirst {
+// 					text = "## SHCL format " + real + "\n" + body + "## SHCL format " + odd + "\n"
+// 					line = 1
+// 				}
+// 				st := ReadFormatVersion(text)
+// 				if st.Line != line || st.Raw == nil || *st.Raw != real {
+// 					t.Errorf("%q: line %d", text, st.Line)
+// 				}
+// 				if got, ok := FindFormat(text, &recent); !ok || got != real {
+// 					t.Errorf("%q: find %q", text, got)
+// 				}
+// 				if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
+// 					t.Errorf("%q: unconverted %d %v", text, at, ok)
+// 				}
+// 			}
+// 		}
+// 	}
+// 	text := body + "## SHCL format 3.0-zzz\n"
+// 	st := ReadFormatVersion(text)
+// 	if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != "3.0-zzz" || ok {
+// 		t.Errorf("%q: lone pin no row has", text)
+// 	}
+// }
+
+// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. TestAWrittenStampDecidesAndAnyOtherIsIgnored pins the rule.
+// // The stamp ranking class as a property: a line with a pin suffix that isn't spelled exactly as a row's name, as `3.00-zzz`, `03.0-a37` or `1.0-1`, names no format, so beside a real stamp, in either order and under either head, it changes nothing the stamp read decides: the real line is read, and FindFormat and UnconvertedLine give what they give with a comment there. Alone it still reads (2026120818280604). Same generated rows in every runner.
+// func TestAPinSuffixedStampNamingNoFormatIsANoOpBesideARealOne(t *testing.T) {
+// 	defer testID(t, "dgc84")
+// 	body := "l: a, b\nq: a,b\n"
+// 	recent := int64(1796428800)
+// 	var odds []string
+// 	for _, m := range []string{"1", "2", "3"} {
+// 		for _, major := range []string{m, "0" + m} {
+// 			for _, minor := range []string{"0", "00", "1"} {
+// 				for _, pin := range []string{"zzz", "a99", "1", "a37", "1f8", "231"} {
+// 					odd := major + "." + minor + "-" + pin
+// 					row := false
+// 					for _, r := range FormatNames {
+// 						row = row || r[0] == odd
+// 					}
+// 					if (m == "3" && minor == "1") || row {
+// 						continue
+// 					}
+// 					odds = append(odds, odd)
+// 				}
+// 			}
+// 		}
+// 	}
+// 	if len(odds) != 93 {
+// 		t.Fatalf("%d odd spellings", len(odds))
+// 	}
+// 	i := 0
+// 	for _, odd := range odds {
+// 		lone := body + "## SHCL format " + odd + "\n"
+// 		if st := ReadFormatVersion(lone); st.Raw == nil || *st.Raw != odd {
+// 			t.Errorf("%q: lone", lone)
+// 		}
+// 		for _, real := range []string{"2.0", "1.1", "1.0", "2", "3.0-a37", "3.0", "3"} {
+// 			for _, realFirst := range []bool{true, false} {
+// 				head := StampHead
+// 				if i%2 != 0 {
+// 					head = FormatLineHead
+// 				}
+// 				var mtime *int64
+// 				if i%3 != 0 {
+// 					mtime = &recent
+// 				}
+// 				i++
+// 				text := head + odd + "\n" + body + "## SHCL format " + real + "\n"
+// 				control := "# c\n" + body + "## SHCL format " + real + "\n"
+// 				line := 4
+// 				if realFirst {
+// 					text = "## SHCL format " + real + "\n" + body + head + odd + "\n"
+// 					control = "## SHCL format " + real + "\n" + body + "# c\n"
+// 					line = 1
+// 				}
+// 				st := ReadFormatVersion(text)
+// 				if st.Line != line || st.Raw == nil || *st.Raw != real {
+// 					t.Errorf("%q: line %d", text, st.Line)
+// 				}
+// 				got, ok := FindFormat(text, mtime)
+// 				want, wantOK := FindFormat(control, mtime)
+// 				if got != want || ok != wantOK {
+// 					t.Errorf("%q: find %q, want %q", text, got, want)
+// 				}
+// 				at, ok := UnconvertedLine(text, mtime)
+// 				wantAt, wantOK := UnconvertedLine(control, mtime)
+// 				if at != wantAt || ok != wantOK {
+// 					t.Errorf("%q: unconverted %d, want %d", text, at, wantAt)
+// 				}
+// 			}
+// 		}
+// 	}
+// 	if i != 1302 {
+// 		t.Errorf("%d cases", i)
+// 	}
+// }
+
+// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. TestAWrittenStampDecidesAndAnyOtherIsIgnored pins the rule.
+// // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides and a plain save of the file refuses as older. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). Same rows in every runner.
+// func TestAStampNamingNoFormatNeverOutranksARealOne(t *testing.T) {
+// 	defer testID(t, "dgbmz")
+// 	body := "l: a, b\nq: a,b\n"
+// 	recent := int64(1796428800)
+// 	rows := []struct{ real, head, odd, want string }{
+// 		{"2.0", StampHead, "2.1", "2.0"},
+// 		{"2.0", StampHead, "2.01", "2.0"},
+// 		{"2.0", StampHead, "2.5", "2.0"},
+// 		{"2.0", StampHead, "02.1", "2.0"},
+// 		{"2.0", FormatLineHead, "2.1", "2.0"},
+// 		{"2", StampHead, "2.1", "2.0"},
+// 		{"1.1", StampHead, "1.2", "1.1"},
+// 		{"1.1", FormatLineHead, "1.2", "1.1"},
+// 		{"1.0", StampHead, "1.10", "1.0"},
+// 		{"1.1", StampHead, "2.1", "1.1"},
+// 	}
+// 	values := func(text string) string {
+// 		out := ""
+// 		for _, l := range strings.Split(text, "\n") {
+// 			if !strings.HasPrefix(l, "#") {
+// 				out += l + "\n"
+// 			}
+// 		}
+// 		return out
+// 	}
+// 	for _, r := range rows {
+// 		control := "## SHCL format " + r.real + "\n" + body
+// 		for _, realFirst := range []bool{true, false} {
+// 			text, line := "## SHCL format "+r.real+"\n"+body+r.head+r.odd+"\n", 1
+// 			if !realFirst {
+// 				text, line = r.head+r.odd+"\n"+body+"## SHCL format "+r.real+"\n", 4
+// 			}
+// 			st := ReadFormatVersion(text)
+// 			if st.Line != line || st.Raw == nil || *st.Raw != r.real {
+// 				t.Fatalf("%q: line %d", text, st.Line)
+// 			}
+// 			for _, m := range []*int64{nil, &recent} {
+// 				if got, ok := FindFormat(text, m); !ok || got != r.want {
+// 					t.Fatalf("%q at %v: %q", text, m, got)
+// 				}
+// 			}
+// 			if at, ok := UnconvertedLine(text, &recent); !ok || at != 2 {
+// 				t.Fatalf("%q: unconverted %d %v", text, at, ok)
+// 			}
+// 			up, was := UpgradeDated(text, &recent, "", false), UpgradeDated(control, &recent, "", false)
+// 			if up.Current || values(up.Text) != values(was.Text) {
+// 				t.Fatalf("%q: upgraded %q, control %q", text, up.Text, was.Text)
+// 			}
+// 		}
+// 	}
+// 	for _, odd := range []string{"2.1", "1.2", "1.10"} {
+// 		text := body + "## SHCL format " + odd + "\n"
+// 		st := ReadFormatVersion(text)
+// 		if _, ok := UnconvertedLine(text, &recent); st.Raw == nil || *st.Raw != odd || ok {
+// 			t.Fatalf("%q: alone", text)
+// 		}
+// 	}
+// 	for _, text := range []string{"## SHCL format 2.0\n" + body + "## SHCL format 3.1\n", "## SHCL format 3.1\n" + body + "## SHCL format 2.0\n"} {
+// 		st := ReadFormatVersion(text)
+// 		if _, ok := FindFormat(text, nil); st.Raw == nil || *st.Raw != "3.1" || ok {
+// 			t.Fatalf("%q: not newer", text)
+// 		}
+// 	}
+// 	f := filepath.Join(t.TempDir(), "n.shcl")
+// 	text := "## SHCL format 2.0\n" + body + "## SHCL format 2.1\n"
+// 	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+// 		t.Fatal(err)
+// 	}
+// 	mt := time.Unix(recent, 0)
+// 	if err := os.Chtimes(f, mt, mt); err != nil {
+// 		t.Fatal(err)
+// 	}
+// 	doc, _ := LoadFile(f)
+// 	var old *SaveOldFormat
+// 	if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != 2 || old.Path != f {
+// 		t.Fatalf("save %v", err)
+// 	}
+// 	if b, _ := os.ReadFile(f); string(b) != text {
+// 		t.Fatalf("file now %q", b)
+// 	}
+// }
 
 // A pin's from leaves a file whose stamp names a newer format as it is, in Migrate and in a load with Migrate, as the upgrade with that from does, so the load reads as a plain load, H006 included (2026120414400080, 2026120414123149). Same rows in every runner: text, from and path.
 func TestAPinsFromLeavesAFileStampedNewerAsItIs(t *testing.T) {
@@ -9966,9 +10096,10 @@ func TestARawBodyLineLikeAFormatLineThatTheConversionChangesRefusesTheSave(t *te
 		from  string
 		line  int
 	}{
-		{"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-		{"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
-		{"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// A plain load's rows were stamped 2.0, which is ignored since 2026120908123388, so at a recent mtime nothing is older.
+		// {"## SHCL format 2.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// {"## SHCL format 2.0\nr: ~~~\n\t## SHCL format 2.0 is the old one\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
+		// {"## SHCL format 2.0\nr: ~~~\n\t# Format 2\n~~~\n\t~~~\nx: 1\n", nov20, "", 3},
 		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "2.0", 3},
 		{"## SHCL format 3.0\nr: ~~~\n\t##    Format   2\n~~~\n\t~~~\nx: 1\n", nov20, "1.0", 3},
 	}
@@ -10026,18 +10157,19 @@ func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 		load  int
 		line  int
 	}{
-		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
-		{"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
+		// The rows stamped 2.0 or with a pin are out: such a stamp is ignored since 2026120908123388.
+		// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 0, 2},
+		// {"## SHCL format 2.0\na: x, y\nb: 1\n", dec1, 1, 2},
 		{"a: x, y\nb: 1\n", v20, 0, 1},
-		{"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
-		{"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
-		{"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
+		// {"## SHCL format 3.0-a37\na: x, y\nb: 1\n", dec1, 1, 2},
+		// {"## SHCL format 2.0\np: a,b\nq: x, y\n", dec1, 0, 2},
+		// {"##    Format   2\nb: 1\na: x, y\n", dec1, 1, 3},
 		{"b: 1\na: \"x\\ty\"\n", a37, 0, 2},
 		{idx, e9ef, 0, 3},
 		{idx, e9ef, 2, 3},
 		{idx, e9ef, 3, 3},
 		{idx, a65, 1, 0},
-		{"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
+		// {"## SHCL format 2.0\np: a\nb: 1\n", dec1, 1, 0},
 		{"p: a\nb: 1\n", v20, 0, 0},
 		{"a: x, y\nb: 1\n## SHCL format 3.0\n", v20, 1, 0},
 		{"a: x, y\nb: 1\n", dec1, 0, 0},
@@ -10045,7 +10177,7 @@ func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 		{"##    Format   3\nsrv:\n\t- web\nsrv(0).tls: on\nb: 1\n", e9ef, 1, 4},
 		{"a: x, y\nb: 1\n", v20, 2, 0},
 		{"a: x, y\nb: 1\n", v20, 3, 0},
-		{"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
+		// {"## SHCL format 2.0\np: a,b\nb: 1\n", dec1, 3, 0},
 	}
 	f := filepath.Join(t.TempDir(), "f.shcl")
 	put := func(text string, mtime int64) {
@@ -10444,7 +10576,7 @@ func TestAnUpgradeConvertsFromTheFormatItsMtimeGives(t *testing.T) {
 // TestAnUpgradeReadsABeta1StampAsTheLoadDoes: a file stamped beta1's
 // `Format 3` names only a major, so Upgrade finds its format as the load
 // does, with the mtime and the tells, and makes it over by that format's
-// steps. A pin's own stamp settles it, and so does `3.0`. fromV2 still takes
+// steps. `3.0` settles it, and a pin's stamp is ignored (2026120908123388). fromV2 still takes
 // the file as 2.x (2026111912330681). Same rows in every runner.
 func TestAnUpgradeReadsABeta1StampAsTheLoadDoes(t *testing.T) {
 	defer testID(t, "dfh8a")
@@ -10468,7 +10600,8 @@ func TestAnUpgradeReadsABeta1StampAsTheLoadDoes(t *testing.T) {
 		{beta, at(nov10), false, beta},
 		{beta, at(oct10), false, made},
 		{beta, at(oct10), true, beta},
-		{tab + "## SHCL format 3.0-a37\n", nil, false, made},
+		// A pin's stamp is ignored since 2026120908123388, so it no longer settles the format.
+		// {tab + "## SHCL format 3.0-a37\n", nil, false, made},
 		{tab + StampLine + "\n", at(oct10), false, tab + StampLine + "\n"},
 		{tab + "##    Format   3.0\n", at(oct10), false, tab + "##    Format   3.0\n"},
 		// A pin that rewrites nothing leaves the file as it was.
@@ -10541,11 +10674,11 @@ func TestAFileWhoseStampMtimeAndContentDisagreeLoadsAndUpgradesByItsRead(t *test
 		// refuses, and from 3.0-1f8 on, a pin's escape. The load says so, and its save refuses (2026120219214186).
 		{ct, 1790121599, "", "a: [1, 2]\n" + tab + StampLine + "\n", "E031@2"},
 		{ct, 1790121600, withStamp(made), withStamp(made), ""},
-		// A whole stamp beats the mtime and the tells.
-		{ct + "## SHCL format 2.0\n", nov20, withStamp(made), withStamp(made), ""},
+		// A whole stamp beats the mtime and the tells. A 2.0 or pin stamp is ignored since 2026120908123388, so its rows are out.
+		// {ct + "## SHCL format 2.0\n", nov20, withStamp(made), withStamp(made), ""},
 		{withStamp(ct), sep1, withStamp(ct), withStamp(ct), "E026@1"},
-		{"a:\n\t- x\n## SHCL format 2.0\n", nov20, "a:\n\t- x\n## SHCL format 2.0\n", withStamp("a:\n\t- x\n"), ""},
-		{"a: [1, 2]\n## SHCL format 3.0-a37\n", nov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", withStamp("a: [1, 2]\n"), ""},
+		// {"a:\n\t- x\n## SHCL format 2.0\n", nov20, "a:\n\t- x\n## SHCL format 2.0\n", withStamp("a:\n\t- x\n"), ""},
+		// {"a: [1, 2]\n## SHCL format 3.0-a37\n", nov20, "a: [1, 2]\n## SHCL format 3.0-a37\n", withStamp("a: [1, 2]\n"), ""},
 		// A tie goes to 3.0, and one line more to 3.0-a37.
 		{ct + "c:\n\t- x\n", nov20, ct + "c:\n\t- x\n", withStamp(ct + "c:\n\t- x\n"), "E026@1"},
 		{ct + "c:\n\t- x\nd: 3, 4\n", nov20, withStamp(made + "c:\n\t- x\nd: [3, 4]\n"), withStamp(made + "c:\n\t- x\nd: [3, 4]\n"), ""},
@@ -10559,7 +10692,8 @@ func TestAFileWhoseStampMtimeAndContentDisagreeLoadsAndUpgradesByItsRead(t *test
 		// An mtime before any format is ignored.
 		{tab, y2020, tab, withStamp(tab), ""},
 		{tab, oct10, withStamp(madeTab), withStamp(madeTab), ""},
-		{"a: 1, 2\n##    Format   1\n", nov20, withStamp("a: [1, 2]\n"), "a: [1, 2]\n" + f30, ""},
+		// A Format 1 line is ignored since 2026120908123388, so its row is out.
+		// {"a: 1, 2\n##    Format   1\n", nov20, withStamp("a: [1, 2]\n"), "a: [1, 2]\n" + f30, ""},
 	}
 	opts := LoadOptions{KeepLines: true, Migrate: true}
 	for i, c := range cases {
@@ -11074,8 +11208,10 @@ func TestASaveNamesThisFormat(t *testing.T) {
 		{"a: 1\r\nb: 2\r\n", "a: 1\nb: 2\n" + s + "\n", "a: 1\r\nb: 2\r\n" + s + "\r\n"},
 		{"a: 1\n\n", "a: 1\n" + s + "\n", "a: 1\n\n" + s + "\n"},
 		{"##    Format   3\na: 1\n", f + "\na: 1\n", f + "\na: 1\n"},
-		{"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" + s + "\n", "a: 1\n\t" + s + "\n"},
-		{"## SHCL format 3.0-a37\na: 1\n", s + "\na: 1\n", s + "\na: 1\n"},
+		// A 2.0 stamp is ignored since 2026120908123388.
+		// {"a: 1\n\t## SHCL format 2.0\n", "a: 1\n\t" + s + "\n", "a: 1\n\t" + s + "\n"},
+		// A stamp shcl never wrote, as a pin's, stays as typed and the save adds this format's (2026120908123388).
+		{"## SHCL format 3.0-a37\na: 1\n", "## SHCL format 3.0-a37\na: 1\n" + s + "\n", "## SHCL format 3.0-a37\na: 1\n" + s + "\n"},
 		{"a: 1\n" + s + "\n", "a: 1\n" + s + "\n", "a: 1\n" + s + "\n"},
 		{"a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n", "a: 1\n## SHCL format 3.1\n"},
 		{"a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n", "a: 1\n##    Format   4\n"},
@@ -11116,7 +11252,7 @@ func TestASaveNamesThisFormat(t *testing.T) {
 	if got, want := doc.ToCanonical(), "a: 1\nb: 2\n# end\n"+s+"\n"; got != want {
 		t.Errorf("merge: %q, want %q", got, want)
 	}
-	doc = Parse("a: 1\n##    Format   2\n")
+	doc = Parse("a: 1\n##    Format   3\n")
 	doc.Merge(Parse("b: 2\n" + s + "\n"))
 	if got, want := doc.ToCanonical(), "a: 1\nb: 2\n"+f+"\n"; got != want {
 		t.Errorf("merge over a Format line: %q, want %q", got, want)

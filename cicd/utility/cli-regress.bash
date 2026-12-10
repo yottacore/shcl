@@ -1074,6 +1074,8 @@ rows=(
 	#'ddgj4|explain-e024-read|explain E024|-|0|\nE024  error       a Windows path in double quotes with a \\t or \\n escape\n  "C:\\temp" would read as C:, a tab, then emp, which a path almost never\n  means. The line is kept verbatim like E023: it binds nothing, and the\n  lines under it still load. A read on the field is Empty when one of them\n  loads and NotFound when none does. Use single quotes or no quotes, or\n  double each backslash.\n\n|-'
 	'ddher|explain-e024-retired|explain E024|-|0|\nE024  retired     error, with no replacement\n  Loads no longer report E024, and no other code took its rule.\n\n|-'
 	'ddhes|explain-h003-retired|explain H003|-|0|\nH003  retired     hint, with no replacement\n  Loads no longer report H003, and no other code took its rule.\n\n|-'
+	## H007 is retired since 2026120908123388: no stamp that counts names an older format.
+	'dgdee|explain-h007-retired|explain H007|-|0|\nH007  retired     hint, with no replacement\n  Loads no longer report H007, and no other code took its rule.\n\n|-'
 	## 20260909 item 4: a 3.0 file writes a backslash value the same way a 2.x
 	## one does, so migrating on a guess changed a correct file at exit 0. The
 	## file has to say which rules wrote it, or the caller has to.
@@ -1097,14 +1099,20 @@ rows=(
 	## changes no outcome, so Strict still passes. A line whose number does
 	## not read gets none (2026100912352401 gives it a status instead).
 	"ddqhe|stamp-newer-hint|check -|a: 1\n##    Format   4\n|0|line 2: Hint: H006\nok (1 diagnostic(s))\n|=line 2: Hint: H006 the file names format 4, newer than this reader's format 3.0, so some lines may read differently than written\n(run 'shcl explain CODE' for the rule behind a code)\n"
-	'ddqhf|stamp-older-hint|get - p|p: a,b\n##    Format   2\n|0|a,b\n|^line 2: Hint: H007 .*; shcl upgrade --from=FORMAT rewrites it$'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqhf|stamp-older-hint|get - p|p: a,b\n##    Format   2\n|0|a,b\n|^line 2: Hint: H007 .*; shcl upgrade --from=FORMAT rewrites it$'
+	## 2026120908123388: only a stamp shcl wrote counts, so a Format line naming an older format is ignored, with no hint.
+	'dgded|stamp-older-ignored|check -|p: a,b\n##    Format   2\n|0|ok (0 diagnostic(s))\n|-'
 	## 2026100717500017: with --from=2.0, a file whose only change is its stamp
 	## gets this format on that line, so H007's advice does something. Without
 	## it nothing changes. 2026100916475300: migrate writes its stamp there too.
-	'ddqrv|upgrade-restamp|upgrade --from=2.0 -|p: 1\n##    Format   2\n|0|p: 1\n##    Format   3.0\n|!nothing to upgrade'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqrv|upgrade-restamp|upgrade --from=2.0 -|p: 1\n##    Format   2\n|0|p: 1\n##    Format   3.0\n|!nothing to upgrade'
 	'ddqrw|upgrade-restamp-unsaid|upgrade -|p: 1\n##    Format   2\n|0|p: 1\n##    Format   2\n|nothing to upgrade'
-	'ddqrt|migrate-restamp|migrate -|port: 80\n##    Format   2\n|0|port: 80\n##    Format   3.0\n|-'
-	'ddqrz|migrate-restamp-changed|migrate -|x: a,b\n##    Format   2\ny: 1\n|0|x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n|-'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqrt|migrate-restamp|migrate -|port: 80\n##    Format   2\n|0|port: 80\n##    Format   3.0\n|-'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqrz|migrate-restamp-changed|migrate -|x: a,b\n##    Format   2\ny: 1\n|0|x: [a, b]\n##    Format   3.0\ny: 1\n##    Migrated from SHCL 2.x.\n|-'
 	## 2026101407100010: a file naming this format is taken as 2.x only by an
 	## upgrade told --from=2.0, and only when it loads with an error. migrate
 	## leaves it, since its text can keep such a line and a second run would
@@ -1143,12 +1151,14 @@ rows=(
 	'de0zj|upgrade-format-overflow|upgrade --from=2.0 -|##    Format   99999999999\nname: x\nrange: 0, 100\n|0|##    Format   99999999999\nname: x\nrange: 0, 100\n|^line 1: Hint: H006 the file names format 99999999999, newer'
 	## H006 and H007 quote the number as written, leading zeros too, and cut a
 	## long one the way any value in a message is cut.
-	'de0zk|stamp-hint-leading-zeros|check -|a: 1\n##    Format   0002\n|0|line 2: Hint: H007\nok (1 diagnostic(s))\n|^line 2: Hint: H007 the file names format 0002, older'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'de0zk|stamp-hint-leading-zeros|check -|a: 1\n##    Format   0002\n|0|line 2: Hint: H007\nok (1 diagnostic(s))\n|^line 2: Hint: H007 the file names format 0002, older'
 	"de0zm|stamp-hint-long-number|check -|##    Format   1$(printf '%0200d' 0)\n|0|line 1: Hint: H006\nok (1 diagnostic(s))\n|^line 1: Hint: H006 the file names format 10{99}[.]{3}0{100} [(]201 chars[)], newer"
 	'ddqhg|stamp-garbled-quiet|check -|a: 1\n##    Format   3x\n|0|ok (0 diagnostic(s))\n|-'
 	'ddqhh|stamp-hint-strict-passes|check --strictness=strict -|a: 1\n##    Format   4\n|0|line 2: Hint: H006\nok (1 diagnostic(s))\n|-'
 	"ddqhj|explain-h006|explain H006|-|0|\nH006  hint        the file names a newer format than this reader\n  The info block's Format line names a format past the one this shcl reads,\n  so the file may use rules it doesn't know, and a line can read\n  differently than its author meant. The load goes on as usual, but a save\n  is refused, since it would write each line by these rules. A shcl made\n  for that format reads it as written.\n\n|-"
-	"ddqhk|explain-h007|explain H007|-|0|\nH007  hint        the file names an older format than this reader\n  The info block's Format line names a format before the one this shcl\n  reads, and some lines read differently now. For example, p: a,b was an\n  array in 2.x and is one string here.\n  'shcl upgrade FILE --from=FORMAT --write', with the format the Format line\n  names, rewrites the file for these rules and saves the original beside\n  it. A file with nothing else to change gets this format on its Format\n  line.\n\n|-"
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# "ddqhk|explain-h007|explain H007|-|0|\nH007  hint        the file names an older format than this reader\n  The info block's Format line names a format before the one this shcl\n  reads, and some lines read differently now. For example, p: a,b was an\n  array in 2.x and is one string here.\n  'shcl upgrade FILE --from=FORMAT --write', with the format the Format line\n  names, rewrites the file for these rules and saves the original beside\n  it. A file with nothing else to change gets this format on its Format\n  line.\n\n|-"
 	## 2026102910482344: a file naming a newer format reads as usual, and
 	## nothing writes it back. --write and set's print refuse at 7, --lossy
 	## or not, and fmt --check says so. fmt still prints. A newer layer under
@@ -2933,7 +2943,8 @@ saveCases=(
 	'ddmhw|upgrade-rodir|upgrade --write ro/g.shcl|8|grep -qx "base:\[Boston\]" ro/g.shcl && grep -qiE "^ro/g_backup_20261004-001500_format-v2\.shcl: permission denied" "${tmpDir}/err"'
 	## An older Format line becomes this one, backed up like any upgrade
 	## (2026100717500017) and any migrate that rewrites a line (2026100916475300).
-	'ddqrx|upgrade-restamp|upgrade --write --from=2.0 f.shcl|0|cmp -s f.shcl <(printf "p: 1\n##    Format   3.0\n") && cmp -s f_backup_20261004-001500_format-v2.shcl <(printf "p: 1\n##    Format   2\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqrx|upgrade-restamp|upgrade --write --from=2.0 f.shcl|0|cmp -s f.shcl <(printf "p: 1\n##    Format   3.0\n") && cmp -s f_backup_20261004-001500_format-v2.shcl <(printf "p: 1\n##    Format   2\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	## The fresh file names one format, and the old line goes even from the top
 	## of the file (2026101407100001).
 	'ddy7x|upgrade-top-format|upgrade --write --from=2.0 f.shcl|0|[[ "$(grep -c "^##    Format" f.shcl)" == 1 ]] && grep -qx "##    Format   3.0" f.shcl && grep -qx "q: \[a, b\]" f.shcl && cmp -s f_backup_20261004-001500_format-v2.shcl <(printf "##    Format   2\nname: x\nq: a,b\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
@@ -2965,22 +2976,28 @@ saveCases=(
 	## 3.0-9ef kept a field reached through an index after `- ` items, with an E001 for its parent, and it binds nothing now, so a file dated in that era is left as it is and the line named (2026120118015517).
 	'dg3pv|upgrade-9ef-index-held|upgrade --write f.shcl|7|cmp -s f.shcl ../indexheld9ef.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	## A save of a file found to be an older format, which upgrade would convert, refuses and names the line, rather than stamp this format over lines it never converted. The print answers the same. One that loads clean is restamped as before (2026120215010501).
-	'dg4hh|set-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && ! "${cli}" set --set b=2 f.shcl > ../print.out 2>/dev/null && [[ ! -s ../print.out ]]'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'dg4hh|set-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && ! "${cli}" set --set b=2 f.shcl > ../print.out 2>/dev/null && [[ ! -s ../print.out ]]'
 	'dg4hj|fmt-old-format-dated|fmt --write f.shcl|7|cmp -s f.shcl ../oldfmtdated.shcl && grep -qxF "f.shcl: refusing to rewrite: line 1 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && { "${cli}" fmt --check f.shcl 2>/dev/null; [[ $? == 7 ]]; }'
 	'dg4hk|set-9ef-old-format|set --write --set b=2 f.shcl|7|cmp -s f.shcl ../oldfmt9ef.shcl && grep -qxF "f.shcl: refusing to rewrite: line 3 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err"'
 	## A stamp line naming no format, as 2.1 beside the file's 2.0, ranks below the real stamp, so the save still refuses and upgrade still converts (2026120723083867).
-	'dgbn3|fmt-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'dgbn3|fmt-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
 	## A pin no row has, as 3.0-zzz beside the file's 2.0, ranks below the real stamp across majors too (2026120814031676).
-	'dgbzn|fmt-major3-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp3.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
-	'dgc8g|fmt-odd-pin-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp3odd.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
-	'dg4hm|set-old-format-clean|set --write --set b=2 f.shcl|0|cmp -s f.shcl <(printf "## SHCL format 3.0\na: x\nb: 2\n")'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'dgbzn|fmt-major3-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp3.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'dgc8g|fmt-odd-pin-no-format-stamp|fmt --write f.shcl|7|cmp -s f.shcl ../nostamp3odd.shcl && grep -qxF "f.shcl: refusing to rewrite: line 2 was written for an older format and reads differently in this one; shcl upgrade converts the file first" "${tmpDir}/err" && "${cli}" upgrade f.shcl 2>/dev/null | grep -qx "q: \[a, b\]"'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'dg4hm|set-old-format-clean|set --write --set b=2 f.shcl|0|cmp -s f.shcl <(printf "## SHCL format 3.0\na: x\nb: 2\n")'
 	'dg2be|upgrade-fold-selector|upgrade --write f.shcl|7|cmp -s f.shcl ../foldsel.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 3 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err"'
 	'de02z|upgrade-from-2x-left|upgrade --write --from=2.0 f.shcl|7|cmp -s f.shcl ../left.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && grep -qxF "f.shcl: line(s) 2 would still have an error once converted from 2.x; nothing written" "${tmpDir}/err" && sed -e "s/^port: \(.*\)\$/port: \"\1\"/" -e "2s/\\\\/&&/" ../left.shcl > f.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && "${cli}" check f.shcl >/dev/null 2>&1 && cp f.shcl ../left-again.shcl && "${cli}" upgrade --write --from=2.0 f.shcl 2>/dev/null && cmp -s f.shcl ../left-again.shcl && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	## The Format line after the block of a refused line led by a tilde is
 	## found, so upgrade leaves the file alone rather than back it up again on
 	## every run (2026101514324701).
 	'de02s|upgrade-odd-name|upgrade --write f.shcl|0|cmp -s f.shcl <(printf "~x: \x60\x60\x60\n\tbody\n\t\x60\x60\x60\n##    Format   3\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]] && "${cli}" upgrade --write f.shcl 2>/dev/null && [[ "$(ls -A | wc -l | tr -d " ")" == 1 ]]'
-	'ddqry|migrate-restamp|migrate --write f.shcl|0|cmp -s f.shcl <(printf "port: 80\n##    Format   3.0\n") && cmp -s f_backup_20261004-001500_format-v2.shcl <(printf "port: 80\n##    Format   2\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
+	## Taken out by 2026120908123388: a stamp line of an older format or a pin is ignored and kept as typed, so it no longer decides the format, gets a restamp or a hint, and H007 is retired.
+	# 'ddqry|migrate-restamp|migrate --write f.shcl|0|cmp -s f.shcl <(printf "port: 80\n##    Format   3.0\n") && cmp -s f_backup_20261004-001500_format-v2.shcl <(printf "port: 80\n##    Format   2\n") && [[ "$(ls -A | wc -l | tr -d " ")" == 2 ]]'
 	'dd84j|migrate-rodir|migrate --write ro/g.shcl|8|grep -qx "base:\[Boston\]" ro/g.shcl && grep -qiE "^ro/g_backup_20261004-001500_format-v2\.shcl: permission denied" "${tmpDir}/err" && ! grep -q "open " "${tmpDir}/err"'
 )
 if [[ "${onWindows}" == 1 ]]; then

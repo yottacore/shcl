@@ -3028,7 +3028,8 @@ def read_format_version(text: str) -> Read[int]:
 	or BadType for one whose number does not read, such as
 	`##    Format   3x`, so an unstamped file and a damaged stamp read apart.
 	.raw is the text after the head, and .line the line it is on. The load's
-	H006 and H007 hints come from this same reading, and quote .raw."""
+	H006 hint comes from this same reading, and quotes .raw. Only a stamp shcl
+	has written, or one naming a newer format, counts (2026120908123388)."""
 	return _format_line_read(text[1:] if text.startswith("\ufeff") else text)
 
 
@@ -3107,9 +3108,9 @@ def find_format(text: str, mtime: float | None = None) -> str | None:
 	a file's format give it. None for a stamp naming a newer format than this
 	reader's.
 
-	A stamp naming a whole format, or a pin's own name, settles it. beta1's
-	`Format 3` names only a major, and leaves every format of that major. A
-	stamp naming no format shcl knows, such as `1.2`, is no stamp. The mtime
+	Only a stamp shcl has written counts (2026120908123388). `3.0` settles
+	it, and beta1's `Format 3` names only a major, and leaves every format of
+	that major. Any other stamp, such as `2.0` or `3.0-a37`, is no stamp. The mtime
 	then takes off every format first written after it, counted from the day
 	before, so the writer's time zone doesn't matter. It doesn't take off an
 	older format, since a program pinned to an old shcl still writes one. An
@@ -3126,23 +3127,20 @@ def find_format(text: str, mtime: float | None = None) -> str | None:
 
 
 def _named_formats(name: str) -> int:
-	"""The formats of _FORMAT_DAYS a stamp naming name leaves, as bits: the
-	one a whole format's or a pin's name gives, or every format of a major
-	named alone or as minor 0 spelled another way, as `1.00`, or of a minor whose pin no row has. 0 for a name no format
-	has, such as `1.2`."""
+	"""The formats of _FORMAT_DAYS a stamp or from naming name leaves, as bits: the one a whole format's or a pin's name gives, or every format of a major named alone, as beta1's `3`. 0 for any other name, such as `1.2`."""
 	for fname, fformat in FORMAT_NAMES:
 		if fname == name:
 			at = next((i for i, (d, _) in enumerate(_FORMAT_DAYS) if d == fformat), None)
 			if at is not None:
 				return 1 << at
 			break
+	if not name or name.strip("0123456789"):
+		return 0
 	named = _stamp_format(name)
-	# `1.00` ranks and reads as `1` does, so it leaves what `1` does, or the order of the 2 lines would decide (2026120716044615).
-	whole = named is not None and (named[1] != 0 or _stamp_rank(name, named) > 0)
 	left = 0
 	for i, (f, _) in enumerate(_FORMAT_DAYS):
 		fv = _stamp_format(f)
-		if fv is not None and named is not None and fv[0] == named[0] and (not whole or fv[1] == named[1]):
+		if fv is not None and named is not None and fv[0] == named[0]:
 			left |= 1 << i
 	return left
 
@@ -3497,22 +3495,8 @@ def _kept_by_9ef(text: str, fmt: str | None) -> list[int]:
 	return _fields_beside_items(text) if fmt == "3.0-9ef" else []
 
 
-def _stamp_rank(n: str, v: tuple[int, int]) -> int:
-	"""How fully a stamp's format `n`, which _stamp_format() reads as `v`, names one: 2 for a whole format spelled as `v` is, as `3.0`, 1 for a pin spelled so, as `3.0-a37`, and 0 for a major alone or any other spelling, as `3.00`, `03.0` or `03.0-a37`, so the order of the lines never decides between a whole stamp and another spelling of it (2026120716044615)."""
-	whole = f"{v[0]}.{v[1]}"
-	if not n.startswith(whole):
-		return 0
-	rest = n[len(whole):]
-	if not rest:
-		return 2
-	return 1 if rest.startswith("-") else 0
-
-
-def _stamp_key(n: str, v: tuple[int, int]) -> tuple[bool, tuple[int, int], int]:
-	"""How a stamp line with format `n`, which _stamp_format() reads as `v`, ranks against another: first whether it names a format shcl has, or a newer one, then `v`, then _stamp_rank(). So a name no format has, as a hand-typed `2.1` or `1.10`, never outranks a real `2.0` or `1.0` stamp beside it, and alone it still counts as no stamp (2026120723083867). A pin no row has, as `3.0-zzz`, names none here, though alone it leaves its minor's formats (2026120814031676), and so does any line with a pin suffix not spelled exactly as a row's name, as `3.00-zzz` or `03.0-a37`, whatever the number's spelling (2026120818280604)."""
-	rank = _stamp_rank(n, v)
-	pin_known = "-" not in n or any(f == n for f, _ in FORMAT_NAMES)
-	return (v > (FORMAT_MAJOR, FORMAT_MINOR) or (pin_known and _named_formats(n) != 0), v, rank)
+# The stamp lines shcl has written, head and format: `## SHCL format 3.0`, the info block's `##    Format   3.0`, and beta1's `##    Format   3`. Of the stamp lines, only these and one naming a newer format decide a file's format. Any other, as `2.0`, `1.1`, `3.0-a37` or `3.00`, is ignored and kept as typed, since shcl never wrote it (2026120908123388).
+_WRITTEN_STAMPS = ("## SHCL format 3.0", "##    Format   3.0", "##    Format   3")
 
 
 def _format_line_read(text: str) -> Read[int]:
@@ -3521,24 +3505,18 @@ def _format_line_read(text: str) -> Read[int]:
 	this one, so the file is left alone like any other newer one.
 
 	A Format line pasted into a raw body is that block's content, and taking
-	it as the file's would rewrite a current file, or leave an old one alone.
-	Where the blocks are turns on the rules the file was written under, which
-	is what the line itself says: a line naming this format counts outside the
-	blocks the parser finds, and an older one outside the blocks the rewrite
-	skips. The two differ on a single-quoted name ending in a backslash. A file
-	naming this format on any line has nothing to migrate, so the highest line
-	decides: the stamp migrate adds comes after an older one, and the next run
-	has to see it. A line that names no number counts where either rule set
-	reads it outside a block, and only when no line names one.
+	it as the file's would rewrite a current file, or leave an old one alone. A
+	stamp counts outside the blocks the parser finds. A line that names no
+	number counts where these rules or 2.x's read it outside a block, and only
+	when no stamp counts, and it never decides the format.
 
-	Of lines naming the same major and minor, one naming the format whole, as `3.0`, beats a pin's, which beats a major alone, as beta1's `Format 3` in an info block, since a whole stamp settles the format wherever its line is; the first of equals (2026120517484212). A name spelled any other way, as `3.00`, ranks as a major alone (2026120716044615). A line naming a format shcl has, or a newer one, beats a line naming none, as `2.1` beside `2.0`, whatever their numbers (2026120723083867), and whatever their majors, as `3.0-zzz` beside `2.0` (2026120814031676)."""
+	Only a stamp line in _WRITTEN_STAMPS, or one naming a newer format, counts, and every other is ignored. Of those, the newest decides, `3.0` over beta1's `3`, and the first of equals (2026120908123388)."""
 	# Most documents have no Format line, and every load asks.
 	if _FORMAT_WORD not in text and _STAMP_WORD not in text:
 		return Read(0, Status.NotFound, None)
 	now = _RawLines(_Lex.Current)
 	then = _RawLines(_Lex.V2)
-	found: tuple[tuple[bool, tuple[int, int], int], Read[int]] | None = None
-	newest: tuple[tuple[bool, tuple[int, int], int], Read[int]] | None = None
+	newest: tuple[tuple[tuple[int, int], bool], Read[int]] | None = None
 	unread: Read[int] | None = None
 	for i, line in enumerate(text.split("\n")):
 		current = now.step(line)
@@ -3559,17 +3537,13 @@ def _format_line_read(text: str) -> Read[int]:
 			if unread is None:
 				unread = Read(0, Status.BadType if n else Status.Empty, n)._at(i + 1, None)
 			continue
-		k = _stamp_key(n, v)
-		if v[0] >= FORMAT_MAJOR:
-			if current is not None and (newest is None or k > newest[0]):
-				newest = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
-		elif old is not None and (found is None or k > found[0]):
-			found = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
-	# A line naming a format beats one naming none across the 2 groups too, so a `3.0-zzz` line never outranks a real `2.0` stamp (2026120814031676).
-	if newest is not None and (newest[0][0] or found is None or not found[0][0]):
+		if current is None or not (v > (FORMAT_MAJOR, FORMAT_MINOR) or rest in _WRITTEN_STAMPS):
+			continue
+		k = (v, "." in n)
+		if newest is None or k > newest[0]:
+			newest = (k, Read(v[0], Status.Good, n)._at(i + 1, None))
+	if newest is not None:
 		return newest[1]
-	if found is not None:
-		return found[1]
 	if unread is not None:
 		return unread
 	return Read(0, Status.NotFound, None)
@@ -3656,23 +3630,13 @@ def _stamped(text: str, eol: str | None = None) -> str | None:
 
 
 def _stamp_hint(stamp: Read[int]) -> Diagnostic | None:
-	"""The load's hint for a file whose Format line names another format than
-	this one: H006 for a newer one, a newer minor of this major included, and
-	H007 for an older major. An older minor reads the same, so it gets none.
-	It reads the line the way read_format_version() does, so the two never
-	disagree. The number is quoted as written, leading zeros and all, since
-	the read caps one too big for 32 bits."""
-	newer = _names_newer(stamp)
-	if stamp.status is not Status.Good or (not newer and stamp.value >= FORMAT_MAJOR):
+	"""The load's hint for a file whose stamp names a newer format than this one, a newer minor of this major included: H006. It reads the line the way read_format_version() does, so the two never disagree. The number is quoted as written, leading zeros and all, since the read caps one too big for 32 bits. Only a stamp shcl wrote or a newer one counts, so no stamp names an older format, and H007, which named one, is no longer given (2026120908123388)."""
+	if not _names_newer(stamp):
 		return None
 	written = _one_line(stamp.raw or "")
-	if newer:
-		return Diagnostic(stamp.line, Severity.Hint,
-			f"the file names format {written}, newer than this reader's format {FORMAT_MAJOR}.{FORMAT_MINOR}, "
-			"so some lines may read differently than written", "H006")
 	return Diagnostic(stamp.line, Severity.Hint,
-		f"the file names format {written}, older than this reader's format {FORMAT_MAJOR}.{FORMAT_MINOR}, "
-		"so some lines may read differently than written; shcl upgrade --from=FORMAT rewrites it", "H007")
+		f"the file names format {written}, newer than this reader's format {FORMAT_MAJOR}.{FORMAT_MINOR}, "
+		"so some lines may read differently than written", "H006")
 
 
 def schema_ref(text: str) -> str | None:

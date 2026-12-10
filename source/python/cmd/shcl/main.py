@@ -533,14 +533,6 @@ H006|hint|the file names a newer format than this reader
   differently than its author meant. The load goes on as usual, but a save
   is refused, since it would write each line by these rules. A shcl made
   for that format reads it as written.
-H007|hint|the file names an older format than this reader
-  The info block's Format line names a format before the one this shcl
-  reads, and some lines read differently now. For example, p: a,b was an
-  array in 2.x and is one string here.
-  'shcl upgrade FILE --from=FORMAT --write', with the format the Format line
-  names, rewrites the file for these rules and saves the original beside
-  it. A file with nothing else to change gets this format on its Format
-  line.
 H008|hint|a '#' against text opens a comment
   A '#' outside quotes opens a comment wherever it sits, so
   url: http://h/#frag reads http://h/, color: #fff reads nothing, and
@@ -623,6 +615,7 @@ RETIRED = """E010|error|E026
 E024|error|
 H003|hint|
 H004|hint|
+H007|hint|
 """
 
 
