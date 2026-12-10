@@ -41,8 +41,8 @@
 ##	                       Tests run at the shorter fuzz depth when the config
 ##	                       has TEST_QUICK_CMD
 ##	   --long, --slow      also run the leak checks that take hours, and the suites
-##	                       that a REMOTE_BOXES row names with suites-long. Not with
-##	                       --quick
+##	                       that a REMOTE_BOXES row names with suites-long, and
+##	                       build the ARM64 targets. Not with --quick
 ##	   --leakcheck         run every leak check config.bash lists, at the end of
 ##	                       the tests stage, including the ones that take hours
 ##	   --no-leakcheck      skip all leak checks and sanitizers. Not with --leakcheck
@@ -169,6 +169,7 @@ REMOTE_BOXES=()     ## "BOX|SSH_TARGET|os-arch[|suites[=LIST]][|suites-long[=LIS
 ## builds the cross target it tests.
 HOSTED_WORKFLOW=""; HOSTED_JOB=""; HOSTED_TARGET=""
 QUICK_SKIP=()       ## steps --quick leaves out, by text; see fQuickDrop
+LONG_ONLY_OSARCH=() ## os-arch names built, and boxes run, only under --long
 BACKLOG_ALONE=()    ## steps fRunSide runs one at a time, by text
 LINT_BESIDE=()      ## lint steps that run beside the tests stage, by text; see fBesideStart
 PACKAGE_ENABLE=0   ## config opts in; installer packages built off the release artifacts
@@ -433,6 +434,28 @@ if ((quick)); then
 	((${#TEST_QUICK_CMD[@]})) && TEST_CMD=("${TEST_QUICK_CMD[@]}")
 	for list in LINT_EXTRA TEST_EXTRA CROSS_CHECKS CROSS_TARGETS RELEASE_CHECKS; do fQuickDrop "${list}"; done
 	if fQuickSkips crosscheck.bash; then xcheck_enable=0; fi
+fi
+## The os-arch names config.bash lists in LONG_ONLY_OSARCH are built, and the
+## boxes that run them are used, only under --long (JC, 2026-12-10).
+long_only_skipped=()
+if ((! long_run)) && ((${#LONG_ONLY_OSARCH[@]})); then
+	fLongOnly(){   ## fLongOnly OSARCH -> 0 when it waits for --long
+		local oa
+		for oa in "${LONG_ONLY_OSARCH[@]}"; do if [[ "$1" == "${oa}" ]]; then return 0; fi; done
+		return 1
+	}
+	longKept=()
+	for t in "${CROSS_TARGETS[@]}"; do
+		IFS='|' read -r _ t_oa _ <<< "${t}"
+		if fLongOnly "${t_oa}"; then long_only_skipped+=("${t_oa}"); else longKept+=("${t}"); fi
+	done
+	CROSS_TARGETS=("${longKept[@]}")
+	longKept=()
+	for t in "${REMOTE_BOXES[@]}"; do
+		IFS='|' read -r _ _ t_oa _ <<< "${t}"
+		if ! fLongOnly "${t_oa}"; then longKept+=("${t}"); fi
+	done
+	REMOTE_BOXES=("${longKept[@]}")
 fi
 ## --backlog-run-quick AREA...: the tests stage keeps only the steps of the
 ## areas named, each matched as text like QUICK_SKIP. The rest of the run is
@@ -1812,6 +1835,7 @@ else
 			fWriteSums
 			fEcho "OK: ${#built_arts[@]} release artifact(s) + ${sums} -> ${RELEASE_ARTIFACT_DIR}/"
 			((${#CROSS_TARGETS[@]})) || fEcho_Clean "note: cross targets skipped - artifact set is partial (native only)"
+			((${#long_only_skipped[@]})) && fEcho_Clean "note: no --long, so not built: $(printf '%s ' "${long_only_skipped[@]}")"
 		fi
 	elif [[ "${step_open}" == release ]]; then
 		fEcho_Clean "release builds skipped; cross checks only"
@@ -2132,6 +2156,7 @@ exit 0
 ##		- 2026-11-01: Every build is stamped at run start, the image included; a cut leaves the date off its release builds.
 ##		- 2026-11-01: A cargo target dir filled under another toolchain or lockfile is emptied before the build, an extra image's copy too, and the cleanup line counts it.
 ##		- 2026-11-02 JC: Only --long starts HOSTED_JOB.
+##		- 2026-12-10 JC: The ARM64 builds and their box wait for --long, by LONG_ONLY_OSARCH in config.bash.
 ##		- 2026-11-02: A run that fails or is stopped tidies docker as a whole run does. Only our own builder's cache is pruned.
 ##		- 2026-11-04: The images build on docker's default builder again, and a run prunes no build cache.
 ##		- 2026-11-04: --quick leaves out the test boxes. A run that picked the main image itself goes on here when it won't build.

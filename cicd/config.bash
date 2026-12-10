@@ -513,6 +513,9 @@ fMacSdk(){
 RELEASE_NATIVE_CMD=(cargo build --release --manifest-path "${MANIFEST}")
 RELEASE_NATIVE_BIN="source/rust/target/release/${EXE_NAME}"
 RELEASE_NATIVE_OSARCH="linux-x86_64"
+## The ARM64 builds, and the box that runs one, wait for --long (JC, 2026-12-10).
+## A bare run and the run modes leave them out; a release cut uses --long.
+LONG_ONLY_OSARCH=(linux-arm64 windows-arm64)
 CROSS_TARGETS=(
 	"Windows x86_64 (mingw)|windows-x86_64|source/rust/target/x86_64-pc-windows-gnu/release/${EXE_NAME}.exe|cargo build --release -j \${CPU_CAP} --manifest-path ${MANIFEST} --target x86_64-pc-windows-gnu"
 	"Linux ARM64 (zig)|linux-arm64|source/rust/target/aarch64-unknown-linux-gnu/release/${EXE_NAME}|cargo zigbuild --release -j \${CPU_CAP} --manifest-path ${MANIFEST} --target aarch64-unknown-linux-gnu"
@@ -648,7 +651,7 @@ LINT_BESIDE=(
 ## (2026102419263417); "suites-long" does that only under --long, for a box too
 ## slow to do it every run. LIST names some of them, out of rust, go, python, c
 ## and cli. vmDebARM64 runs under TCG, so it runs Go every run, about 3 minutes,
-## and the rest under --long (2026102419263422). The Macs are Intel, so they run
+## and the rest under --long (2026102419263422). Since 2026-12-10 the whole box waits for --long, by LONG_ONLY_OSARCH. The Macs are Intel, so they run
 ## the x86_64 half of the universal build, and the hosted macos job the arm64
 ## half (2026102419263427). b29w runs the windows-x86_64 build, through
 ## box-cases.ps1 since its ssh opens in cmd, as collierjr, the administrator the
@@ -844,3 +847,4 @@ PUBLISH_AUTO_MESSAGE=""
 ##		- 2026-11-04: CTR_BUILDER is gone, since the images build on docker's default builder again.
 ##		- 2026-11-22: The Rust, Go and Python soaks are fast leak checks, out of the suites.
 ##		- 2026-11-27: LINT_BESIDE, the lint steps that run beside the tests stage: cppcheck.
+##		- 2026-12-10 JC: LONG_ONLY_OSARCH, the ARM64 builds and their box under --long only.
