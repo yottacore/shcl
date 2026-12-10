@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: set_int and set_int_array write an int subclass by its str(), so an (int, Enum) member, or an IntEnum under Python 3.9, is written as its name at Ok
+	- ID: 2026120920324282
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-203242
+	- Opened by: me, in review pass 15 (2026120918562512)
+	- Related IDs: 2026120918562512, 2026120215461960
+	- Version and build: dec10 at f97946fe, whose source/ is 1d8e75a8's
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import enum, shcl; M = enum.Enum("M", {"FAST": 1}, type=int); d = shcl.Document.parse("a: 0\n"); print(d.set_int("m", M.FAST), d.read_int("m").status); print(d.to_canonical())'`. The same with an `enum.IntEnum` member under Python 3.9.25, pyproject.toml's floor, with `set_int_array`, `set_int_default` and `set_int_array_default`, and with an int subclass that has its own `__str__`. `private/claude_simple/tools/py-int-subclass-probe.py SHCL_PY_DIR` runs them all.
+	- Incorrect behavior: it prints `SetStatus.Ok Status.BadType`, and the text holds `m: M.FAST`. Under 3.9 an IntEnum member `Level.LOW` (5) is written `l: Level.LOW`. A save writes that text, and every later `read_int` of the field is BadType, with nothing said at the set.
+	- Expected behavior: the setter writes the number the int holds, `m: 1`, as it does for a plain int, and as `set_float` does for a float subclass.
+	- Reproduced: Yes, 20261209, under Python 3.13.5 and under 3.9.25 in the python:3.9-slim image.
+	- Possible cause: `set_int` and `set_int_array` spell the value with `str(v)`, which an int subclass can override. An `(int, Enum)` member's str is its name on every version, and IntEnum's was too before 3.11. `_want` takes any int but a bool, and `set_float` spells through `float(v)`, so only the int pair is hit. The 2 default forms call them.
+	- Estimated effort: Low
+	- Origin: 279862ae (2026-07-25). No earlier pass saw it. Confirmed.
+	- Sweep: `set_int`, `set_int_array` and the 2 default forms that call them, in shcl.py. Every other `str(` of a caller's value there: `set_datetime` and `set_datetime_array` spell through `_datetime_reads_back`'s same `str(v)` and refuse what doesn't read back. `set_string`, `set_string_array`, `set_literal`, `set_raw` and `set_comment` write a str subclass's own characters, not its str(). Rust, Go and C take a fixed-width int, so there's no twin.
+	- Note: High by the severity rule: wrong data at Ok in a binding, through the documented signature. An int subclass is an int to `isinstance` and to type checkers, and the docstring carves out only bool. A `Check:` in questions.md asks whether it should be Avg.
+
 - install.bash's wget arm stops every run on "can't fetch the RELEASE release (none published yet, or network down)" when the user's wgetrc sets `verbose = on`, since wget refuses that beside the installer's `-q`
 	- ID: 2026120918533260
 	- Type: Bug
@@ -9239,7 +9259,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: Python binding and CLI
 	- ID: 2026120918562512
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185625
@@ -9260,6 +9280,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 at f97946fe on dec10, after pass 15's Rust write area. `source/` is 1d8e75a8's, the stamp rule, which pass 14 read here, so `shcl.py` and `main.py` haven't changed since. The Python library and CLI under Python 3.13.5 and 3.9.25, from `git archive`, beside release builds of the Rust, Go and C CLIs. The tools named below are in the private tools folder.
+		- Pass 14's Not covered line names Windows, and pass 14's Go area names the Python backup names on b29w for a trailing dot. Both ran, below.
+		- Methods new to this area: b29w on backup names for a plain path ending in a dot or a space; design.md's Write outcomes table through the Python setters; pyproject.toml's floor, Python 3.9, on the stamp rule's tree, fuzzers included; and int, float and str subclasses through the typed setters.
+		- Probed on b29w, a new method: `winbox-py-review/run-p15-dotbackup.ps1` with `dotbackup.py` (new), Python 3.14 under a short-name TEMP. `upgrade_file`, `write_backup` and `backup_file_name`, then the CLI's `upgrade --write`, on 8 plain paths: a trailing dot, 3 dots, a space, a dot and a space, an uppercase name, a name with no extension and a dotfile. Each upgraded the file the path names, kept the original bytes in a backup, and reported a name that opens that backup.
+		- Probed and found clean, a new method: `py-write-outcomes.py` (new), go-write-outcomes' 43 cases with a lone surrogate for a byte that isn't UTF-8, plus 6 of Python's own on the default forms and the order rules. Every status is the table's and no refusal changes the text, under 3.13 and 3.9. Watched to fail with `FAULT=1`.
+		- Probed and found clean on Python 3.9.25, which no pass ran on the stamp rule's tree: the conformance suite under `-X dev -W error` (225 cases), `py-api-exc-fuzz.py` 40,000 documents (153100001, 153200001), and `py-merge-reload-fuzz.py` 40,000 with 37,776 saves read back (153300001, 153400001).
+		- Probed and found clean at new seeds under 3.13: `py-merge-reload-fuzz.py` 240,000 documents with 226,182 saves read back (151100001 to 151400001), `py-api-exc-fuzz.py` 240,000 (152100001 to 152400001), and `cli-save-reload.py` with `STAMPS=1` on the Python CLI, 1,200 documents with 1,067 writes checked (155100001, 155200001).
+		- Probed through the 4 CLIs at new seeds, with no disagreement: `cli-argv-difffuzz.py` 3,000 (154300001), `cli-read-difffuzz.py` 1,500 (154200001), `cli-schema-difffuzz.py` 1,000 (154400001) and `cli-unicode-difffuzz.py` 1,500 (154100001).
+		- Read against Rust line by line, which no pass named here: `_set_default`, `_replace_default` and the 12 default forms' type words, and `_merge_key` against `merge_eq`. Read for exceptions and the save rules: `_publish_file`, `_windows_publish_file`, `_moved_back`, `_backup_name`, `_publish_new_file`, `_sync_dir`, `_read_capped`, `_file_mtime`, `backup_file_name`, `write_backup`, `_check_kept_file`, `_create_backup` and `upgrade_file`. In main.py, `split_set`, the text read's decode, `run`'s argument check, and `migrate --write`'s backup and its cleanup. Nothing looked wrong.
+		- Found, a new method: High 2026120920324282. `set_int` and `set_int_array` spell an int by `str(v)`, so an `(int, Enum)` member is written as its name at Ok, and an IntEnum is too under 3.9 (`py-int-subclass-probe.py`, new). A `Check:` in questions.md asks whether it should be Avg.
+		- Looked at and left alone: on a path ending in a dot, the backup tag goes before that dot, as the documented rule says of the name as typed, so Windows names the backup `a.shcl_backup_..._format-v2` with no `.shcl`. Rust's `backup_file_name` is the same code. A str subclass handed to `set_string` or `set_string_array` is written by its characters, and a read before a reload hands back the caller's own object, which equals the text.
+		- Not covered: Python 3.10, where IntEnum's str is also its name, and the stamp rule's file property at new seeds, since `py-stamp-ignored-file.py` reads `rust-stamp-ignored-probe`'s dump.
+	- Progress log: 20261209: 1 High filed, 2026120920324282, so pass 15 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: Medium
+	- Closed: 20261209-204338
+	- Closed reason: Done
 
 - Whole-tree review pass 15: format detection, migrate and upgrade
 	- ID: 2026120918562540
