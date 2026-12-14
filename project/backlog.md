@@ -2292,7 +2292,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Requirements:
 		- Add `◉STAR◉`, `◉QUESTION_MARK◉`, `◉LEFT_BRACKET◉`, `◉RIGHT_BRACKET◉`, and `◉BACKSLASH◉` to `cicd/utility/gen-escapes.py`, so the spec table, every binding, and the grammar get them.
 		- Give each one aliases as the other rows have, such as `◉ASTERISK◉`.
-	- Question: are these the names? They're a first pick (me), and flisty's design.md uses the same 5.
+	- Decisions:
+		- The 5 names are as listed (JC, 20261213). flisty's design.md uses the same 5.
 	- Note: each of these names is `E023` today, so no file that loads now changes meaning.
 	- Estimated effort: Low
 
