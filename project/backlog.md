@@ -2280,6 +2280,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
+- The escape table has no names for `*`, `?`, `[`, `]`, or `\`
+	- ID: 2026121316065863
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.1.0
+	- Opened: 20261213-160658
+	- Opened by: JC, from flisty
+	- Problem description: flisty writes an escape in a wildcard pattern with shcl's marks, and a `\` is plain text there as it is here. The characters a pattern treats specially have no name in the table, so a real `*` has to be written `◉U+2A◉`.
+	- Requirements:
+		- Add `◉STAR◉`, `◉QUESTION_MARK◉`, `◉LEFT_BRACKET◉`, `◉RIGHT_BRACKET◉`, and `◉BACKSLASH◉` to `cicd/utility/gen-escapes.py`, so the spec table, every binding, and the grammar get them.
+		- Give each one aliases as the other rows have, such as `◉ASTERISK◉`.
+	- Question: are these the names? They're a first pick (me), and flisty's design.md uses the same 5.
+	- Note: each of these names is `E023` today, so no file that loads now changes meaning.
+	- Estimated effort: Low
+
 - Upgrade still holds a branch that rewrites an older Format line in place, which no stamp read can reach since only a stamp shcl wrote counts
 	- ID: 2026120915161709
 	- Type: Enhancement
