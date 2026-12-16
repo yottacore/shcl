@@ -20195,8 +20195,10 @@ impl Document {
 		// Trie nodes each pending node's parent reached, as a range of `pool`.
 		// The document's root reaches the top-level root.
 		let mut pool: Vec<usize> = vec![0];
-		// The document nodes down to the current one, for the message only.
+		// The document nodes down to the current one, for the message only,
+		// and the shown names of the first few, each made once.
 		let mut path: Vec<usize> = Vec::new();
+		let mut segs: Vec<(String, usize)> = Vec::new();
 		// (node, depth, parent's range in pool, the top-level trie node the
 		// parent's chain spells by names alone, which holds its siblings)
 		let mut stack: Vec<(usize, usize, usize, usize, Option<usize>)> = self.arena[ROOT]
@@ -20208,25 +20210,23 @@ impl Document {
 		while let Some((n, depth, from, to, pnamed)) = stack.pop() {
 			let node = &self.arena[n];
 			path.truncate(depth);
+			segs.truncate(depth);
 			path.push(n);
 			pass += 1;
 			let at = pool.len();
 			trie.step(&mut pool, from, to, &node.name, &mut stamp, pass);
 			if pool.len() == at {
 				let hint = v_suggest(pnamed.map(|t| &mut trie.nodes[t].sibs), &node.name);
-				let shown = path.iter().fold(String::new(), |acc, &p| {
+				for &p in &path[segs.len()..] {
 					let seg = diag_name(&self.arena[p].name);
-					if acc.is_empty() {
-						seg
-					} else {
-						format!("{}.{}", acc, seg)
-					}
-				});
+					let count = seg.chars().count();
+					segs.push((seg, count));
+				}
 				vdiag(
 					out,
 					node.line,
 					"V001",
-					format!("unknown field '{}'{}", shown, hint),
+					format!("unknown field {}{}", diag_path(&segs), hint),
 				);
 				continue;
 			}
@@ -20241,6 +20241,70 @@ impl Document {
 			}
 		}
 	}
+}
+
+/// A document path in quotes for a `V001` message, from each node's shown name
+/// and its length in characters. Past DIAG_TEXT_MAX characters the middle is
+/// cut and the length goes after the quote, as `one_line_in` does for a value.
+/// Every unknown child of a 1 MB name made its own 1 MB message
+/// (2026121521425694).
+fn diag_path(segs: &[(String, usize)]) -> String {
+	let total = segs.iter().map(|s| s.1).sum::<usize>() + segs.len().saturating_sub(1);
+	let mut out = String::from("'");
+	if total <= DIAG_TEXT_MAX {
+		for (i, (seg, _)) in segs.iter().enumerate() {
+			if i > 0 {
+				out.push('.');
+			}
+			out.push_str(seg);
+		}
+		out.push('\'');
+		return out;
+	}
+	let half = DIAG_TEXT_MAX / 2;
+	let mut need = half;
+	for (i, (seg, count)) in segs.iter().enumerate() {
+		if i > 0 && need > 0 {
+			out.push('.');
+			need -= 1;
+		}
+		if need == 0 {
+			break;
+		}
+		if *count <= need {
+			out.push_str(seg);
+			need -= count;
+		} else {
+			out.extend(seg.chars().take(need));
+			need = 0;
+		}
+	}
+	out.push_str("...");
+	let mut tail: Vec<&str> = Vec::new();
+	need = half;
+	for (i, (seg, count)) in segs.iter().enumerate().rev() {
+		if *count <= need {
+			tail.push(seg);
+			need -= count;
+		} else {
+			// From the end, so a long name costs only what is kept.
+			let at = seg.char_indices().rev().nth(need - 1).map_or(0, |(k, _)| k);
+			tail.push(&seg[at..]);
+			need = 0;
+		}
+		if i > 0 && need > 0 {
+			tail.push(".");
+			need -= 1;
+		}
+		if need == 0 {
+			break;
+		}
+	}
+	for piece in tail.iter().rev() {
+		out.push_str(piece);
+	}
+	out.push_str(&format!("' ({} chars)", total));
+	out
 }
 
 /// The schema's paths as one trie per constraint list - the top-level list

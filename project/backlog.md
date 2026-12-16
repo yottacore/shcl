@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
 	- ID: 2026121521425694
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261215-214256
@@ -49,11 +49,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Steps to reproduce: `python3 private/claude_simple/tools/path-amp.py 1000000 200 > a.shcl`, a schema file with the one line `field: "*"`, then `/usr/bin/time -f %M shcl check --schema=s.shcl a.shcl 2> /dev/null`.
 	- Incorrect behavior: 200 `V001` lines of 1 MB each, 200 MB of stderr, with a peak of 394 MB in Go and 201 MB in Rust. It grows with the unknown fields times the length of the path above them, so 50,000 children under a 1 MB name would need 50 GB. The parse's diagnostic cap doesn't reach validation.
 	- Expected behavior: a check costs about what the parse did, as README.md's claim on hostile input reads.
-	- Reproduced: Yes, 20261215, by review pass 15, recorded on 2026121521013629's Sweep row. Not rerun.
+	- Reproduced: Yes, 20261215, by review pass 15, recorded on 2026121521013629's Sweep row, and again in the 4 CLIs at 3bde8097: 200 `V001` lines, 200 MB of stderr, with peaks of 206 MB in Rust (debug), 401 MB in Go, 238 MB in Python and 202 MB in C.
 	- Possible cause: each `V001` message has the field's whole path, and validation has no cap on its diagnostics.
 	- Estimated effort: Avg
 	- Note: split from 2026121521013629, whose fix covers the field-list reads only. High by the same reading as that item. The other reading is Avg, since the message names what's wrong and the output is that size.
 	- Note: plain `paths`, `instance_paths` and `fields` give back every path, so their answer is sized by the paths, which a long name repeats for each child. README.md's claim on hostile input names the parse's caps, so it doesn't cover them (me, 20261216). Its line should say so, in the same fix.
+	- Actual cause: the count of `V001` diagnostics is at most the node count, which the parse's node cap bounds. The cost was the text: each message joined every name on the path above it, so each unknown child copied the long name once more.
+	- Actual effort: Avg
+	- Decisions:
+		- me, 20261216: a `V001` path past 200 characters is cut in the middle, with its length after the quote, as a long value already is (`'ppp...ppp.v0' (1000003 chars)`). Counted on the path as shown. Picked over a cap on validation's diagnostics, since a cap still leaves each message the size of the path, and validation has no caller's cap to take. Picked over cutting each name, since a chain of long names still adds up. A short path's message is unchanged. If wrong, only the message text changes.
+		- me, 20261216: the change to the message text goes in under the freeze, since it fixes a High and spec.md keeps the prose free while the code stays. All 4 bindings give the same bytes.
+		- me, 20261216: each name on the path is put in its shown form once and kept while the walk is under it, so a long name costs its length once rather than once per child.
+	- Actual fix: in all 4 bindings, `diag_path` (Go `diagPath`, Python `_diag_path`, C `v_diag_path`) writes the `V001` path from the shown names, cut like `one_line_in`. `v_unknown` keeps each ancestor's shown name and its character count beside the path stack. README.md's hostile-input line now says its caps don't cover `instance_paths()`, `fields()` or `shcl paths`. design.md and the changelog say a `V001` path is cut.
+	- Swept: every validation message that names a path, in the 4 bindings. Only `V001` names the document's path. The others name the schema's own path, from the program's schema, and a value through `one_line`, which was already cut. The C++ interface wraps C's `shcl_validate`. The CLIs print the library's messages and build no `V001` text of their own (grep of the 4 CLIs).
+	- Verified: the repro after the fix peaks at 4 to 7 MB in Rust, Go and C and 57 MB in Python, with 51 KB of stderr, the same bytes in all 4. 120 generated documents with long, multi-byte and quoted names on chains up to 7 deep give the same `check --schema` stderr and exit code in the 4 CLIs. On 400 more, the Python library's message is the old one's first and last 100 characters with its length, and unchanged at 200 or fewer. Each runner's new test failed on the old library and passes now. `--backlog-run-quick rust go python c cli` passed and lint-report reads it CLEAN. cli-regress (718 rows, 4231 checks) and crosscheck (24243 comparisons) passed.
+	- Branch: `dec15-2026121521425694`
+	- Commit: `9b9d0fab`
+	- Test case: `unknown_field_messages_cut_a_long_path`, the same fixture in every runner: Rust `dgp90`, Go `dgp91`, Python `dgp92`, C `dgp93` (mem_bounds). Each checks 1,002 `V001` under a 100,000-character name, the exact text of a cut and an uncut path at 200 and 201 characters, the messages' total size and what validation allocates against the text.
+	- Acceptance signoff: Self-closed: the item's intent is clear, and its tests failed before and pass after. The message text and the README wording are calls recorded above.
+	- Closed: 20261215-220458
+	- Closed reason: Done
 
 - A field read with --json, or ReadFields for one path, builds every node's path in the document, so a crafted 1 MB file takes 2 GB to read one value
 	- ID: 2026121521013629

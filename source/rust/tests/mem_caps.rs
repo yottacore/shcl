@@ -374,3 +374,65 @@ fn field_reads_build_only_their_paths() {
 		all.len()
 	);
 }
+
+#[cfg_attr(
+	all(miri, not(shcl_miri_all)),
+	ignore = "slow under Miri; --miri-all runs it"
+)]
+#[test]
+fn unknown_field_messages_cut_a_long_path() {
+	let _id = test_id("dgp90");
+	let turn = my_turn();
+	use shcl::Document;
+	// Each V001 message held the field's whole path, so every unknown child
+	// of a long name copied the name: 100 MB of messages here, and 50 GB for
+	// a 1.3 MB file (2026121521425694). A path past 200 characters is cut in
+	// the middle, with its length after it, as a long value is. Same fixture
+	// in every runner.
+	let (name_len, kids) = (100_000, 1_000);
+	let long = "p".repeat(name_len);
+	let mut text = format!("top: 1\n{long}:\n");
+	for i in 0..kids {
+		text.push_str(&format!("\tv{i}: 1\n"));
+	}
+	let (q198, q199) = ("q".repeat(198), "q".repeat(199));
+	text.push_str(&format!("{q198}:\n\tr: 1\n{q199}:\n\tr: 1\n"));
+	let doc = Document::parse(&text);
+	let schema = Document::parse("field: \"*\"\n");
+	let mut got = Vec::new();
+	let cost = peak_during(&turn, || got = doc.validate(&schema));
+	let msgs: Vec<&str> = got
+		.iter()
+		.filter(|d| d.code == "V001")
+		.map(|d| d.message.as_str())
+		.collect();
+	assert_eq!(msgs.len(), kids + 2, "{} V001 of {}", msgs.len(), got.len());
+	assert_eq!(
+		msgs[0],
+		format!(
+			"unknown field '{}...{}.v0' (100003 chars)",
+			"p".repeat(100),
+			"p".repeat(97)
+		)
+	);
+	assert_eq!(msgs[kids], format!("unknown field '{q198}.r'"));
+	assert_eq!(
+		msgs[kids + 1],
+		format!(
+			"unknown field '{}...{}.r' (201 chars)",
+			"q".repeat(100),
+			"q".repeat(98)
+		)
+	);
+	let total: usize = msgs.iter().map(|m| m.len()).sum();
+	assert!(
+		total <= text.len() * 4,
+		"{total} bytes of V001 messages on {} of text",
+		text.len()
+	);
+	assert!(
+		cost <= text.len() * 16,
+		"validation held {cost} bytes on {} of text",
+		text.len()
+	);
+}

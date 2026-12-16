@@ -853,6 +853,50 @@ int main(void) {
 		shcl_free(pd);
 	}
 
+	/* Each V001 message held the field's whole path, so every unknown child of a long name copied the name: 100 MB of messages here, and 50 GB for a 1.3 MB file (2026121521425694). A path past 200 characters is cut in the middle, with its length after it, as a long value is. Same fixture in every runner. */
+	test_id("dgp93", "unknown_field_messages_cut_a_long_path");
+	{
+		enum { NAME_LEN = 100000, KIDS = 1000 };
+		size_t ucap = 1024 + NAME_LEN + KIDS * 16, ulen = 0;
+		char *utext = (char *)malloc(ucap), *uwant = (char *)malloc(1024);
+		if (!utext || !uwant) { fail("out of memory"); free(utext); free(uwant); return test_id_end(1); }
+		memcpy(utext, "top: 1\n", 7); ulen = 7;
+		memset(utext + ulen, 'p', NAME_LEN); ulen += NAME_LEN;
+		memcpy(utext + ulen, ":\n", 2); ulen += 2;
+		for (int k = 0; k < KIDS; k++) ulen += (size_t)snprintf(utext + ulen, ucap - ulen, "\tv%d: 1\n", k);
+		for (int q = 198; q <= 199; q++) { memset(utext + ulen, 'q', (size_t)q); ulen += (size_t)q; memcpy(utext + ulen, ":\n\tr: 1\n", 8); ulen += 8; }
+		shcl_doc *ud = shcl_parse(utext, ulen), *us = shcl_parse("field: \"*\"\n", 11);
+		if (!ud || !us) { fail("unknown field fixture: no memory"); shcl_free(ud); shcl_free(us); free(utext); free(uwant); return test_id_end(1); }
+		before = allocated;
+		shcl_validation *uv = shcl_validate(ud, us);
+		size_t ucost = allocated - before, nv = 0, total = 0, at[3] = {0, KIDS, KIDS + 1};
+		printf("mem_bounds: unknown fields under a long name: %zu bytes for %zu of text\n", ucost, ulen);
+		if (!uv) fail("unknown field fixture: no validation");
+		else {
+			shcl_str ugot[KIDS + 2];
+			for (size_t i = 0; i < shcl_validation_count(uv); i++) {
+				if (strcmp(shcl_validation_code(uv, i), "V001") != 0) continue;
+				shcl_str m = shcl_validation_message(uv, i);
+				if (nv < KIDS + 2) ugot[nv] = m;
+				nv++; total += m.n;
+			}
+			if (nv != KIDS + 2) fail("unknown field fixture: wrong V001 count");
+			else for (int k = 0; k < 3; k++) {
+				size_t w = 0;
+				w += (size_t)snprintf(uwant + w, 1024 - w, "unknown field '");
+				char c = k == 0 ? 'p' : 'q';
+				size_t heads = k == 1 ? 198 : 100, tails = k == 0 ? 97 : 98;
+				memset(uwant + w, c, heads); w += heads;
+				if (k != 1) { memcpy(uwant + w, "...", 3); w += 3; memset(uwant + w, c, tails); w += tails; }
+				w += (size_t)snprintf(uwant + w, 1024 - w, "%s", k == 0 ? ".v0' (100003 chars)" : k == 1 ? ".r'" : ".r' (201 chars)");
+				if (ugot[at[k]].n != w || memcmp(ugot[at[k]].p, uwant, w) != 0) { fail("a V001 message isn't cut as a long value is"); printf("  ugot %.300s\n", ugot[at[k]].p); }
+			}
+			if (total > ulen * 4) fail("V001 messages copy the long path");
+			if (ucost > ulen * 16) fail("validation allocated more than 16 times the text");
+		}
+		shcl_validation_free(uv); shcl_free(ud); shcl_free(us); free(utext); free(uwant);
+	}
+
 	int last_failed = failures > open_base;
 	if (!failures) printf("mem_bounds: OK\n");
 	test_id_end(last_failed);

@@ -20331,6 +20331,94 @@ func firstFloatAbove(xs []float64, hi float64) int {
 	return -1
 }
 
+// diagSeg is one node's shown name in a V001 path and its length in
+// characters.
+type diagSeg struct {
+	text  string
+	count int
+}
+
+// diagPath is a document path in quotes for a V001 message. Past diagTextMax
+// characters the middle is cut and the length goes after the quote, as
+// oneLineIn does for a value. Every unknown child of a 1 MB name made its own
+// 1 MB message (2026121521425694).
+func diagPath(segs []diagSeg) string {
+	total := len(segs) - 1
+	for _, sg := range segs {
+		total += sg.count
+	}
+	var b strings.Builder
+	b.WriteByte('\'')
+	if total <= diagTextMax {
+		for i, sg := range segs {
+			if i > 0 {
+				b.WriteByte('.')
+			}
+			b.WriteString(sg.text)
+		}
+		b.WriteByte('\'')
+		return b.String()
+	}
+	half := diagTextMax / 2
+	need := half
+	for i, sg := range segs {
+		if i > 0 && need > 0 {
+			b.WriteByte('.')
+			need--
+		}
+		if need == 0 {
+			break
+		}
+		if sg.count <= need {
+			b.WriteString(sg.text)
+			need -= sg.count
+		} else {
+			cut := len(sg.text)
+			n := 0
+			for k := range sg.text {
+				if n == need {
+					cut = k
+					break
+				}
+				n++
+			}
+			b.WriteString(sg.text[:cut])
+			need = 0
+		}
+	}
+	b.WriteString("...")
+	var tail []string
+	need = half
+	for i := len(segs) - 1; i >= 0; i-- {
+		sg := segs[i]
+		if sg.count <= need {
+			tail = append(tail, sg.text)
+			need -= sg.count
+		} else {
+			// From the end, so a long name costs only what is kept.
+			at := len(sg.text)
+			for n := 0; n < need; n++ {
+				_, w := utf8.DecodeLastRuneInString(sg.text[:at])
+				at -= w
+			}
+			tail = append(tail, sg.text[at:])
+			need = 0
+		}
+		if i > 0 && need > 0 {
+			tail = append(tail, ".")
+			need--
+		}
+		if need == 0 {
+			break
+		}
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		b.WriteString(tail[i])
+	}
+	fmt.Fprintf(&b, "' (%d chars)", total)
+	return b.String()
+}
+
 // vUnknown is the unknown-field sweep: a schema path legalizes its name chain
 // and every prefix (selectors ignored). Only the topmost unknown node is
 // reported; its subtree is implied unknown and skipped.
@@ -20341,8 +20429,10 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 	// Trie nodes each pending node's parent reached, as a range of pool. The
 	// document's root reaches the top-level root.
 	pool := []int{0}
-	// The document nodes down to the current one, for the message only.
+	// The document nodes down to the current one, for the message only, and
+	// the shown names of the first few, each made once.
 	var path []int
+	var segs []diagSeg
 	type frame struct {
 		node, depth int
 		from, to    int // the parent's range in pool
@@ -20360,6 +20450,9 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 		stack = stack[:len(stack)-1]
 		node := &d.arena[fr.node]
 		path = append(path[:fr.depth], fr.node)
+		if len(segs) > fr.depth {
+			segs = segs[:fr.depth]
+		}
 		pass++
 		at := len(pool)
 		pool = trie.step(pool, fr.from, fr.to, node.name, stamp, pass)
@@ -20369,16 +20462,11 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 				sibs = trie.nodes[fr.named].sibs
 			}
 			hint := vSuggest(sibs, node.name)
-			shown := ""
-			for _, p := range path {
+			for _, p := range path[len(segs):] {
 				seg := diagName(d.arena[p].name)
-				if shown == "" {
-					shown = seg
-				} else {
-					shown = shown + "." + seg
-				}
+				segs = append(segs, diagSeg{seg, utf8.RuneCountInString(seg)})
 			}
-			vdiag(out, node.line, "V001", fmt.Sprintf("unknown field '%s'%s", shown, hint))
+			vdiag(out, node.line, "V001", fmt.Sprintf("unknown field %s%s", diagPath(segs), hint))
 			continue
 		}
 		if len(node.children) == 0 {

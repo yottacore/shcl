@@ -280,3 +280,55 @@ func TestFieldReadsBuildOnlyTheirPaths(t *testing.T) {
 		t.Fatalf("the child lists name %d fields of %d", listed, len(all))
 	}
 }
+
+// Each V001 message held the field's whole path, so every unknown child of a
+// long name copied the name: 100 MB of messages here, and 50 GB for a 1.3 MB
+// file (2026121521425694). A path past 200 characters is cut in the middle,
+// with its length after it, as a long value is. Same fixture in every runner.
+func TestUnknownFieldMessagesCutALongPath(t *testing.T) {
+	defer testID(t, "dgp91")
+	const nameLen, kids = 100000, 1000
+	var b strings.Builder
+	b.WriteString("top: 1\n" + strings.Repeat("p", nameLen) + ":\n")
+	for i := 0; i < kids; i++ {
+		b.WriteString("\tv" + strconv.Itoa(i) + ": 1\n")
+	}
+	q198, q199 := strings.Repeat("q", 198), strings.Repeat("q", 199)
+	b.WriteString(q198 + ":\n\tr: 1\n" + q199 + ":\n\tr: 1\n")
+	text := b.String()
+	doc := Parse(text)
+	schema := Parse("field: \"*\"\n")
+	var got []Diagnostic
+	cost := allocatedBy(func() any {
+		got = doc.Validate(schema)
+		return got
+	})
+	var msgs []string
+	for _, d := range got {
+		if d.Code == "V001" {
+			msgs = append(msgs, d.Message)
+		}
+	}
+	if len(msgs) != kids+2 {
+		t.Fatalf("%d V001 of %d", len(msgs), len(got))
+	}
+	for i, want := range map[int]string{
+		0:        "unknown field '" + strings.Repeat("p", 100) + "..." + strings.Repeat("p", 97) + ".v0' (100003 chars)",
+		kids:     "unknown field '" + q198 + ".r'",
+		kids + 1: "unknown field '" + strings.Repeat("q", 100) + "..." + strings.Repeat("q", 98) + ".r' (201 chars)",
+	} {
+		if msgs[i] != want {
+			t.Fatalf("V001 %d is %.300q, want %.300q", i, msgs[i], want)
+		}
+	}
+	total := 0
+	for _, m := range msgs {
+		total += len(m)
+	}
+	if total > len(text)*4 {
+		t.Fatalf("%d bytes of V001 messages on %d of text", total, len(text))
+	}
+	if cost > uint64(len(text))*16 {
+		t.Fatalf("validation allocated %d bytes on %d of text", cost, len(text))
+	}
+}

@@ -191,7 +191,7 @@ Beyond the list at the top:
 
 - The library has schema validation and layered loading from defaults, site, and user files, and it can generate a commented starter config.
 
-- SHCL is safe on untrusted input. A parse can take caps on nodes, array size, and diagnostics, so a hostile file can't run a program out of memory. Nesting is capped at 512 levels for every parse.
+- SHCL is safe on untrusted input. A parse can take caps on nodes, array size, and diagnostics, so a hostile file can't run a program out of memory. Nesting is capped at 512 levels for every parse. The caps don't cover a call that lists every path, such as `instance_paths()`, `fields()` or `shcl paths`. Its answer has each field's whole path, so a long name is repeated once for every field under it.
 
 - `shcl fmt --check app.shcl` exits 6 when the file isn't in canonical form. One line gates formatting in CI.
 

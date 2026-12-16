@@ -12073,8 +12073,10 @@ class Document:
 		# Trie nodes each pending node's parent reached, as a range of pool.
 		# The document's root reaches the top-level root.
 		pool = [0]
-		# The document nodes down to the current one, for the message only.
+		# The document nodes down to the current one, for the message only,
+		# and the shown names of the first few, each made once.
 		path: list[int] = []
+		segs: list[str] = []
 		# (node, depth, parent's range in pool, the top-level trie node the
 		# parent's chain spells by names alone, which holds its siblings)
 		stack: list[tuple[int, int, int, int, int | None]] = [(c, 0, 0, 1, 0) for c in reversed(self.arena[_ROOT].children)]
@@ -12082,17 +12084,15 @@ class Document:
 			n, depth, lo, hi, pnamed = stack.pop()
 			node = self.arena[n]
 			del path[depth:]
+			del segs[depth:]
 			path.append(n)
 			pass_ += 1
 			at = len(pool)
 			trie.step(pool, lo, hi, node.name, stamp, pass_)
 			if len(pool) == at:
 				hint = _v_suggest(trie.nodes[pnamed].sibs if pnamed is not None else None, node.name)
-				shown = ""
-				for p in path:
-					seg = _diag_name(self.arena[p].name)
-					shown = seg if not shown else shown + "." + seg
-				_vdiag(out, node.line, "V001", f"unknown field '{shown}'{hint}")
+				segs.extend(_diag_name(self.arena[p].name) for p in path[len(segs):])
+				_vdiag(out, node.line, "V001", f"unknown field {_diag_path(segs)}{hint}")
 				continue
 			if not node.children:
 				del pool[at:]
@@ -12133,6 +12133,40 @@ def _diag_name(name):
 	# something it is not - a raw `a.b` reads exactly like `a` nesting `b`, and a
 	# raw line break splits one diagnostic across two.
 	return _emit_name(name)
+
+
+def _diag_path(segs):
+	# A document path in quotes for a V001 message, from each node's shown name.
+	# Past _DIAG_TEXT_MAX characters the middle is cut and the length goes after
+	# the quote, as _one_line_in does for a value. Every unknown child of a 1 MB
+	# name made its own 1 MB message (2026121521425694).
+	total = sum(len(sg) for sg in segs) + len(segs) - 1
+	if total <= _DIAG_TEXT_MAX:
+		return "'" + ".".join(segs) + "'"
+	half = _DIAG_TEXT_MAX // 2
+	head: list[str] = []
+	need = half
+	for i, sg in enumerate(segs):
+		if i > 0 and need > 0:
+			head.append(".")
+			need -= 1
+		if need == 0:
+			break
+		head.append(sg[:need])
+		need -= min(need, len(sg))
+	tail: list[str] = []
+	need = half
+	for i in range(len(segs) - 1, -1, -1):
+		sg = segs[i]
+		# From the end, so a long name costs only what is kept.
+		tail.append(sg[len(sg) - min(need, len(sg)):])
+		need -= min(need, len(sg))
+		if i > 0 and need > 0:
+			tail.append(".")
+			need -= 1
+		if need == 0:
+			break
+	return f"'{''.join(head)}...{''.join(reversed(tail))}' ({total} chars)"
 
 
 def _diag_element(e):

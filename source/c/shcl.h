@@ -16213,6 +16213,61 @@ static void trie_step(ShclArena *a, const ShclPathTrie *t, ShclVecSize *pool, si
 	}
 }
 
+/* A document path in quotes for a V001 message, from each node's shown name
+   and its length in characters. Past SHCL_DIAG_TEXT_MAX characters the middle
+   is cut and the length goes after the quote, as v_one_line_in does for a
+   value. Every unknown child of a 1 MB name made its own 1 MB message
+   (2026121521425694). */
+static void v_diag_path(ShclArena *a, ShclSB *o, const ShclVecS *segs, const ShclVecSize *counts) {
+	size_t total = segs->len - 1;
+	for (size_t i = 0; i < segs->len; i++) total += counts->data[i];
+	sb_putc(a, o, '\'');
+	if (total <= SHCL_DIAG_TEXT_MAX) {
+		for (size_t i = 0; i < segs->len; i++) {
+			if (i) sb_putc(a, o, '.');
+			sb_putS(a, o, segs->data[i]);
+		}
+		sb_putc(a, o, '\'');
+		return;
+	}
+	size_t half = SHCL_DIAG_TEXT_MAX / 2, need = half;
+	for (size_t i = 0; i < segs->len; i++) {
+		if (i && need) { sb_putc(a, o, '.'); need--; }
+		if (!need) break;
+		ShclStr sg = segs->data[i];
+		if (counts->data[i] <= need) { sb_putS(a, o, sg); need -= counts->data[i]; }
+		else {
+			size_t cut = 0;
+			for (size_t n = 0; n < need; n++) cut += utf8_len(sg, cut);
+			sb_putS(a, o, s_slice(sg, 0, cut));
+			need = 0;
+		}
+	}
+	sb_puts(a, o, "...");
+	/* The tail's pieces, last first, as slices of the names. */
+	ShclStr tail[2 * (SHCL_DIAG_TEXT_MAX / 2) + 1];
+	size_t nt = 0;
+	need = half;
+	for (size_t i = segs->len; i > 0 && need; i--) {
+		ShclStr sg = segs->data[i - 1];
+		if (counts->data[i - 1] <= need) { if (sg.n) tail[nt++] = sg; need -= counts->data[i - 1]; }
+		else {
+			/* From the end, so a long name costs only what is kept. */
+			size_t at = sg.n;
+			for (size_t n = 0; n < need; n++) {
+				do at--; while (at > 0 && ((unsigned char)sg.p[at] & 0xC0) == 0x80);
+			}
+			tail[nt++] = s_slice(sg, at, sg.n);
+			need = 0;
+		}
+		if (i > 1 && need) { tail[nt++] = s_lit("."); need--; }
+	}
+	while (nt) sb_putS(a, o, tail[--nt]);
+	sb_puts(a, o, "' (");
+	sb_put_u64(a, o, total);
+	sb_puts(a, o, " chars)");
+}
+
 /* A pending node of the sweep: its depth, its parent's trie nodes as a range
    of the pool, and the top-level trie node its parent's chain spells by names
    alone, which holds its siblings, or SIZE_MAX. */
@@ -16232,8 +16287,11 @@ static void v_unknown(ShclArena *a, ShclArena *tmp, shcl_doc *d, const ShclVSche
 	// The document's root reaches the top-level root.
 	ShclVecSize pool = {0};
 	ShclVecSize_push(a, &pool, 0);
-	// The document nodes down to the current one, for the message only.
+	// The document nodes down to the current one, for the message only, and
+	// the shown names of the first few, each made once.
 	ShclVecSize path = {0};
+	ShclVecS segs = {0};
+	ShclVecSize counts = {0};
 	ShclVecUnkFrame stack = {0};
 	ShclVecSize top = NODE(d, ROOT).children;
 	for (size_t i = top.len; i > 0; i--) {
@@ -16244,19 +16302,20 @@ static void v_unknown(ShclArena *a, ShclArena *tmp, shcl_doc *d, const ShclVSche
 		ShclUnkFrame fr = stack.data[--stack.len];
 		const ShclNode *node = &NODE(d, fr.node);
 		path.len = fr.depth;
+		if (segs.len > fr.depth) segs.len = counts.len = fr.depth;
 		ShclVecSize_push(a, &path, fr.node);
 		pass++;
 		size_t at = pool.len;
 		trie_step(a, &trie, &pool, fr.from, fr.to, node->name, stamp, pass);
 		if (pool.len == at) {
-			ShclSB msg = {0, 0, 0};
-			sb_puts(a, &msg, "unknown field '");
-			size_t base = msg.len;
-			for (size_t p = 0; p < path.len; p++) {
-				if (msg.len > base) sb_putc(a, &msg, '.');
-				sb_putS(a, &msg, diag_name(a, NODE(d, path.data[p]).name));
+			for (size_t p = segs.len; p < path.len; p++) {
+				ShclStr seg = diag_name(a, NODE(d, path.data[p]).name);
+				ShclVecS_push(a, &segs, seg);
+				ShclVecSize_push(a, &counts, v_char_count(seg));
 			}
-			sb_puts(a, &msg, "'");
+			ShclSB msg = {0, 0, 0};
+			sb_puts(a, &msg, "unknown field ");
+			v_diag_path(a, &msg, &segs, &counts);
 			size_t sg = fr.named == SIZE_MAX ? SIZE_MAX : trie.nodes.data[fr.named].sibs;
 			v_suggest(a, tmp, sg == SIZE_MAX ? NULL : &trie.sibs[sg], node->name, &msg);
 			v_diag(a, out, node->line, "V001", sb_S(&msg));

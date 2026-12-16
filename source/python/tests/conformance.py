@@ -3485,6 +3485,35 @@ def main():
 	if fr_listed != len(fr_all):
 		raise SystemExit(f"the child lists name {fr_listed} fields of {len(fr_all)}")
 
+	test_id("dgp92", "unknown_field_messages_cut_a_long_path")
+	# Each V001 message held the field's whole path, so every unknown child of
+	# a long name copied the name: 100 MB of messages here, and 50 GB for a
+	# 1.3 MB file (2026121521425694). A path past 200 characters is cut in the
+	# middle, with its length after it, as a long value is. Same fixture in
+	# every runner.
+	uf_q198, uf_q199 = "q" * 198, "q" * 199
+	uf_text = "top: 1\n" + "p" * 100000 + ":\n" + "".join(f"\tv{k}: 1\n" for k in range(1000)) + f"{uf_q198}:\n\tr: 1\n{uf_q199}:\n\tr: 1\n"
+	uf_doc = shcl.Document.parse(uf_text)
+	uf_schema = shcl.Document.parse('field: "*"\n')
+	tracemalloc.start()
+	uf_got = uf_doc.validate(uf_schema)
+	uf_peak = tracemalloc.get_traced_memory()[1]
+	tracemalloc.stop()
+	uf_msgs = [d.message for d in uf_got if d.code == "V001"]
+	if len(uf_msgs) != 1002:
+		raise SystemExit(f"{len(uf_msgs)} V001 of {len(uf_got)}")
+	for uf_i, uf_want in (
+		(0, "unknown field '" + "p" * 100 + "..." + "p" * 97 + ".v0' (100003 chars)"),
+		(1000, f"unknown field '{uf_q198}.r'"),
+		(1001, "unknown field '" + "q" * 100 + "..." + "q" * 98 + ".r' (201 chars)"),
+	):
+		if uf_msgs[uf_i] != uf_want:
+			raise SystemExit(f"V001 {uf_i} is {uf_msgs[uf_i][:300]!r}, want {uf_want[:300]!r}")
+	if sum(len(m) for m in uf_msgs) > len(uf_text) * 4:
+		raise SystemExit(f"{sum(len(m) for m in uf_msgs)} characters of V001 messages on {len(uf_text)} of text")
+	if uf_peak > len(uf_text) * 16:
+		raise SystemExit(f"validation held {uf_peak} bytes on {len(uf_text)} of text")
+
 	test_id("ddkh3", "a_cap_wins_over_a_broken_value")
 	# An item or a line past the caller's element cap is E021 and dropped,
 	# even when its value is broken: the cap wins over a value fault. A fault
