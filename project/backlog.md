@@ -9884,7 +9884,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: Go binding and CLI
 	- ID: 2026121609325843
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093258
@@ -9905,6 +9905,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 00d39668, whose `source/go` is 2fe39df2's. Since pass 15, `shcl.go` changed only in 2c52271e (field-list paths) and 2fe39df2 (`V001` cut). Release builds of the Go, Rust, C and Python CLIs from `git archive` of that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 15's Not covered lines: a box with LongPathsEnabled off is still not run, since pass 15's fixes change no path or save code. The 64-bit FNV collision set is 2026121520411093's, and Go's maps are seeded by the runtime.
+		- Pass 15's fixes in Go, read line by line: `instancePlaces`, `instanceSegment`, `instancePathOf`, `instanceWalk`, `InstancePaths`, `Fields`, `ReadFields`, `ReadChildFields`, `fieldOf`, `diagPath`, `diagSeg`, and the `segs` stack in `vUnknown`, plus the CLI's 4 callers (`get --json`, `instances --json` and `--paths`, `children --json`, `paths --json`). `segs` is cut to the frame's depth before each push, so it's always a prefix of `path`. `diagPath`'s tail walk can't pass 0, since `DecodeLastRuneInString` of "" gives width 0, and it counts each byte that isn't UTF-8 as one character, as `RuneCountInString` does. So C's 2026121611571429 has no Go twin: hand cases with 300 bytes of 0x80, cut 3-byte and 4-byte sequences and stray continuation bytes in a quoted name give a cut of 100 and 100 characters inside the name. The Python int setter fix and the C and Rust map key are outside Go.
+		- New method, a coverage-guided property over the field-list reads and `V001` (`go-native-fuzz` `FuzzFieldPaths`, new): after 0 to 4 random edits and maybe a merge, a descent by `ReadChildFields` from the root gives the same fields in the same order as `Fields()`, `ReadFields` of each field's path is that field alone, and each `V001` under a schema of a random subset of `Paths()` names one of `Paths()`, cut as spec.md says, counted forward. A flag nests the text under a long quoted name, 60 to 225 repeats of `p`, `é`, `日`, an emoji, `a b` or `q'`, so the cut runs. 2,638,340 runs in 8 minutes at 6 workers with a fresh cache, nothing found. Watched to fail with `FUZZ_FAULT=1`, which drops a character from each expected cut.
+		- New method, a real box: the whole Go suite built for windows on b29w at this tree under a short-name TEMP (`winbox-savetests/run-2026121609325843.ps1`, new), with the memory pins `dgp80` and `dgp91` and the cap tests named first. All pass.
+		- Differential at new seeds, with `STAMPS=1`: `cli-mutdiff.py` 2,500 documents through the Go, Rust and C CLIs (16990001) and 600 through all 4 (16980001). No disagreement.
+		- Reload, race and alias properties at new seeds: `go-api-fuzz` in reload mode with error lines kept, at Loose after a merge, 25,000 documents and 74,583 edits (16950001), and at Strict, 40,000 and 140,418 (16960001); its race mode, 1,500 documents read from 8 goroutines (16970001); alias mode, 10,000 merges (16990601); and its default mode, 20,000 (16990501). No finding.
+		- Read line by line and found clean, from `go-unnamed-fns.bash`'s list: `cutEnds`, `stripSign`, `trimWsp`, `parseIndex`, `selectorOf`, `selectorBase`, `lineEnd`, `eolOf`, `byIndex`, `headOf` with its 3 callers, `chainDepth`, `indentFor`, `writeTabs`, `selectOrCreate`, `absDiff`, `min3`, `parseBoolText` and `singleText`. `headOf` climbing past the top stays at the root, whose parent is itself. 172 names are left on the list.
+		- Looked at and left alone: `get --json` on a path that repeats under a long name prints each instance's whole path, so its memory is its answer's size. `go-floor-api-check.py` gives only same-named methods of newer types, none of them called. A go 1.20 build wasn't run, since the 2 commits use only `strings.Builder`, `utf8` and `strconv`.
+		- Not covered: a box with LongPathsEnabled off, macOS and FreeBSD, and the rest of the unnamed list.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Branch: `dec16-2026121609325843`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261216-122500
+	- Closed reason: Done
 
 - Whole-tree review pass 16: C++ interface
 	- ID: 2026121609325874
