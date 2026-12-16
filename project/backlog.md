@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C's canonical emit keeps about 2.5 KB per kept malformed line until the emit ends, so a save or to_canonical of a 1 MB file of error lines peaks near 180 MB, where Rust takes 27 MB
+	- ID: 2026121522251375
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261215-222513
+	- Opened by: me, in review pass 15 (2026120918562401)
+	- Related IDs: 2026120918562401
+	- Target OS: all
+	- Version and build: dec15 at 9e4fe29e. The C CLI built with cc -O2, the C++ interface with g++ 14.2 at -O2, the Rust CLI in release from the same tree
+	- Steps to reproduce: `python3 -c "import sys; sys.stdout.write(''.join('!!!bad line %d\\n' % i for i in range(60000)) + 'a: 1\\n')" > e.shcl`, then `/usr/bin/time -f %M shcl fmt e.shcl > /dev/null 2>&1` with the C CLI. Through the C++ interface, `private/claude_simple/tools/cxx-p15-errline-mem.cpp`, built as its header says, prints the parse's and `to_canonical`'s peak growth on `e.shcl`. Control: the same count of comment lines, or the Rust CLI on the same file.
+	- Incorrect behavior: the C CLI's `fmt` peaks at 184 MB on the 1 MB file and 367 MB at 120,000 lines, where Rust takes 27 and 49 MB and Go 54 and 109 MB. Through the C++ interface, `to_canonical` adds 148 MB to a 1 MB text, about 2.5 KB per error line whatever the line's length, and a keep-lines save, `compact`, `set_banner` and `upgrade` with `from` 2.0 do the same. 50,000 comment lines cost 1 MB.
+	- Expected behavior: the canonical text of a file of error lines costs about what the parse did, as it does in Rust.
+	- Reproduced: Yes, 20261215, the C CLI and the C++ interface at dec15 9e4fe29e, at a load of 6 on 32 cores. Linear: 37, 74, 148 and 295 MB at 15,000, 30,000, 60,000 and 120,000 lines.
+	- Possible cause: `push_leads`' branch for a kept malformed line runs `emit_resolve`, `indexed_path` and `kept_for_place` per line, and each puts its temporaries in the emit arena, which isn't reset until the emit ends. Read only.
+	- Estimated effort: Low
+	- Origin: c62b3a5a (2026-09-24) and 97b320a8 (2026-10-23), which added the kept-line resolve and `kept_for_place` to the emit. Not the round's. Confirmed.
+	- Note: Low by the severity rule, since it's linear and slow rather than unbounded: `shcl_parse_limited`'s caps, which spec.md's Limits gives for input the consumer doesn't control, hold it to 1.8 MB at 100 diagnostics. A plain parse of a 100 MB file of error lines would take about 15 GB to save.
+	- Sweep: every emit site that resolves or scans a kept line in the emit arena: `push_leads` and the keep-lines splice. Rust, Go and Python free per line, so they don't show it (measured on the CLIs, not read).
+
 - Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
 	- ID: 2026121521425694
 	- Type: Bug
@@ -311,6 +332,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261210: pass 14 is clean. None of its 8 areas filed a Critical or High (dec9b and dec10). Pass 15, filed as 2026120918562372 to 2026120918562568, isn't clean. Its Python area filed High 2026120920324282 (an int subclass such as an (int, Enum) member is written by its name), fixed in round dec10. Its Rust read, Rust write and format areas filed no High. C, Go, C++ and installers are still open, and pass 16 is the first of a new pair once pass 15 ends.
 	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
+	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
 - Whole-tree review pass 15: Go binding and CLI
 	- ID: 2026120918562372
@@ -355,7 +377,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: C++ interface
 	- ID: 2026120918562401
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185624
@@ -376,6 +398,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at 9e4fe29e, whose `source/` has this round's 3 `shcl.h` changes: 5d966198's map key, 2c52271e's field-read paths and 2fe39df2's `V001` cut. `shcl.hpp` is unchanged since pass 9 (81f70ec5). g++ 14.2, and the Rust CLI built in release from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a cost property over the C++ calls on hostile text (`cxx-p15-cost-prop.cpp` and `cxx-p15-cost-inputs.py`, new). Each of 54 calls runs in its own child on 13 files of 0.5 to 7 MB, and prints its CPU time and peak growth beside what it gives back. The files: a 1 MB name with 2,000 children, a chain of 480 names of 2,000 bytes, 50,000 repeats, 100,000 siblings, long values, long and many comments, 60,000 error lines, the depth cap 8 times, an escaped name, 50,000 dotted lines, many multi-byte chains, and `c-fnv-flood.py`'s 7 MB attack and control. Also a differential of `validate`'s text against the Rust CLI's `check --schema` over chains whose `V001` path lands near the 200-character cut (`cxx-p15-v001-gen.py` and `cxx-p15-v001-diff.cpp`, new).
+		- Read line by line: 5d966198's `cmap_mix`, `cmap_slot`, `cmap_key`, the 4 bucket picks, `cmap_reserve`, and every map made with `memset` or `{0, 0, 0, 0}`. The key is kept in the map, so a moved map keeps it, and only the grow walks buckets. 2c52271e's `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk` and the 2 reads that call them: the veneer's `read_fields` and `read_child_fields` take `fresh`, the numbering goes to scratch after the resolve, and the paths go to the read arena the next call releases. 2fe39df2's `v_diag_path` and the name cache in `v_unknown`: the tail fills at most 101 of its 201 slots, and the cache is cut to the frame's depth before use, which the walk's order keeps right. `shcl_read_named_schema` and `s_read_schema_file` refuse a FIFO, device or folder before the open.
+		- `cxx-p15-cost-prop`: every call costs about what it gives back, or a small multiple of the text, except one. 60,000 error lines cost 148 MB in `to_canonical`, Low 2026121522251375. The answers sized by the paths (`paths`, `fields`, `instance_paths`, a star read under a long name) peak at about twice the answer, the case 2026121521013629 left by design. The FNV attack costs the same as its control in every call, among them the parse, `merge`, `compact`, `validate`, `generate`, the setters and a keep-lines parse. A `read_fields` of one value among 100,000 siblings takes 10 ms, one numbering walk per read, as 2c52271e's Decisions give.
+		- `cxx-p15-v001-diff`: 10,057 `V001` lines at seeds 15011 to 15018, 3,359 of them cut, under the schema `field: "*"` and a one-field schema, with multi-byte and 4-byte characters, escapes, dots, blanks and empty names. The C++ text and the Rust CLI's stderr are the same bytes on every file. Watched to fail: on `shcl.h` from before 2fe39df2, 96 to 321 lines differ per file.
+		- `cxx-p15-threads.cpp` (new) under TSan: 8 threads share one const document over `read_fields`, `read_child_fields`, `fields`, `count` and `validate`, while 4 parse their own copies. 112 answers on each of 2 files, none apart, and no report. Watched to fail: with `held()` taking no lock, 60 reports and a hang.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, 30 PASS, and the cost property's validation, field-read, save and merge calls on 6 of the files under the same flags.
+		- Found: no Critical or High, and 1 Low, 2026121522251375.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. aarch64 and Windows, since none of the round's changes is platform code. Names with one whole FNV hash, open as Avg 2026121520411093. The Go, Python and C CLIs on the `V001` differential, which 2026121521425694's own check ran in all 4.
+	- Progress log: 20261215: no Critical or High filed. Filed Low 2026121522251375.
+	- Actual effort: Avg
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no Critical or High filed.
+	- Closed: 20261215-222555
+	- Closed reason: Done
 
 - Whole-tree review pass 15: installers
 	- ID: 2026120918562429
