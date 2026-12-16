@@ -9920,6 +9920,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, no new finding.
 	- Closed: 20261216-125757
 	- Closed reason: Done
+	- Commit: e45a9133
 
 - Whole-tree review pass 16: Go binding and CLI
 	- ID: 2026121609325843
