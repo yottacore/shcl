@@ -35,6 +35,46 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
+	- ID: 2026121610150875
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101508
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: Linux, macOS and BSD
+	- Version and build: dec16 at 84cd7dfa, the 4 CLIs built from that tree
+	- Steps to reproduce: a file holding `a: [1, 2` and `b: 1`, then `TZ='<-03>3' shcl set f.shcl --set a=5` with SHCL_TEST_CLOCK unset, through the 4 CLIs. Also `TZ='XYZ-14:45'`, `TZ='<+0545>-5:45'` and `TZ=A-1B`.
+	- Incorrect behavior: the comment-out note on the old `a` line reads `2026-12-16 15:14:53 UTC-03:00` from the Rust, C and Python CLIs and `2026-12-16 18:14:53 UTC` from the Go CLI. Each instant is right, but Go's text differs, and so does what `set --write` saves. Zone names from the tz database, such as `Asia/Kolkata`, `Pacific/Chatham` and `Etc/GMT+12`, and an empty TZ give the same text in all 4 (24 TZ values tried).
+	- Expected behavior: the same local time and label in all 4, as for a tz database name.
+	- Reproduced: Yes, 20261216, the 4 CLIs on Debian.
+	- Possible cause: Go's `localClock` takes `time.Now().Zone()`, and Go's runtime reads TZ only as a tz database name, falling back to UTC for anything else. The other 3 call the C library's `localtime_r`, which takes a POSIX rule too.
+	- Estimated effort: Low
+	- Origin: Go's `localClock`, not blamed. No earlier pass set TZ, since the tests pin SHCL_TEST_CLOCK. Confirmed.
+	- Note: Low by the severity rule: comment text only, with the instant right and every value the same. A TZ of plain text such as `garbage` names no zone, and the C library calls it UTC with that name, so Rust, C and Python write `18:14:53 garbage` and Go `18:14:53 UTC`. That one is the same class.
+
+- The C CLI's --write says FILE: File exists when every temp name beside FILE is taken, as if the config were the problem
+	- ID: 2026121610102625
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101026
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: all but Windows (not run there)
+	- Version and build: dec16 at 84cd7dfa, the C CLI built with cc -O2
+	- Steps to reproduce: in a folder with `t.shcl` holding `a: 1`, run `bash -c 'for i in 0 1 2 3 4 5 6 7; do printf x > .t.shcl.tmp$$.$i; done; exec shcl set --write t.shcl --set a=2'`, so the 8 temp names the save tries are taken under the pid it runs as. `private/claude_simple/tools/cli-save-meta-grid.bash` runs it as its `temps-files` case.
+	- Incorrect behavior: the C CLI exits 8 with `t.shcl: File exists`. The file is left as it was, as it should be. The Rust, Go and Python CLIs say `t.shcl: can't create a temporary file: File exists`. The C wording names the config as the thing that exists, which reads as a refusal to write over it.
+	- Expected behavior: the same words as the other 3 CLIs, naming the temporary file.
+	- Reproduced: Yes, 20261216, the 4 CLIs on ext4.
+	- Possible cause: `shcl_save` gives back only errno, so the C CLI works out the step itself. It says `can't create a temporary file` only when `dir_takes_a_temp` finds the folder won't take one, and here the folder takes one and only the 8 names are taken. Both sites in main.c, the save error and the upgrade's, do the same.
+	- Estimated effort: Low
+	- Origin: the C CLI's save error text, not blamed. No earlier pass took the temp names. Confirmed.
+	- Note: Low by the severity rule: a message that names the wrong thing, with the right exit code and nothing changed.
+
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
 	- Type: Bug
@@ -9834,7 +9874,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: Rust write half and CLI
 	- ID: 2026121609325935
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093259
@@ -9855,6 +9895,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 at 84cd7dfa on dec16, after pass 16's installers and Rust read areas. `source/` is dev 44fe8b9b's, after dec15's merge. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line names Windows and Miri on 5 slow write-side tests. Rust's save path hasn't changed since pass 9 ran it on b29w (`git diff 94225f19` has no line of `write_file_how` or the publish, backup and resolve calls), so this pass left Windows. Miri is below.
+		- Pass 15's 3 fixes where they reach this area: the merge's `by_key` map is a `U64Map` with its own `PickKey`, and the setters, `keep_lines` and the save don't build instance paths or `V001` text. `instance_places` and `diag_path` are read-side, and pass 16's Rust read area read them. The Python int setter fix is outside `lib.rs`.
+		- New method, a memory and CPU sweep of the write commands on long-name files (`cli-write-amp-sweep.bash`, new). A 100,000-character name over 10,000 children, 3 ways: distinct names, one repeated name, and kept `E019` lines. 23 commands each: `set` with each edit option at the top and under the long name, an ops script, `--write`, `--lossy`, `--layer`, `fmt`, `fmt --write`, `fmt --check`, `fmt --layer`, `migrate` and `upgrade` with and without `--from=2.0`, and `upgrade --write`. Rust, Go and C stay at 6 to 73 MB and at most 0.25 s of user time, and Python at 25 to 40 MB, its slowest the 5 s it takes on the short-name control. The 4 agree on every exit code and on the sizes of stdout, stderr and the file left. In Rust a 1 MB name over 1,000 children stays under 17 MB too, with the edits at the top, since an argv word stops at 128 KB.
+		- New method, the C map flood file through the write commands (`c-fnv-flood.py 20 17`, 131,072 names, 7 MB): `set --set`, `fmt --layer`, `set --layer` and `upgrade --from=2.0` in Rust, C and Go take the same time and memory on the attack file as on the control.
+		- New method, the POSIX rows of Saving a file and Save outcomes as hand cases through the 4 CLIs (`cli-save-meta-grid.bash`, new). setuid, setgid, sticky, `6750`, `0444` and `0600` modes are kept, a secondary group is kept with and without setgid, a second hard link keeps the old text, a folder without write exits 8 with nothing left, a 255-byte name and 62 four-byte characters save with no temp left, a canonical file keeps its inode and mtime under `fmt --write` and a no-op `set --write`, and the 8 temp names taken exit 8 with the file as it was. With 7 of them links to another file, the eighth is used and the other file is left alone. The 4 agree but for one message: Low 2026121610102625. `upgrade --write` on a 240-byte name exits 8 in all 4, naming the backup's name as too long, with the file left alone.
+		- New method, `set --write` under an open-file limit of 3 to 12 through the 4 CLIs. Each run writes the edit or fails with the file as it was and no temp file left: Rust and C can't load at 3, Go exits 8 at 3 and its runtime stops at 4 and 5, and Python writes from 4 up.
+		- New method, the setter's comment-out note with SHCL_TEST_CLOCK unset, under 24 TZ values through the 4 CLIs (`cli-note-tz-diff.bash`, new), and `local_clock` under ASan across 9 of them. ASan reports nothing, and each offset is right, half and quarter hours included. Under a POSIX rule as TZ, Go gives UTC: Low 2026121610150875. Miri can't run `local_clock`, since it has no `tzset`.
+		- New method, ops-script escapes through the 4 CLIs: 21 op lines with escapes in a string, a literal, a comment, a raw block's info and body and a path, mixed with both quote kinds, a CR at the end, an unknown or empty escape and a trailing backslash. The 4 agree on exit code, stdout and stderr, and a raw body line ending in an escaped tab reads back.
+		- Reload and differential properties at new seeds: `cli-print-write-diff.py` 1,500 at 16710001 through Rust, Go and C and 400 at 16712001 through Rust and Python, `cli-layer-difffuzz.py` 1,500 at 16720001, `cli-selwrite-fuzz.py` 3,000 at 16740001 (2,235 writes), `cli-write-difffuzz-allops.py` 3,000 at 16750001, and `cli-save-reload.py` with `STAMPS=1`, Rust 5,000 at 16730001 (4,421 writes), Go 2,500 at 16780001 (2,154), C 2,500 at 16790001 (2,246) and Python 1,000 at 16791001 (891). No finding and no disagreement. `cli-oldsave-meaning.py` 1,500 at 16760001 gives 31 finds, each undated by `_dated_formats`, the recorded tells-alone case, with the 3 CLIs agreeing. `rust-reload-fuzz` with comments left out: 18,000 kept-line checks after a merge at Loose with 30 edits (16810000 and 16816000), 30,000 fixpoint checks at Strict with 8 mutations and 20 edits on the fence files (16820000), and 30,000 loss checks after a merge with 8 mutations (16830000). No finding.
+		- Read line by line, which no earlier pass here lists as read: `write_file_how`, the POSIX `publish_file` and `publish_new_file`, `resolve_target`, `names_a_directory`, `link_at`, `write_backup`, `check_kept_file`, `create_backup`, `note_stamp`, `clock_now`, `test_clock`, `zone_label`, the unix `local_clock`, the 12 default setters with `set_bool`, the merge's `by_key` lookup, and the CLI's `op_text`, `Kind::from_opt`, `say_diagnostics_from` and `push_array`. Only the 2 Lows above came of it. The `Tm` struct is 104 bytes against glibc's 56.
+		- Miri with `--miri-all` and a 2,700 s limit on 2 of pass 15's 5 unread tests, `merge_never_panics_and_stays_fixpoint` and `upgrade_leaves_its_own_output_alone`. Both ran past the limit and were stopped, with nothing reported before then.
+		- Found: Lows 2026121610102625 and 2026121610150875. No Critical or High.
+		- Looked at and left alone: a setter over a kept line writes the whole path into its note, so a 100,000-character name costs that once per edit, which the caller's own path text already costs. A TZ of plain text, such as `garbage`, is written as the zone name by Rust, C and Python, as the C library names it.
+		- Not covered: Windows, and Miri on the 5 slow write-side tests, which need a limit past 45 minutes.
+	- Progress log: 20261216: filed Lows 2026121610102625 and 2026121610150875. No Critical or High in this area, so pass 16's Rust write area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261216-105022
+	- Closed reason: Done
 
 - Whole-tree review pass 16: Python binding and CLI
 	- ID: 2026121609325965
