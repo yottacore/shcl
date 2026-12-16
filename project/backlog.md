@@ -9981,6 +9981,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Medium
 	- Closed: 20261216-112337
 	- Closed reason: Done
+	- Commit: bab6b189
 
 - Whole-tree review pass 16: format detection, migrate and upgrade
 	- ID: 2026121609325996
