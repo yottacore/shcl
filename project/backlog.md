@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
+	- ID: 2026121611225671
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-112256
+	- Opened by: me, in review pass 16 (2026121609325965)
+	- Related IDs: 2026121609325965, 2026120219214186, 2026120116172612, 2026121520180462
+	- Target OS: all
+	- Version and build: dec16 at 8d3793db, whose source/ is 43879339's
+	- Steps to reproduce: `private/claude_simple/tools/py-kept2ways-scale.py SHCL_PY_DIR WORKDIR stamp 4000 8000 16000` writes a file stamped `## SHCL format 3.0` with N lines `kI: a, b` and loads it with `load_file_opts(path, Standard, LoadOptions(migrate=True, from_="2.0"))`, beside a plain load. `twoway` in place of `stamp` writes N lines `pI: a,b` and a `*` list at a 1.1-era mtime and loads with `migrate=True` and no `from_`. For Rust, `private/claude_simple/tools/rust-kept2ways-scale` (`N DIR`, `NOFROM=1` for no from) does the `stamp` load through `Document::load_file_opts`.
+	- Incorrect behavior: Python, `stamp`: 0.8, 2.1, 6.4, 22 and 107 s at 4,000 to 64,000 lines, against 0.09 to 1.4 s for the plain load. 64,000 lines is 0.8 MB. `twoway`: 2.8, 6.6, 16.7 and 47 s at 8,000 to 64,000 lines. Rust, `stamp`: 0.19, 2.2 and 34 s at 16,000, 64,000 and 256,000 lines (3.3 MB), against 0.19 s at 256,000 with no `from`. Each 4 times the lines costs about 16 times the time, so a 13 MB file would take about 9 minutes in Rust.
+	- Expected behavior: a load with `migrate` costs about what the conversion and the parse do, near linear in the file's size, as a plain load does.
+	- Reproduced: Yes, 20261216, the Python library under 3.13 and a release Rust build of the same tree, at a load of 6 to 9 on 32 cores. Control: the plain load of the same file, and the Rust load with no `from`.
+	- Possible cause: `_kept_2_ways` adds one `E031` at a time, each placed in line order: Python builds a list of every diagnostic's line for each `bisect_right` and inserts into the list, Rust and Go do a binary search and an insert that moves the tail, and C scans from the start and moves the tail. So N kept lines cost about N times the diagnostic count. A cProfile of the Python `stamp` load at 16,000 lines puts 4.1 of its 6.5 s in `_kept_2_ways`. Merging the sorted lines into the list once would make it linear. The `twoway` load also parses the text about 11 times, which is linear and not this bug.
+	- Estimated effort: Low
+	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
+	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
+	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
+
 - Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
 	- ID: 2026121610150875
 	- Type: Bug
@@ -9920,7 +9941,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: Python binding and CLI
 	- ID: 2026121609325965
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093259
@@ -9941,6 +9962,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 at 8d3793db on dec16, whose `source/` is 43879339's, with pass 15's 4 High fixes. The Python library and CLI from `git archive` under Python 3.13.5, 3.10.22 and 3.14.11, beside release builds of the Rust, Go and C CLIs from the same tree. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line: Python 3.10 and the stamp rule's file property at new seeds. Both ran, below.
+		- Methods new to this area: Python 3.10 and 3.14 under `-X dev -W error`; pass 15's path-read fix against the code before it on edited documents; `V001`'s cut at its edges through the 4 CLIs; lone surrogates through the library's calls; and the time of a load with `migrate` against the file's size, which found the High below.
+		- Probed and found clean on Python 3.10.22 (python:3.10-slim), where IntEnum's str is still its name: `py-int-subclass-probe.py` (12 cases) and the conformance suite under `-X dev -W error` (225 cases). On 3.14.11 (python:3.14-slim): the same 2, `py-write-outcomes.py` (49 cases) and `py-api-exc-fuzz.py` 4,000 documents (161600001).
+		- Probed at new seeds: `rust-stamp-ignored-probe` 200,000 at 16700001 (1,000,000 runs, 0 finds), its 49,998 dumped pairs through `py-stamp-ignored-file.py`, 40,000 cases at 16900001 and 16910001. The 2 finds are an upgrade's layout, kept lines on one side and canonical on the other, with the same paths and values, the class pass 14 left to the format area.
+		- Probed and found clean, a new method: `py-field-paths-oldnew.py` (new). `read_fields` and `read_child_fields` at every instance path, a wildcard per depth and the root, with `instance_paths` and `fields`, after random removes, sets that create paths, comments and merges, on plain and keep-lines parses, against `shcl.py` from 1d8e75a8. 1,800 mutated corpus documents at 16500001 and 16510001 give the same answers. Watched to fail with `FAULT=1`.
+		- Probed through the 4 CLIs, a new method: `cli-v001-cut-diff.py` (new), 528 documents whose unknown field's path is 190 to 211 characters over 1 to 5 names, with multi-byte, emoji, quoted and dotted names, so the cut falls on a dot, a quote or a character of several bytes. 92 of them cut. The 4 give the same `check --schema` output and exit code on all 528.
+		- Probed, a new method: lone surrogates, which only a Python caller can pass, in a value, a name, a comment, a backtick value, a raw body and an array, through parse, `to_canonical`, `save_file`, the setters, validate, merge, `find_format`, `format_value`, `write_backup` and `backup_file_name`. The setters give `NotUtf8`, and a save raises `SaveFailed` with no file written, as `_write_status_of` says for text the encoder refuses. Nothing else raised. A 2.x file with `\uD800` text through `migrate --from=2.0` and `◉U+D800◉` through `fmt` give the same output in the 4 CLIs.
+		- Read line by line, pass 15's Python changes: `_num_text` and its 3 callers, `_instance_places`, `_instance_segment`, `_instance_path_of` and the new `_instance_walk`, `_diag_path` and the `segs` cache in validation's `V001` walk. The cache keeps an ancestor's shown name only while the walk is under it. Nothing looked wrong.
+		- Read line by line, which no Python pass named: in main.py, `status_code`, `known_option`, `note_clash`, `bracket_path`, `help_for`, `say_diagnostics`, `say_diagnostics_from`, `leading_zero_fix`, `do_explain`, `do_tokens` and `_op_int`, and `main`'s stream setup and `utf8_mode_or_reexec`. In shcl.py, `_load_file_gated`, `_load_file_any`, `_write_target`, `_write_status_of`, `_failed`, `_save_text`, `_after_create_check`, `_remove_quietly`, `_file_name_start`, `_test_clock`, `_zone_label`, `_local_clock`, `_quote_text`, `_quote_with`, `_escape_name`, `_invisible_at`, `_flag_tag`, `_has_invisible`, `_value_encodable`, `_decimal_at`, `_scaled`, `_parse_duration_text` and `_parse_size_text`. Nothing looked wrong but `_kept_2_ways`, below.
+		- Found, a new method: High 2026121611225671. A load with `migrate` that keeps many lines as typed with `E031` is quadratic in all 4 bindings, so a crafted 0.8 MB file takes 107 s in Python (`py-kept2ways-scale.py`, new; Rust: `rust-kept2ways-scale`, new). `_kept_2_ways` is the only place in shcl.py that inserts diagnostics one at a time (grep of `diags.insert` and `bisect`).
+		- Looked at and left alone: the `twoway` load in that item parses the text about 11 times, which costs a constant factor and isn't a bug. `_op_int` refuses `00` and `-01`, by its comment, as a read refuses a leading zero.
+		- Not covered: Windows and the other boxes, since pass 15's fixes change no path code, and Python 3.11 and 3.12.
+	- Progress log: 20261216: 1 High filed, 2026121611225671, so pass 16 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: Medium
+	- Closed: 20261216-112337
+	- Closed reason: Done
 
 - Whole-tree review pass 16: format detection, migrate and upgrade
 	- ID: 2026121609325996
