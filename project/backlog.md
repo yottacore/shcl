@@ -218,6 +218,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261216-093026
 	- Closed reason: Done
+	- Commit: 6009fec6
 
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093
@@ -9708,6 +9709,206 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing filed.
 	- Closed: 20261209-192949
 	- Closed reason: Done
+
+- Whole-tree review pass 16: installers
+	- ID: 2026121609325812
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562429, 2026120821512338
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: Go binding and CLI
+	- ID: 2026121609325843
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562372, 2026120821512285
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: C++ interface
+	- ID: 2026121609325874
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562401, 2026120821512312
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: C core and C CLI
+	- ID: 2026121609325904
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562456, 2026120821512256
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: Rust write half and CLI
+	- ID: 2026121609325935
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562484, 2026120821512366
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: Python binding and CLI
+	- ID: 2026121609325965
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562512, 2026120821512393
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: format detection, migrate and upgrade
+	- ID: 2026121609325996
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562540, 2026120821512422
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 16: Rust parse and read half
+	- ID: 2026121609330029
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093300
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562568, 2026120821512449
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
