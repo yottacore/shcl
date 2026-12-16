@@ -413,6 +413,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, no Critical or High filed.
 	- Closed: 20261215-222555
 	- Closed reason: Done
+	- Commit: 41d88ce6
 
 - Whole-tree review pass 15: installers
 	- ID: 2026120918562429
