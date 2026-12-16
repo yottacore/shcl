@@ -10065,6 +10065,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Avg
 	- Closed: 20261216-115104
 	- Closed reason: Done
+	- Commit: 55aab168
 
 - Whole-tree review pass 16: Rust parse and read half
 	- ID: 2026121609330029
