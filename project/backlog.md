@@ -35,10 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
+	- ID: 2026121521425694
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-214256
+	- Opened by: me, in round dec15 (2026121521013629)
+	- Related IDs: 2026121521013629, 2026120918562372
+	- Target OS: all
+	- Version and build: dec15 at 1c57411d. The 4 CLIs built from that tree
+	- Steps to reproduce: `python3 private/claude_simple/tools/path-amp.py 1000000 200 > a.shcl`, a schema file with the one line `field: "*"`, then `/usr/bin/time -f %M shcl check --schema=s.shcl a.shcl 2> /dev/null`.
+	- Incorrect behavior: 200 `V001` lines of 1 MB each, 200 MB of stderr, with a peak of 394 MB in Go and 201 MB in Rust. It grows with the unknown fields times the length of the path above them, so 50,000 children under a 1 MB name would need 50 GB. The parse's diagnostic cap doesn't reach validation.
+	- Expected behavior: a check costs about what the parse did, as README.md's claim on hostile input reads.
+	- Reproduced: Yes, 20261215, by review pass 15, recorded on 2026121521013629's Sweep row. Not rerun.
+	- Possible cause: each `V001` message has the field's whole path, and validation has no cap on its diagnostics.
+	- Estimated effort: Avg
+	- Note: split from 2026121521013629, whose fix covers the field-list reads only. High by the same reading as that item. The other reading is Avg, since the message names what's wrong and the output is that size.
+	- Note: plain `paths`, `instance_paths` and `fields` give back every path, so their answer is sized by the paths, which a long name repeats for each child. README.md's claim on hostile input names the parse's caps, so it doesn't cover them (me, 20261216). Its line should say so, in the same fix.
+
 - A field read with --json, or ReadFields for one path, builds every node's path in the document, so a crafted 1 MB file takes 2 GB to read one value
 	- ID: 2026121521013629
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261215-210136
@@ -52,10 +72,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261215, the 4 CLIs and the Go library, at a load of 13 on 32 cores.
 	- Possible cause: `ReadFields` and `ReadChildFields` call `instancePathIndex`, which walks the whole tree and builds each node's instance path as a new string, parent path plus name, before picking the asked nodes. Rust's `instance_path_index`, C's `instance_path_index` and Python's `_instance_path_index` are the same walk (listjson, 2026-10-09, which picked one walk over a lookup per path, since that went quadratic on a wide parent). Building paths only for the asked nodes, numbering only their parents' children, would keep both bounds.
 	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Actual cause: `instancePathIndex` and its twins built every node's path, each its parent's plus one segment, before the read picked its nodes. So each child of a long name paid for the whole name.
 	- Origin: the listjson item that added `--json`, `fields`, `read_fields` and `read_child_fields` in all 4 (250115f3, 2026-10-09). No earlier pass named `instancePathIndex` or ran a long name. Confirmed.
 	- Note: High by the severity rule, an out-of-memory crash in a binding and a CLI on a small file, under the node cap README.md gives for hostile input. The other reading is Avg, since only the field-list reads pay it and a crafted file is needed. `Paths`, `InstancePaths` and `Fields` give back every path, so their answer itself is that size. Whether README.md's claim covers them is a call for the fix.
 	- Sweep: every caller of the whole-tree path walk in the 4 bindings: Go `instanceWalk` and `instancePathIndex` (`InstancePaths`, `Fields`, `ReadFields`, `ReadChildFields`), and the twins in Rust, C and Python, the C++ interface's field calls, and each CLI's `get --json`, `instances --json`, `children --json` and `paths --json`.
 		- 20261215: validation copies the path the same way. `check --schema` with a schema of `field: "*"` on the 200-child file gives 200 `V001` lines of 1 MB each, 200 MB of stderr, and peaks at 394 MB in Go and 201 MB in Rust. A schema whose `V006` names the schema's own path stays at 4 to 8 MB. Plain `paths` peaks at 194 to 388 MB in the 4 CLIs, where the output itself is that size.
+	- Swept: `InstancePaths`, `Fields`, `ReadFields` and `ReadChildFields` in Go and their twins in Rust, C and Python now share one numbering walk. The C++ interface's 4 field calls wrap the C ones. Each CLI's `get --json`, `instances --json`, `children --json` and `paths --json` reach paths only through these calls (grep of the 4 CLIs). No other whole-tree path builder in the 4 (grep for the walk names). `V001` is 2026121521425694.
+	- Decisions:
+		- me, 20261216: one walk numbers every node, with the node above it and its `(i)`, and builds no path. A read builds the paths of the nodes it returns, walking up from each. Picked over numbering only the asked nodes' parents, since that needs the stored parent links to be right after every edit, and the walk reads only the child lists, as before. It costs 2 numbers per node per read, about what the parse keeps, and keeps listjson's bound on a wide parent. If wrong, only the per-read numbering cost changes.
+		- me, 20261216: `instance_paths`, `fields` and plain `paths` give back every path, so their answer is sized by the paths. README.md's claim names the parse's caps and doesn't cover them. Its wording is left to 2026121521425694, with `V001`.
+		- me, 20261216: the tests pin what one read allocates against the text's size, not a CLI's peak, since a peak flakes under load.
+	- Actual fix: in all 4 bindings, `instancePlaces` (Rust and C `instance_places`, Python `_instance_places`) numbers the tree without building paths. `ReadFields` and `ReadChildFields` build each returned node's path with `instancePathOf`, and `instanceWalk` builds each path from its parent's, as before.
+	- Verified:
+		- path-amp, a 1 MB name with 200 children, `get --json a.shcl top`: 201 to 218 MB before in the 4 CLIs, 4.4 to 25 MB after, the same as plain `get`. With 2,000 children Go went from 1.97 GB to 10 MB. A chain of 2,000-byte names 500 deep went from 251 to 507 MB down to 5 to 23 MB. Same output bytes.
+		- 50,000 instances and 20,000 blocks: `instances --json`, `paths --json` and `children --json` give the same bytes as before in the 4 CLIs, at the same CPU time.
+		- Old against new over every corpus input: `paths --json`, then `children`, `instances` and `get --json` on up to 60 paths each, 13,860 comparisons in Rust, Go and C with no difference. The Python library's field list, instance paths and both field reads on every path of 695 corpus files, and again after random removes and sets in 675 runs, with no difference.
+		- The quick gate's rust, go, python, c and cli areas, cli-regress (718 rows, 4 bindings), crosscheck over the corpus (24,243 comparisons), perf-gate over the 4 CLIs, and Miri on `format_version_caps_at_32_bits` and `fields_give_each_instance_its_own_path`.
+	- Test case: `dgp80` (Go), `dgp81` (Rust), `dgp82` (Python), `dgp83` (C). One read allocates under 8 times the text on a 100 KB name with 1,000 children, and every instance path reads back as its own field. Each failed on the old code, at 100 to 200 MB.
+	- Branch: `dec15-2026121521013629`
+	- Commit: `0513d1ee`
+	- Acceptance signoff: Self-closed: the test failed before and passes after in all 4 bindings, with output unchanged.
+	- Closed: 20261215-214344
+	- Closed reason: Done
 
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093

@@ -210,3 +210,73 @@ func TestArenaSizedToTheDocument(t *testing.T) {
 		}
 	}
 }
+
+// A field list read built every node's path to pick the few it names, and a
+// path is its parent's plus one segment, so a long name with many children
+// cost the children times the name: 2 GB for one value of a 1 MB file
+// (2026121521013629). Here 100 MB against a bound of 8 times the text.
+// Beside it, the property the paths keep: each instance path reads back one
+// field with that path, and the child lists cover every field once. Same
+// fixture in every runner.
+func TestFieldReadsBuildOnlyTheirPaths(t *testing.T) {
+	defer testID(t, "dgp80")
+	const nameLen, kids = 100000, 1000
+	long := strings.Repeat("p", nameLen)
+	var b strings.Builder
+	b.WriteString("top: 1\n" + long + ":\n")
+	for i := 0; i < kids; i++ {
+		b.WriteString("\tv" + strconv.Itoa(i) + ": 1\n")
+	}
+	text := b.String()
+	doc, err := ParseLimited(text, Standard, kids+10, 16, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what string
+		read func() Read[[]Field]
+		want string
+	}{
+		{"one top-level value", func() Read[[]Field] { return doc.ReadFields("top") }, "top"},
+		{"one value under the long name", func() Read[[]Field] { return doc.ReadFields(long + ".v999") }, long + ".v999"},
+		{"the top level's children", func() Read[[]Field] { return doc.ReadChildFields("") }, "top"},
+	} {
+		var r Read[[]Field]
+		cost := allocatedBy(func() any {
+			r = c.read()
+			return r
+		})
+		if r.Status != Good || len(r.Value) == 0 || r.Value[0].Path != c.want {
+			t.Fatalf("%s: %v %d field(s)", c.what, r.Status, len(r.Value))
+		}
+		if cost > uint64(len(text))*8 {
+			t.Fatalf("%s allocated %d bytes on %d of text", c.what, cost, len(text))
+		}
+	}
+	prop := Parse("a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n")
+	all := prop.Fields()
+	paths := prop.InstancePaths()
+	if len(all) < 10 || len(paths) != len(all) {
+		t.Fatalf("%d fields, %d paths", len(all), len(paths))
+	}
+	known := map[string]bool{}
+	for i, p := range paths {
+		known[p] = true
+		r := prop.ReadFields(p)
+		if r.Status != Good || len(r.Value) != 1 || r.Value[0] != all[i] {
+			t.Fatalf("%q reads back as %v %+v, want %+v", p, r.Status, r.Value, all[i])
+		}
+	}
+	listed := len(prop.ReadChildFields("").Value)
+	for _, f := range all {
+		for _, c := range prop.ReadChildFields(f.Path).Value {
+			if !known[c.Path] {
+				t.Fatalf("child %q of %q is not an instance path", c.Path, f.Path)
+			}
+			listed++
+		}
+	}
+	if listed != len(all) {
+		t.Fatalf("the child lists name %d fields of %d", listed, len(all))
+	}
+}

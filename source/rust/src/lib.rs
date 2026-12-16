@@ -1127,6 +1127,9 @@ fn name_key(parent: usize, name: &str) -> u64 {
 }
 
 const ROOT: usize = 0;
+/// Where a node sits for instance_paths(): the node above it, and its `(i)`
+/// where its name repeats there. None for a node no longer in the tree.
+type InstancePlace = Option<(usize, Option<usize>)>;
 // Stack entry for a binding line that was skipped: it still owns its indent
 // level, so the lines written under it are skipped with it instead of
 // re-parenting one level up.
@@ -14128,10 +14131,14 @@ impl Document {
 			Ok(Resolved::Many(v)) => (v.into_iter().map(Some).collect(), 0),
 			Ok(Resolved::Slots(s)) => (s.into_iter().map(Result::ok).collect(), 0),
 		};
-		let paths = self.instance_path_index();
+		let (_, places) = self.instance_places();
 		let fields = nodes
 			.into_iter()
-			.map(|n| n.map_or_else(Field::default, |n| self.field_of(n, paths[n].clone())))
+			.map(|n| {
+				n.map_or_else(Field::default, |n| {
+					self.field_of(n, self.instance_path_of(&places, n))
+				})
+			})
 			.collect();
 		Read::new(fields, Status::Good, None).at(line, None)
 	}
@@ -14154,11 +14161,11 @@ impl Document {
 				Ok(Resolved::Slots(s)) => (s.into_iter().flatten().collect(), 0),
 			}
 		};
-		let paths = self.instance_path_index();
+		let (_, places) = self.instance_places();
 		let fields = nodes
 			.iter()
 			.flat_map(|&n| &self.arena[n].children)
-			.map(|&c| self.field_of(c, paths[c].clone()))
+			.map(|&c| self.field_of(c, self.instance_path_of(&places, c)))
 			.collect();
 		Read::new(fields, Status::Good, None).at(line, None)
 	}
@@ -14173,48 +14180,86 @@ impl Document {
 		}
 	}
 
-	/// Each node's instance_paths() path by arena index. The root and nodes
-	/// no longer in the tree stay "". One walk, so a field list costs the
-	/// same however wide its parent is; a lookup per path would scan every
-	/// sibling each time.
-	fn instance_path_index(&self) -> Vec<String> {
-		let mut at = vec![String::new(); self.arena.len()];
-		for (n, p) in self.instance_walk() {
-			at[n] = p;
-		}
-		at
-	}
-
-	/// Every node under the root with its instance path, in file order.
-	fn instance_walk(&self) -> Vec<(usize, String)> {
-		let mut out = Vec::new();
-		let mut stack: Vec<(usize, String)> = vec![(ROOT, String::new())];
-		while let Some((node, prefix)) = stack.pop() {
+	/// Where each node sits for instance_paths(), by arena index: the node
+	/// above it, and its `(i)` where its name repeats there. Also the nodes in
+	/// file order. A node no longer in the tree has no place. Numbers only, so
+	/// a read builds the paths of the nodes it names and no others: every
+	/// node's path under a 1 MB name is 1 MB each (2026121521013629). One
+	/// walk, so a field list costs the same however wide its parent is; a
+	/// lookup per path would scan every sibling each time.
+	fn instance_places(&self) -> (Vec<usize>, Vec<InstancePlace>) {
+		let mut order = Vec::new();
+		let mut places = vec![None; self.arena.len()];
+		let mut stack = vec![ROOT];
+		while let Some(node) = stack.pop() {
 			let kids = &self.arena[node].children;
 			let mut total: HashMap<&str, usize> = HashMap::new();
 			for &c in kids {
 				*total.entry(self.arena[c].name.as_str()).or_insert(0) += 1;
 			}
 			let mut at: HashMap<&str, usize> = HashMap::new();
-			let mut paths = Vec::with_capacity(kids.len());
 			for &c in kids {
 				let name = self.arena[c].name.as_str();
-				let mut path = if prefix.is_empty() {
-					emit_name(name).into_owned()
-				} else {
-					format!("{}.{}", prefix, emit_name(name))
-				};
-				if total[name] > 1 {
+				let nth = if total[name] > 1 {
 					let i = at.entry(name).or_insert(0);
-					path.push_str(&format!("({})", i));
 					*i += 1;
-				}
-				paths.push((c, path));
+					Some(*i - 1)
+				} else {
+					None
+				};
+				places[c] = Some((node, nth));
 			}
 			if node != ROOT {
-				out.push((node, prefix));
+				order.push(node);
 			}
-			stack.extend(paths.into_iter().rev());
+			stack.extend(kids.iter().rev());
+		}
+		(order, places)
+	}
+
+	fn instance_segment(&self, node: usize, nth: Option<usize>) -> String {
+		let mut seg = emit_name(&self.arena[node].name).into_owned();
+		if let Some(i) = nth {
+			seg.push_str(&format!("({})", i));
+		}
+		seg
+	}
+
+	/// One node's instance_paths() path, from instance_places(). "" for a node
+	/// no longer in the tree.
+	fn instance_path_of(&self, places: &[InstancePlace], node: usize) -> String {
+		let mut segs = Vec::new();
+		let mut n = node;
+		while n != ROOT {
+			let Some((up, nth)) = places[n] else {
+				return String::new();
+			};
+			segs.push(self.instance_segment(n, nth));
+			n = up;
+		}
+		segs.reverse();
+		segs.join(".")
+	}
+
+	/// Every node under the root with its instance path, in file order. A
+	/// parent comes before its children, so each path is its parent's plus one
+	/// segment.
+	fn instance_walk(&self) -> Vec<(usize, String)> {
+		let (order, places) = self.instance_places();
+		let mut row = vec![0; self.arena.len()];
+		let mut out: Vec<(usize, String)> = Vec::with_capacity(order.len());
+		for n in order {
+			let Some((up, nth)) = places[n] else {
+				continue;
+			};
+			let seg = self.instance_segment(n, nth);
+			let path = if up == ROOT {
+				seg
+			} else {
+				format!("{}.{}", out[row[up]].1, seg)
+			};
+			row[n] = out.len();
+			out.push((n, path));
 		}
 		out
 	}

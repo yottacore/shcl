@@ -804,6 +804,55 @@ int main(void) {
 		}
 	}
 
+	/* A field list read built every node's path to pick the few it names, and a path is its parent's plus one segment, so a long name with many children cost the children times the name: 2 GB for one value of a 1 MB file (2026121521013629). Here 100 MB against a bound of 8 times the text. Beside it, the property the paths keep: each instance path reads back one field with that path, and the child lists cover every field once. Same fixture in every runner. */
+	test_id("dgp83", "field_reads_build_only_their_paths");
+	{
+		enum { NAME_LEN = 100000, KIDS = 1000 };
+		size_t acap = 16 + NAME_LEN + KIDS * 16, alen = 0;
+		char *atext = (char *)malloc(acap), *deep = (char *)malloc(NAME_LEN + 8);
+		if (!atext || !deep) { fail("out of memory"); free(atext); free(deep); return test_id_end(1); }
+		memcpy(atext, "top: 1\n", 7); alen = 7;
+		memset(atext + alen, 'p', NAME_LEN); alen += NAME_LEN;
+		memcpy(atext + alen, ":\n", 2); alen += 2;
+		for (int k = 0; k < KIDS; k++) alen += (size_t)snprintf(atext + alen, acap - alen, "\tv%d: 1\n", k);
+		memset(deep, 'p', NAME_LEN); memcpy(deep + NAME_LEN, ".v999", 6);
+		shcl_doc *ad = shcl_parse_limited(atext, alen, SHCL_STANDARD, KIDS + 10, 16, 100);
+		if (!ad) { fail("long name fixture: no memory"); free(atext); free(deep); return test_id_end(1); }
+		static const char *const what[] = {"one top-level value", "one value under the long name", "the top level's children"};
+		for (int k = 0; k < 3; k++) {
+			const char *ap = k == 0 ? "top" : k == 1 ? deep : "";
+			const char *wpath = k == 1 ? deep : "top";
+			before = allocated;
+			shcl_read_field_list fl = k == 2 ? shcl_read_child_fields(ad, ap, strlen(ap)) : shcl_read_fields(ad, ap, strlen(ap));
+			size_t acost = allocated - before;
+			printf("mem_bounds: %s: %zu bytes for %zu of text\n", what[k], acost, alen);
+			if (fl.status != SHCL_GOOD || fl.n == 0 || fl.values[0].path.n != strlen(wpath) || memcmp(fl.values[0].path.p, wpath, fl.values[0].path.n) != 0) fail("a field read gave the wrong path");
+			if (acost > alen * 8) fail("a field read built paths it didn't return");
+			shcl_reads_release(ad);
+		}
+		shcl_free(ad); free(atext); free(deep);
+		const char *ptext = "a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n";
+		shcl_doc *pd = shcl_parse(ptext, strlen(ptext));
+		if (!pd) { fail("path property fixture: no memory"); return test_id_end(1); }
+		shcl_field *all; size_t nall = shcl_fields(pd, &all);
+		shcl_str *paths; size_t npaths = shcl_instance_paths(pd, &paths);
+		if (nall < 10 || npaths != nall) fail("the field and path lists differ in length");
+		size_t listed = shcl_read_child_fields(pd, "", 0).n;
+		for (size_t i = 0; i < nall && i < npaths; i++) {
+			shcl_read_field_list one = shcl_read_fields(pd, paths[i].p, paths[i].n);
+			if (one.status != SHCL_GOOD || one.n != 1 || one.values[0].path.n != all[i].path.n || memcmp(one.values[0].path.p, all[i].path.p, all[i].path.n) != 0 || one.values[0].line != all[i].line || one.values[0].value.n != all[i].value.n || memcmp(one.values[0].value.p, all[i].value.p, all[i].value.n) != 0) fail("an instance path doesn't read back as its field");
+			shcl_read_field_list kids = shcl_read_child_fields(pd, all[i].path.p, all[i].path.n);
+			for (size_t j = 0; j < kids.n; j++) {
+				int known = 0;
+				for (size_t q = 0; q < npaths && !known; q++) known = paths[q].n == kids.values[j].path.n && memcmp(paths[q].p, kids.values[j].path.p, paths[q].n) == 0;
+				if (!known) fail("a child's path is not an instance path");
+			}
+			listed += kids.n;
+		}
+		if (listed != nall) fail("the child lists don't name every field once");
+		shcl_free(pd);
+	}
+
 	int last_failed = failures > open_base;
 	if (!failures) printf("mem_bounds: OK\n");
 	test_id_end(last_failed);

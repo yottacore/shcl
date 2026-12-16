@@ -9535,23 +9535,29 @@ size_t shcl_paths(shcl_doc *d, shcl_str **out) {
 }
 
 typedef struct { size_t node; ShclStr path; } ShclWalked;
+typedef struct { size_t up; size_t nth; } ShclPlace; // nth NIL where the name doesn't repeat; up NIL for a node no longer in the tree
 
-// Every node under the root with its shcl_instance_paths path, in file order.
-// The paths go to pa; the list and the walk's temporaries to t, which the
-// caller resets.
-static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked **out) { // NOLINT(bugprone-easily-swappable-parameters): result arena first, then scratch
+// Where each node sits for shcl_instance_paths, by node index: the node above
+// it, and its (i) where its name repeats there. Also the nodes in file order.
+// Numbers only, so a read builds the paths of the nodes it names and no
+// others: every node's path under a 1 MB name is 1 MB each (2026121521013629).
+// One walk, so a field list costs the same however wide its parent is; a
+// lookup per path would scan every sibling each time. All in t.
+static size_t instance_places(shcl_doc *d, ShclArena *t, ShclPlace **places, size_t **order) {
 	typedef struct { size_t node; size_t total; size_t at; } NCount; // node names the count's name
-	ShclWalked *stack = NULL; size_t sn = 0, sc = 0;
-	ShclWalked *arr = NULL; size_t n = 0, cap = 0;
-	#define PPUSH(N, P) do { if (sn == sc) { size_t nc = sc ? sc * 2 : 16; stack = (ShclWalked *)arena_grow(t, stack, sc, nc, sizeof(ShclWalked)); sc = nc; } stack[sn].node = (N); stack[sn].path = (P); sn++; } while (0)
-	PPUSH(ROOT, s_empty());
+	ShclPlace *pl = (ShclPlace *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(ShclPlace));
+	for (size_t i = 0; i < d->nodes.len; i++) { pl[i].up = NIL; pl[i].nth = NIL; }
+	size_t *stack = NULL; size_t sn = 0, sc = 0;
+	size_t *arr = NULL; size_t n = 0, cap = 0;
+	#define PPUSH(N) do { if (sn == sc) { size_t nc = sc ? sc * 2 : 16; stack = (size_t *)arena_grow(t, stack, sc, nc, sizeof(size_t)); sc = nc; } stack[sn++] = (N); } while (0)
+	PPUSH(ROOT);
 	while (sn) {
-		ShclWalked e = stack[--sn];
-		if (e.node != ROOT) {
-			if (n == cap) { size_t nc = cap ? cap * 2 : 16; arr = (ShclWalked *)arena_grow(t, arr, cap, nc, sizeof(ShclWalked)); cap = nc; }
-			arr[n++] = e;
+		size_t node = stack[--sn];
+		if (node != ROOT) {
+			if (n == cap) { size_t nc = cap ? cap * 2 : 16; arr = (size_t *)arena_grow(t, arr, cap, nc, sizeof(size_t)); cap = nc; }
+			arr[n++] = node;
 		}
-		ShclVecSize kids = NODE(d, e.node).children;
+		ShclVecSize kids = NODE(d, node).children;
 		if (!kids.len) continue;
 		ShclCMap names; memset(&names, 0, sizeof names);
 		NCount *counts = (NCount *)arena_alloc(t, kids.len * sizeof(NCount));
@@ -9567,23 +9573,61 @@ static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked
 			counts[hit].total++;
 			which[i] = hit;
 		}
-		ShclWalked *mine = (ShclWalked *)arena_alloc(t, kids.len * sizeof(ShclWalked));
 		for (size_t i = 0; i < kids.len; i++) {
-			ShclStr seg = emit_name(pa, NODE(d, kids.data[i]).name);
-			ShclSB b = {0};
-			if (e.path.n) { sb_putS(pa, &b, e.path); sb_putc(pa, &b, '.'); }
-			sb_putS(pa, &b, seg);
 			NCount *c = &counts[which[i]];
-			if (c->total > 1) {
-				char ix[32]; int len = snprintf(ix, sizeof ix, "(%llu)", (unsigned long long)c->at++);
-				ShclStr ixs; ixs.p = ix; ixs.n = (size_t)len;
-				sb_putS(pa, &b, ixs);
-			}
-			mine[i].node = kids.data[i]; mine[i].path = sb_S(&b);
+			pl[kids.data[i]].up = node;
+			pl[kids.data[i]].nth = c->total > 1 ? c->at++ : NIL;
 		}
-		for (size_t i = kids.len; i > 0; i--) PPUSH(mine[i - 1].node, mine[i - 1].path);
+		for (size_t i = kids.len; i > 0; i--) PPUSH(kids.data[i - 1]);
 	}
 	#undef PPUSH
+	*places = pl; *order = arr; return n;
+}
+
+static void instance_segment(shcl_doc *d, ShclArena *a, ShclSB *b, size_t node, size_t nth) {
+	sb_putS(a, b, emit_name(a, NODE(d, node).name));
+	if (nth != NIL) {
+		char ix[32]; int len = snprintf(ix, sizeof ix, "(%llu)", (unsigned long long)nth);
+		ShclStr ixs; ixs.p = ix; ixs.n = (size_t)len;
+		sb_putS(a, b, ixs);
+	}
+}
+
+// One node's shcl_instance_paths path, from instance_places, built in a; the
+// chain above it goes to t. "" for a node no longer in the tree.
+static ShclStr instance_path_of(shcl_doc *d, ShclArena *a, ShclArena *t, const ShclPlace *pl, size_t node) {
+	ShclVecSize chain = {0};
+	for (size_t n = node; n != ROOT; n = pl[n].up) {
+		if (pl[n].up == NIL) return s_empty();
+		ShclVecSize_push(t, &chain, n);
+	}
+	ShclSB b = {0};
+	for (size_t k = chain.len; k > 0; k--) {
+		if (k < chain.len) sb_putc(a, &b, '.');
+		instance_segment(d, a, &b, chain.data[k - 1], pl[chain.data[k - 1]].nth);
+	}
+	return sb_S(&b);
+}
+
+// Every node under the root with its shcl_instance_paths path, in file order.
+// The paths go to pa; the list and the walk's temporaries to t, which the
+// caller resets. A parent comes before its children, so each path is its
+// parent's plus one segment.
+static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked **out) { // NOLINT(bugprone-easily-swappable-parameters): result arena first, then scratch
+	ShclPlace *pl; size_t *order;
+	size_t m = instance_places(d, t, &pl, &order);
+	size_t *row = (size_t *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(size_t));
+	ShclWalked *arr = (ShclWalked *)arena_alloc(t, (m ? m : 1) * sizeof(ShclWalked));
+	size_t n = 0;
+	for (size_t k = 0; k < m; k++) {
+		size_t node = order[k], up = pl[node].up;
+		if (up == NIL) continue;
+		ShclSB b = {0};
+		if (up != ROOT) { sb_putS(pa, &b, arr[row[up]].path); sb_putc(pa, &b, '.'); }
+		instance_segment(d, pa, &b, node, pl[node].nth);
+		row[node] = n;
+		arr[n].node = node; arr[n].path = sb_S(&b); n++;
+	}
 	*out = arr; return n;
 }
 
@@ -9615,19 +9659,6 @@ size_t shcl_fields(shcl_doc *d, shcl_field **out) {
 	*out = arr; return n;
 }
 
-// Each node's shcl_instance_paths path by node index, built in scratch. The
-// root and nodes no longer in the tree stay "". One walk, so a field list costs
-// the same however wide its parent is; a lookup per path would scan every
-// sibling each time. Call after the resolve, which resets scratch.
-static ShclStr *instance_path_index(shcl_doc *d) {
-	ShclArena *t = &d->scratch;
-	ShclStr *at = (ShclStr *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(ShclStr));
-	for (size_t i = 0; i < d->nodes.len; i++) at[i] = s_empty();
-	ShclWalked *w; size_t n = instance_walk(d, t, t, &w);
-	for (size_t i = 0; i < n; i++) at[w[i].node] = w[i].path;
-	return at;
-}
-
 shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen) {
 	shcl_read_field_list R; R.n = 0; R.status = SHCL_GOOD;
 	ShclArena *a = &d->reads; ShclStr p; p.p = path; p.n = plen;
@@ -9635,7 +9666,8 @@ shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen
 	if (!resolve(d, p, &r)) R.status = SHCL_BAD_PATH;
 	else if (r.kind == R_NONE || (r.kind == R_SLOTS && r.slots.len == 0)) R.status = SHCL_NOT_FOUND;
 	if (R.status != SHCL_GOOD) { R.values = (shcl_field *)arena_alloc(a, sizeof(shcl_field)); return R; }
-	ShclStr *paths = instance_path_index(d);
+	// After the resolve, which resets scratch.
+	ShclPlace *pl; size_t *order; instance_places(d, &d->scratch, &pl, &order);
 	size_t m = r.kind == R_ONE ? 1 : r.kind == R_MANY ? r.many.len : r.slots.len;
 	shcl_field *arr = (shcl_field *)arena_alloc(a, m * sizeof(shcl_field));
 	for (size_t k = 0; k < m; k++) {
@@ -9644,7 +9676,7 @@ shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen
 			continue;
 		}
 		size_t node = r.kind == R_ONE ? r.one : r.kind == R_MANY ? r.many.data[k] : r.slots.data[k].idx;
-		arr[k] = field_of(d, a, node, s_dup(a, paths[node]));
+		arr[k] = field_of(d, a, node, instance_path_of(d, a, &d->scratch, pl, node));
 	}
 	R.values = arr; R.n = m; return R;
 }
@@ -9661,7 +9693,7 @@ shcl_read_field_list shcl_read_child_fields(shcl_doc *d, const char *path, size_
 	} else {
 		arena_reset(&d->scratch);
 	}
-	ShclStr *paths = instance_path_index(d);
+	ShclPlace *pl; size_t *order; instance_places(d, &d->scratch, &pl, &order);
 	ShclVecSize nodes = {0};
 	if (top) ShclVecSize_push(&d->scratch, &nodes, ROOT);
 	else if (r.kind == R_ONE) ShclVecSize_push(&d->scratch, &nodes, r.one);
@@ -9673,7 +9705,7 @@ shcl_read_field_list shcl_read_child_fields(shcl_doc *d, const char *path, size_
 	size_t n = 0;
 	for (size_t k = 0; k < nodes.len; k++) {
 		ShclVecSize kids = NODE(d, nodes.data[k]).children;
-		for (size_t j = 0; j < kids.len; j++) arr[n++] = field_of(d, a, kids.data[j], s_dup(a, paths[kids.data[j]]));
+		for (size_t j = 0; j < kids.len; j++) arr[n++] = field_of(d, a, kids.data[j], instance_path_of(d, a, &d->scratch, pl, kids.data[j]));
 	}
 	R.values = arr; R.n = n; return R;
 }

@@ -277,3 +277,100 @@ fn blank_lines_cost_one_list_of_lines() {
 		text.len()
 	);
 }
+
+#[cfg_attr(
+	all(miri, not(shcl_miri_all)),
+	ignore = "slow under Miri; --miri-all runs it"
+)]
+#[test]
+fn field_reads_build_only_their_paths() {
+	let _id = test_id("dgp81");
+	let turn = my_turn();
+	use shcl::{Document, Status, Strictness};
+	use std::collections::HashSet;
+	// A field list read built every node's path to pick the few it names, and
+	// a path is its parent's plus one segment, so a long name with many
+	// children cost the children times the name: 2 GB for one value of a 1 MB
+	// file (2026121521013629). Here 100 MB against a bound of 8 times the
+	// text. Beside it, the property the paths keep: each instance path reads
+	// back one field with that path, and the child lists cover every field
+	// once. Same fixture in every runner.
+	let (name_len, kids) = (100_000, 1_000);
+	let long = "p".repeat(name_len);
+	let mut text = format!("top: 1\n{long}:\n");
+	for i in 0..kids {
+		text.push_str(&format!("\tv{i}: 1\n"));
+	}
+	let doc = Document::parse_limited(&text, Strictness::Standard, kids + 10, 16, 100).unwrap();
+	let deep = format!("{long}.v999");
+	for (what, path, child, want) in [
+		("one top-level value", "top", false, "top"),
+		(
+			"one value under the long name",
+			deep.as_str(),
+			false,
+			deep.as_str(),
+		),
+		("the top level's children", "", true, "top"),
+	] {
+		let mut got = None;
+		let cost = peak_during(&turn, || {
+			got = Some(if child {
+				doc.read_child_fields(path)
+			} else {
+				doc.read_fields(path)
+			});
+		});
+		let r = got.unwrap();
+		assert!(
+			r.status == Status::Good && r.value.first().is_some_and(|f| f.path == want),
+			"{what}: {:?} {} field(s)",
+			r.status,
+			r.value.len()
+		);
+		assert!(
+			cost <= text.len() * 8,
+			"{what} held {cost} bytes on {} of text",
+			text.len()
+		);
+	}
+	let prop = Document::parse(
+		"a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n",
+	);
+	let all = prop.fields();
+	let paths = prop.instance_paths();
+	assert!(
+		all.len() >= 10 && paths.len() == all.len(),
+		"{} fields, {} paths",
+		all.len(),
+		paths.len()
+	);
+	for (p, f) in paths.iter().zip(&all) {
+		let r = prop.read_fields(p);
+		assert!(
+			r.status == Status::Good && r.value == [f.clone()],
+			"{p:?} reads back as {:?} {:?}",
+			r.status,
+			r.value
+		);
+	}
+	let known: HashSet<&String> = paths.iter().collect();
+	let mut listed = prop.read_child_fields("").value.len();
+	for f in &all {
+		for c in prop.read_child_fields(&f.path).value {
+			assert!(
+				known.contains(&c.path),
+				"child {:?} of {:?} is not an instance path",
+				c.path,
+				f.path
+			);
+			listed += 1;
+		}
+	}
+	assert_eq!(
+		listed,
+		all.len(),
+		"the child lists name {listed} fields of {}",
+		all.len()
+	);
+}

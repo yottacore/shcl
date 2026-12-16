@@ -3442,6 +3442,49 @@ def main():
 	if bpeak >= len(btext) * 12:
 		raise SystemExit(f"a capped parse of blank lines held {bpeak} bytes for {len(btext)} of text")
 
+	test_id("dgp82", "field_reads_build_only_their_paths")
+	# A field list read built every node's path to pick the few it names, and
+	# a path is its parent's plus one segment, so a long name with many
+	# children cost the children times the name: 2 GB for one value of a 1 MB
+	# file (2026121521013629). Here 100 MB against a bound of 8 times the
+	# text. Beside it, the property the paths keep: each instance path reads
+	# back one field with that path, and the child lists cover every field
+	# once. Same fixture in every runner.
+	fr_long = "p" * 100000
+	fr_text = "top: 1\n" + fr_long + ":\n" + "".join(f"\tv{k}: 1\n" for k in range(1000))
+	fr_adoc = shcl.Document.parse_limited(fr_text, shcl.Strictness.Standard, 1010, 16, 100)
+	for fr_what, fr_read, fr_want in (
+		("one top-level value", lambda: fr_adoc.read_fields("top"), "top"),
+		("one value under the long name", lambda: fr_adoc.read_fields(fr_long + ".v999"), fr_long + ".v999"),
+		("the top level's children", lambda: fr_adoc.read_child_fields(""), "top"),
+	):
+		tracemalloc.start()
+		fr_r = fr_read()
+		fr_peak = tracemalloc.get_traced_memory()[1]
+		tracemalloc.stop()
+		if fr_r.status != shcl.Status.Good or not fr_r.value or fr_r.value[0].path != fr_want:
+			raise SystemExit(f"{fr_what}: {fr_r.status} {len(fr_r.value)} field(s)")
+		if fr_peak > len(fr_text) * 8:
+			raise SystemExit(f"{fr_what} held {fr_peak} bytes on {len(fr_text)} of text")
+	fr_doc = shcl.Document.parse("a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n")
+	fr_all = fr_doc.fields()
+	fr_paths = fr_doc.instance_paths()
+	if len(fr_all) < 10 or len(fr_paths) != len(fr_all):
+		raise SystemExit(f"{len(fr_all)} fields, {len(fr_paths)} paths")
+	for fr_p, fr_f in zip(fr_paths, fr_all):
+		fr_one = fr_doc.read_fields(fr_p)
+		if fr_one.status != shcl.Status.Good or fr_one.value != [fr_f]:
+			raise SystemExit(f"{fr_p!r} reads back as {fr_one.status} {[(x.path, x.value) for x in fr_one.value]}")
+	fr_known = set(fr_paths)
+	fr_listed = len(fr_doc.read_child_fields("").value)
+	for fr_f in fr_all:
+		for fr_kid in fr_doc.read_child_fields(fr_f.path).value:
+			if fr_kid.path not in fr_known:
+				raise SystemExit(f"child {fr_kid.path!r} of {fr_f.path!r} is not an instance path")
+			fr_listed += 1
+	if fr_listed != len(fr_all):
+		raise SystemExit(f"the child lists name {fr_listed} fields of {len(fr_all)}")
+
 	test_id("ddkh3", "a_cap_wins_over_a_broken_value")
 	# An item or a line past the caller's element cap is E021 and dropped,
 	# even when its value is broken: the cap wins over a value fault. A fault
