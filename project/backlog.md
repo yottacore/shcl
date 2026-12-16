@@ -10369,7 +10369,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: Rust write half and CLI
 	- ID: 2026121614240110
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142401
@@ -10390,6 +10390,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 at a6e35348 on dec16b, after pass 16's 3 High fixes and pass 17's Rust read area. Since pass 16, `lib.rs` changed in 53c0020d (`E031` merge) and 9d6c78fa (merged layer stamp), and `main.rs` didn't change. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2, and 2 Rust library probes. The tools named below are in the private tools folder.
+		- Pass 16's Not covered line names Windows and Miri on the 5 slow write-side tests. Neither fix touches path or save code, and `write_file_how` and the publish, backup and resolve calls are as pass 9 ran them on b29w, so this pass left Windows. Miri is below.
+		- Pass 16's fixes where they reach this area, read line by line: `Seen::unconverted`, `own_unconverted` and `layer`, the line in `merge` that sets it, the gate's 2 callers (`save_file_with` and `to_text_keep_lines`), and the `OldFormat` doc text. The merge keeps the first layer that has an answer, as Go, Python and C do, by reading their merges. `kept_2_ways` is read-side, and pass 17's read area read it. C's `utf8_back` is outside `lib.rs`.
+		- New method, the merged document's save gate as a property (`rust-merge-gate-prop`, new). 2 to 4 small files with old tells, 14 stamp spellings, 11 mtime eras and LF or CRLF, each loaded plain, keeping lines, or with `migrate` and one of 10 `from` values, at a random level, with the base a parse a quarter of the time. They merge in a random order, and a quarter of the time one layer takes another first. The merged gate has to answer `TooNew` when any part does, else the base's own line, else the first merged layer's that has one, else nothing. `to_text_keep_lines` and a save to a new path agree with it, an edit or a clone after the merge leaves it as it was, and a save that writes leaves no plain-loaded part that `unconverted_line` flags. 92,000 cases at 17310001, 17330001 and 17450001: 16,228 `TooNew`, 54,789 `OldFormat` and 20,983 writes, with no finding. Watched to fail: with the merge's line taken out of the library, 21 finds in the first 57 cases.
+		- New method, the same cases through the Python library (`rust-merge-gate-prop/replay.py`, new): 3,000 at 17440001 with the same files, loads and merge order. Python's refusal and line match Rust's in every case. Watched to fail: with Python's merge line taken out, 1,022 split.
+		- New method, Miri with isolation off and `--include-ignored`: `dgq7a`, the merged-layer save test, passes in 30 s. `merge_never_panics_and_stays_fixpoint` at 10 rounds passes in 297 s of CPU. `migrate_unstamped_is_migrate_without_the_stamp`, which ran past 2,400 s in pass 15, split 6 ways by corpus index (`rust-miri-shard/run.bash`, new), each shard with its own target dir: all 6 pass, 5 in 331 to 516 s of CPU and one in 1,519 s. Nothing reported.
+		- At new seeds, `rust-reload-fuzz` with a merge: 4,000 loss and fixpoint checks at Strict (17360000), 4,000 merge override checks (17370000) and 6,000 loss checks with 8 mutations (17390000), with comments counted, and with comments left out 6,000 kept-line and comment-count checks at Loose (17380000) and 6,000 fixpoint checks with 8 mutations and 20 edits (17400000). No finding. The fixpoint run at Strict (17410000) gives 1 find, a comment 2 tabs deep set off by a blank under `p`, which fmt writes at 1 tab once a setter adds `p.x`. That's open Low 2026112820225101, which passes 3 and 4 reached through a merge too. With comments counted, the kept-line and fixpoint runs give 107 and 126 finds, each a field's comments alone, the placement class earlier passes left out. `cli-layer-difffuzz.py` 250 at 17350001 through the 4 CLIs, and `cli-argv-difffuzz.py` 2,000 at 17420001 through Rust, Go and C and 400 at 17430001 through Rust and Python: no disagreement.
+		- Read line by line, which no earlier pass here lists as read: `keep_lines_stamped`, `keep_lines_text`, `stamped`, `stamped_eol`, `majority_eol`, `kept_shortfall`, `kept_lines`, `lost_count`, `strict_gate`, `load_file_opts`, `save_file_keep_lines`, `Seen::holds`, and the order of `save_file_with`'s refusals. Nothing looked wrong.
+		- Found: nothing new. No Critical or High.
+		- Looked at and left alone: the merged save names a line of the layer's file while its path is the merged document's, per 2026121611320932's Decisions. The merge takes the layer's answer when it merges, so an edit that removes that line from the merged document still refuses, as an edit to a document's own unconverted line does.
+		- Not covered: Windows, and Miri on `keeping_lines_reloads_as_the_document`, `kept_lines_survive_edits` and `upgrade_leaves_its_own_output_alone`, whose 300-round floor and single random stream don't split by shard.
+	- Progress log: 20261216: no new finding. No Critical or High in this area, so pass 17's Rust write area is clean.
+	- Branch: dec16b-2026121614240110
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/rust-merge-gate-prop/` and `rust-miri-shard/`.
+	- Acceptance signoff: Self-closed: review done, nothing new found.
+	- Closed: 20261216-153848
+	- Closed reason: Done
 
 - Whole-tree review pass 17: Python binding and CLI
 	- ID: 2026121614240141
