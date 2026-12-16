@@ -23,7 +23,7 @@
 #![warn(missing_debug_implementations)]
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
@@ -2964,11 +2964,34 @@ impl Fnv {
 }
 
 /// Hasher for maps keyed on an Fnv value, which is a hash already, so running
-/// it through SipHash again is wasted work. Fnv's low bits are its weak ones -
-/// a changed input bit only reaches the bits above it - and the table picks a
-/// bucket from the low bits, so the top half is folded down.
-#[derive(Default, Clone, Copy)]
+/// it through SipHash again is wasted work. Fnv's low bits only see the low bits of the input, so a crafted file can make every key agree there, or in whatever fixed bits an unkeyed pick reads, and the table chains them all in one probe run (2026121520180462). So the key is mixed through every bit with the map's own random `PickKey` first. Nothing printed depends on it, since no U64Map is iterated.
+#[derive(Clone, Copy)]
 struct PreHashed(u64);
+
+/// murmur3's finalizer, the same as `cmap_mix` in the C binding.
+fn pick_mix(mut x: u64) -> u64 {
+	x ^= x >> 33;
+	x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+	x ^= x >> 33;
+	x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+	x ^ (x >> 33)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PickKey(u64);
+
+impl Default for PickKey {
+	fn default() -> Self {
+		PickKey(RandomState::new().hash_one(0u64))
+	}
+}
+
+impl BuildHasher for PickKey {
+	type Hasher = PreHashed;
+	fn build_hasher(&self) -> PreHashed {
+		PreHashed(self.0)
+	}
+}
 
 impl Hasher for PreHashed {
 	fn finish(&self) -> u64 {
@@ -2980,11 +3003,11 @@ impl Hasher for PreHashed {
 		}
 	}
 	fn write_u64(&mut self, x: u64) {
-		self.0 = x ^ (x >> 32);
+		self.0 = pick_mix(x ^ self.0);
 	}
 }
 
-type U64Map<V> = HashMap<u64, V, BuildHasherDefault<PreHashed>>;
+type U64Map<V> = HashMap<u64, V, PickKey>;
 
 /// Hash of the (name, merge-key) pair: nodes with equal pairs collapse into
 /// one. The key is 'e', or each cell element (and the raw info-string)
@@ -21174,5 +21197,71 @@ mod create_race {
 		let mut doc = Document::parse("a: 1\n");
 		assert_eq!(doc.save_file_with(&p, &create), Ok(false));
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+}
+
+// Keys that agree in their low bits, as a crafted file's Fnv name hashes can, or in the low bits of h ^ (h >> 32), the old pick, spread over the buckets. Here rather than under tests/, since the hasher is private. Same case in the C runner (2026121520180462).
+#[cfg(test)]
+mod bucket_pick {
+	use super::*;
+
+	// The status line tests/common prints, since that module is out of reach.
+	struct TestId(&'static str);
+
+	fn test_id(id: &'static str) -> TestId {
+		crate::pin_test_clock();
+		TestId(id)
+	}
+
+	impl Drop for TestId {
+		fn drop(&mut self) {
+			use std::io::Write;
+			let status = if std::thread::panicking() {
+				"FAIL"
+			} else {
+				"PASS"
+			};
+			let thread = std::thread::current();
+			let name = thread.name().unwrap_or("?");
+			let _ = writeln!(
+				std::io::stderr().lock(),
+				"{:<4} {} rust {}",
+				status,
+				self.0,
+				name
+			);
+		}
+	}
+
+	#[test]
+	fn a_crafted_bucket_cannot_pile_up() {
+		let _id = test_id("dgp6y");
+		for shape in 0..2 {
+			let keys: Vec<u64> = (0..4096u64)
+				.map(|i| {
+					if shape == 1 {
+						i << 52
+					} else {
+						(i << 20) | 0x5a5a5
+					}
+				})
+				.collect();
+			let pick = PickKey::default();
+			// 4096 keys over 8192 buckets fill about 3,200 of them; one pile fills 1
+			let mut used: Vec<u64> = keys.iter().map(|&k| pick.hash_one(k) & 8191).collect();
+			used.sort_unstable();
+			used.dedup();
+			assert!(used.len() > 2048, "shape {}: {} buckets", shape, used.len());
+			let mut m: U64Map<u64> = U64Map::default();
+			for &k in &keys {
+				m.insert(k, k);
+			}
+			assert!(keys.iter().all(|k| m.get(k) == Some(k)));
+		}
+		assert_ne!(
+			PickKey::default().0,
+			PickKey::default().0,
+			"every map gets its own key"
+		);
 	}
 }

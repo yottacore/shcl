@@ -1864,7 +1864,7 @@ DEFINE_VEC(ShclVecDiag, ShclDiag)
 /* Hash-keyed child map (the parser's accelerator and the read index); the
    operations sit with the parser below. */
 typedef struct ShclCMapEnt { struct ShclCMapEnt *next; uint64_t hash; size_t val; } ShclCMapEnt;
-typedef struct { ShclCMapEnt **buckets; size_t cap, len; } ShclCMap;
+typedef struct { ShclCMapEnt **buckets; size_t cap, len; uint64_t key; } ShclCMap;
 
 struct shcl_doc {
 	ShclArena arena;
@@ -6658,11 +6658,19 @@ static ShclCMap *map_mut(ShclArena *a, ShclVecMapPtr *v, size_t i) {
 	return v->data[i];
 }
 
+/* The bucket pick. FNV's low bits only see the low bits of the input, so a crafted file can make a whole map's hashes agree there, and a pick of h's low bits chains them all in one bucket (2026121520180462). A per-map key no one outside the process sees, mixed through every bit, stops that. Nothing printed depends on it: lookups go by the whole hash, and same-hash entries keep insertion order. */
+static uint64_t cmap_mix(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ull; x ^= x >> 33; return x; }
+static size_t cmap_slot(const ShclCMap *m, uint64_t h, size_t cap) { return (size_t)(cmap_mix(h ^ m->key) & (cap - 1)); }
+/* Addresses under ASLR plus the clock; no shared state, so threads are fine. */
+static void cmap_key(ShclCMap *m, const void *buckets) {
+	int here = 0;
+	m->key = cmap_mix((uint64_t)(uintptr_t)m ^ cmap_mix((uint64_t)(uintptr_t)buckets) ^ cmap_mix((uint64_t)(uintptr_t)&here + (uint64_t)time(NULL)));
+}
 /* First entry with this hash, in insertion order; cmap_next walks the rest.
    m may be NULL: a node whose map was never created has no entries. */
 static ShclCMapEnt *cmap_first(const ShclCMap *m, uint64_t h) {
 	if (!m || !m->cap) return NULL;
-	for (ShclCMapEnt *e = m->buckets[h & (m->cap - 1)]; e; e = e->next)
+	for (ShclCMapEnt *e = m->buckets[cmap_slot(m, h, m->cap)]; e; e = e->next)
 		if (e->hash == h) return e;
 	return NULL;
 }
@@ -6676,11 +6684,12 @@ static void cmap_put(ShclArena *a, ShclCMap *m, uint64_t h, size_t val) { // NOL
 		size_t nc = m->cap ? m->cap * 2 : 8;
 		ShclCMapEnt **nb = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 		memset(nb, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
+		if (!m->cap) cmap_key(m, nb);
 		for (size_t b = 0; b < m->cap; b++)
 			for (ShclCMapEnt *e = m->buckets[b], *nx; e; e = nx) {
 				nx = e->next;
 				/* append, so same-hash entries keep their insertion order */
-				size_t db = e->hash & (nc - 1);
+				size_t db = cmap_slot(m, e->hash, nc);
 				ShclCMapEnt **tail = &nb[db];
 				while (*tail) tail = &(*tail)->next;
 				e->next = NULL; *tail = e;
@@ -6689,7 +6698,7 @@ static void cmap_put(ShclArena *a, ShclCMap *m, uint64_t h, size_t val) { // NOL
 	}
 	ShclCMapEnt *e = (ShclCMapEnt *)arena_alloc(a, sizeof *e);
 	e->hash = h; e->val = val; e->next = NULL;
-	ShclCMapEnt **tail = &m->buckets[h & (m->cap - 1)];
+	ShclCMapEnt **tail = &m->buckets[cmap_slot(m, h, m->cap)];
 	while (*tail) tail = &(*tail)->next;
 	*tail = e;
 	m->len++;
@@ -6702,12 +6711,13 @@ static void cmap_reserve(ShclArena *a, ShclCMap *m, size_t n) {
 	m->buckets = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 	memset(m->buckets, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
 	m->cap = nc;
+	cmap_key(m, m->buckets);
 }
 /* Unlink the (hash, val) entry - a node holds at most one entry per map, so
    nothing else can match the pair. */
 static void cmap_del(ShclCMap *m, uint64_t h, size_t val) {
 	if (!m || !m->cap) return;
-	for (ShclCMapEnt **pp = &m->buckets[h & (m->cap - 1)]; *pp; pp = &(*pp)->next) {
+	for (ShclCMapEnt **pp = &m->buckets[cmap_slot(m, h, m->cap)]; *pp; pp = &(*pp)->next) {
 		ShclCMapEnt *e = *pp;
 		if (e->hash == h && e->val == val) { *pp = e->next; m->len--; return; }
 	}
@@ -18899,7 +18909,7 @@ static shcl_str generate_in(shcl_doc *schema, int no_banner, int *ok, ShclGenOwn
 	for (size_t b = 0; b < nblk; b++) total += cons.data[block_cons.data[b]].segs.len;
 	size_t *keys = (size_t *)arena_alloc(a, (total ? total : 1) * sizeof *keys);
 	size_t *key_at = (size_t *)arena_alloc(a, (nblk + 1) * sizeof *key_at);
-	ShclCMap rank = {0, 0, 0};
+	ShclCMap rank = {0, 0, 0, 0};
 	size_t pos = 0;
 	for (size_t b = 0; b < nblk; b++) {
 		const ShclVecSeg *segs = &cons.data[block_cons.data[b]].segs;

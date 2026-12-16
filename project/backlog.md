@@ -35,15 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
+	- ID: 2026121520411093
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261215-204110
+	- Opened by: me
+	- Related IDs: 2026121520180462
+	- Target OS: all
+	- Reproduced: No. Plausible, read only.
+	- Possible cause: the C, Rust and Go maps key on unkeyed 64-bit FNV-1a name hashes. 2026121520180462 keyed the bucket pick, so names that agree only in some bits spread, but names with the same whole hash still land in one chain and each lookup compares the names in it. Python keys on strings, which its runtime seeds. A Joux multicollision needs a 64-bit collision per doubling. A plain birthday search for 52-bit collisions over 6-character blocks found none in 400 million tries (`fnv-wide-flood.c`), since FNV's low bits are structured, so the cost is unknown. Severity is Avg until a crafted set is shown. A shown set makes it High, as 2026121520180462 was.
+	- Estimated effort: Avg
+	- Probable fix: seed the name hash itself per document, or verify how far a chain can grow and refuse past a cap. Either changes every FNV start in 3 bindings.
+
 - The C binding's field maps go quadratic on names whose hashes share their low bits, so a crafted 7 MB file takes 2 minutes to load
 	- ID: 2026121520180462
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261215-201804
 	- Opened by: me, in review pass 15 (2026120918562456)
-	- Related IDs: 2026120918562456
+	- Related IDs: 2026120918562456, 2026121520411093
 	- Target OS: all
 	- Version and build: p15 on dec15 at a04884ea, whose source/c is 1d8e75a8's
 	- Steps to reproduce: `python3 private/claude_simple/tools/c-fnv-flood.py 20 17 attack > a.shcl` writes 131,072 top-level fields, `kNAME: 1`, whose names share the low 20 bits of the FNV-1a hash the C child map keys on. `control` in place of `attack` writes the same count of random names of the same length. Then `time shcl fmt a.shcl` with the C CLI built at -O2. Any load, get or check does the same.
@@ -55,6 +70,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 69eff10a (2026-07-19), which added the C map. Rust's `PreHashed` got its fold in a134efeb (2026-09-22), with a comment that FNV's low bits are its weak ones, and the C map never did. No earlier pass named it. Confirmed.
 	- Note: High by the severity rule, a hang in a binding and a CLI on a file that README.md says is safe to read untrusted. The other reading is Low, as slow on a crafted file only, with no wrong value. Kept High, since the README makes hostile input a supported case and the time grows without bound. `shcl_parse_limited`'s node cap, which spec.md's Limits gives for input the consumer doesn't control, bounds memory and not this: 131,072 nodes is under any cap that admits a large real config (read, not run).
 	- Sweep: every `ShclCMap` user in `shcl.h`, 33 `cmap_put` sites, among them the per-node child and display maps, the setter's name index, the fold and settle maps, the suggestion index, the schema's fragment map `fmap` and the path trie. All pick the bucket in `cmap_first`, `cmap_put` and `cmap_del`. Rust's `PreHashed` fold raises the cost but isn't keyed, so names that collide in the low bits of `h ^ (h >> 32)` reach it the same way (read only, Plausible). Go's and Python's maps are seeded by their runtimes. The C++ interface reaches the C maps through its load.
+	- Swept: the 4 bucket picks in `shcl.h` (`cmap_first`, `cmap_put` and its grow, `cmap_del`) now go through one `cmap_slot`, which every `ShclCMap` user reaches; `cmap_reserve` keys the map too. No other bucket pick in `shcl.h`, `main.c` or `shcl.hpp` (grep for a hash masked by a cap). Rust: every `U64Map` goes through `PickKey`, and it was floodable too: `fnv-pick-brute.c fold 18 131072` names took the old Rust CLI 3.3 s against 0.12 s on the control, 0.85 s at half the count, so quadratic. Go: 0.21 s on both attack files against 0.20 to 0.30 s on the controls. Python: 3.96 to 3.99 s against 3.89 to 4.07 s. Python keys on strings, seeded by its runtime.
+	- Actual cause: as above for C. Rust's fold read fixed bits too, so names brute-forced to agree in the low 18 bits of `h ^ (h >> 32)` piled into one probe run the same way, about 2^35 hashes for 131,072 names.
+	- Decisions:
+		- me, 20261215: each map gets a random key, mixed through every bit of the hash by murmur3's finalizer before the bucket mask, in C's `cmap_slot` and Rust's `PickKey`. An unkeyed pick of any kind can be brute-forced at that cost, so a stronger fixed mixer wouldn't hold. The key can't change any output: C walks buckets only to rehash, lookups go by the whole hash, and same-hash entries keep insertion order; no Rust `U64Map` is iterated (grep of every one for iter, keys, values, drain, retain and for loops). If wrong, only the pick changes back.
+		- me, 20261215: C's key comes from the map's and its bucket array's addresses, a stack address and the clock, with no shared state, since `shcl.h` has no portable random source and runs on several threads. Rust's comes from std's `RandomState`. One mix, one key per map, applied at the pick, in both. Without address randomization the C key is guessable to a local party only.
+		- me, 20261215: the tests pin the map, not a CLI's time, since a timed pin flakes under load and perf-gate is under `cicd/`, closed by the freeze. The CLI runs are under Verified.
+		- me, 20261215: names with one whole 64-bit hash still share a chain in every keyed or unkeyed pick. Left to 2026121520411093.
+	- Actual effort: Avg
+	- Actual fix: a per-map key and a full mix before the bucket mask, in the C map (`cmap_slot`, `cmap_key`) and Rust's `PreHashed` with `PickKey`.
+	- Verified: 131,072-name files, `fmt`, CPU seconds at loads of 6 to 11 on 32 cores. C: 113 s before and 0.16 s after on the low-bit attack, 0.24 and 0.18 s on its control. Rust: 3.33 s before and 0.14 s after on the fold attack, 0.12 and 0.14 s on its control. `fmt` output is byte-identical before and after on all 4 files in both CLIs, and C's matches Rust's.
+	- Branch: dec15-2026121520180462
+	- Commit: 38914a13
+	- Test case: `dgp6x` in the C conformance runner and `dgp6y`, Rust's `bucket_pick` unit test: 4,096 hashes that agree in the low 20 bits, or in all 52 low bits, spread over the buckets, and each is found. Failed before in both, 4,096 entries in one bucket in C and 1 bucket in Rust with the fold put back, and passes after.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before and passes after, and the sweep is answered.
+	- Closed: 20261215-204143
+	- Closed reason: Done
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747

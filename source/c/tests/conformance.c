@@ -11257,6 +11257,30 @@ int main(int argc, char **argv) {
 			shcl_free(b);
 		}
 	}
+	/* Hashes that agree in their low bits, the way a crafted file's FNV name hashes can, spread over the buckets rather than chaining in one, and so do ones that agree in the low bits of h ^ (h >> 32), as Rust's old pick read them (2026121520180462). Same case in the Rust runner. */
+	test_id("dgp6x", "a_crafted_bucket_cannot_pile_up");
+	for (int shape = 0; shape < 2; shape++) {
+		ShclArena a; memset(&a, 0, sizeof a);
+		ShclCMap m; memset(&m, 0, sizeof m);
+		const size_t n = 4096;
+		for (size_t i = 0; i < n; i++) cmap_put(&a, &m, shape ? (uint64_t)i << 52 : ((uint64_t)i << 20) | 0x5a5a5u, i);
+		size_t worst = 0, seen = 0;
+		for (size_t b = 0; b < m.cap; b++) {
+			size_t len = 0;
+			for (ShclCMapEnt *e = m.buckets[b]; e; e = e->next) len++;
+			if (len > worst) worst = len;
+			seen += len;
+		}
+		size_t found = 0;
+		for (size_t i = 0; i < n; i++) {
+			uint64_t h = shape ? (uint64_t)i << 52 : ((uint64_t)i << 20) | 0x5a5a5u;
+			ShclCMapEnt *e = cmap_first(&m, h);
+			if (e && e->val == i && !cmap_next(e, h)) found++;
+		}
+		if (seen != n || found != n) fail("bucket_pile_up", "an entry went missing");
+		if (worst > 16) { char msg[64]; snprintf(msg, sizeof msg, "shape %d: %zu entries in one bucket", shape, worst); fail("bucket_pile_up", msg); }
+		arena_free(&a);
+	}
 	test_id_end();
 	if (nfail) { fprintf(stderr, "conformance: %d failure(s)\n", nfail); return 1; }
 	printf("conformance: %zu case(s) pass\n", nn);
