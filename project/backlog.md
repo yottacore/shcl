@@ -35,26 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Under SHCL_NO_FILE_IO, a setter's note and backup_file_name read the clock through gmtime and localtime's shared buffer, so 2 threads on separate documents can stamp UTC as local time
-	- ID: 2026121612363506
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
 	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-123635
-	- Opened by: me, in review pass 16 (2026121609325874)
-	- Related IDs: 2026121609325874, 2026112820090304
-	- Target OS: any build with SHCL_NO_FILE_IO
-	- Version and build: dec16 at 58ff9af8, whose source/ is dec15's. g++ 14.2
-	- Steps to reproduce: build `private/claude_simple/tools/cxx-p16-clock-value.cpp` with `-DSHCL_NO_FILE_IO` as its header says, then `TZ=America/New_York cv 50000 8`. It calls `backup_file_name` from 8 threads with no document and checks each name's stamp against `localtime_r`. `cxx-p16-clock-race.cpp` beside it, built with `-fsanitize=thread`, runs the same under TSan, and `TZ=America/New_York cr 100 setters` runs only a default setter over a value of another type and a setter over a kept error line. Control: the same builds without `SHCL_NO_FILE_IO`.
-	- Incorrect behavior: 83,759 of 400,000 names have the UTC time, 5 hours off, such as `cfg_backup_20261216-202958_format-v2.shcl` at local 15:29:58. TSan reports a data race in `gmtime` under `local_clock`, reached from `shcl_backup_file_name` and from `note_stamp`, which writes the time into the "replaced by shcl" and "commented out by shcl" notes a setter leaves in the document. The control builds give 0 wrong names and no report with TZ set.
-	- Expected behavior: calls on separate documents, or on none, are safe from several threads, as spec.md's C and C++ bullets give, and every stamp is local time.
-	- Reproduced: Yes, 20261216, the C++ interface at -O2 and under TSan, at a load of 7 on 32 cores.
-	- Possible cause: the no-file-tier `local_clock` calls `gmtime` and then `localtime`, which share one static `struct tm`, and copies each out after the call. Another thread's call can overwrite it in between. The POSIX branch uses `gmtime_r` and `localtime_r`.
+	- Status: Stalled
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
 	- Estimated effort: Low
-	- Origin: 80d64922 (2026-10-04), which added the no-file-tier clock. Review pass 2 (2026112820090304) read the backup-name half and left it, since such a build writes no backup. The setter notes weren't named. Confirmed.
-	- Note: Low by the severity rule: only the time in a comment note or a backup name is wrong, with every value and line kept. A build without a file tier may have no threads. The race is undefined behavior in C and C++ all the same.
-	- Sweep: every caller of `clock_now` (`note_stamp` for `w_replace_default` and `note_lead`, and `shcl_backup_file_name`), and the Windows no-file-tier branch, whose CRT keeps the buffer per thread. Rust, Go and Python don't use the C clock.
+	- Progress log:
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
 	- ID: 2026121611571429
@@ -77,26 +74,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
 	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
 	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
-
-- upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
-	- ID: 2026121611442825
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-114428
-	- Opened by: me, in review pass 16 (2026121609325996)
-	- Related IDs: 2026121609325996, 2026120821512422
-	- Target OS: all
-	- Version and build: dec16 at 5695612c, whose source/ is 43879339's. Release builds of the 4 CLIs
-	- Steps to reproduce: `printf ' ## SHCL format 2.0\nk[x].c: 1\n' > n.shcl; touch -d '2026-12-10' n.shcl; shcl upgrade --write n.shcl; shcl fmt --check n.shcl`. The same with `--from=2.0`, and with the line spelled `##    Format   02.1` after a space, at a 3.0-era mtime.
-	- Incorrect behavior: the 4 CLIs write `k: x` then `c: 1` indented by one space, and `fmt --check` then exits 6. Without the leading space on the stamp line the child gets a tab. Paths and values are the same either way.
-	- Expected behavior: the upgrade writes the canonical form, with a tab, as for the same text without the space.
-	- Reproduced: Yes, 20261216, the 4 CLIs alike. Found by `cli-stamp-ignored-diff.py` on `rust-stamp-ignored-probe`'s pair o_388 at seed 16420001.
-	- Possible cause: the upgrade takes the stamp line off with the old block, but the indent unit for the canonical text seems to be read from the input with that line still in it. Not traced.
-	- Estimated effort: Low
-	- Origin: not bisected. Confirmed.
-	- Note: Low: only an indent changes, and a fmt puts it right. No value or line is lost.
 
 - A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
 	- ID: 2026121611320932
@@ -140,107 +117,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
 	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
 	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
-
-- Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
-	- ID: 2026121610150875
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-101508
-	- Opened by: me, in review pass 16 (2026121609325935)
-	- Related IDs: 2026121609325935
-	- Target OS: Linux, macOS and BSD
-	- Version and build: dec16 at 84cd7dfa, the 4 CLIs built from that tree
-	- Steps to reproduce: a file holding `a: [1, 2` and `b: 1`, then `TZ='<-03>3' shcl set f.shcl --set a=5` with SHCL_TEST_CLOCK unset, through the 4 CLIs. Also `TZ='XYZ-14:45'`, `TZ='<+0545>-5:45'` and `TZ=A-1B`.
-	- Incorrect behavior: the comment-out note on the old `a` line reads `2026-12-16 15:14:53 UTC-03:00` from the Rust, C and Python CLIs and `2026-12-16 18:14:53 UTC` from the Go CLI. Each instant is right, but Go's text differs, and so does what `set --write` saves. Zone names from the tz database, such as `Asia/Kolkata`, `Pacific/Chatham` and `Etc/GMT+12`, and an empty TZ give the same text in all 4 (24 TZ values tried).
-	- Expected behavior: the same local time and label in all 4, as for a tz database name.
-	- Reproduced: Yes, 20261216, the 4 CLIs on Debian.
-	- Possible cause: Go's `localClock` takes `time.Now().Zone()`, and Go's runtime reads TZ only as a tz database name, falling back to UTC for anything else. The other 3 call the C library's `localtime_r`, which takes a POSIX rule too.
-	- Estimated effort: Low
-	- Origin: Go's `localClock`, not blamed. No earlier pass set TZ, since the tests pin SHCL_TEST_CLOCK. Confirmed.
-	- Note: Low by the severity rule: comment text only, with the instant right and every value the same. A TZ of plain text such as `garbage` names no zone, and the C library calls it UTC with that name, so Rust, C and Python write `18:14:53 garbage` and Go `18:14:53 UTC`. That one is the same class.
-
-- The C CLI's --write says FILE: File exists when every temp name beside FILE is taken, as if the config were the problem
-	- ID: 2026121610102625
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-101026
-	- Opened by: me, in review pass 16 (2026121609325935)
-	- Related IDs: 2026121609325935
-	- Target OS: all but Windows (not run there)
-	- Version and build: dec16 at 84cd7dfa, the C CLI built with cc -O2
-	- Steps to reproduce: in a folder with `t.shcl` holding `a: 1`, run `bash -c 'for i in 0 1 2 3 4 5 6 7; do printf x > .t.shcl.tmp$$.$i; done; exec shcl set --write t.shcl --set a=2'`, so the 8 temp names the save tries are taken under the pid it runs as. `private/claude_simple/tools/cli-save-meta-grid.bash` runs it as its `temps-files` case.
-	- Incorrect behavior: the C CLI exits 8 with `t.shcl: File exists`. The file is left as it was, as it should be. The Rust, Go and Python CLIs say `t.shcl: can't create a temporary file: File exists`. The C wording names the config as the thing that exists, which reads as a refusal to write over it.
-	- Expected behavior: the same words as the other 3 CLIs, naming the temporary file.
-	- Reproduced: Yes, 20261216, the 4 CLIs on ext4.
-	- Possible cause: `shcl_save` gives back only errno, so the C CLI works out the step itself. It says `can't create a temporary file` only when `dir_takes_a_temp` finds the folder won't take one, and here the folder takes one and only the 8 names are taken. Both sites in main.c, the save error and the upgrade's, do the same.
-	- Estimated effort: Low
-	- Origin: the C CLI's save error text, not blamed. No earlier pass took the temp names. Confirmed.
-	- Note: Low by the severity rule: a message that names the wrong thing, with the right exit code and nothing changed.
-
-- shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
-	- ID: 2026121609524069
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261216-095240
-	- Opened by: me, in review pass 16 (2026121609330029)
-	- Related IDs: 2026121609330029, 2026121521013629, 2026121521425694
-	- Target OS: all
-	- Version and build: dec16 at 73a25265. The 4 CLIs built from that tree, Rust in release, C with cc -O2
-	- Steps to reproduce: `python3 private/claude_simple/tools/paths-dup-amp.py 1000000 1000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 1,000 children `x: 0` to `x: 999`, 1 MB in all. Then `/usr/bin/time -f %M shcl paths a.shcl`. Control: the same with `control` as a third argument, which puts the children under a short name.
-	- Incorrect behavior: `paths` prints 2 paths, 2 MB in all, and peaks at 984 MB in the Rust CLI and 983 MB in the C CLI, against 7 MB and 4 MB on the control. With 200 children it peaks at 203 and 199 MB, so it grows with the children times the name's length, and 50,000 children under a 1 MB name, 1.3 MB of file, would need about 50 GB. Go peaks at 14 MB and Python at 26 MB on the same file. All 4 build each child's whole path before dropping the repeat, so each pays that product in time too, 0.2 to 1 s here.
-	- Expected behavior: memory near the file's size plus the answer's, as in Go and Python. README.md's hostile-input line leaves `shcl paths` out of the caps because its answer has each field's whole path, and here the answer is 2 MB.
-	- Reproduced: Yes, 20261216, the 4 CLIs, at a load of 9 on 32 cores.
-	- Possible cause: Rust's `paths()` pushes each child on its walk stack with its own copy of the parent's path (`path.clone()`), so a parent's children hold one copy each at once. C's `shcl_paths` shares the prefix but builds each child's path in the answer's arena, where a repeat stays after it's dropped. Go and Python share the parent's string and free a repeat. Building a path only for a name not seen under that parent would keep the time down in all 4.
-	- Estimated effort: Low
-	- Origin: d00144b5 (2026-07-21) for the Rust walk's per-child copy. No earlier pass ran a long name with repeated children. Confirmed.
-	- Note: Avg by the severity rule's reading notes, since README.md says the caps don't cover `shcl paths`, so a caller who follows it doesn't count on them there. The other reading is High, an out-of-memory crash in 2 bindings and their CLIs on a 1 MB file, since README.md's reason for leaving the call out is its answer's size, which this file doesn't have. Kept Avg, since the line names the call.
-	- Sweep: `paths()` and its twins in the 4 bindings, and any other whole-tree walk that builds a path per node. `instance_walk` and its twins build each path once from the parent's row since 2026121521013629, and their answer has every path.
-
-- install.bash's uninstall exits 1 with no message and leaves an empty install folder, on every rerun, when the caller exports SHELLOPTS and sh is bash, as on macOS
-	- ID: 2026121609285957
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-092859
-	- Opened by: me, whole-tree review pass 15 2026120918562429
-	- Related IDs: 2026120918562429, 2026120815104335
-	- Target OS: macOS, and Linux where /bin/sh is bash, such as Fedora and Arch
-	- Test environment: vmKt6m (macOS 15, stock Bash 3.2, /bin/sh is bash), user target as mactest. b23 (Debian 13, Bash 5.2) with a sh first on PATH that runs bash --posix. Both against an installer-probe.bash fixture
-	- Version and build: p15 on dec16 at 44fe8b9b, install.bash 1.7.3, the same as dev's
-	- Steps to reproduce: install a release, then run `install.bash --uninstall --yes` from a shell where `export SHELLOPTS` was run, or with SHELLOPTS=noclobber in the environment. `BOX_HOST=vmkt6m BOX_BASH=/bin/bash BOX_OS=macos-universal installer-callerenv-bsd.bash DIR install.bash shopt-noclobber shopt-xtrace`, under the host lock's `wrap` for vmKt6m, runs it there, with `base` as the control. On b23, put a `sh` that runs `/bin/bash --posix "$@"` first on PATH; the same run with Debian's dash removes everything.
-	- Incorrect behavior: the uninstall prints its "removing shcl:" line, removes the binary, both links and the payload folders, then exits 1 with no further line. `~/.local/share/shcl` stays, empty. A rerun says "removing shcl:" again and stops the same way, so the folder never goes and "removed" never prints.
-	- Expected behavior: the uninstall ends on "removed" at exit 0 and leaves nothing, whatever shell options the caller exported.
-	- Reproduced: Yes, 20261216, on vmKt6m under SHELLOPTS=noclobber and SHELLOPTS=xtrace, 2 of 2 runs each, and on b23 with sh as bash. The install, the move to dev and back, and the uninstall under base and POSIXLY_CORRECT passed on the same box.
-	- Possible cause: once SHELLOPTS came in from the environment, bash exports it with the script's own `set -euo pipefail` added. fRemoveLaidDown's `sh -c` then starts with errexit when sh is bash, and its `rmdir code scripts man completions`, which fails for any folder that isn't there, such as `scripts`, ends it before its `exit 0`. The uninstall's own `set -e` then stops before the `rmdir` of DEST and the closing line. dash and FreeBSD's sh ignore SHELLOPTS, which is why pass 13's Linux run and the FreeBSD run passed.
-	- Estimated effort: Low
-	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
-	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
-	- 20261216: pass 16 (2026121609325812) ran SHELLOPTS=noclobber and SHELLOPTS=xtrace in the system target through sudo on vmKt6m and vmFreeBSD, and every step, both uninstalls included, ended clean at exit 0. So the Sweep's reading that sudo drops it is confirmed by run. A root shell that runs the script without sudo wasn't tried.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -345,48 +221,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
-- Whole-tree review pass 15: installers
-	- ID: 2026120918562429
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-185624
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120908123388
-	- Related IDs: 2026120821512338, 2026120815104335
-	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Coverage: p15 on dec16 at 44fe8b9b, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed. Methods new to this area: install.bash's release pick and older-than test run with FreeBSD's and macOS's own awk, sed and `sort -V`, against b23's GNU tools on the same lists (`installer-tagpick-box.bash`, new). install.bash's caller environments run on vmFreeBSD, and on vmKt6m under the stock Bash 3.2, with each box's own tools, plus cases only those tools read (`installer-callerenv-bsd.bash`, new). That was pass 14's first Not covered line.
-		- Tag pick: 3000 random lists and pairs at seed 1516 from `installer-tagpick-diff.bash`, where install.bash and install.ps1 agreed on all of them. Also 2500 lists and 2500 pairs of usual semver spellings, and 15 hand lists and 16 hand pairs around beta1, beta.2, beta.10, rc1 and rc.1. vmFreeBSD (sort 2.3-FreeBSD) and vmKt6m (sort 2.3-Apple) picked the same tag as GNU in every list, and gave the same older-than answer on every usual and hand pair.
-		- Read and left alone: 19 of the 3000 random pairs differ on both BSD sorts. Each is a version ending in `.` against the same one plus `a`, such as `9.3.2-.` and `9.3.2-.a`, since GNU's `sort -V` reads a trailing `.a` as a file extension. A pre-release part can't end in `.` under semver, and Cargo refuses such a version, so no release tag can have one. No pick differed.
-		- Caller environments: a new install of stable, a rerun, a move to dev, back to stable and the uninstall, under pass 13's 20 cases plus GREP_OPTIONS with `-v`, with `--color=always` and with `-F -i`, TAR_READER_OPTIONS bogus and `hdrcharset=BINARY`, OPENSSL_CONF naming a broken file and a missing one, and LC_ALL=tr_TR.UTF-8. 125 of 140 steps passed on vmFreeBSD and 119 on vmKt6m, each whole at exit 0 with nothing left in TMPDIR, and each passing uninstall left nothing.
-		- The flags: an exported SHELLOPTS on vmKt6m stops the uninstall, filed as 2026121609285957. GREP_OPTIONS on both boxes is noted on 2026120416573553. `hdrcharset=BINARY` stops on bsdtar's "iconv_open failed", and OPENSSL_CONF naming a broken file stops LibreSSL on macOS at its parse error, both after the downloads with nothing written. Both are a broken setting of the user's own, left alone as pass 13 left the curlrc cases.
-		- Read line by line and found clean, for BSD and macOS tools: fRmTmp, fUnlock, and fLayDown's lock, staging, moves, removals and links. `rm --version` picks `--one-file-system` or `-x`, and BSD `readlink --` and `ln -sfn` acted as GNU's on both boxes. The lock's `sh -c 'kill -0'` gives the same answer under an exported SHELLOPTS, by reading.
-		- Read line by line and found clean, install.ps1's Update-ShclPath on odd PATH values: an entry differing only in case counts as ours, an unexpanded `%LOCALAPPDATA%` spelling is the user's own and stays, a missing Path value gets only the entry, and a remove writes nothing when the entry isn't there.
-		- The stamp rule doesn't reach this area. The installers run only `shcl --version`.
-		- Filed: 2026121609285957 (Low, install.bash's uninstall exits 1 and leaves an empty folder under an exported SHELLOPTS where sh is bash). A note on 2026120416573553. No Critical or High.
-		- Not covered: the wget arm on macOS and FreeBSD, the caller environments in the system target on those boxes, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
-	- Actual effort: Medium
-	- Progress log: 20261216: 1 Low Bug filed, and a note on 2026120416573553. No Critical or High.
-	- Branch: dec16-2026120918562429
-	- Test case: n/a, a review. The Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its finding filed.
-	- Closed: 20261216-093026
-	- Closed reason: Done
-	- Commit: 6009fec6
+- shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
+	- ID: 2026121609524069
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-095240
+	- Opened by: me, in review pass 16 (2026121609330029)
+	- Related IDs: 2026121609330029, 2026121521013629, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 73a25265. The 4 CLIs built from that tree, Rust in release, C with cc -O2
+	- Steps to reproduce: `python3 private/claude_simple/tools/paths-dup-amp.py 1000000 1000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 1,000 children `x: 0` to `x: 999`, 1 MB in all. Then `/usr/bin/time -f %M shcl paths a.shcl`. Control: the same with `control` as a third argument, which puts the children under a short name.
+	- Incorrect behavior: `paths` prints 2 paths, 2 MB in all, and peaks at 984 MB in the Rust CLI and 983 MB in the C CLI, against 7 MB and 4 MB on the control. With 200 children it peaks at 203 and 199 MB, so it grows with the children times the name's length, and 50,000 children under a 1 MB name, 1.3 MB of file, would need about 50 GB. Go peaks at 14 MB and Python at 26 MB on the same file. All 4 build each child's whole path before dropping the repeat, so each pays that product in time too, 0.2 to 1 s here.
+	- Expected behavior: memory near the file's size plus the answer's, as in Go and Python. README.md's hostile-input line leaves `shcl paths` out of the caps because its answer has each field's whole path, and here the answer is 2 MB.
+	- Reproduced: Yes, 20261216, the 4 CLIs, at a load of 9 on 32 cores.
+	- Possible cause: Rust's `paths()` pushes each child on its walk stack with its own copy of the parent's path (`path.clone()`), so a parent's children hold one copy each at once. C's `shcl_paths` shares the prefix but builds each child's path in the answer's arena, where a repeat stays after it's dropped. Go and Python share the parent's string and free a repeat. Building a path only for a name not seen under that parent would keep the time down in all 4.
+	- Estimated effort: Low
+	- Origin: d00144b5 (2026-07-21) for the Rust walk's per-child copy. No earlier pass ran a long name with repeated children. Confirmed.
+	- Note: Avg by the severity rule's reading notes, since README.md says the caps don't cover `shcl paths`, so a caller who follows it doesn't count on them there. The other reading is High, an out-of-memory crash in 2 bindings and their CLIs on a 1 MB file, since README.md's reason for leaving the call out is its answer's size, which this file doesn't have. Kept Avg, since the line names the call.
+	- Sweep: `paths()` and its twins in the 4 bindings, and any other whole-tree walk that builds a path per node. `instance_walk` and its twins build each path once from the parent's row since 2026121521013629, and their answer has every path.
 
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093
@@ -853,6 +707,109 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Under SHCL_NO_FILE_IO, a setter's note and backup_file_name read the clock through gmtime and localtime's shared buffer, so 2 threads on separate documents can stamp UTC as local time
+	- ID: 2026121612363506
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-123635
+	- Opened by: me, in review pass 16 (2026121609325874)
+	- Related IDs: 2026121609325874, 2026112820090304
+	- Target OS: any build with SHCL_NO_FILE_IO
+	- Version and build: dec16 at 58ff9af8, whose source/ is dec15's. g++ 14.2
+	- Steps to reproduce: build `private/claude_simple/tools/cxx-p16-clock-value.cpp` with `-DSHCL_NO_FILE_IO` as its header says, then `TZ=America/New_York cv 50000 8`. It calls `backup_file_name` from 8 threads with no document and checks each name's stamp against `localtime_r`. `cxx-p16-clock-race.cpp` beside it, built with `-fsanitize=thread`, runs the same under TSan, and `TZ=America/New_York cr 100 setters` runs only a default setter over a value of another type and a setter over a kept error line. Control: the same builds without `SHCL_NO_FILE_IO`.
+	- Incorrect behavior: 83,759 of 400,000 names have the UTC time, 5 hours off, such as `cfg_backup_20261216-202958_format-v2.shcl` at local 15:29:58. TSan reports a data race in `gmtime` under `local_clock`, reached from `shcl_backup_file_name` and from `note_stamp`, which writes the time into the "replaced by shcl" and "commented out by shcl" notes a setter leaves in the document. The control builds give 0 wrong names and no report with TZ set.
+	- Expected behavior: calls on separate documents, or on none, are safe from several threads, as spec.md's C and C++ bullets give, and every stamp is local time.
+	- Reproduced: Yes, 20261216, the C++ interface at -O2 and under TSan, at a load of 7 on 32 cores.
+	- Possible cause: the no-file-tier `local_clock` calls `gmtime` and then `localtime`, which share one static `struct tm`, and copies each out after the call. Another thread's call can overwrite it in between. The POSIX branch uses `gmtime_r` and `localtime_r`.
+	- Estimated effort: Low
+	- Origin: 80d64922 (2026-10-04), which added the no-file-tier clock. Review pass 2 (2026112820090304) read the backup-name half and left it, since such a build writes no backup. The setter notes weren't named. Confirmed.
+	- Note: Low by the severity rule: only the time in a comment note or a backup name is wrong, with every value and line kept. A build without a file tier may have no threads. The race is undefined behavior in C and C++ all the same.
+	- Sweep: every caller of `clock_now` (`note_stamp` for `w_replace_default` and `note_lead`, and `shcl_backup_file_name`), and the Windows no-file-tier branch, whose CRT keeps the buffer per thread. Rust, Go and Python don't use the C clock.
+
+- upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
+	- ID: 2026121611442825
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-114428
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026121609325996, 2026120821512422
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's. Release builds of the 4 CLIs
+	- Steps to reproduce: `printf ' ## SHCL format 2.0\nk[x].c: 1\n' > n.shcl; touch -d '2026-12-10' n.shcl; shcl upgrade --write n.shcl; shcl fmt --check n.shcl`. The same with `--from=2.0`, and with the line spelled `##    Format   02.1` after a space, at a 3.0-era mtime.
+	- Incorrect behavior: the 4 CLIs write `k: x` then `c: 1` indented by one space, and `fmt --check` then exits 6. Without the leading space on the stamp line the child gets a tab. Paths and values are the same either way.
+	- Expected behavior: the upgrade writes the canonical form, with a tab, as for the same text without the space.
+	- Reproduced: Yes, 20261216, the 4 CLIs alike. Found by `cli-stamp-ignored-diff.py` on `rust-stamp-ignored-probe`'s pair o_388 at seed 16420001.
+	- Possible cause: the upgrade takes the stamp line off with the old block, but the indent unit for the canonical text seems to be read from the input with that line still in it. Not traced.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low: only an indent changes, and a fmt puts it right. No value or line is lost.
+
+- Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
+	- ID: 2026121610150875
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101508
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: Linux, macOS and BSD
+	- Version and build: dec16 at 84cd7dfa, the 4 CLIs built from that tree
+	- Steps to reproduce: a file holding `a: [1, 2` and `b: 1`, then `TZ='<-03>3' shcl set f.shcl --set a=5` with SHCL_TEST_CLOCK unset, through the 4 CLIs. Also `TZ='XYZ-14:45'`, `TZ='<+0545>-5:45'` and `TZ=A-1B`.
+	- Incorrect behavior: the comment-out note on the old `a` line reads `2026-12-16 15:14:53 UTC-03:00` from the Rust, C and Python CLIs and `2026-12-16 18:14:53 UTC` from the Go CLI. Each instant is right, but Go's text differs, and so does what `set --write` saves. Zone names from the tz database, such as `Asia/Kolkata`, `Pacific/Chatham` and `Etc/GMT+12`, and an empty TZ give the same text in all 4 (24 TZ values tried).
+	- Expected behavior: the same local time and label in all 4, as for a tz database name.
+	- Reproduced: Yes, 20261216, the 4 CLIs on Debian.
+	- Possible cause: Go's `localClock` takes `time.Now().Zone()`, and Go's runtime reads TZ only as a tz database name, falling back to UTC for anything else. The other 3 call the C library's `localtime_r`, which takes a POSIX rule too.
+	- Estimated effort: Low
+	- Origin: Go's `localClock`, not blamed. No earlier pass set TZ, since the tests pin SHCL_TEST_CLOCK. Confirmed.
+	- Note: Low by the severity rule: comment text only, with the instant right and every value the same. A TZ of plain text such as `garbage` names no zone, and the C library calls it UTC with that name, so Rust, C and Python write `18:14:53 garbage` and Go `18:14:53 UTC`. That one is the same class.
+
+- The C CLI's --write says FILE: File exists when every temp name beside FILE is taken, as if the config were the problem
+	- ID: 2026121610102625
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101026
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: all but Windows (not run there)
+	- Version and build: dec16 at 84cd7dfa, the C CLI built with cc -O2
+	- Steps to reproduce: in a folder with `t.shcl` holding `a: 1`, run `bash -c 'for i in 0 1 2 3 4 5 6 7; do printf x > .t.shcl.tmp$$.$i; done; exec shcl set --write t.shcl --set a=2'`, so the 8 temp names the save tries are taken under the pid it runs as. `private/claude_simple/tools/cli-save-meta-grid.bash` runs it as its `temps-files` case.
+	- Incorrect behavior: the C CLI exits 8 with `t.shcl: File exists`. The file is left as it was, as it should be. The Rust, Go and Python CLIs say `t.shcl: can't create a temporary file: File exists`. The C wording names the config as the thing that exists, which reads as a refusal to write over it.
+	- Expected behavior: the same words as the other 3 CLIs, naming the temporary file.
+	- Reproduced: Yes, 20261216, the 4 CLIs on ext4.
+	- Possible cause: `shcl_save` gives back only errno, so the C CLI works out the step itself. It says `can't create a temporary file` only when `dir_takes_a_temp` finds the folder won't take one, and here the folder takes one and only the 8 names are taken. Both sites in main.c, the save error and the upgrade's, do the same.
+	- Estimated effort: Low
+	- Origin: the C CLI's save error text, not blamed. No earlier pass took the temp names. Confirmed.
+	- Note: Low by the severity rule: a message that names the wrong thing, with the right exit code and nothing changed.
+
+- install.bash's uninstall exits 1 with no message and leaves an empty install folder, on every rerun, when the caller exports SHELLOPTS and sh is bash, as on macOS
+	- ID: 2026121609285957
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-092859
+	- Opened by: me, whole-tree review pass 15 2026120918562429
+	- Related IDs: 2026120918562429, 2026120815104335
+	- Target OS: macOS, and Linux where /bin/sh is bash, such as Fedora and Arch
+	- Test environment: vmKt6m (macOS 15, stock Bash 3.2, /bin/sh is bash), user target as mactest. b23 (Debian 13, Bash 5.2) with a sh first on PATH that runs bash --posix. Both against an installer-probe.bash fixture
+	- Version and build: p15 on dec16 at 44fe8b9b, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: install a release, then run `install.bash --uninstall --yes` from a shell where `export SHELLOPTS` was run, or with SHELLOPTS=noclobber in the environment. `BOX_HOST=vmkt6m BOX_BASH=/bin/bash BOX_OS=macos-universal installer-callerenv-bsd.bash DIR install.bash shopt-noclobber shopt-xtrace`, under the host lock's `wrap` for vmKt6m, runs it there, with `base` as the control. On b23, put a `sh` that runs `/bin/bash --posix "$@"` first on PATH; the same run with Debian's dash removes everything.
+	- Incorrect behavior: the uninstall prints its "removing shcl:" line, removes the binary, both links and the payload folders, then exits 1 with no further line. `~/.local/share/shcl` stays, empty. A rerun says "removing shcl:" again and stops the same way, so the folder never goes and "removed" never prints.
+	- Expected behavior: the uninstall ends on "removed" at exit 0 and leaves nothing, whatever shell options the caller exported.
+	- Reproduced: Yes, 20261216, on vmKt6m under SHELLOPTS=noclobber and SHELLOPTS=xtrace, 2 of 2 runs each, and on b23 with sh as bash. The install, the move to dev and back, and the uninstall under base and POSIXLY_CORRECT passed on the same box.
+	- Possible cause: once SHELLOPTS came in from the environment, bash exports it with the script's own `set -euo pipefail` added. fRemoveLaidDown's `sh -c` then starts with errexit when sh is bash, and its `rmdir code scripts man completions`, which fails for any folder that isn't there, such as `scripts`, ends it before its `exit 0`. The uninstall's own `set -e` then stops before the `rmdir` of DEST and the closing line. dash and FreeBSD's sh ignore SHELLOPTS, which is why pass 13's Linux run and the FreeBSD run passed.
+	- Estimated effort: Low
+	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
+	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
+	- 20261216: pass 16 (2026121609325812) ran SHELLOPTS=noclobber and SHELLOPTS=xtrace in the system target through sudo on vmKt6m and vmFreeBSD, and every step, both uninstalls included, ended clean at exit 0. So the Sweep's reading that sudo drops it is confirmed by run. A root shell that runs the script without sudo wasn't tried.
 
 - C's canonical emit keeps about 2.5 KB per kept malformed line until the emit ends, so a save or to_canonical of a 1 MB file of error lines peaks near 180 MB, where Rust takes 27 MB
 	- ID: 2026121522251375
@@ -2832,6 +2789,49 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 15: installers
+	- ID: 2026120918562429
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512338, 2026120815104335
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 on dec16 at 44fe8b9b, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed. Methods new to this area: install.bash's release pick and older-than test run with FreeBSD's and macOS's own awk, sed and `sort -V`, against b23's GNU tools on the same lists (`installer-tagpick-box.bash`, new). install.bash's caller environments run on vmFreeBSD, and on vmKt6m under the stock Bash 3.2, with each box's own tools, plus cases only those tools read (`installer-callerenv-bsd.bash`, new). That was pass 14's first Not covered line.
+		- Tag pick: 3000 random lists and pairs at seed 1516 from `installer-tagpick-diff.bash`, where install.bash and install.ps1 agreed on all of them. Also 2500 lists and 2500 pairs of usual semver spellings, and 15 hand lists and 16 hand pairs around beta1, beta.2, beta.10, rc1 and rc.1. vmFreeBSD (sort 2.3-FreeBSD) and vmKt6m (sort 2.3-Apple) picked the same tag as GNU in every list, and gave the same older-than answer on every usual and hand pair.
+		- Read and left alone: 19 of the 3000 random pairs differ on both BSD sorts. Each is a version ending in `.` against the same one plus `a`, such as `9.3.2-.` and `9.3.2-.a`, since GNU's `sort -V` reads a trailing `.a` as a file extension. A pre-release part can't end in `.` under semver, and Cargo refuses such a version, so no release tag can have one. No pick differed.
+		- Caller environments: a new install of stable, a rerun, a move to dev, back to stable and the uninstall, under pass 13's 20 cases plus GREP_OPTIONS with `-v`, with `--color=always` and with `-F -i`, TAR_READER_OPTIONS bogus and `hdrcharset=BINARY`, OPENSSL_CONF naming a broken file and a missing one, and LC_ALL=tr_TR.UTF-8. 125 of 140 steps passed on vmFreeBSD and 119 on vmKt6m, each whole at exit 0 with nothing left in TMPDIR, and each passing uninstall left nothing.
+		- The flags: an exported SHELLOPTS on vmKt6m stops the uninstall, filed as 2026121609285957. GREP_OPTIONS on both boxes is noted on 2026120416573553. `hdrcharset=BINARY` stops on bsdtar's "iconv_open failed", and OPENSSL_CONF naming a broken file stops LibreSSL on macOS at its parse error, both after the downloads with nothing written. Both are a broken setting of the user's own, left alone as pass 13 left the curlrc cases.
+		- Read line by line and found clean, for BSD and macOS tools: fRmTmp, fUnlock, and fLayDown's lock, staging, moves, removals and links. `rm --version` picks `--one-file-system` or `-x`, and BSD `readlink --` and `ln -sfn` acted as GNU's on both boxes. The lock's `sh -c 'kill -0'` gives the same answer under an exported SHELLOPTS, by reading.
+		- Read line by line and found clean, install.ps1's Update-ShclPath on odd PATH values: an entry differing only in case counts as ours, an unexpanded `%LOCALAPPDATA%` spelling is the user's own and stays, a missing Path value gets only the entry, and a remove writes nothing when the entry isn't there.
+		- The stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026121609285957 (Low, install.bash's uninstall exits 1 and leaves an empty folder under an exported SHELLOPTS where sh is bash). A note on 2026120416573553. No Critical or High.
+		- Not covered: the wget arm on macOS and FreeBSD, the caller environments in the system target on those boxes, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Actual effort: Medium
+	- Progress log: 20261216: 1 Low Bug filed, and a note on 2026120416573553. No Critical or High.
+	- Branch: dec16-2026120918562429
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-093026
+	- Closed reason: Done
+	- Commit: 6009fec6
 
 - Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
 	- ID: 2026121521425694
