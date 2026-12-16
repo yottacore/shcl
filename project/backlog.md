@@ -83,7 +83,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual fix: `utf8_back` in `shcl.h` finds where the character before a point starts, as `utf8_len` splits the text, and `v_diag_path`'s tail walk uses it.
 	- Verified: before the fix, `dgq5z` failed on all 3 names, with messages of 531, 381 and 693 bytes where 231, 231 and 363 were right. After, it passes, also under clang 19's ASan and UBSan, and `c-v001-nonutf8.c` cases 10 to 13 give no sanitizer report and cut inside the name. A walk back with `utf8_back` over 200,000 random strings of lead, continuation, invalid and ASCII bytes landed on every boundary of the forward walk. `--backlog-run-quick c` passed and lint-report reads it CLEAN.
 	- Branch: `dec16b-2026121611571429`
-	- Commit: 6f993a4f
+	- Commit: 493b9347
 	- Test case: `dgq5z` (mem_bounds), `unknown_field_cut_of_a_name_that_isnt_utf8_stays_in_the_name`: 3 quoted names of 302 characters that aren't UTF-8, each in a block of its own size, with the exact cut message.
 	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the Sweep has its Swept answer.
 	- Closed: 20261216-132702
