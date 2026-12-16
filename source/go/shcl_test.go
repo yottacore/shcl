@@ -9464,6 +9464,42 @@ func TestAMigrateLoadNamesAValueThatReads2WaysAndItsSaveRefuses(t *testing.T) {
 	}
 }
 
+// Each E031 from kept2Ways goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call costs about the lines plus the diagnostics: 60,000 of each, every one going in ahead of all, took many seconds one insert at a time (2026121611225671). Same rows in every runner.
+func TestKept2WaysMergesInLineOrderInNearLinearTime(t *testing.T) {
+	defer testID(t, "dgq6d")
+	doc := newParser().parse("", Standard)
+	for _, l := range []int{1, 2, 2, 5} {
+		doc.diags = append(doc.diags, Diagnostic{Line: l, Severity: SeverityError, Code: "E026"})
+	}
+	doc.kept2Ways([]int{5, 2, 0, 7, 2})
+	got := ""
+	for _, d := range doc.diags {
+		got += fmt.Sprintf("%d%s ", d.Line, d.Code)
+	}
+	if want := "0E031 1E026 2E026 2E026 2E031 2E031 5E026 5E031 7E031 "; got != want || doc.lost != 5 {
+		t.Fatalf("got %q lost %d, want %q lost 5", got, doc.lost, want)
+	}
+	const many = 60000
+	doc = newParser().parse("", Standard)
+	apart := make([]int, 0, many)
+	for i := 0; i < many; i++ {
+		doc.diags = append(doc.diags, Diagnostic{Line: 1000000 + i, Severity: SeverityError, Code: "E026"})
+		apart = append(apart, many-1-i)
+	}
+	start := time.Now()
+	doc.kept2Ways(apart)
+	took := time.Since(start)
+	for i, d := range doc.diags {
+		if (i < many && (d.Line != i || d.Code != "E031")) || (i >= many && (d.Line != 1000000+i-many || d.Code != "E026")) {
+			t.Fatalf("diag %d is %d %s", i, d.Line, d.Code)
+		}
+	}
+	// The old insert took many seconds here unloaded, and the merge milliseconds, so the bound sits far from both.
+	if took > 5*time.Second {
+		t.Fatalf("took %v", took)
+	}
+}
+
 // A load with Migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with *SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031.
 func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *testing.T) {
 	defer testID(t, "dg5c1")

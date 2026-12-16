@@ -12711,12 +12711,23 @@ func loadFileGated(path string, level Strictness, keep bool) (*Document, FileSta
 func (d *Document) kept2Ways(apart []int) {
 	// Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
 	d.lost += len(apart)
-	for _, line := range apart {
-		at := sort.Search(len(d.diags), func(k int) bool { return d.diags[k].Line > line })
-		d.diags = append(d.diags, Diagnostic{})
-		copy(d.diags[at+1:], d.diags[at:])
-		d.diags[at] = Diagnostic{Line: line, Severity: SeverityError, Message: reads2Ways, Code: "E031"}
+	if len(apart) == 0 {
+		return
 	}
+	// One merge, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671).
+	sort.Ints(apart)
+	merged := make([]Diagnostic, 0, len(d.diags)+len(apart))
+	j := 0
+	for _, dg := range d.diags {
+		for ; j < len(apart) && apart[j] < dg.Line; j++ {
+			merged = append(merged, Diagnostic{Line: apart[j], Severity: SeverityError, Message: reads2Ways, Code: "E031"})
+		}
+		merged = append(merged, dg)
+	}
+	for ; j < len(apart); j++ {
+		merged = append(merged, Diagnostic{Line: apart[j], Severity: SeverityError, Message: reads2Ways, Code: "E031"})
+	}
+	d.diags = merged
 }
 
 // loadFileAny parses the migrated text when migrate is set.

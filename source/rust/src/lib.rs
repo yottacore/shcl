@@ -9052,21 +9052,31 @@ impl Document {
 	}
 
 	/// An `E031` error on each line, kept as typed since it reads 2 ways, and each counts lost.
-	fn kept_2_ways(&mut self, apart: Vec<usize>) {
+	fn kept_2_ways(&mut self, mut apart: Vec<usize>) {
 		// Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
 		self.lost += apart.len();
-		for line in apart {
-			let at = self.diags.partition_point(|d| d.line <= line);
-			self.diags.insert(
-				at,
-				Diagnostic {
-					line,
-					severity: Severity::Error,
-					code: "E031",
-					message: READS_2_WAYS.to_string(),
-				},
-			);
+		if apart.is_empty() {
+			return;
 		}
+		// One merge, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671).
+		apart.sort_unstable();
+		let e031 = |line| Diagnostic {
+			line,
+			severity: Severity::Error,
+			code: "E031",
+			message: READS_2_WAYS.to_string(),
+		};
+		let old = std::mem::take(&mut self.diags);
+		let mut merged = Vec::with_capacity(old.len() + apart.len());
+		let mut lines = apart.into_iter().peekable();
+		for d in old {
+			while let Some(line) = lines.next_if(|&l| l < d.line) {
+				merged.push(e031(line));
+			}
+			merged.push(d);
+		}
+		merged.extend(lines.map(e031));
+		self.diags = merged;
 	}
 
 	/// `migrate` is Some(from) to parse the migrated text.
@@ -20580,6 +20590,58 @@ mod kept_gate {
 				name
 			);
 		}
+	}
+
+	/// Each `E031` from `kept_2_ways` goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call costs about the lines plus the diagnostics: 200,000 of each, every one going in ahead of all, took minutes one insert at a time (2026121611225671). Same rows in every runner. Off under Miri, since 400,000 entries and a wall-clock bound are no test there.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn kept_2_ways_merges_in_line_order_in_near_linear_time() {
+		let _id = test_id("dgq6c");
+		let diag = |line, code| Diagnostic {
+			line,
+			severity: Severity::Error,
+			code,
+			message: String::new(),
+		};
+		let mut doc = Parser::new().parse("", Strictness::Standard);
+		doc.diags = [1, 2, 2, 5].map(|l| diag(l, "E026")).to_vec();
+		doc.kept_2_ways(vec![5, 2, 0, 7, 2]);
+		let got: Vec<(usize, &str)> = doc.diags.iter().map(|d| (d.line, d.code)).collect();
+		assert_eq!(
+			got,
+			[
+				(0, "E031"),
+				(1, "E026"),
+				(2, "E026"),
+				(2, "E026"),
+				(2, "E031"),
+				(2, "E031"),
+				(5, "E026"),
+				(5, "E031"),
+				(7, "E031")
+			]
+		);
+		assert_eq!(doc.lost, 5);
+		let many = 200_000;
+		let mut doc = Parser::new().parse("", Strictness::Standard);
+		doc.diags = (0..many).map(|i| diag(1_000_000 + i, "E026")).collect();
+		let t = std::time::Instant::now();
+		doc.kept_2_ways((0..many).rev().collect());
+		let took = t.elapsed();
+		assert!(
+			doc.diags[..many]
+				.iter()
+				.enumerate()
+				.all(|(i, d)| d.line == i && d.code == "E031")
+		);
+		assert!(
+			doc.diags[many..]
+				.iter()
+				.enumerate()
+				.all(|(i, d)| d.line == 1_000_000 + i && d.code == "E026")
+		);
+		// The old insert took minutes here, and the merge milliseconds, so the bound sits far from both.
+		assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";

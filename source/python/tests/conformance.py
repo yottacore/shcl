@@ -7470,6 +7470,38 @@ def main():
 			raise SystemExit(f"after upgrade: {tw_st}, {tw_doc.read_string_array('p').value}")
 		tw_doc.save_file(tw_f)
 
+	test_id("dgq6e", "kept_2_ways_merges_in_line_order_in_near_linear_time")
+	# Each E031 from _kept_2_ways goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call reads each diagnostic's line about once: one insert at a time read every line per insert, quadratic on a file with many (2026121611225671). Same rows in every runner. The work is counted, so load can't flake it.
+	k2_doc = shcl._Parser().parse("", shcl.Strictness.Standard)
+	k2_doc.diags[:] = [shcl.Diagnostic(n, shcl.Severity.Error, "", "E026") for n in (1, 2, 2, 5)]
+	k2_doc._kept_2_ways([5, 2, 0, 7, 2])
+	k2_got = [(d.line, d.code) for d in k2_doc.diags]
+	if k2_got != [(0, "E031"), (1, "E026"), (2, "E026"), (2, "E026"), (2, "E031"), (2, "E031"), (5, "E026"), (5, "E031"), (7, "E031")] or k2_doc.lost_count() != 5:
+		raise SystemExit(f"kept_2_ways order: {k2_got}, lost {k2_doc.lost_count()}")
+
+	class K2Counted:
+		reads = 0
+
+		def __init__(self, line: int) -> None:
+			self._line = line
+			self.code = "E026"
+
+		@property
+		def line(self) -> int:
+			K2Counted.reads += 1
+			return self._line
+
+	k2_many = 3000
+	k2_doc = shcl._Parser().parse("", shcl.Strictness.Standard)
+	k2_doc.diags[:] = [K2Counted(1_000_000 + n) for n in range(k2_many)]
+	k2_doc._kept_2_ways(list(range(k2_many))[::-1])
+	k2_lines = [d._line if isinstance(d, K2Counted) else d.line for d in k2_doc.diags]
+	if k2_lines != list(range(k2_many)) + [1_000_000 + n for n in range(k2_many)]:
+		raise SystemExit("kept_2_ways order at scale")
+	# The old insert read 9,000,000 lines here.
+	if K2Counted.reads > 3 * 2 * k2_many:
+		raise SystemExit(f"kept_2_ways read {K2Counted.reads} lines for {k2_many} kept and {k2_many} diagnostics")
+
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
 	ks_rows = [

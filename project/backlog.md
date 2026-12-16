@@ -114,7 +114,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
 	- ID: 2026121611225671
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-112256
@@ -131,6 +131,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
 	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
 	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
+	- Actual cause: as above. Each `E031` went in by its own insert, so a load that keeps N lines as typed beside about N diagnostics moved or read about N times N entries. Go's and C's were the same, shown by their new tests on the old code.
+	- Actual fix: `kept_2_ways` and its 3 twins sort the lines and merge them into the diagnostics in one pass, each `E031` after the diagnostics on its line, as before. C sorts the caller's list in place and merges from the back, with no new allocation.
+	- Decisions:
+		- me, 20261216: the merge keeps the old order exactly, ties included, so no diagnostic list changes. Both callers in each load still call it, since each call is now linear.
+		- me, 20261216: the Python test counts reads of each diagnostic's line, so load can't flake it. Rust, Go and C have no such hook, so their tests time the merge at a size the old insert took 45 s to minutes on, against a 5 s bound, where the merge takes milliseconds.
+	- Swept: the 4 functions and their 2 callers each (`load_file_any`, Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`). The C++ interface wraps C's load and has no diagnostic insert of its own. Grep for a diagnostic insert in `lib.rs`, `main.rs`, `shcl.go`, `cmd/shcl`, `shcl.py`, `main.py`, `shcl.h`, `main.c` and `shcl.hpp` finds only the one `E030` put first per load, once.
+	- Verified: after the fix, `py-kept2ways-scale.py` `stamp` gives 0.58, 2.35 and 9.77 s at 4,000, 16,000 and 64,000 lines (107 s before at 64,000), and `twoway` 5.06 and 22.4 s at 16,000 and 64,000, about 4 times per 4 times the lines. `rust-kept2ways-scale` gives 0.08, 0.38 and 1.65 s at 16,000, 64,000 and 256,000 (34 s before at 256,000). The 4 conformance suites pass.
+	- Test case: `dgq6c` (Rust), `dgq6d` (Go), `dgq6e` (Python), `dgq6f` (C), each with the same order row and a scale case. Each failed on the old function: Python read 9,000,000 lines against a bound of 18,000, Go took 45 s, C passed 5 s of CPU, and Rust failed the bound at 60,000 and ran past 3 minutes at 200,000.
+	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, and `check-migrate.bash` passed (646 documents).
+	- Branch: dec16b-2026121611225671
+	- Commit: b79a31cf, a6a0e7ce
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old function and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261216-140030
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

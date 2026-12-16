@@ -10109,6 +10109,37 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(fdir);
 	}
+	test_id("dgq6f", "kept_2_ways_merges_in_line_order_in_near_linear_time");
+	{
+		/* Each E031 from s_kept_2_ways goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call costs about the lines plus the diagnostics: 200,000 of each, every one going in ahead of all, took many seconds one insert at a time (2026121611225671). Same rows in every runner. */
+		shcl_doc *doc = shcl_parse_with("", 0, SHCL_STANDARD);
+		if (!doc) { fail("kept_2_ways", "parse"); return 1; }
+		static const size_t had[] = {1, 2, 2, 5};
+		for (size_t k = 0; k < 4; k++) push_diag(doc, had[k], SHCL_SEV_ERROR, "E026", s_lit(""));
+		size_t apart[] = {5, 2, 0, 7, 2};
+		s_kept_2_ways(doc, apart, 5);
+		static const size_t want_line[] = {0, 1, 2, 2, 2, 2, 5, 5, 7};
+		static const char *const want_code[] = {"E031", "E026", "E026", "E026", "E031", "E031", "E026", "E031", "E031"};
+		if (doc->diags.len != 9 || doc->lost != 5) fail("kept_2_ways", "count or lost");
+		for (size_t k = 0; k < 9 && k < doc->diags.len; k++) if (doc->diags.data[k].line != want_line[k] || strcmp(doc->diags.data[k].code, want_code[k]) != 0) fail("kept_2_ways", "order");
+		shcl_free(doc);
+		enum { K2_MANY = 200000 };
+		doc = shcl_parse_with("", 0, SHCL_STANDARD);
+		if (!doc) { fail("kept_2_ways", "parse"); return 1; }
+		size_t *lines = (size_t *)malloc(K2_MANY * sizeof *lines);
+		if (!lines) { fail("kept_2_ways", "malloc"); return 1; }
+		for (size_t k = 0; k < K2_MANY; k++) { push_diag(doc, 1000000 + k, SHCL_SEV_ERROR, "E026", s_lit("")); lines[k] = K2_MANY - 1 - k; }
+		clock_t t0 = clock();
+		s_kept_2_ways(doc, lines, K2_MANY);
+		double took = (double)(clock() - t0) / CLOCKS_PER_SEC;
+		int ordered = doc->diags.len == 2 * K2_MANY;
+		for (size_t k = 0; ordered && k < doc->diags.len; k++) ordered = k < K2_MANY ? doc->diags.data[k].line == k && !strcmp(doc->diags.data[k].code, "E031") : doc->diags.data[k].line == 1000000 + k - K2_MANY;
+		if (!ordered) fail("kept_2_ways", "order at scale");
+		/* CPU time. The old insert took many seconds here, and the merge milliseconds, so the bound sits far from both. */
+		if (took >= 5.0) fail("kept_2_ways", "over 5 s of CPU for 200,000 kept beside 200,000 diagnostics");
+		free(lines);
+		shcl_free(doc);
+	}
 	test_id("dg5c3", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
 	{
 		/* A load with migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with SHCL_SAVE_OLD_FORMAT, shcl_old_format_line naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031. */

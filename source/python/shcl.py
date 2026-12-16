@@ -8498,9 +8498,19 @@ class Document:
 		"""An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost."""
 		# Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
 		self._lost += len(apart)
-		for line in apart:
-			at = bisect.bisect_right([d.line for d in self.diags], line)
-			self.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
+		if not apart:
+			return
+		# One merge, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671).
+		merged: list[Diagnostic] = []
+		lines = sorted(apart)
+		j = 0
+		for d in self.diags:
+			while j < len(lines) and lines[j] < d.line:
+				merged.append(Diagnostic(lines[j], Severity.Error, _READS_2_WAYS, "E031"))
+				j += 1
+			merged.append(d)
+		merged.extend(Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031") for line in lines[j:])
+		self.diags[:] = merged
 
 	@staticmethod
 	def _load_file_any(

@@ -17919,17 +17919,21 @@ static size_t s_kept_by_stamp(const char *text, size_t len, const int64_t *mtime
 	return kept;
 }
 
-/* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. */
-static void s_kept_2_ways(shcl_doc *d, const size_t *apart, size_t napart) {
+/* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. Sorts apart. */
+static void s_kept_2_ways(shcl_doc *d, size_t *apart, size_t napart) {
 	/* Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse. */
 	d->lost += napart;
-	for (size_t k = 0; k < napart; k++) {
-		size_t at = 0;
-		while (at < d->diags.len && d->diags.data[at].line <= apart[k]) at++;
-		push_diag(d, apart[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
-		ShclDiag last = d->diags.data[d->diags.len - 1];
-		memmove(d->diags.data + at + 1, d->diags.data + at, (d->diags.len - 1 - at) * sizeof *d->diags.data);
-		d->diags.data[at] = last;
+	if (!napart) return;
+	/* One merge from the back, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671). */
+	qsort(apart, napart, sizeof *apart, size_cmp);
+	ShclStr msg = s_lit(SHCL_READS_2_WAYS);
+	size_t i = d->diags.len;
+	for (size_t k = 0; k < napart; k++) push_diag(d, 0, SHCL_SEV_ERROR, "E031", msg);
+	ShclDiag *dg = d->diags.data, e031 = dg[d->diags.len - 1];
+	size_t j = napart, at = d->diags.len;
+	while (j) {
+		if (i && dg[i - 1].line > apart[j - 1]) dg[--at] = dg[--i];
+		else { e031.line = apart[--j]; dg[--at] = e031; }
 	}
 }
 
