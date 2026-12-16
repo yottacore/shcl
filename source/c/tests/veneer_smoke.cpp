@@ -369,6 +369,7 @@ static int a_written_stamp_decides_and_any_other_is_ignored() {
 	return test_id_end(fails);
 }
 
+/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 // Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
 // // A stamp line naming no format shcl has, as `2.1` beside `2.0` or `1.10` beside `1.0`, ranks below one that names a format, in either order, so the real stamp decides. Alone it's still no stamp, and a newer format's name still wins (2026120723083867). The C runner's rows but the load, through the veneer.
 // static int a_stamp_naming_no_format_never_outranks_a_real_one() {
@@ -422,6 +423,7 @@ static int a_written_stamp_decides_and_any_other_is_ignored() {
 // 	return test_id_end(fails);
 // }
 
+/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 // Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
 // // A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too. Alone it still counts (2026120814031676). The C runner's rows, through the veneer.
 // static int a_major_3_stamp_naming_no_format_never_outranks_a_real_one() {

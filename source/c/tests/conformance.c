@@ -7068,6 +7068,7 @@ int main(int argc, char **argv) {
 		if (!up.current || !up_is(&up, same)) fail("upgrade_from_v2", "same");
 		shcl_upgraded_free(&up);
 	}
+	/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 	// Taken out by 2026120908123388: a Format line naming an older format is ignored and kept as typed, so neither upgrade --from nor migrate rewrites it in place, and no H007 is given.
 	// test_id("ddqrs", "an_older_format_line_becomes_this_one_in_place");
 	// {
@@ -10461,6 +10462,7 @@ int main(int argc, char **argv) {
 		}
 #undef WR_BODY
 	}
+	/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 	// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
 	// test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
 	// {
@@ -11254,6 +11256,30 @@ int main(int argc, char **argv) {
 			shcl_free(l);
 			shcl_free(b);
 		}
+	}
+	/* Hashes that agree in their low bits, the way a crafted file's FNV name hashes can, spread over the buckets rather than chaining in one, and so do ones that agree in the low bits of h ^ (h >> 32), as Rust's old pick read them (2026121520180462). Same case in the Rust runner. */
+	test_id("dgp6x", "a_crafted_bucket_cannot_pile_up");
+	for (int shape = 0; shape < 2; shape++) {
+		ShclArena a; memset(&a, 0, sizeof a);
+		ShclCMap m; memset(&m, 0, sizeof m);
+		const size_t n = 4096;
+		for (size_t i = 0; i < n; i++) cmap_put(&a, &m, shape ? (uint64_t)i << 52 : ((uint64_t)i << 20) | 0x5a5a5u, i);
+		size_t worst = 0, seen = 0;
+		for (size_t b = 0; b < m.cap; b++) {
+			size_t len = 0;
+			for (ShclCMapEnt *e = m.buckets[b]; e; e = e->next) len++;
+			if (len > worst) worst = len;
+			seen += len;
+		}
+		size_t found = 0;
+		for (size_t i = 0; i < n; i++) {
+			uint64_t h = shape ? (uint64_t)i << 52 : ((uint64_t)i << 20) | 0x5a5a5u;
+			ShclCMapEnt *e = cmap_first(&m, h);
+			if (e && e->val == i && !cmap_next(e, h)) found++;
+		}
+		if (seen != n || found != n) fail("bucket_pile_up", "an entry went missing");
+		if (worst > 16) { char msg[64]; snprintf(msg, sizeof msg, "shape %d: %zu entries in one bucket", shape, worst); fail("bucket_pile_up", msg); }
+		arena_free(&a);
 	}
 	test_id_end();
 	if (nfail) { fprintf(stderr, "conformance: %d failure(s)\n", nfail); return 1; }

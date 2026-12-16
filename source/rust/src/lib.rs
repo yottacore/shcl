@@ -23,7 +23,7 @@
 #![warn(missing_debug_implementations)]
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
@@ -1127,6 +1127,9 @@ fn name_key(parent: usize, name: &str) -> u64 {
 }
 
 const ROOT: usize = 0;
+/// Where a node sits for instance_paths(): the node above it, and its `(i)`
+/// where its name repeats there. None for a node no longer in the tree.
+type InstancePlace = Option<(usize, Option<usize>)>;
 // Stack entry for a binding line that was skipped: it still owns its indent
 // level, so the lines written under it are skipped with it instead of
 // re-parenting one level up.
@@ -2964,11 +2967,34 @@ impl Fnv {
 }
 
 /// Hasher for maps keyed on an Fnv value, which is a hash already, so running
-/// it through SipHash again is wasted work. Fnv's low bits are its weak ones -
-/// a changed input bit only reaches the bits above it - and the table picks a
-/// bucket from the low bits, so the top half is folded down.
-#[derive(Default, Clone, Copy)]
+/// it through SipHash again is wasted work. Fnv's low bits only see the low bits of the input, so a crafted file can make every key agree there, or in whatever fixed bits an unkeyed pick reads, and the table chains them all in one probe run (2026121520180462). So the key is mixed through every bit with the map's own random `PickKey` first. Nothing printed depends on it, since no U64Map is iterated.
+#[derive(Clone, Copy)]
 struct PreHashed(u64);
+
+/// murmur3's finalizer, the same as `cmap_mix` in the C binding.
+fn pick_mix(mut x: u64) -> u64 {
+	x ^= x >> 33;
+	x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+	x ^= x >> 33;
+	x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+	x ^ (x >> 33)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PickKey(u64);
+
+impl Default for PickKey {
+	fn default() -> Self {
+		PickKey(RandomState::new().hash_one(0u64))
+	}
+}
+
+impl BuildHasher for PickKey {
+	type Hasher = PreHashed;
+	fn build_hasher(&self) -> PreHashed {
+		PreHashed(self.0)
+	}
+}
 
 impl Hasher for PreHashed {
 	fn finish(&self) -> u64 {
@@ -2980,11 +3006,11 @@ impl Hasher for PreHashed {
 		}
 	}
 	fn write_u64(&mut self, x: u64) {
-		self.0 = x ^ (x >> 32);
+		self.0 = pick_mix(x ^ self.0);
 	}
 }
 
-type U64Map<V> = HashMap<u64, V, BuildHasherDefault<PreHashed>>;
+type U64Map<V> = HashMap<u64, V, PickKey>;
 
 /// Hash of the (name, merge-key) pair: nodes with equal pairs collapse into
 /// one. The key is 'e', or each cell element (and the raw info-string)
@@ -14105,10 +14131,14 @@ impl Document {
 			Ok(Resolved::Many(v)) => (v.into_iter().map(Some).collect(), 0),
 			Ok(Resolved::Slots(s)) => (s.into_iter().map(Result::ok).collect(), 0),
 		};
-		let paths = self.instance_path_index();
+		let (_, places) = self.instance_places();
 		let fields = nodes
 			.into_iter()
-			.map(|n| n.map_or_else(Field::default, |n| self.field_of(n, paths[n].clone())))
+			.map(|n| {
+				n.map_or_else(Field::default, |n| {
+					self.field_of(n, self.instance_path_of(&places, n))
+				})
+			})
 			.collect();
 		Read::new(fields, Status::Good, None).at(line, None)
 	}
@@ -14131,11 +14161,11 @@ impl Document {
 				Ok(Resolved::Slots(s)) => (s.into_iter().flatten().collect(), 0),
 			}
 		};
-		let paths = self.instance_path_index();
+		let (_, places) = self.instance_places();
 		let fields = nodes
 			.iter()
 			.flat_map(|&n| &self.arena[n].children)
-			.map(|&c| self.field_of(c, paths[c].clone()))
+			.map(|&c| self.field_of(c, self.instance_path_of(&places, c)))
 			.collect();
 		Read::new(fields, Status::Good, None).at(line, None)
 	}
@@ -14150,48 +14180,86 @@ impl Document {
 		}
 	}
 
-	/// Each node's instance_paths() path by arena index. The root and nodes
-	/// no longer in the tree stay "". One walk, so a field list costs the
-	/// same however wide its parent is; a lookup per path would scan every
-	/// sibling each time.
-	fn instance_path_index(&self) -> Vec<String> {
-		let mut at = vec![String::new(); self.arena.len()];
-		for (n, p) in self.instance_walk() {
-			at[n] = p;
-		}
-		at
-	}
-
-	/// Every node under the root with its instance path, in file order.
-	fn instance_walk(&self) -> Vec<(usize, String)> {
-		let mut out = Vec::new();
-		let mut stack: Vec<(usize, String)> = vec![(ROOT, String::new())];
-		while let Some((node, prefix)) = stack.pop() {
+	/// Where each node sits for instance_paths(), by arena index: the node
+	/// above it, and its `(i)` where its name repeats there. Also the nodes in
+	/// file order. A node no longer in the tree has no place. Numbers only, so
+	/// a read builds the paths of the nodes it names and no others: every
+	/// node's path under a 1 MB name is 1 MB each (2026121521013629). One
+	/// walk, so a field list costs the same however wide its parent is; a
+	/// lookup per path would scan every sibling each time.
+	fn instance_places(&self) -> (Vec<usize>, Vec<InstancePlace>) {
+		let mut order = Vec::new();
+		let mut places = vec![None; self.arena.len()];
+		let mut stack = vec![ROOT];
+		while let Some(node) = stack.pop() {
 			let kids = &self.arena[node].children;
 			let mut total: HashMap<&str, usize> = HashMap::new();
 			for &c in kids {
 				*total.entry(self.arena[c].name.as_str()).or_insert(0) += 1;
 			}
 			let mut at: HashMap<&str, usize> = HashMap::new();
-			let mut paths = Vec::with_capacity(kids.len());
 			for &c in kids {
 				let name = self.arena[c].name.as_str();
-				let mut path = if prefix.is_empty() {
-					emit_name(name).into_owned()
-				} else {
-					format!("{}.{}", prefix, emit_name(name))
-				};
-				if total[name] > 1 {
+				let nth = if total[name] > 1 {
 					let i = at.entry(name).or_insert(0);
-					path.push_str(&format!("({})", i));
 					*i += 1;
-				}
-				paths.push((c, path));
+					Some(*i - 1)
+				} else {
+					None
+				};
+				places[c] = Some((node, nth));
 			}
 			if node != ROOT {
-				out.push((node, prefix));
+				order.push(node);
 			}
-			stack.extend(paths.into_iter().rev());
+			stack.extend(kids.iter().rev());
+		}
+		(order, places)
+	}
+
+	fn instance_segment(&self, node: usize, nth: Option<usize>) -> String {
+		let mut seg = emit_name(&self.arena[node].name).into_owned();
+		if let Some(i) = nth {
+			seg.push_str(&format!("({})", i));
+		}
+		seg
+	}
+
+	/// One node's instance_paths() path, from instance_places(). "" for a node
+	/// no longer in the tree.
+	fn instance_path_of(&self, places: &[InstancePlace], node: usize) -> String {
+		let mut segs = Vec::new();
+		let mut n = node;
+		while n != ROOT {
+			let Some((up, nth)) = places[n] else {
+				return String::new();
+			};
+			segs.push(self.instance_segment(n, nth));
+			n = up;
+		}
+		segs.reverse();
+		segs.join(".")
+	}
+
+	/// Every node under the root with its instance path, in file order. A
+	/// parent comes before its children, so each path is its parent's plus one
+	/// segment.
+	fn instance_walk(&self) -> Vec<(usize, String)> {
+		let (order, places) = self.instance_places();
+		let mut row = vec![0; self.arena.len()];
+		let mut out: Vec<(usize, String)> = Vec::with_capacity(order.len());
+		for n in order {
+			let Some((up, nth)) = places[n] else {
+				continue;
+			};
+			let seg = self.instance_segment(n, nth);
+			let path = if up == ROOT {
+				seg
+			} else {
+				format!("{}.{}", out[row[up]].1, seg)
+			};
+			row[n] = out.len();
+			out.push((n, path));
 		}
 		out
 	}
@@ -20127,8 +20195,10 @@ impl Document {
 		// Trie nodes each pending node's parent reached, as a range of `pool`.
 		// The document's root reaches the top-level root.
 		let mut pool: Vec<usize> = vec![0];
-		// The document nodes down to the current one, for the message only.
+		// The document nodes down to the current one, for the message only,
+		// and the shown names of the first few, each made once.
 		let mut path: Vec<usize> = Vec::new();
+		let mut segs: Vec<(String, usize)> = Vec::new();
 		// (node, depth, parent's range in pool, the top-level trie node the
 		// parent's chain spells by names alone, which holds its siblings)
 		let mut stack: Vec<(usize, usize, usize, usize, Option<usize>)> = self.arena[ROOT]
@@ -20140,25 +20210,23 @@ impl Document {
 		while let Some((n, depth, from, to, pnamed)) = stack.pop() {
 			let node = &self.arena[n];
 			path.truncate(depth);
+			segs.truncate(depth);
 			path.push(n);
 			pass += 1;
 			let at = pool.len();
 			trie.step(&mut pool, from, to, &node.name, &mut stamp, pass);
 			if pool.len() == at {
 				let hint = v_suggest(pnamed.map(|t| &mut trie.nodes[t].sibs), &node.name);
-				let shown = path.iter().fold(String::new(), |acc, &p| {
+				for &p in &path[segs.len()..] {
 					let seg = diag_name(&self.arena[p].name);
-					if acc.is_empty() {
-						seg
-					} else {
-						format!("{}.{}", acc, seg)
-					}
-				});
+					let count = seg.chars().count();
+					segs.push((seg, count));
+				}
 				vdiag(
 					out,
 					node.line,
 					"V001",
-					format!("unknown field '{}'{}", shown, hint),
+					format!("unknown field {}{}", diag_path(&segs), hint),
 				);
 				continue;
 			}
@@ -20173,6 +20241,70 @@ impl Document {
 			}
 		}
 	}
+}
+
+/// A document path in quotes for a `V001` message, from each node's shown name
+/// and its length in characters. Past DIAG_TEXT_MAX characters the middle is
+/// cut and the length goes after the quote, as `one_line_in` does for a value.
+/// Every unknown child of a 1 MB name made its own 1 MB message
+/// (2026121521425694).
+fn diag_path(segs: &[(String, usize)]) -> String {
+	let total = segs.iter().map(|s| s.1).sum::<usize>() + segs.len().saturating_sub(1);
+	let mut out = String::from("'");
+	if total <= DIAG_TEXT_MAX {
+		for (i, (seg, _)) in segs.iter().enumerate() {
+			if i > 0 {
+				out.push('.');
+			}
+			out.push_str(seg);
+		}
+		out.push('\'');
+		return out;
+	}
+	let half = DIAG_TEXT_MAX / 2;
+	let mut need = half;
+	for (i, (seg, count)) in segs.iter().enumerate() {
+		if i > 0 && need > 0 {
+			out.push('.');
+			need -= 1;
+		}
+		if need == 0 {
+			break;
+		}
+		if *count <= need {
+			out.push_str(seg);
+			need -= count;
+		} else {
+			out.extend(seg.chars().take(need));
+			need = 0;
+		}
+	}
+	out.push_str("...");
+	let mut tail: Vec<&str> = Vec::new();
+	need = half;
+	for (i, (seg, count)) in segs.iter().enumerate().rev() {
+		if *count <= need {
+			tail.push(seg);
+			need -= count;
+		} else {
+			// From the end, so a long name costs only what is kept.
+			let at = seg.char_indices().rev().nth(need - 1).map_or(0, |(k, _)| k);
+			tail.push(&seg[at..]);
+			need = 0;
+		}
+		if i > 0 && need > 0 {
+			tail.push(".");
+			need -= 1;
+		}
+		if need == 0 {
+			break;
+		}
+	}
+	for piece in tail.iter().rev() {
+		out.push_str(piece);
+	}
+	out.push_str(&format!("' ({} chars)", total));
+	out
 }
 
 /// The schema's paths as one trie per constraint list - the top-level list
@@ -21174,5 +21306,71 @@ mod create_race {
 		let mut doc = Document::parse("a: 1\n");
 		assert_eq!(doc.save_file_with(&p, &create), Ok(false));
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+}
+
+// Keys that agree in their low bits, as a crafted file's Fnv name hashes can, or in the low bits of h ^ (h >> 32), the old pick, spread over the buckets. Here rather than under tests/, since the hasher is private. Same case in the C runner (2026121520180462).
+#[cfg(test)]
+mod bucket_pick {
+	use super::*;
+
+	// The status line tests/common prints, since that module is out of reach.
+	struct TestId(&'static str);
+
+	fn test_id(id: &'static str) -> TestId {
+		crate::pin_test_clock();
+		TestId(id)
+	}
+
+	impl Drop for TestId {
+		fn drop(&mut self) {
+			use std::io::Write;
+			let status = if std::thread::panicking() {
+				"FAIL"
+			} else {
+				"PASS"
+			};
+			let thread = std::thread::current();
+			let name = thread.name().unwrap_or("?");
+			let _ = writeln!(
+				std::io::stderr().lock(),
+				"{:<4} {} rust {}",
+				status,
+				self.0,
+				name
+			);
+		}
+	}
+
+	#[test]
+	fn a_crafted_bucket_cannot_pile_up() {
+		let _id = test_id("dgp6y");
+		for shape in 0..2 {
+			let keys: Vec<u64> = (0..4096u64)
+				.map(|i| {
+					if shape == 1 {
+						i << 52
+					} else {
+						(i << 20) | 0x5a5a5
+					}
+				})
+				.collect();
+			let pick = PickKey::default();
+			// 4096 keys over 8192 buckets fill about 3,200 of them; one pile fills 1
+			let mut used: Vec<u64> = keys.iter().map(|&k| pick.hash_one(k) & 8191).collect();
+			used.sort_unstable();
+			used.dedup();
+			assert!(used.len() > 2048, "shape {}: {} buckets", shape, used.len());
+			let mut m: U64Map<u64> = U64Map::default();
+			for &k in &keys {
+				m.insert(k, k);
+			}
+			assert!(keys.iter().all(|k| m.get(k) == Some(k)));
+		}
+		assert_ne!(
+			PickKey::default().0,
+			PickKey::default().0,
+			"every map gets its own key"
+		);
 	}
 }

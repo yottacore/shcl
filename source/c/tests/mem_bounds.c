@@ -804,6 +804,101 @@ int main(void) {
 		}
 	}
 
+	/* A field list read built every node's path to pick the few it names, and a path is its parent's plus one segment, so a long name with many children cost the children times the name: 2 GB for one value of a 1 MB file (2026121521013629). Here 100 MB against a bound of 8 times the text. Beside it, the property the paths keep: each instance path reads back one field with that path, and the child lists cover every field once. Same fixture in every runner. */
+	test_id("dgp83", "field_reads_build_only_their_paths");
+	{
+		enum { NAME_LEN = 100000, KIDS = 1000 };
+		size_t acap = 16 + NAME_LEN + KIDS * 16, alen = 0;
+		char *atext = (char *)malloc(acap), *deep = (char *)malloc(NAME_LEN + 8);
+		if (!atext || !deep) { fail("out of memory"); free(atext); free(deep); return test_id_end(1); }
+		memcpy(atext, "top: 1\n", 7); alen = 7;
+		memset(atext + alen, 'p', NAME_LEN); alen += NAME_LEN;
+		memcpy(atext + alen, ":\n", 2); alen += 2;
+		// codeql[cpp/overflowing-snprintf] cap gives each child 16 bytes, and its line takes at most 9
+		for (int k = 0; k < KIDS; k++) alen += (size_t)snprintf(atext + alen, acap - alen, "\tv%d: 1\n", k);
+		memset(deep, 'p', NAME_LEN); memcpy(deep + NAME_LEN, ".v999", 6);
+		shcl_doc *ad = shcl_parse_limited(atext, alen, SHCL_STANDARD, KIDS + 10, 16, 100);
+		if (!ad) { fail("long name fixture: no memory"); free(atext); free(deep); return test_id_end(1); }
+		static const char *const what[] = {"one top-level value", "one value under the long name", "the top level's children"};
+		for (int k = 0; k < 3; k++) {
+			const char *ap = k == 0 ? "top" : k == 1 ? deep : "";
+			const char *wpath = k == 1 ? deep : "top";
+			before = allocated;
+			shcl_read_field_list fl = k == 2 ? shcl_read_child_fields(ad, ap, strlen(ap)) : shcl_read_fields(ad, ap, strlen(ap));
+			size_t acost = allocated - before;
+			printf("mem_bounds: %s: %zu bytes for %zu of text\n", what[k], acost, alen);
+			if (fl.status != SHCL_GOOD || fl.n == 0 || fl.values[0].path.n != strlen(wpath) || memcmp(fl.values[0].path.p, wpath, fl.values[0].path.n) != 0) fail("a field read gave the wrong path");
+			if (acost > alen * 8) fail("a field read built paths it didn't return");
+			shcl_reads_release(ad);
+		}
+		shcl_free(ad); free(atext); free(deep);
+		const char *ptext = "a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n";
+		shcl_doc *pd = shcl_parse(ptext, strlen(ptext));
+		if (!pd) { fail("path property fixture: no memory"); return test_id_end(1); }
+		shcl_field *all; size_t nall = shcl_fields(pd, &all);
+		shcl_str *paths; size_t npaths = shcl_instance_paths(pd, &paths);
+		if (nall < 10 || npaths != nall) fail("the field and path lists differ in length");
+		size_t listed = shcl_read_child_fields(pd, "", 0).n;
+		for (size_t i = 0; i < nall && i < npaths; i++) {
+			shcl_read_field_list one = shcl_read_fields(pd, paths[i].p, paths[i].n);
+			if (one.status != SHCL_GOOD || one.n != 1 || one.values[0].path.n != all[i].path.n || memcmp(one.values[0].path.p, all[i].path.p, all[i].path.n) != 0 || one.values[0].line != all[i].line || one.values[0].value.n != all[i].value.n || memcmp(one.values[0].value.p, all[i].value.p, all[i].value.n) != 0) fail("an instance path doesn't read back as its field");
+			shcl_read_field_list kids = shcl_read_child_fields(pd, all[i].path.p, all[i].path.n);
+			for (size_t j = 0; j < kids.n; j++) {
+				int known = 0;
+				for (size_t q = 0; q < npaths && !known; q++) known = paths[q].n == kids.values[j].path.n && memcmp(paths[q].p, kids.values[j].path.p, paths[q].n) == 0;
+				if (!known) fail("a child's path is not an instance path");
+			}
+			listed += kids.n;
+		}
+		if (listed != nall) fail("the child lists don't name every field once");
+		shcl_free(pd);
+	}
+
+	/* Each V001 message held the field's whole path, so every unknown child of a long name copied the name: 100 MB of messages here, and 50 GB for a 1.3 MB file (2026121521425694). A path past 200 characters is cut in the middle, with its length after it, as a long value is. Same fixture in every runner. */
+	test_id("dgp93", "unknown_field_messages_cut_a_long_path");
+	{
+		enum { NAME_LEN = 100000, KIDS = 1000 };
+		size_t ucap = 1024 + NAME_LEN + KIDS * 16, ulen = 0;
+		char *utext = (char *)malloc(ucap), *uwant = (char *)malloc(1024);
+		if (!utext || !uwant) { fail("out of memory"); free(utext); free(uwant); return test_id_end(1); }
+		memcpy(utext, "top: 1\n", 7); ulen = 7;
+		memset(utext + ulen, 'p', NAME_LEN); ulen += NAME_LEN;
+		memcpy(utext + ulen, ":\n", 2); ulen += 2;
+		// codeql[cpp/overflowing-snprintf] cap gives each child 16 bytes, and its line takes at most 9
+		for (int k = 0; k < KIDS; k++) ulen += (size_t)snprintf(utext + ulen, ucap - ulen, "\tv%d: 1\n", k);
+		for (int q = 198; q <= 199; q++) { memset(utext + ulen, 'q', (size_t)q); ulen += (size_t)q; memcpy(utext + ulen, ":\n\tr: 1\n", 8); ulen += 8; }
+		shcl_doc *ud = shcl_parse(utext, ulen), *us = shcl_parse("field: \"*\"\n", 11);
+		if (!ud || !us) { fail("unknown field fixture: no memory"); shcl_free(ud); shcl_free(us); free(utext); free(uwant); return test_id_end(1); }
+		before = allocated;
+		shcl_validation *uv = shcl_validate(ud, us);
+		size_t ucost = allocated - before, nv = 0, total = 0, at[3] = {0, KIDS, KIDS + 1};
+		printf("mem_bounds: unknown fields under a long name: %zu bytes for %zu of text\n", ucost, ulen);
+		if (!uv) fail("unknown field fixture: no validation");
+		else {
+			shcl_str ugot[KIDS + 2];
+			for (size_t i = 0; i < shcl_validation_count(uv); i++) {
+				if (strcmp(shcl_validation_code(uv, i), "V001") != 0) continue;
+				shcl_str m = shcl_validation_message(uv, i);
+				if (nv < KIDS + 2) ugot[nv] = m;
+				nv++; total += m.n;
+			}
+			if (nv != KIDS + 2) fail("unknown field fixture: wrong V001 count");
+			else for (int k = 0; k < 3; k++) {
+				size_t w = 0;
+				w += (size_t)snprintf(uwant + w, 1024 - w, "unknown field '");
+				char c = k == 0 ? 'p' : 'q';
+				size_t heads = k == 1 ? 198 : 100, tails = k == 0 ? 97 : 98;
+				memset(uwant + w, c, heads); w += heads;
+				if (k != 1) { memcpy(uwant + w, "...", 3); w += 3; memset(uwant + w, c, tails); w += tails; }
+				w += (size_t)snprintf(uwant + w, 1024 - w, "%s", k == 0 ? ".v0' (100003 chars)" : k == 1 ? ".r'" : ".r' (201 chars)");
+				if (ugot[at[k]].n != w || memcmp(ugot[at[k]].p, uwant, w) != 0) { fail("a V001 message isn't cut as a long value is"); printf("  ugot %.300s\n", ugot[at[k]].p); }
+			}
+			if (total > ulen * 4) fail("V001 messages copy the long path");
+			if (ucost > ulen * 16) fail("validation allocated more than 16 times the text");
+		}
+		shcl_validation_free(uv); shcl_free(ud); shcl_free(us); free(utext); free(uwant);
+	}
+
 	int last_failed = failures > open_base;
 	if (!failures) printf("mem_bounds: OK\n");
 	test_id_end(last_failed);

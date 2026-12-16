@@ -1864,7 +1864,7 @@ DEFINE_VEC(ShclVecDiag, ShclDiag)
 /* Hash-keyed child map (the parser's accelerator and the read index); the
    operations sit with the parser below. */
 typedef struct ShclCMapEnt { struct ShclCMapEnt *next; uint64_t hash; size_t val; } ShclCMapEnt;
-typedef struct { ShclCMapEnt **buckets; size_t cap, len; } ShclCMap;
+typedef struct { ShclCMapEnt **buckets; size_t cap, len; uint64_t key; } ShclCMap;
 
 struct shcl_doc {
 	ShclArena arena;
@@ -6658,11 +6658,19 @@ static ShclCMap *map_mut(ShclArena *a, ShclVecMapPtr *v, size_t i) {
 	return v->data[i];
 }
 
+/* The bucket pick. FNV's low bits only see the low bits of the input, so a crafted file can make a whole map's hashes agree there, and a pick of h's low bits chains them all in one bucket (2026121520180462). A per-map key no one outside the process sees, mixed through every bit, stops that. Nothing printed depends on it: lookups go by the whole hash, and same-hash entries keep insertion order. */
+static uint64_t cmap_mix(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ull; x ^= x >> 33; return x; }
+static size_t cmap_slot(const ShclCMap *m, uint64_t h, size_t cap) { return (size_t)(cmap_mix(h ^ m->key) & (cap - 1)); }
+/* Addresses under ASLR plus the clock; no shared state, so threads are fine. */
+static void cmap_key(ShclCMap *m, const void *buckets) {
+	int here = 0;
+	m->key = cmap_mix((uint64_t)(uintptr_t)m ^ cmap_mix((uint64_t)(uintptr_t)buckets) ^ cmap_mix((uint64_t)(uintptr_t)&here + (uint64_t)time(NULL)));
+}
 /* First entry with this hash, in insertion order; cmap_next walks the rest.
    m may be NULL: a node whose map was never created has no entries. */
 static ShclCMapEnt *cmap_first(const ShclCMap *m, uint64_t h) {
 	if (!m || !m->cap) return NULL;
-	for (ShclCMapEnt *e = m->buckets[h & (m->cap - 1)]; e; e = e->next)
+	for (ShclCMapEnt *e = m->buckets[cmap_slot(m, h, m->cap)]; e; e = e->next)
 		if (e->hash == h) return e;
 	return NULL;
 }
@@ -6676,11 +6684,12 @@ static void cmap_put(ShclArena *a, ShclCMap *m, uint64_t h, size_t val) { // NOL
 		size_t nc = m->cap ? m->cap * 2 : 8;
 		ShclCMapEnt **nb = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 		memset(nb, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
+		if (!m->cap) cmap_key(m, (const void *)nb);
 		for (size_t b = 0; b < m->cap; b++)
 			for (ShclCMapEnt *e = m->buckets[b], *nx; e; e = nx) {
 				nx = e->next;
 				/* append, so same-hash entries keep their insertion order */
-				size_t db = e->hash & (nc - 1);
+				size_t db = cmap_slot(m, e->hash, nc);
 				ShclCMapEnt **tail = &nb[db];
 				while (*tail) tail = &(*tail)->next;
 				e->next = NULL; *tail = e;
@@ -6689,7 +6698,7 @@ static void cmap_put(ShclArena *a, ShclCMap *m, uint64_t h, size_t val) { // NOL
 	}
 	ShclCMapEnt *e = (ShclCMapEnt *)arena_alloc(a, sizeof *e);
 	e->hash = h; e->val = val; e->next = NULL;
-	ShclCMapEnt **tail = &m->buckets[h & (m->cap - 1)];
+	ShclCMapEnt **tail = &m->buckets[cmap_slot(m, h, m->cap)];
 	while (*tail) tail = &(*tail)->next;
 	*tail = e;
 	m->len++;
@@ -6702,12 +6711,13 @@ static void cmap_reserve(ShclArena *a, ShclCMap *m, size_t n) {
 	m->buckets = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 	memset(m->buckets, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
 	m->cap = nc;
+	cmap_key(m, (const void *)m->buckets);
 }
 /* Unlink the (hash, val) entry - a node holds at most one entry per map, so
    nothing else can match the pair. */
 static void cmap_del(ShclCMap *m, uint64_t h, size_t val) {
 	if (!m || !m->cap) return;
-	for (ShclCMapEnt **pp = &m->buckets[h & (m->cap - 1)]; *pp; pp = &(*pp)->next) {
+	for (ShclCMapEnt **pp = &m->buckets[cmap_slot(m, h, m->cap)]; *pp; pp = &(*pp)->next) {
 		ShclCMapEnt *e = *pp;
 		if (e->hash == h && e->val == val) { *pp = e->next; m->len--; return; }
 	}
@@ -9525,23 +9535,29 @@ size_t shcl_paths(shcl_doc *d, shcl_str **out) {
 }
 
 typedef struct { size_t node; ShclStr path; } ShclWalked;
+typedef struct { size_t up; size_t nth; } ShclPlace; // nth NIL where the name doesn't repeat; up NIL for a node no longer in the tree
 
-// Every node under the root with its shcl_instance_paths path, in file order.
-// The paths go to pa; the list and the walk's temporaries to t, which the
-// caller resets.
-static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked **out) { // NOLINT(bugprone-easily-swappable-parameters): result arena first, then scratch
+// Where each node sits for shcl_instance_paths, by node index: the node above
+// it, and its (i) where its name repeats there. Also the nodes in file order.
+// Numbers only, so a read builds the paths of the nodes it names and no
+// others: every node's path under a 1 MB name is 1 MB each (2026121521013629).
+// One walk, so a field list costs the same however wide its parent is; a
+// lookup per path would scan every sibling each time. All in t.
+static size_t instance_places(shcl_doc *d, ShclArena *t, ShclPlace **places, size_t **order) {
 	typedef struct { size_t node; size_t total; size_t at; } NCount; // node names the count's name
-	ShclWalked *stack = NULL; size_t sn = 0, sc = 0;
-	ShclWalked *arr = NULL; size_t n = 0, cap = 0;
-	#define PPUSH(N, P) do { if (sn == sc) { size_t nc = sc ? sc * 2 : 16; stack = (ShclWalked *)arena_grow(t, stack, sc, nc, sizeof(ShclWalked)); sc = nc; } stack[sn].node = (N); stack[sn].path = (P); sn++; } while (0)
-	PPUSH(ROOT, s_empty());
+	ShclPlace *pl = (ShclPlace *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(ShclPlace));
+	for (size_t i = 0; i < d->nodes.len; i++) { pl[i].up = NIL; pl[i].nth = NIL; }
+	size_t *stack = NULL; size_t sn = 0, sc = 0;
+	size_t *arr = NULL; size_t n = 0, cap = 0;
+	#define PPUSH(N) do { if (sn == sc) { size_t nc = sc ? sc * 2 : 16; stack = (size_t *)arena_grow(t, stack, sc, nc, sizeof(size_t)); sc = nc; } stack[sn++] = (N); } while (0)
+	PPUSH(ROOT);
 	while (sn) {
-		ShclWalked e = stack[--sn];
-		if (e.node != ROOT) {
-			if (n == cap) { size_t nc = cap ? cap * 2 : 16; arr = (ShclWalked *)arena_grow(t, arr, cap, nc, sizeof(ShclWalked)); cap = nc; }
-			arr[n++] = e;
+		size_t node = stack[--sn];
+		if (node != ROOT) {
+			if (n == cap) { size_t nc = cap ? cap * 2 : 16; arr = (size_t *)arena_grow(t, arr, cap, nc, sizeof(size_t)); cap = nc; }
+			arr[n++] = node;
 		}
-		ShclVecSize kids = NODE(d, e.node).children;
+		ShclVecSize kids = NODE(d, node).children;
 		if (!kids.len) continue;
 		ShclCMap names; memset(&names, 0, sizeof names);
 		NCount *counts = (NCount *)arena_alloc(t, kids.len * sizeof(NCount));
@@ -9557,23 +9573,61 @@ static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked
 			counts[hit].total++;
 			which[i] = hit;
 		}
-		ShclWalked *mine = (ShclWalked *)arena_alloc(t, kids.len * sizeof(ShclWalked));
 		for (size_t i = 0; i < kids.len; i++) {
-			ShclStr seg = emit_name(pa, NODE(d, kids.data[i]).name);
-			ShclSB b = {0};
-			if (e.path.n) { sb_putS(pa, &b, e.path); sb_putc(pa, &b, '.'); }
-			sb_putS(pa, &b, seg);
 			NCount *c = &counts[which[i]];
-			if (c->total > 1) {
-				char ix[32]; int len = snprintf(ix, sizeof ix, "(%llu)", (unsigned long long)c->at++);
-				ShclStr ixs; ixs.p = ix; ixs.n = (size_t)len;
-				sb_putS(pa, &b, ixs);
-			}
-			mine[i].node = kids.data[i]; mine[i].path = sb_S(&b);
+			pl[kids.data[i]].up = node;
+			pl[kids.data[i]].nth = c->total > 1 ? c->at++ : NIL;
 		}
-		for (size_t i = kids.len; i > 0; i--) PPUSH(mine[i - 1].node, mine[i - 1].path);
+		for (size_t i = kids.len; i > 0; i--) PPUSH(kids.data[i - 1]);
 	}
 	#undef PPUSH
+	*places = pl; *order = arr; return n;
+}
+
+static void instance_segment(shcl_doc *d, ShclArena *a, ShclSB *b, size_t node, size_t nth) { // NOLINT(bugprone-easily-swappable-parameters): the node, then its (i)
+	sb_putS(a, b, emit_name(a, NODE(d, node).name));
+	if (nth != NIL) {
+		char ix[32]; int len = snprintf(ix, sizeof ix, "(%llu)", (unsigned long long)nth);
+		ShclStr ixs; ixs.p = ix; ixs.n = (size_t)len;
+		sb_putS(a, b, ixs);
+	}
+}
+
+// One node's shcl_instance_paths path, from instance_places, built in a; the
+// chain above it goes to t. "" for a node no longer in the tree.
+static ShclStr instance_path_of(shcl_doc *d, ShclArena *a, ShclArena *t, const ShclPlace *pl, size_t node) { // NOLINT(bugprone-easily-swappable-parameters): the path's arena, then scratch for the chain
+	ShclVecSize chain = {0};
+	for (size_t n = node; n != ROOT; n = pl[n].up) {
+		if (pl[n].up == NIL) return s_empty();
+		ShclVecSize_push(t, &chain, n);
+	}
+	ShclSB b = {0};
+	for (size_t k = chain.len; k > 0; k--) {
+		if (k < chain.len) sb_putc(a, &b, '.');
+		instance_segment(d, a, &b, chain.data[k - 1], pl[chain.data[k - 1]].nth);
+	}
+	return sb_S(&b);
+}
+
+// Every node under the root with its shcl_instance_paths path, in file order.
+// The paths go to pa; the list and the walk's temporaries to t, which the
+// caller resets. A parent comes before its children, so each path is its
+// parent's plus one segment.
+static size_t instance_walk(shcl_doc *d, ShclArena *pa, ShclArena *t, ShclWalked **out) { // NOLINT(bugprone-easily-swappable-parameters): result arena first, then scratch
+	ShclPlace *pl; size_t *order;
+	size_t m = instance_places(d, t, &pl, &order);
+	size_t *row = (size_t *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(size_t));
+	ShclWalked *arr = (ShclWalked *)arena_alloc(t, (m ? m : 1) * sizeof(ShclWalked));
+	size_t n = 0;
+	for (size_t k = 0; k < m; k++) {
+		size_t node = order[k], up = pl[node].up;
+		if (up == NIL) continue;
+		ShclSB b = {0};
+		if (up != ROOT) { sb_putS(pa, &b, arr[row[up]].path); sb_putc(pa, &b, '.'); }
+		instance_segment(d, pa, &b, node, pl[node].nth);
+		row[node] = n;
+		arr[n].node = node; arr[n].path = sb_S(&b); n++;
+	}
 	*out = arr; return n;
 }
 
@@ -9605,19 +9659,6 @@ size_t shcl_fields(shcl_doc *d, shcl_field **out) {
 	*out = arr; return n;
 }
 
-// Each node's shcl_instance_paths path by node index, built in scratch. The
-// root and nodes no longer in the tree stay "". One walk, so a field list costs
-// the same however wide its parent is; a lookup per path would scan every
-// sibling each time. Call after the resolve, which resets scratch.
-static ShclStr *instance_path_index(shcl_doc *d) {
-	ShclArena *t = &d->scratch;
-	ShclStr *at = (ShclStr *)arena_alloc(t, (d->nodes.len ? d->nodes.len : 1) * sizeof(ShclStr));
-	for (size_t i = 0; i < d->nodes.len; i++) at[i] = s_empty();
-	ShclWalked *w; size_t n = instance_walk(d, t, t, &w);
-	for (size_t i = 0; i < n; i++) at[w[i].node] = w[i].path;
-	return at;
-}
-
 shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen) {
 	shcl_read_field_list R; R.n = 0; R.status = SHCL_GOOD;
 	ShclArena *a = &d->reads; ShclStr p; p.p = path; p.n = plen;
@@ -9625,7 +9666,8 @@ shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen
 	if (!resolve(d, p, &r)) R.status = SHCL_BAD_PATH;
 	else if (r.kind == R_NONE || (r.kind == R_SLOTS && r.slots.len == 0)) R.status = SHCL_NOT_FOUND;
 	if (R.status != SHCL_GOOD) { R.values = (shcl_field *)arena_alloc(a, sizeof(shcl_field)); return R; }
-	ShclStr *paths = instance_path_index(d);
+	// After the resolve, which resets scratch.
+	ShclPlace *pl; size_t *order; instance_places(d, &d->scratch, &pl, &order);
 	size_t m = r.kind == R_ONE ? 1 : r.kind == R_MANY ? r.many.len : r.slots.len;
 	shcl_field *arr = (shcl_field *)arena_alloc(a, m * sizeof(shcl_field));
 	for (size_t k = 0; k < m; k++) {
@@ -9634,7 +9676,7 @@ shcl_read_field_list shcl_read_fields(shcl_doc *d, const char *path, size_t plen
 			continue;
 		}
 		size_t node = r.kind == R_ONE ? r.one : r.kind == R_MANY ? r.many.data[k] : r.slots.data[k].idx;
-		arr[k] = field_of(d, a, node, s_dup(a, paths[node]));
+		arr[k] = field_of(d, a, node, instance_path_of(d, a, &d->scratch, pl, node));
 	}
 	R.values = arr; R.n = m; return R;
 }
@@ -9651,7 +9693,7 @@ shcl_read_field_list shcl_read_child_fields(shcl_doc *d, const char *path, size_
 	} else {
 		arena_reset(&d->scratch);
 	}
-	ShclStr *paths = instance_path_index(d);
+	ShclPlace *pl; size_t *order; instance_places(d, &d->scratch, &pl, &order);
 	ShclVecSize nodes = {0};
 	if (top) ShclVecSize_push(&d->scratch, &nodes, ROOT);
 	else if (r.kind == R_ONE) ShclVecSize_push(&d->scratch, &nodes, r.one);
@@ -9663,7 +9705,7 @@ shcl_read_field_list shcl_read_child_fields(shcl_doc *d, const char *path, size_
 	size_t n = 0;
 	for (size_t k = 0; k < nodes.len; k++) {
 		ShclVecSize kids = NODE(d, nodes.data[k]).children;
-		for (size_t j = 0; j < kids.len; j++) arr[n++] = field_of(d, a, kids.data[j], s_dup(a, paths[kids.data[j]]));
+		for (size_t j = 0; j < kids.len; j++) arr[n++] = field_of(d, a, kids.data[j], instance_path_of(d, a, &d->scratch, pl, kids.data[j]));
 	}
 	R.values = arr; R.n = n; return R;
 }
@@ -16171,6 +16213,61 @@ static void trie_step(ShclArena *a, const ShclPathTrie *t, ShclVecSize *pool, si
 	}
 }
 
+/* A document path in quotes for a V001 message, from each node's shown name
+   and its length in characters. Past SHCL_DIAG_TEXT_MAX characters the middle
+   is cut and the length goes after the quote, as v_one_line_in does for a
+   value. Every unknown child of a 1 MB name made its own 1 MB message
+   (2026121521425694). */
+static void v_diag_path(ShclArena *a, ShclSB *o, const ShclVecS *segs, const ShclVecSize *counts) {
+	size_t total = segs->len - 1;
+	for (size_t i = 0; i < segs->len; i++) total += counts->data[i];
+	sb_putc(a, o, '\'');
+	if (total <= SHCL_DIAG_TEXT_MAX) {
+		for (size_t i = 0; i < segs->len; i++) {
+			if (i) sb_putc(a, o, '.');
+			sb_putS(a, o, segs->data[i]);
+		}
+		sb_putc(a, o, '\'');
+		return;
+	}
+	size_t half = SHCL_DIAG_TEXT_MAX / 2, need = half;
+	for (size_t i = 0; i < segs->len; i++) {
+		if (i && need) { sb_putc(a, o, '.'); need--; }
+		if (!need) break;
+		ShclStr sg = segs->data[i];
+		if (counts->data[i] <= need) { sb_putS(a, o, sg); need -= counts->data[i]; }
+		else {
+			size_t cut = 0;
+			for (size_t n = 0; n < need; n++) cut += utf8_len(sg, cut);
+			sb_putS(a, o, s_slice(sg, 0, cut));
+			need = 0;
+		}
+	}
+	sb_puts(a, o, "...");
+	/* The tail's pieces, last first, as slices of the names. */
+	ShclStr tail[2 * (SHCL_DIAG_TEXT_MAX / 2) + 1];
+	size_t nt = 0;
+	need = half;
+	for (size_t i = segs->len; i > 0 && need; i--) {
+		ShclStr sg = segs->data[i - 1];
+		if (counts->data[i - 1] <= need) { if (sg.n) tail[nt++] = sg; need -= counts->data[i - 1]; }
+		else {
+			/* From the end, so a long name costs only what is kept. */
+			size_t at = sg.n;
+			for (size_t n = 0; n < need; n++) {
+				do at--; while (at > 0 && ((unsigned char)sg.p[at] & 0xC0) == 0x80);
+			}
+			tail[nt++] = s_slice(sg, at, sg.n);
+			need = 0;
+		}
+		if (i > 1 && need) { tail[nt++] = s_lit("."); need--; }
+	}
+	while (nt) sb_putS(a, o, tail[--nt]);
+	sb_puts(a, o, "' (");
+	sb_put_u64(a, o, total);
+	sb_puts(a, o, " chars)");
+}
+
 /* A pending node of the sweep: its depth, its parent's trie nodes as a range
    of the pool, and the top-level trie node its parent's chain spells by names
    alone, which holds its siblings, or SIZE_MAX. */
@@ -16190,8 +16287,11 @@ static void v_unknown(ShclArena *a, ShclArena *tmp, shcl_doc *d, const ShclVSche
 	// The document's root reaches the top-level root.
 	ShclVecSize pool = {0};
 	ShclVecSize_push(a, &pool, 0);
-	// The document nodes down to the current one, for the message only.
+	// The document nodes down to the current one, for the message only, and
+	// the shown names of the first few, each made once.
 	ShclVecSize path = {0};
+	ShclVecS segs = {0};
+	ShclVecSize counts = {0};
 	ShclVecUnkFrame stack = {0};
 	ShclVecSize top = NODE(d, ROOT).children;
 	for (size_t i = top.len; i > 0; i--) {
@@ -16202,19 +16302,20 @@ static void v_unknown(ShclArena *a, ShclArena *tmp, shcl_doc *d, const ShclVSche
 		ShclUnkFrame fr = stack.data[--stack.len];
 		const ShclNode *node = &NODE(d, fr.node);
 		path.len = fr.depth;
+		if (segs.len > fr.depth) segs.len = counts.len = fr.depth;
 		ShclVecSize_push(a, &path, fr.node);
 		pass++;
 		size_t at = pool.len;
 		trie_step(a, &trie, &pool, fr.from, fr.to, node->name, stamp, pass);
 		if (pool.len == at) {
-			ShclSB msg = {0, 0, 0};
-			sb_puts(a, &msg, "unknown field '");
-			size_t base = msg.len;
-			for (size_t p = 0; p < path.len; p++) {
-				if (msg.len > base) sb_putc(a, &msg, '.');
-				sb_putS(a, &msg, diag_name(a, NODE(d, path.data[p]).name));
+			for (size_t p = segs.len; p < path.len; p++) {
+				ShclStr seg = diag_name(a, NODE(d, path.data[p]).name);
+				ShclVecS_push(a, &segs, seg);
+				ShclVecSize_push(a, &counts, v_char_count(seg));
 			}
-			sb_puts(a, &msg, "'");
+			ShclSB msg = {0, 0, 0};
+			sb_puts(a, &msg, "unknown field ");
+			v_diag_path(a, &msg, &segs, &counts);
 			size_t sg = fr.named == SIZE_MAX ? SIZE_MAX : trie.nodes.data[fr.named].sibs;
 			v_suggest(a, tmp, sg == SIZE_MAX ? NULL : &trie.sibs[sg], node->name, &msg);
 			v_diag(a, out, node->line, "V001", sb_S(&msg));
@@ -18899,7 +19000,7 @@ static shcl_str generate_in(shcl_doc *schema, int no_banner, int *ok, ShclGenOwn
 	for (size_t b = 0; b < nblk; b++) total += cons.data[block_cons.data[b]].segs.len;
 	size_t *keys = (size_t *)arena_alloc(a, (total ? total : 1) * sizeof *keys);
 	size_t *key_at = (size_t *)arena_alloc(a, (nblk + 1) * sizeof *key_at);
-	ShclCMap rank = {0, 0, 0};
+	ShclCMap rank = {0, 0, 0, 0};
 	size_t pos = 0;
 	for (size_t b = 0; b < nblk; b++) {
 		const ShclVecSeg *segs = &cons.data[block_cons.data[b]].segs;

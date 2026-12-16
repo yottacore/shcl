@@ -84,6 +84,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A `V001` message for an unknown field had the field's whole path, so each unknown field under a very long name repeated the name, and a crafted 1 MB file checked against a schema could take gigabytes. A path past 200 characters is cut in the middle now, with its length after it, as a long value is.
+
 - A create-only save that lost the race to make its file could give `Changed`, whose message says force writes over the file, rather than `Exists`. Its create check found nothing, and it met the other save's file at the changed check. It gives `Exists` there now, in every binding and the C++ interface. Nothing was written either way.
 
 - `upgrade()` and `upgrade_file()` without `from` wrote a file dated before 3.0-9ef where a field sits beside a `- ` or `*` item under one parent, as `x:` with `- a`, `c: 1` and `d: 2`. Those formats read `c` and `d`, and the fresh file gave them `E001` and read nothing there, at exit 0. They now write nothing and name the field lines in `errors_left`, as with `from`, and `shcl upgrade` exits 7. A load with `migrate` counts the lines as lost.

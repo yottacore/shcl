@@ -3442,6 +3442,78 @@ def main():
 	if bpeak >= len(btext) * 12:
 		raise SystemExit(f"a capped parse of blank lines held {bpeak} bytes for {len(btext)} of text")
 
+	test_id("dgp82", "field_reads_build_only_their_paths")
+	# A field list read built every node's path to pick the few it names, and
+	# a path is its parent's plus one segment, so a long name with many
+	# children cost the children times the name: 2 GB for one value of a 1 MB
+	# file (2026121521013629). Here 100 MB against a bound of 8 times the
+	# text. Beside it, the property the paths keep: each instance path reads
+	# back one field with that path, and the child lists cover every field
+	# once. Same fixture in every runner.
+	fr_long = "p" * 100000
+	fr_text = "top: 1\n" + fr_long + ":\n" + "".join(f"\tv{k}: 1\n" for k in range(1000))
+	fr_adoc = shcl.Document.parse_limited(fr_text, shcl.Strictness.Standard, 1010, 16, 100)
+	for fr_what, fr_read, fr_want in (
+		("one top-level value", lambda: fr_adoc.read_fields("top"), "top"),
+		("one value under the long name", lambda: fr_adoc.read_fields(fr_long + ".v999"), fr_long + ".v999"),
+		("the top level's children", lambda: fr_adoc.read_child_fields(""), "top"),
+	):
+		tracemalloc.start()
+		fr_r = fr_read()
+		fr_peak = tracemalloc.get_traced_memory()[1]
+		tracemalloc.stop()
+		if fr_r.status != shcl.Status.Good or not fr_r.value or fr_r.value[0].path != fr_want:
+			raise SystemExit(f"{fr_what}: {fr_r.status} {len(fr_r.value)} field(s)")
+		if fr_peak > len(fr_text) * 8:
+			raise SystemExit(f"{fr_what} held {fr_peak} bytes on {len(fr_text)} of text")
+	fr_doc = shcl.Document.parse("a: 1\na: 2\n\"x y\":\n\tb: 1\n\tb:\n\t\tc: 3\n\t\tc: 4\n\td: 4\nblk:\n\tk: 1\nblk:\n\tk: 2\n\tk: 3\nq.r: 5\n")
+	fr_all = fr_doc.fields()
+	fr_paths = fr_doc.instance_paths()
+	if len(fr_all) < 10 or len(fr_paths) != len(fr_all):
+		raise SystemExit(f"{len(fr_all)} fields, {len(fr_paths)} paths")
+	for fr_p, fr_f in zip(fr_paths, fr_all):
+		fr_one = fr_doc.read_fields(fr_p)
+		if fr_one.status != shcl.Status.Good or fr_one.value != [fr_f]:
+			raise SystemExit(f"{fr_p!r} reads back as {fr_one.status} {[(x.path, x.value) for x in fr_one.value]}")
+	fr_known = set(fr_paths)
+	fr_listed = len(fr_doc.read_child_fields("").value)
+	for fr_f in fr_all:
+		for fr_kid in fr_doc.read_child_fields(fr_f.path).value:
+			if fr_kid.path not in fr_known:
+				raise SystemExit(f"child {fr_kid.path!r} of {fr_f.path!r} is not an instance path")
+			fr_listed += 1
+	if fr_listed != len(fr_all):
+		raise SystemExit(f"the child lists name {fr_listed} fields of {len(fr_all)}")
+
+	test_id("dgp92", "unknown_field_messages_cut_a_long_path")
+	# Each V001 message held the field's whole path, so every unknown child of
+	# a long name copied the name: 100 MB of messages here, and 50 GB for a
+	# 1.3 MB file (2026121521425694). A path past 200 characters is cut in the
+	# middle, with its length after it, as a long value is. Same fixture in
+	# every runner.
+	uf_q198, uf_q199 = "q" * 198, "q" * 199
+	uf_text = "top: 1\n" + "p" * 100000 + ":\n" + "".join(f"\tv{k}: 1\n" for k in range(1000)) + f"{uf_q198}:\n\tr: 1\n{uf_q199}:\n\tr: 1\n"
+	uf_doc = shcl.Document.parse(uf_text)
+	uf_schema = shcl.Document.parse('field: "*"\n')
+	tracemalloc.start()
+	uf_got = uf_doc.validate(uf_schema)
+	uf_peak = tracemalloc.get_traced_memory()[1]
+	tracemalloc.stop()
+	uf_msgs = [d.message for d in uf_got if d.code == "V001"]
+	if len(uf_msgs) != 1002:
+		raise SystemExit(f"{len(uf_msgs)} V001 of {len(uf_got)}")
+	for uf_i, uf_want in (
+		(0, "unknown field '" + "p" * 100 + "..." + "p" * 97 + ".v0' (100003 chars)"),
+		(1000, f"unknown field '{uf_q198}.r'"),
+		(1001, "unknown field '" + "q" * 100 + "..." + "q" * 98 + ".r' (201 chars)"),
+	):
+		if uf_msgs[uf_i] != uf_want:
+			raise SystemExit(f"V001 {uf_i} is {uf_msgs[uf_i][:300]!r}, want {uf_want[:300]!r}")
+	if sum(len(m) for m in uf_msgs) > len(uf_text) * 4:
+		raise SystemExit(f"{sum(len(m) for m in uf_msgs)} characters of V001 messages on {len(uf_text)} of text")
+	if uf_peak > len(uf_text) * 16:
+		raise SystemExit(f"validation held {uf_peak} bytes on {len(uf_text)} of text")
+
 	test_id("ddkh3", "a_cap_wins_over_a_broken_value")
 	# An item or a line past the caller's element cap is E021 and dropped,
 	# even when its value is broken: the cap wins over a value fault. A fault
@@ -6069,6 +6141,7 @@ def main():
 	# # (2026100717500017).
 	# up_old = "port: 80\n##    Format   2\n"
 	# up = shcl.upgrade(up_old, "2.0", True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if up.current or up.format != 2 or up.lost != 0 or up.text != "port: 80\n##    Format   3.0\n":
 	# 	raise SystemExit(f"restamp: {up.current} {up.format} {up.lost} {up.text!r}")
 	# if not any(d.code == "H007" for d in up.diagnostics):
@@ -6076,12 +6149,17 @@ def main():
 	# if not shcl.upgrade(up.text, "2.0", True).current:
 	# 	raise SystemExit("the restamped text is not current")
 	# up = shcl.upgrade(up_old, None, True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if not up.current or up.text != up_old:
 	# 	raise SystemExit(f"without from_v2: {up.current} {up.text!r}")
 	# # Indent, trailing blanks, line end and BOM stay as they were.
 	# up = shcl.upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if up.text != "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2":
 	# 	raise SystemExit(f"layout: {up.text!r}")
+
+
+
 	# # migrate writes its stamp there too, and adds one only to a file with
 	# # none (2026100916475300).
 	# for up_in, up_want in (
@@ -7634,6 +7712,7 @@ def main():
 	# # A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
 	# m3_body = "l: a, b\nq: a,b\n"
 	# m3_recent = 1796428800
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for m3_real in ("2.0", "1.1", "3.0-a37"):
 	# 	for m3_odd in ("3.0-zzz", "3.0-a99", "3.0-1"):
 	# 		for m3_real_first in (True, False):
@@ -7641,11 +7720,13 @@ def main():
 	# 			m3_st = shcl.read_format_version(m3_text)
 	# 			if (m3_st.line, m3_st.raw) != (1 if m3_real_first else 4, m3_real):
 	# 				raise SystemExit(f"{m3_text!r}: line {m3_st.line}, {m3_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if shcl.find_format(m3_text, m3_recent) != m3_real:
 	# 				raise SystemExit(f"{m3_text!r}: find {shcl.find_format(m3_text, m3_recent)!r}")
 	# 			if shcl.unconverted_line(m3_text, m3_recent) != 2:
 	# 				raise SystemExit(f"{m3_text!r}: unconverted {shcl.unconverted_line(m3_text, m3_recent)!r}")
 	# m3_text = f"{m3_body}## SHCL format 3.0-zzz\n"
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
 	# 	raise SystemExit(f"{m3_text!r}: lone pin no row has")
 	#
@@ -7654,6 +7735,7 @@ def main():
 	# ps_body = "l: a, b\nq: a,b\n"
 	# ps_recent = 1796428800
 	# ps_odds = []
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ps_m in ("1", "2", "3"):
 	# 	for ps_major in (ps_m, "0" + ps_m):
 	# 		for ps_minor in ("0", "00", "1"):
@@ -7665,6 +7747,7 @@ def main():
 	# if len(ps_odds) != 93:
 	# 	raise SystemExit(f"{len(ps_odds)} odd spellings")
 	# ps_i = 0
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ps_odd in ps_odds:
 	# 	ps_lone = f"{ps_body}## SHCL format {ps_odd}\n"
 	# 	if shcl.read_format_version(ps_lone).raw != ps_odd:
@@ -7674,6 +7757,7 @@ def main():
 	# 			ps_head = shcl.STAMP_HEAD if ps_i % 2 == 0 else shcl.FORMAT_LINE_HEAD
 	# 			ps_mtime = None if ps_i % 3 == 0 else ps_recent
 	# 			ps_i += 1
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if ps_real_first:
 	# 				ps_text = f"## SHCL format {ps_real}\n{ps_body}{ps_head}{ps_odd}\n"
 	# 				ps_control = f"## SHCL format {ps_real}\n{ps_body}# c\n"
@@ -7683,6 +7767,7 @@ def main():
 	# 			ps_st = shcl.read_format_version(ps_text)
 	# 			if (ps_st.line, ps_st.raw) != (1 if ps_real_first else 4, ps_real):
 	# 				raise SystemExit(f"{ps_text!r}: line {ps_st.line}, {ps_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if shcl.find_format(ps_text, ps_mtime) != shcl.find_format(ps_control, ps_mtime):
 	# 				raise SystemExit(f"{ps_text!r}: find {shcl.find_format(ps_text, ps_mtime)!r}")
 	# 			if shcl.unconverted_line(ps_text, ps_mtime) != shcl.unconverted_line(ps_control, ps_mtime):
@@ -7706,6 +7791,7 @@ def main():
 	# 	("1.0", shcl.STAMP_HEAD, "1.10", "1.0"),
 	# 	("1.1", shcl.STAMP_HEAD, "2.1", "1.1"),
 	# )
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ns_real, ns_head, ns_odd, ns_want in ns_rows:
 	# 	ns_control = f"## SHCL format {ns_real}\n{ns_body}"
 	# 	for ns_real_first in (True, False):
@@ -7713,6 +7799,7 @@ def main():
 	# 		ns_st = shcl.read_format_version(ns_text)
 	# 		if (ns_st.line, ns_st.raw) != (1 if ns_real_first else 4, ns_real):
 	# 			raise SystemExit(f"{ns_text!r}: line {ns_st.line}, {ns_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 		for ns_m in (None, ns_recent):
 	# 			if shcl.find_format(ns_text, ns_m) != ns_want:
 	# 				raise SystemExit(f"{ns_text!r} at {ns_m}: {shcl.find_format(ns_text, ns_m)!r}")
@@ -7721,6 +7808,7 @@ def main():
 	# 		ns_up, ns_was = shcl.upgrade_dated(ns_text, ns_recent, None, False), shcl.upgrade_dated(ns_control, ns_recent, None, False)
 	# 		ns_vu = [ns_l for ns_l in ns_up.text.split("\n") if not ns_l.startswith("#")]
 	# 		ns_vw = [ns_l for ns_l in ns_was.text.split("\n") if not ns_l.startswith("#")]
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 		if ns_up.current or ns_vu != ns_vw:
 	# 			raise SystemExit(f"{ns_text!r}: upgraded {ns_up.text!r}, control {ns_was.text!r}")
 	# for ns_odd in ("2.1", "1.2", "1.10"):

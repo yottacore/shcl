@@ -9583,8 +9583,8 @@ class Document:
 			line = self.arena[r[1]].line
 		else:
 			nodes = r[1]
-		paths = self._instance_path_index()
-		out = [self._field_of(n, paths[n]) if isinstance(n, int) else Field() for n in nodes]
+		_, places = self._instance_places()
+		out = [self._field_of(n, self._instance_path_of(places, n)) if isinstance(n, int) else Field() for n in nodes]
 		return Read(out, Status.Good, None)._at(line, None)
 
 	def read_child_fields(self, path: str) -> Read[list[Field]]:
@@ -9608,49 +9608,82 @@ class Document:
 				nodes = r[1]
 			else:
 				nodes = [n for n in r[1] if isinstance(n, int)]
-		paths = self._instance_path_index()
-		out = [self._field_of(c, paths[c]) for n in nodes for c in self.arena[n].children]
+		_, places = self._instance_places()
+		out = [self._field_of(c, self._instance_path_of(places, c)) for n in nodes for c in self.arena[n].children]
 		return Read(out, Status.Good, None)._at(line, None)
 
 	def _field_of(self, node: int, path: str) -> Field:
 		n = self.arena[node]
 		return Field(path, n.name, n.value.display(), n.line)
 
-	def _instance_path_index(self) -> list[str]:
-		# Each node's instance_paths() path by arena index. The root and
-		# nodes no longer in the tree stay "". One walk, so a field list costs
-		# the same however wide its parent is; a lookup per path would scan
-		# every sibling each time.
-		at = [""] * len(self.arena)
-		for n, p in self._instance_walk():
-			at[n] = p
-		return at
-
-	def _instance_walk(self) -> list[tuple[int, str]]:
-		# Every node under the root with its instance path, in file order.
-		out: list[tuple[int, str]] = []
-		stack = [(_ROOT, "")]
+	def _instance_places(self) -> tuple[list[int], list[tuple[int, int | None] | None]]:
+		# Where each node sits for instance_paths(), by arena index: the node
+		# above it, and its (i) where its name repeats there. Also the nodes in
+		# file order. A node no longer in the tree has no place. Numbers only,
+		# so a read builds the paths of the nodes it names and no others: every
+		# node's path under a 1 MB name is 1 MB each (2026121521013629). One
+		# walk, so a field list costs the same however wide its parent is; a
+		# lookup per path would scan every sibling each time.
+		order: list[int] = []
+		places: list[tuple[int, int | None] | None] = [None] * len(self.arena)
+		stack = [_ROOT]
 		while stack:
-			node, prefix = stack.pop()
+			node = stack.pop()
 			kids = self.arena[node].children
 			total: dict[str, int] = {}
 			for c in kids:
 				name = self.arena[c].name
 				total[name] = total.get(name, 0) + 1
 			at: dict[str, int] = {}
-			paths = []
 			for c in kids:
 				name = self.arena[c].name
-				seg = _emit_name(name)
-				path = seg if not prefix else prefix + "." + seg
+				nth = None
 				if total[name] > 1:
-					i = at.get(name, 0)
-					path += f"({i})"
-					at[name] = i + 1
-				paths.append((c, path))
+					nth = at.get(name, 0)
+					at[name] = nth + 1
+				places[c] = (node, nth)
 			if node != _ROOT:
-				out.append((node, prefix))
-			stack.extend(reversed(paths))
+				order.append(node)
+			stack.extend(reversed(kids))
+		return order, places
+
+	def _instance_segment(self, node: int, nth: int | None) -> str:
+		seg = _emit_name(self.arena[node].name)
+		if nth is not None:
+			seg += f"({nth})"
+		return seg
+
+	def _instance_path_of(self, places: list[tuple[int, int | None] | None], node: int) -> str:
+		# One node's instance_paths() path, from _instance_places(). "" for a
+		# node no longer in the tree.
+		segs = []
+		n = node
+		while n != _ROOT:
+			place = places[n]
+			if place is None:
+				return ""
+			segs.append(self._instance_segment(n, place[1]))
+			n = place[0]
+		segs.reverse()
+		return ".".join(segs)
+
+	def _instance_walk(self) -> list[tuple[int, str]]:
+		# Every node under the root with its instance path, in file order. A
+		# parent comes before its children, so each path is its parent's plus
+		# one segment.
+		order, places = self._instance_places()
+		row = [0] * len(self.arena)
+		out: list[tuple[int, str]] = []
+		for n in order:
+			place = places[n]
+			if place is None:
+				continue
+			up, nth = place
+			path = self._instance_segment(n, nth)
+			if up != _ROOT:
+				path = out[row[up]][1] + "." + path
+			row[n] = len(out)
+			out.append((n, path))
 		return out
 
 	def instances(self, path: str) -> list[str]:
@@ -12040,8 +12073,10 @@ class Document:
 		# Trie nodes each pending node's parent reached, as a range of pool.
 		# The document's root reaches the top-level root.
 		pool = [0]
-		# The document nodes down to the current one, for the message only.
+		# The document nodes down to the current one, for the message only,
+		# and the shown names of the first few, each made once.
 		path: list[int] = []
+		segs: list[str] = []
 		# (node, depth, parent's range in pool, the top-level trie node the
 		# parent's chain spells by names alone, which holds its siblings)
 		stack: list[tuple[int, int, int, int, int | None]] = [(c, 0, 0, 1, 0) for c in reversed(self.arena[_ROOT].children)]
@@ -12049,17 +12084,15 @@ class Document:
 			n, depth, lo, hi, pnamed = stack.pop()
 			node = self.arena[n]
 			del path[depth:]
+			del segs[depth:]
 			path.append(n)
 			pass_ += 1
 			at = len(pool)
 			trie.step(pool, lo, hi, node.name, stamp, pass_)
 			if len(pool) == at:
 				hint = _v_suggest(trie.nodes[pnamed].sibs if pnamed is not None else None, node.name)
-				shown = ""
-				for p in path:
-					seg = _diag_name(self.arena[p].name)
-					shown = seg if not shown else shown + "." + seg
-				_vdiag(out, node.line, "V001", f"unknown field '{shown}'{hint}")
+				segs.extend(_diag_name(self.arena[p].name) for p in path[len(segs):])
+				_vdiag(out, node.line, "V001", f"unknown field {_diag_path(segs)}{hint}")
 				continue
 			if not node.children:
 				del pool[at:]
@@ -12100,6 +12133,40 @@ def _diag_name(name):
 	# something it is not - a raw `a.b` reads exactly like `a` nesting `b`, and a
 	# raw line break splits one diagnostic across two.
 	return _emit_name(name)
+
+
+def _diag_path(segs):
+	# A document path in quotes for a V001 message, from each node's shown name.
+	# Past _DIAG_TEXT_MAX characters the middle is cut and the length goes after
+	# the quote, as _one_line_in does for a value. Every unknown child of a 1 MB
+	# name made its own 1 MB message (2026121521425694).
+	total = sum(len(sg) for sg in segs) + len(segs) - 1
+	if total <= _DIAG_TEXT_MAX:
+		return "'" + ".".join(segs) + "'"
+	half = _DIAG_TEXT_MAX // 2
+	head: list[str] = []
+	need = half
+	for i, sg in enumerate(segs):
+		if i > 0 and need > 0:
+			head.append(".")
+			need -= 1
+		if need == 0:
+			break
+		head.append(sg[:need])
+		need -= min(need, len(sg))
+	tail: list[str] = []
+	need = half
+	for i in range(len(segs) - 1, -1, -1):
+		sg = segs[i]
+		# From the end, so a long name costs only what is kept.
+		tail.append(sg[len(sg) - min(need, len(sg)):])
+		need -= min(need, len(sg))
+		if i > 0 and need > 0:
+			tail.append(".")
+			need -= 1
+		if need == 0:
+			break
+	return f"'{''.join(head)}...{''.join(reversed(tail))}' ({total} chars)"
 
 
 def _diag_element(e):

@@ -13945,13 +13945,13 @@ func (d *Document) ReadFields(path string) Read[[]Field] {
 	default:
 		nodes = r.slots
 	}
-	paths := d.instancePathIndex()
+	_, places := d.instancePlaces()
 	out := make([]Field, 0, len(nodes))
 	for _, n := range nodes {
 		if n < 0 {
 			out = append(out, Field{})
 		} else {
-			out = append(out, d.fieldOf(n, paths[n]))
+			out = append(out, d.fieldOf(n, d.instancePathOf(places, n)))
 		}
 	}
 	return Read[[]Field]{Value: out, Status: Good}.at(line, nil)
@@ -13988,11 +13988,11 @@ func (d *Document) ReadChildFields(path string) Read[[]Field] {
 			}
 		}
 	}
-	paths := d.instancePathIndex()
+	_, places := d.instancePlaces()
 	out := []Field{}
 	for _, n := range nodes {
 		for _, c := range d.arena[n].children {
-			out = append(out, d.fieldOf(c, paths[c]))
+			out = append(out, d.fieldOf(c, d.instancePathOf(places, c)))
 		}
 	}
 	return Read[[]Field]{Value: out, Status: Good}.at(line, nil)
@@ -14003,16 +14003,75 @@ func (d *Document) fieldOf(node int, path string) Field {
 	return Field{Path: path, Name: n.name, Value: n.value.display(), Line: n.line}
 }
 
-// instancePathIndex is each node's InstancePaths() path by arena index. The
-// root and nodes no longer in the tree stay "". One walk, so a field list
-// costs the same however wide its parent is; a lookup per path would scan
-// every sibling each time.
-func (d *Document) instancePathIndex() []string {
-	at := make([]string, len(d.arena))
-	for _, w := range d.instanceWalk() {
-		at[w.node] = w.path
+// instancePlace is where a node sits for InstancePaths(): the node above it,
+// and its (i) where its name repeats there, else -1. up is -1 for a node no
+// longer in the tree.
+type instancePlace struct {
+	up, nth int
+}
+
+// instancePlaces is each node's instancePlace by arena index, and the nodes in
+// file order. Numbers only, so a read builds the paths of the nodes it names
+// and no others: every node's path under a 1 MB name is 1 MB each
+// (2026121521013629). One walk, so a field list costs the same however wide
+// its parent is; a lookup per path would scan every sibling each time.
+func (d *Document) instancePlaces() ([]int, []instancePlace) {
+	var order []int
+	places := make([]instancePlace, len(d.arena))
+	for i := range places {
+		places[i] = instancePlace{-1, -1}
 	}
-	return at
+	stack := []int{root}
+	for len(stack) > 0 {
+		node := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		kids := d.arena[node].children
+		total := map[string]int{}
+		for _, c := range kids {
+			total[d.arena[c].name]++
+		}
+		at := map[string]int{}
+		for _, c := range kids {
+			name := d.arena[c].name
+			nth := -1
+			if total[name] > 1 {
+				nth = at[name]
+				at[name]++
+			}
+			places[c] = instancePlace{node, nth}
+		}
+		if node != root {
+			order = append(order, node)
+		}
+		for i := len(kids) - 1; i >= 0; i-- {
+			stack = append(stack, kids[i])
+		}
+	}
+	return order, places
+}
+
+func (d *Document) instanceSegment(node, nth int) string {
+	seg := emitName(d.arena[node].name)
+	if nth >= 0 {
+		seg += "(" + strconv.Itoa(nth) + ")"
+	}
+	return seg
+}
+
+// instancePathOf is one node's InstancePaths() path, from instancePlaces(). ""
+// for a node no longer in the tree.
+func (d *Document) instancePathOf(places []instancePlace, node int) string {
+	var segs []string
+	for n := node; n != root; n = places[n].up {
+		if places[n].up < 0 {
+			return ""
+		}
+		segs = append(segs, d.instanceSegment(n, places[n].nth))
+	}
+	for i, j := 0, len(segs)-1; i < j; i, j = i+1, j-1 {
+		segs[i], segs[j] = segs[j], segs[i]
+	}
+	return strings.Join(segs, ".")
 }
 
 type walked struct {
@@ -14021,38 +14080,23 @@ type walked struct {
 }
 
 // instanceWalk is every node under the root with its instance path, in file
-// order.
+// order. A parent comes before its children, so each path is its parent's
+// plus one segment.
 func (d *Document) instanceWalk() []walked {
-	var out []walked
-	stack := []walked{{root, ""}}
-	for len(stack) > 0 {
-		e := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		kids := d.arena[e.node].children
-		total := map[string]int{}
-		for _, c := range kids {
-			total[d.arena[c].name]++
+	order, places := d.instancePlaces()
+	row := make([]int, len(d.arena))
+	out := make([]walked, 0, len(order))
+	for _, n := range order {
+		pl := places[n]
+		if pl.up < 0 {
+			continue
 		}
-		at := map[string]int{}
-		paths := make([]walked, 0, len(kids))
-		for _, c := range kids {
-			name := d.arena[c].name
-			path := emitName(name)
-			if e.path != "" {
-				path = e.path + "." + path
-			}
-			if total[name] > 1 {
-				path += "(" + strconv.Itoa(at[name]) + ")"
-				at[name]++
-			}
-			paths = append(paths, walked{c, path})
+		path := d.instanceSegment(n, pl.nth)
+		if pl.up != root {
+			path = out[row[pl.up]].path + "." + path
 		}
-		if e.node != root {
-			out = append(out, e)
-		}
-		for i := len(paths) - 1; i >= 0; i-- {
-			stack = append(stack, paths[i])
-		}
+		row[n] = len(out)
+		out = append(out, walked{n, path})
 	}
 	return out
 }
@@ -20287,6 +20331,94 @@ func firstFloatAbove(xs []float64, hi float64) int {
 	return -1
 }
 
+// diagSeg is one node's shown name in a V001 path and its length in
+// characters.
+type diagSeg struct {
+	text  string
+	count int
+}
+
+// diagPath is a document path in quotes for a V001 message. Past diagTextMax
+// characters the middle is cut and the length goes after the quote, as
+// oneLineIn does for a value. Every unknown child of a 1 MB name made its own
+// 1 MB message (2026121521425694).
+func diagPath(segs []diagSeg) string {
+	total := len(segs) - 1
+	for _, sg := range segs {
+		total += sg.count
+	}
+	var b strings.Builder
+	b.WriteByte('\'')
+	if total <= diagTextMax {
+		for i, sg := range segs {
+			if i > 0 {
+				b.WriteByte('.')
+			}
+			b.WriteString(sg.text)
+		}
+		b.WriteByte('\'')
+		return b.String()
+	}
+	half := diagTextMax / 2
+	need := half
+	for i, sg := range segs {
+		if i > 0 && need > 0 {
+			b.WriteByte('.')
+			need--
+		}
+		if need == 0 {
+			break
+		}
+		if sg.count <= need {
+			b.WriteString(sg.text)
+			need -= sg.count
+		} else {
+			cut := len(sg.text)
+			n := 0
+			for k := range sg.text {
+				if n == need {
+					cut = k
+					break
+				}
+				n++
+			}
+			b.WriteString(sg.text[:cut])
+			need = 0
+		}
+	}
+	b.WriteString("...")
+	var tail []string
+	need = half
+	for i := len(segs) - 1; i >= 0; i-- {
+		sg := segs[i]
+		if sg.count <= need {
+			tail = append(tail, sg.text)
+			need -= sg.count
+		} else {
+			// From the end, so a long name costs only what is kept.
+			at := len(sg.text)
+			for n := 0; n < need; n++ {
+				_, w := utf8.DecodeLastRuneInString(sg.text[:at])
+				at -= w
+			}
+			tail = append(tail, sg.text[at:])
+			need = 0
+		}
+		if i > 0 && need > 0 {
+			tail = append(tail, ".")
+			need--
+		}
+		if need == 0 {
+			break
+		}
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		b.WriteString(tail[i])
+	}
+	fmt.Fprintf(&b, "' (%d chars)", total)
+	return b.String()
+}
+
 // vUnknown is the unknown-field sweep: a schema path legalizes its name chain
 // and every prefix (selectors ignored). Only the topmost unknown node is
 // reported; its subtree is implied unknown and skipped.
@@ -20297,8 +20429,10 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 	// Trie nodes each pending node's parent reached, as a range of pool. The
 	// document's root reaches the top-level root.
 	pool := []int{0}
-	// The document nodes down to the current one, for the message only.
+	// The document nodes down to the current one, for the message only, and
+	// the shown names of the first few, each made once.
 	var path []int
+	var segs []diagSeg
 	type frame struct {
 		node, depth int
 		from, to    int // the parent's range in pool
@@ -20316,6 +20450,9 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 		stack = stack[:len(stack)-1]
 		node := &d.arena[fr.node]
 		path = append(path[:fr.depth], fr.node)
+		if len(segs) > fr.depth {
+			segs = segs[:fr.depth]
+		}
 		pass++
 		at := len(pool)
 		pool = trie.step(pool, fr.from, fr.to, node.name, stamp, pass)
@@ -20325,16 +20462,11 @@ func (d *Document) vUnknown(def *schemaDef, out *[]Diagnostic) {
 				sibs = trie.nodes[fr.named].sibs
 			}
 			hint := vSuggest(sibs, node.name)
-			shown := ""
-			for _, p := range path {
+			for _, p := range path[len(segs):] {
 				seg := diagName(d.arena[p].name)
-				if shown == "" {
-					shown = seg
-				} else {
-					shown = shown + "." + seg
-				}
+				segs = append(segs, diagSeg{seg, utf8.RuneCountInString(seg)})
 			}
-			vdiag(out, node.line, "V001", fmt.Sprintf("unknown field '%s'%s", shown, hint))
+			vdiag(out, node.line, "V001", fmt.Sprintf("unknown field %s%s", diagPath(segs), hint))
 			continue
 		}
 		if len(node.children) == 0 {

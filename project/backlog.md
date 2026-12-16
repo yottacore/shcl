@@ -53,25 +53,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- codeql-scan leaves every run's query logs in the databases, 4.6 GB of 5.1 GB in cicd/artifacts/codeql
-	- ID: 2026121012535700
-	- Type: Bug
-	- Status: Queued
-	- Severity: Critical
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261210-125357
-	- Opened by: JC, 2026-12-10
-	- Steps to reproduce: run `cicd/utility/codeql-scan.bash` a few times, then `du -sh cicd/artifacts/codeql/db/*/log`.
-	- Incorrect behavior: each run adds an `execute-queries-<date>.log` of up to 96 MB per language to `db/<lang>/log/` and nothing removes them. On 2026-12-10 cpp held 1.6 GB, rust 1.4 GB, python 887 MB, go and go-win 374 MB each. The databases themselves are about 560 MB.
-	- Expected behavior: a run leaves one run's worth of logs.
-	- Possible cause: the script builds each database in place under `cicd/artifacts/codeql/db/` and never touches the log folder.
-	- Estimated effort: Low
-	- Decisions:
-		- JC, 2026-12-10: Critical, and fix it by emptying `db/<lang>/log/` after each language's analyze step.
-		- Follow-up, also JC's pick that day: drop the databases after the scan. Check first that nothing expects them, since the script's OK line says they are in `cicd/artifacts/codeql/`.
-		- me, 2026-12-10: `cicd/` otherwise changes only for a red required gate until the cut, so this is JC's exception. Not in git: `cicd/artifacts` is ignored, and `.git` is 209 MB.
-	- Test case: run the scan twice and check the log folders don't grow. A shell-regress row if one covers the script.
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -171,56 +152,9 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 12 isn't clean. Its Go area filed 2026120813202613 and 2026120813203719, and its C++ area filed 2026120814031676. All 3 are fixed in round dec8c, the stamp one by a ranking (its Decisions row). Pass 12's installers area 2026120809423209 is still open. Pass 13 is the first of a new pair, filed as 2026120815104252 to 2026120815104448, each with that area and the 3 Highs as Prereq IDs.
 	- 20261209: pass 12's installers area 2026120809423209 closed with no High, so pass 12 ends with the 3 Highs fixed in dec8c. Pass 13 isn't clean. Its Rust read area filed 2026120818280604 (a pin no row has, spelled other than exactly, outranks a real stamp), fixed in round dec9 by a ranking, the fifth in that class (its Decisions row). The other 7 areas filed no High. Pass 14 is the first of a new pair, filed as 2026120821512256 to 2026120821512449, Medium, each with that High as a Prereq ID.
 	- 20261210: pass 14 is clean. None of its 8 areas filed a Critical or High (dec9b and dec10). Pass 15, filed as 2026120918562372 to 2026120918562568, isn't clean. Its Python area filed High 2026120920324282 (an int subclass such as an (int, Enum) member is written by its name), fixed in round dec10. Its Rust read, Rust write and format areas filed no High. C, Go, C++ and installers are still open, and pass 16 is the first of a new pair once pass 15 ends.
-
-- Whole-tree review pass 15: Go binding and CLI
-	- ID: 2026120918562372
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-185623
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120908123388
-	- Related IDs: 2026120821512285, 2026120815104280
-	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 15: C++ interface
-	- ID: 2026120918562401
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-185624
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120908123388
-	- Related IDs: 2026120821512312, 2026120815104308
-	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
+	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
+	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
+	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
 - Whole-tree review pass 15: installers
 	- ID: 2026120918562429
@@ -247,47 +181,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 15: C core and C CLI
-	- ID: 2026120918562456
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-185624
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120908123388
-	- Related IDs: 2026120821512256, 2026120815104252
-	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
-	- ID: 2026120921011936
+- Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
+	- ID: 2026121520411093
 	- Type: Bug
 	- Status: Queued
 	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-210119
-	- Opened by: me, while fixing 2026120920324282
-	- Related IDs: 2026120908123388, 2026120920324282
-	- Version and build: dec10 at 3e442df5, whose commented-out tests are 1d8e75a8's
-	- Steps to reproduce: `CPU_CAP=8 cicd/utility/codeql-scan.bash` from the repo root.
-	- Incorrect behavior: 14 `py/commented-out-code` findings in `source/python/tests/conformance.py` and 4 `cpp/commented-out-code` in `source/c/tests/conformance.c` and `veneer_smoke.cpp`, so `de5ag` and `de5aj` fail, and the full run's leak stage with it. `git blame` puts every flagged line in 1d8e75a8.
-	- Expected behavior: each commented-out test has the `codeql[...]` line with its reason above it, as the 20261024 batch gave the older ones, and the scan passes.
-	- Reproduced: Yes, 20261209, on the worktree of dec10.
-	- Estimated effort: Low
-	- Note: Avg by the tooling rule. It would be High if the leak stage of the cut's full run counts as a required release gate.
+	- Target version: v3.0.0
+	- Opened: 20261215-204110
+	- Opened by: me
+	- Related IDs: 2026121520180462
+	- Target OS: all
+	- Reproduced: No. Plausible, read only.
+	- Possible cause: the C, Rust and Go maps key on unkeyed 64-bit FNV-1a name hashes. 2026121520180462 keyed the bucket pick, so names that agree only in some bits spread, but names with the same whole hash still land in one chain and each lookup compares the names in it. Python keys on strings, which its runtime seeds. A Joux multicollision needs a 64-bit collision per doubling. A plain birthday search for 52-bit collisions over 6-character blocks found none in 400 million tries (`fnv-wide-flood.c`), since FNV's low bits are structured, so the cost is unknown. Severity is Avg until a crafted set is shown. A shown set makes it High, as 2026121520180462 was.
+	- Estimated effort: Avg
+	- Probable fix: seed the name hash itself per document, or verify how far a chain can grow and refuse past a cap. Either changes every FNV start in 3 bindings.
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
@@ -739,6 +646,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- C's canonical emit keeps about 2.5 KB per kept malformed line until the emit ends, so a save or to_canonical of a 1 MB file of error lines peaks near 180 MB, where Rust takes 27 MB
+	- ID: 2026121522251375
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261215-222513
+	- Opened by: me, in review pass 15 (2026120918562401)
+	- Related IDs: 2026120918562401
+	- Target OS: all
+	- Version and build: dec15 at 9e4fe29e. The C CLI built with cc -O2, the C++ interface with g++ 14.2 at -O2, the Rust CLI in release from the same tree
+	- Steps to reproduce: `python3 -c "import sys; sys.stdout.write(''.join('!!!bad line %d\\n' % i for i in range(60000)) + 'a: 1\\n')" > e.shcl`, then `/usr/bin/time -f %M shcl fmt e.shcl > /dev/null 2>&1` with the C CLI. Through the C++ interface, `private/claude_simple/tools/cxx-p15-errline-mem.cpp`, built as its header says, prints the parse's and `to_canonical`'s peak growth on `e.shcl`. Control: the same count of comment lines, or the Rust CLI on the same file.
+	- Incorrect behavior: the C CLI's `fmt` peaks at 184 MB on the 1 MB file and 367 MB at 120,000 lines, where Rust takes 27 and 49 MB and Go 54 and 109 MB. Through the C++ interface, `to_canonical` adds 148 MB to a 1 MB text, about 2.5 KB per error line whatever the line's length, and a keep-lines save, `compact`, `set_banner` and `upgrade` with `from` 2.0 do the same. 50,000 comment lines cost 1 MB.
+	- Expected behavior: the canonical text of a file of error lines costs about what the parse did, as it does in Rust.
+	- Reproduced: Yes, 20261215, the C CLI and the C++ interface at dec15 9e4fe29e, at a load of 6 on 32 cores. Linear: 37, 74, 148 and 295 MB at 15,000, 30,000, 60,000 and 120,000 lines.
+	- Possible cause: `push_leads`' branch for a kept malformed line runs `emit_resolve`, `indexed_path` and `kept_for_place` per line, and each puts its temporaries in the emit arena, which isn't reset until the emit ends. Read only.
+	- Estimated effort: Low
+	- Origin: c62b3a5a (2026-09-24) and 97b320a8 (2026-10-23), which added the kept-line resolve and `kept_for_place` to the emit. Not the round's. Confirmed.
+	- Note: Low by the severity rule, since it's linear and slow rather than unbounded: `shcl_parse_limited`'s caps, which spec.md's Limits gives for input the consumer doesn't control, hold it to 1.8 MB at 100 diagnostics. A plain parse of a 100 MB file of error lines would take about 15 GB to save.
+	- Sweep: every emit site that resolves or scans a kept line in the emit arena: `push_leads` and the keep-lines splice. Rust, Go and Python free per line, so they don't show it (measured on the CLIs, not read).
+
 - install.bash's wget arm stops every run on "can't fetch the RELEASE release (none published yet, or network down)" when the user's wgetrc sets `verbose = on`, since wget refuses that beside the installer's `-q`
 	- ID: 2026120918533260
 	- Type: Bug
@@ -778,6 +706,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the fixed `probe[4096]` buffer in `dir_takes_a_temp`, sized for POSIX's PATH_MAX, where Windows takes `\\?\` paths to about 32,767 characters.
 	- Estimated effort: Low
 	- Origin: 722a2cd8 (2026-09-03), which added the probe with this buffer. No earlier pass named it. Confirmed for the probe, Plausible for the Windows CLI.
+	- Note: the Windows CLI case ran on b29w in review pass 15 (2026120918562456), with mingw `-static -O1` on dec15's `main.c`, which is dec9b's. `set --write --set=a=1` on a `\\?\` path of 4,430 bytes, 2 missing folders below a real one about 3,990 deep, exits 8 with the bare `No such file or directory`, where the Rust CLI says "can't create a temporary file". Control: the same layout at 3,738 bytes, where the C CLI says "can't create a temporary file" too. `private/claude_simple/tools/winbox-c-review/run-probe-paths.ps1` runs both, with a file held open and a missing folder through `\\?\`, where the 2 CLIs agree.
 
 - A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
 	- ID: 2026120916181539
@@ -2692,6 +2621,295 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
+	- ID: 2026121521425694
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-214256
+	- Opened by: me, in round dec15 (2026121521013629)
+	- Related IDs: 2026121521013629, 2026120918562372
+	- Target OS: all
+	- Version and build: dec15 at 1c57411d. The 4 CLIs built from that tree
+	- Steps to reproduce: `python3 private/claude_simple/tools/path-amp.py 1000000 200 > a.shcl`, a schema file with the one line `field: "*"`, then `/usr/bin/time -f %M shcl check --schema=s.shcl a.shcl 2> /dev/null`.
+	- Incorrect behavior: 200 `V001` lines of 1 MB each, 200 MB of stderr, with a peak of 394 MB in Go and 201 MB in Rust. It grows with the unknown fields times the length of the path above them, so 50,000 children under a 1 MB name would need 50 GB. The parse's diagnostic cap doesn't reach validation.
+	- Expected behavior: a check costs about what the parse did, as README.md's claim on hostile input reads.
+	- Reproduced: Yes, 20261215, by review pass 15, recorded on 2026121521013629's Sweep row, and again in the 4 CLIs at 3bde8097: 200 `V001` lines, 200 MB of stderr, with peaks of 206 MB in Rust (debug), 401 MB in Go, 238 MB in Python and 202 MB in C.
+	- Possible cause: each `V001` message has the field's whole path, and validation has no cap on its diagnostics.
+	- Estimated effort: Avg
+	- Note: split from 2026121521013629, whose fix covers the field-list reads only. High by the same reading as that item. The other reading is Avg, since the message names what's wrong and the output is that size.
+	- Note: plain `paths`, `instance_paths` and `fields` give back every path, so their answer is sized by the paths, which a long name repeats for each child. README.md's claim on hostile input names the parse's caps, so it doesn't cover them (me, 20261216). Its line should say so, in the same fix.
+	- Actual cause: the count of `V001` diagnostics is at most the node count, which the parse's node cap bounds. The cost was the text: each message joined every name on the path above it, so each unknown child copied the long name once more.
+	- Actual effort: Avg
+	- Decisions:
+		- me, 20261216: a `V001` path past 200 characters is cut in the middle, with its length after the quote, as a long value already is (`'ppp...ppp.v0' (1000003 chars)`). Counted on the path as shown. Picked over a cap on validation's diagnostics, since a cap still leaves each message the size of the path, and validation has no caller's cap to take. Picked over cutting each name, since a chain of long names still adds up. A short path's message is unchanged. If wrong, only the message text changes.
+		- me, 20261216: the change to the message text goes in under the freeze, since it fixes a High and spec.md keeps the prose free while the code stays. All 4 bindings give the same bytes.
+		- me, 20261216: each name on the path is put in its shown form once and kept while the walk is under it, so a long name costs its length once rather than once per child.
+	- Actual fix: in all 4 bindings, `diag_path` (Go `diagPath`, Python `_diag_path`, C `v_diag_path`) writes the `V001` path from the shown names, cut like `one_line_in`. `v_unknown` keeps each ancestor's shown name and its character count beside the path stack. README.md's hostile-input line now says its caps don't cover `instance_paths()`, `fields()` or `shcl paths`. design.md and the changelog say a `V001` path is cut.
+	- Swept: every validation message that names a path, in the 4 bindings. Only `V001` names the document's path. The others name the schema's own path, from the program's schema, and a value through `one_line`, which was already cut. The C++ interface wraps C's `shcl_validate`. The CLIs print the library's messages and build no `V001` text of their own (grep of the 4 CLIs).
+	- Verified: the repro after the fix peaks at 4 to 7 MB in Rust, Go and C and 57 MB in Python, with 51 KB of stderr, the same bytes in all 4. 120 generated documents with long, multi-byte and quoted names on chains up to 7 deep give the same `check --schema` stderr and exit code in the 4 CLIs. On 400 more, the Python library's message is the old one's first and last 100 characters with its length, and unchanged at 200 or fewer. Each runner's new test failed on the old library and passes now. `--backlog-run-quick rust go python c cli` passed and lint-report reads it CLEAN. cli-regress (718 rows, 4231 checks) and crosscheck (24243 comparisons) passed.
+	- Branch: `dec15-2026121521425694`
+	- Commit: 2fe39df2
+	- Test case: `unknown_field_messages_cut_a_long_path`, the same fixture in every runner: Rust `dgp90`, Go `dgp91`, Python `dgp92`, C `dgp93` (mem_bounds). Each checks 1,002 `V001` under a 100,000-character name, the exact text of a cut and an uncut path at 200 and 201 characters, the messages' total size and what validation allocates against the text.
+	- Acceptance signoff: Self-closed: the item's intent is clear, and its tests failed before and pass after. The message text and the README wording are calls recorded above.
+	- Closed: 20261215-220458
+	- Closed reason: Done
+
+- A field read with --json, or ReadFields for one path, builds every node's path in the document, so a crafted 1 MB file takes 2 GB to read one value
+	- ID: 2026121521013629
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-210136
+	- Opened by: me, in review pass 15 (2026120918562372)
+	- Related IDs: 2026120918562372, 2026121520180462
+	- Target OS: all
+	- Version and build: p15 on dec15 at da47f25b, whose source/ is 1d8e75a8's but for 5d966198's map key. The 4 CLIs built from that tree, Rust in release
+	- Steps to reproduce: `python3 private/claude_simple/tools/path-amp.py 1000000 2000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 2,000 children, 1 MB in all. Then `/usr/bin/time -f %M shcl get --json a.shcl top`. In the Go library, `private/claude_simple/tools/go-path-amp/main_test.go` parses that text with `ParseLimited` at a node cap of 2,010 and calls `ReadFields("top")`, and fails on what the one read allocates. Control: the same command without `--json`.
+	- Incorrect behavior: the Go CLI peaks at 1.97 GB to print `{"path":"top","value":"1","line":1}`, against 7 MB for plain `get`. On the same file with 200 children, the Rust, C and Python CLIs peak at 200 to 218 MB, as Go does, against 4 to 25 MB for plain `get`. The Go test allocates 2.0 GB in the one `ReadFields` call. It grows with the children times the name's length, so 50,000 children under a 1 MB name, 1.3 MB of file, would need 50 GB. A chain of long names 500 deep costs the same way, since each level copies the path above it. `instances --json` and `ReadChildFields` do the same.
+	- Expected behavior: a read of one value costs about what the parse did, as plain `get` does. README.md says a parse with caps keeps a hostile file from running a program out of memory, and here the node cap is set and doesn't bound it.
+	- Reproduced: Yes, 20261215, the 4 CLIs and the Go library, at a load of 13 on 32 cores.
+	- Possible cause: `ReadFields` and `ReadChildFields` call `instancePathIndex`, which walks the whole tree and builds each node's instance path as a new string, parent path plus name, before picking the asked nodes. Rust's `instance_path_index`, C's `instance_path_index` and Python's `_instance_path_index` are the same walk (listjson, 2026-10-09, which picked one walk over a lookup per path, since that went quadratic on a wide parent). Building paths only for the asked nodes, numbering only their parents' children, would keep both bounds.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Actual cause: `instancePathIndex` and its twins built every node's path, each its parent's plus one segment, before the read picked its nodes. So each child of a long name paid for the whole name.
+	- Origin: the listjson item that added `--json`, `fields`, `read_fields` and `read_child_fields` in all 4 (250115f3, 2026-10-09). No earlier pass named `instancePathIndex` or ran a long name. Confirmed.
+	- Note: High by the severity rule, an out-of-memory crash in a binding and a CLI on a small file, under the node cap README.md gives for hostile input. The other reading is Avg, since only the field-list reads pay it and a crafted file is needed. `Paths`, `InstancePaths` and `Fields` give back every path, so their answer itself is that size. Whether README.md's claim covers them is a call for the fix.
+	- Sweep: every caller of the whole-tree path walk in the 4 bindings: Go `instanceWalk` and `instancePathIndex` (`InstancePaths`, `Fields`, `ReadFields`, `ReadChildFields`), and the twins in Rust, C and Python, the C++ interface's field calls, and each CLI's `get --json`, `instances --json`, `children --json` and `paths --json`.
+		- 20261215: validation copies the path the same way. `check --schema` with a schema of `field: "*"` on the 200-child file gives 200 `V001` lines of 1 MB each, 200 MB of stderr, and peaks at 394 MB in Go and 201 MB in Rust. A schema whose `V006` names the schema's own path stays at 4 to 8 MB. Plain `paths` peaks at 194 to 388 MB in the 4 CLIs, where the output itself is that size.
+	- Swept: `InstancePaths`, `Fields`, `ReadFields` and `ReadChildFields` in Go and their twins in Rust, C and Python now share one numbering walk. The C++ interface's 4 field calls wrap the C ones. Each CLI's `get --json`, `instances --json`, `children --json` and `paths --json` reach paths only through these calls (grep of the 4 CLIs). No other whole-tree path builder in the 4 (grep for the walk names). `V001` is 2026121521425694.
+	- Decisions:
+		- me, 20261216: one walk numbers every node, with the node above it and its `(i)`, and builds no path. A read builds the paths of the nodes it returns, walking up from each. Picked over numbering only the asked nodes' parents, since that needs the stored parent links to be right after every edit, and the walk reads only the child lists, as before. It costs 2 numbers per node per read, about what the parse keeps, and keeps listjson's bound on a wide parent. If wrong, only the per-read numbering cost changes.
+		- me, 20261216: `instance_paths`, `fields` and plain `paths` give back every path, so their answer is sized by the paths. README.md's claim names the parse's caps and doesn't cover them. Its wording is left to 2026121521425694, with `V001`.
+		- me, 20261216: the tests pin what one read allocates against the text's size, not a CLI's peak, since a peak flakes under load.
+	- Actual fix: in all 4 bindings, `instancePlaces` (Rust and C `instance_places`, Python `_instance_places`) numbers the tree without building paths. `ReadFields` and `ReadChildFields` build each returned node's path with `instancePathOf`, and `instanceWalk` builds each path from its parent's, as before.
+	- Verified:
+		- path-amp, a 1 MB name with 200 children, `get --json a.shcl top`: 201 to 218 MB before in the 4 CLIs, 4.4 to 25 MB after, the same as plain `get`. With 2,000 children Go went from 1.97 GB to 10 MB. A chain of 2,000-byte names 500 deep went from 251 to 507 MB down to 5 to 23 MB. Same output bytes.
+		- 50,000 instances and 20,000 blocks: `instances --json`, `paths --json` and `children --json` give the same bytes as before in the 4 CLIs, at the same CPU time.
+		- Old against new over every corpus input: `paths --json`, then `children`, `instances` and `get --json` on up to 60 paths each, 13,860 comparisons in Rust, Go and C with no difference. The Python library's field list, instance paths and both field reads on every path of 695 corpus files, and again after random removes and sets in 675 runs, with no difference.
+		- The quick gate's rust, go, python, c and cli areas, cli-regress (718 rows, 4 bindings), crosscheck over the corpus (24,243 comparisons), perf-gate over the 4 CLIs, and Miri on `format_version_caps_at_32_bits` and `fields_give_each_instance_its_own_path`.
+	- Test case: `dgp80` (Go), `dgp81` (Rust), `dgp82` (Python), `dgp83` (C). One read allocates under 8 times the text on a 100 KB name with 1,000 children, and every instance path reads back as its own field. Each failed on the old code, at 100 to 200 MB.
+	- Branch: `dec15-2026121521013629`
+	- Commit: 2c52271e
+	- Acceptance signoff: Self-closed: the test failed before and passes after in all 4 bindings, with output unchanged.
+	- Closed: 20261215-214344
+	- Closed reason: Done
+
+- The C binding's field maps go quadratic on names whose hashes share their low bits, so a crafted 7 MB file takes 2 minutes to load
+	- ID: 2026121520180462
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-201804
+	- Opened by: me, in review pass 15 (2026120918562456)
+	- Related IDs: 2026120918562456, 2026121520411093
+	- Target OS: all
+	- Version and build: p15 on dec15 at a04884ea, whose source/c is 1d8e75a8's
+	- Steps to reproduce: `python3 private/claude_simple/tools/c-fnv-flood.py 20 17 attack > a.shcl` writes 131,072 top-level fields, `kNAME: 1`, whose names share the low 20 bits of the FNV-1a hash the C child map keys on. `control` in place of `attack` writes the same count of random names of the same length. Then `time shcl fmt a.shcl` with the C CLI built at -O2. Any load, get or check does the same.
+	- Incorrect behavior: the C CLI takes 120 s of CPU on the attack file and 0.19 s on the control, both 7 MB. It's quadratic: 1.7 s, 7 s and 28 s at 16,384, 32,768 and 65,536 names, so 28 MB would take about half an hour. The Rust, Go and Python CLIs read the same attack file in the time they take on the control.
+	- Expected behavior: a load stays near linear on any names, as README.md's 'safe on untrusted input' claims, and as in the other 3 bindings.
+	- Reproduced: Yes, 20261215, the C CLI from that tree with cc -O2, at a load of 15 on 32 cores. Control: the random-name file of the same size and line count.
+	- Possible cause: `cmap_first`, `cmap_put` and `cmap_del` pick the bucket from the hash's low bits only, `h & (cap - 1)`, and FNV-1a's low bits depend only on the low bits of the state before. So names that agree there pile into one chain, which every insert and lookup walks, and each grow walks it again to append. Rust's `PreHashed::write_u64` folds the high half in first, and Go and Python use the runtime's seeded maps. A copy of `shcl.h` with Rust's fold, `h ^ (h >> 32)`, in the 4 bucket picks reads the attack file in 0.15 s, with the same `fmt` output as the unchanged build (not a fix proposal, since the fold isn't keyed either).
+	- Estimated effort: Low
+	- Origin: 69eff10a (2026-07-19), which added the C map. Rust's `PreHashed` got its fold in a134efeb (2026-09-22), with a comment that FNV's low bits are its weak ones, and the C map never did. No earlier pass named it. Confirmed.
+	- Note: High by the severity rule, a hang in a binding and a CLI on a file that README.md says is safe to read untrusted. The other reading is Low, as slow on a crafted file only, with no wrong value. Kept High, since the README makes hostile input a supported case and the time grows without bound. `shcl_parse_limited`'s node cap, which spec.md's Limits gives for input the consumer doesn't control, bounds memory and not this: 131,072 nodes is under any cap that admits a large real config (read, not run).
+	- Sweep: every `ShclCMap` user in `shcl.h`, 33 `cmap_put` sites, among them the per-node child and display maps, the setter's name index, the fold and settle maps, the suggestion index, the schema's fragment map `fmap` and the path trie. All pick the bucket in `cmap_first`, `cmap_put` and `cmap_del`. Rust's `PreHashed` fold raises the cost but isn't keyed, so names that collide in the low bits of `h ^ (h >> 32)` reach it the same way (read only, Plausible). Go's and Python's maps are seeded by their runtimes. The C++ interface reaches the C maps through its load.
+	- Swept: the 4 bucket picks in `shcl.h` (`cmap_first`, `cmap_put` and its grow, `cmap_del`) now go through one `cmap_slot`, which every `ShclCMap` user reaches; `cmap_reserve` keys the map too. No other bucket pick in `shcl.h`, `main.c` or `shcl.hpp` (grep for a hash masked by a cap). Rust: every `U64Map` goes through `PickKey`, and it was floodable too: `fnv-pick-brute.c fold 18 131072` names took the old Rust CLI 3.3 s against 0.12 s on the control, 0.85 s at half the count, so quadratic. Go: 0.21 s on both attack files against 0.20 to 0.30 s on the controls. Python: 3.96 to 3.99 s against 3.89 to 4.07 s. Python keys on strings, seeded by its runtime.
+	- Actual cause: as above for C. Rust's fold read fixed bits too, so names brute-forced to agree in the low 18 bits of `h ^ (h >> 32)` piled into one probe run the same way, about 2^35 hashes for 131,072 names.
+	- Decisions:
+		- me, 20261215: each map gets a random key, mixed through every bit of the hash by murmur3's finalizer before the bucket mask, in C's `cmap_slot` and Rust's `PickKey`. An unkeyed pick of any kind can be brute-forced at that cost, so a stronger fixed mixer wouldn't hold. The key can't change any output: C walks buckets only to rehash, lookups go by the whole hash, and same-hash entries keep insertion order; no Rust `U64Map` is iterated (grep of every one for iter, keys, values, drain, retain and for loops). If wrong, only the pick changes back.
+		- me, 20261215: C's key comes from the map's and its bucket array's addresses, a stack address and the clock, with no shared state, since `shcl.h` has no portable random source and runs on several threads. Rust's comes from std's `RandomState`. One mix, one key per map, applied at the pick, in both. Without address randomization the C key is guessable to a local party only.
+		- me, 20261215: the tests pin the map, not a CLI's time, since a timed pin flakes under load and perf-gate is under `cicd/`, closed by the freeze. The CLI runs are under Verified.
+		- me, 20261215: names with one whole 64-bit hash still share a chain in every keyed or unkeyed pick. Left to 2026121520411093.
+	- Actual effort: Avg
+	- Actual fix: a per-map key and a full mix before the bucket mask, in the C map (`cmap_slot`, `cmap_key`) and Rust's `PreHashed` with `PickKey`.
+	- Verified: 131,072-name files, `fmt`, CPU seconds at loads of 6 to 11 on 32 cores. C: 113 s before and 0.16 s after on the low-bit attack, 0.24 and 0.18 s on its control. Rust: 3.33 s before and 0.14 s after on the fold attack, 0.12 and 0.14 s on its control. `fmt` output is byte-identical before and after on all 4 files in both CLIs, and C's matches Rust's.
+	- Branch: dec15-2026121520180462
+	- Commit: 5d966198
+	- Test case: `dgp6x` in the C conformance runner and `dgp6y`, Rust's `bucket_pick` unit test: 4,096 hashes that agree in the low 20 bits, or in all 52 low bits, spread over the buckets, and each is found. Failed before in both, 4,096 entries in one bucket in C and 1 bucket in Rust with the fold put back, and passes after.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before and passes after, and the sweep is answered.
+	- Closed: 20261215-204143
+	- Closed reason: Done
+
+- codeql-scan leaves every run's query logs in the databases, 4.6 GB of 5.1 GB in cicd/artifacts/codeql
+	- ID: 2026121012535700
+	- Type: Bug
+	- Status: Closed
+	- Severity: Critical
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261210-125357
+	- Opened by: JC, 2026-12-10
+	- Steps to reproduce: run `cicd/utility/codeql-scan.bash` a few times, then `du -sh cicd/artifacts/codeql/db/*/log`.
+	- Incorrect behavior: each run adds an `execute-queries-<date>.log` of up to 96 MB per language to `db/<lang>/log/` and nothing removes them. On 2026-12-10 cpp held 1.6 GB, rust 1.4 GB, python 887 MB, go and go-win 374 MB each. The databases themselves are about 560 MB.
+	- Expected behavior: a run leaves one run's worth of logs.
+	- Possible cause: the script builds each database in place under `cicd/artifacts/codeql/db/` and never touches the log folder.
+	- Estimated effort: Low
+	- Decisions:
+		- JC, 2026-12-10: Critical, and fix it by emptying `db/<lang>/log/` after each language's analyze step.
+		- Follow-up, also JC's pick that day: drop the databases after the scan. Check first that nothing expects them, since the script's OK line says they are in `cicd/artifacts/codeql/`.
+		- me, 2026-12-10: `cicd/` otherwise changes only for a red required gate until the cut, so this is JC's exception. Not in git: `cicd/artifacts` is ignored, and `.git` is 209 MB.
+		- me, 20261215: each database is built in the scan's scratch folder and dropped as soon as its language is judged. That covers both of JC's picks in one step, since the log folder goes with its database, so there's no separate step that empties it. Nothing else reads the databases: a grep of the repo, `cicd/`, the scripts and the docs finds only the script's own header and OK line and a comment in `config.bash`. If a database is ever wanted for debugging, the scan would need a flag to keep it.
+	- Actual cause: the databases lived in `cicd/artifacts/codeql/db/`, and every run's analyze step added its query log to `db/<lang>/log/`, which the next build left in place.
+	- Actual fix: `codeql-scan.bash` builds each database in its scratch folder and removes it once that language is judged, so at most one database is on disk, outside the repo. A run removes an old `cicd/artifacts/codeql/db/` once. The script's header and OK line and the `config.bash` comment now say only the SARIF and logs stay in `cicd/artifacts/codeql/`.
+	- Swept: CodeQL runs only in `codeql-scan.bash`. Its own `-create.log` and `-analyze.log` files in `cicd/artifacts/codeql/` are rewritten each run, so they don't grow.
+	- Verified: 20261215, 3 scans in a row. After each, `cicd/artifacts/codeql/` had no `db/` and held about 1.8 MB, and the scratch folder was gone. An old-layout `db/cpp/log/` planted before the first run was removed by it. Partway through, the scratch folder held only the language in progress, 387 MB for Rust. shell-regress passed.
+	- Test case: none automated. No shell-regress row covers `codeql-scan.bash`, and a pin would take 2 scans of about 7 minutes. The 3 scans in Verified checked it.
+	- Acceptance signoff: Self-closed: the fix does what both decisions asked, checked by 3 runs.
+	- Branch: `dec15-2026121012535700`
+	- Closed: 20261215-200200
+	- Closed reason: Done
+	- Commit: aa409d77
+
+- Whole-tree review pass 15: Go binding and CLI
+	- ID: 2026120918562372
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185623
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512285, 2026120815104280
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at da47f25b. `source/go` is unchanged since pass 14 (03389419), so pass 14's line-by-line read of the stamp rule in Go still stands. The Go and C CLIs built from that tree, the Rust CLI in release, and the Python CLI, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: memory per answer on crafted files, a long name with many children (`path-amp.py`, `go-path-amp/`, new), which filed High 2026121521013629; CPU growth at N and 4N over 32 generated shapes through `fmt`, `check`, `paths` and `get` (`go-scale-probe.py`, new) and 22 edit, schema, `init`, `migrate` and `upgrade` shapes (`go-scale-probe2.py`, new), Go beside Rust and C; and a read driven by a list of every Go func that no backlog or details text names (`go-unnamed-fns.bash`, new). 240 of 702 in `shcl.go` and 1 in `main_windows.go` were unnamed; none in `main.go` or `shcl_windows.go`.
+		- Scale probe: every shape but `--remove`, below, grows linearly in Go, a ratio of 3 to 5.4 for 4 times the input where the time is measurable, at 5,000 to 20,000 lines and 5 shapes again at 100,000, as in Rust and C. Among them were instances, merges, selectors, stacked and multi-line arrays, error and kept lines, misplaced indents, raw blocks, stamps and 2.x lines, `--set`, ops scripts, `--write`, schema checks with unknown and wildcard names, and `init`.
+		- Memory probe: on a 1 MB file with one 1 MB name, `check`, `fmt`, `set`, `get`, `count`, `children`, `migrate --check` and `upgrade` stay at 3 to 25 MB in all 4 CLIs, as do 13 parse shapes with 200 bad, repeated, misplaced or raw lines under that name. Only the field-list reads and `V001` copy the long path per node, filed on 2026121521013629.
+		- Read line by line and found clean, which no pass named: `newFnv`, `mergeHash`, `valueHash`, `mergeEq`, `dispHash`, `dispHashText`, `slotInsert`, `slotFirstMatch`, `slotRemove` and `slot.remove`; `nameIndex`, `childrenNamed`, `instancePathIndex` and `instanceWalk`; `stripCurrency`, `thousandsNumber`, `floatShapeOK`, `satAdd`, `parseIntTextNoLoose`, `radixBody`, `hexDigit`, `decimalAt`, `unitNamed` and `unitClash` with `parseDurationText`, whose ok answer always has a unit; `cloneValue`, `cloneTrivia` and `cloneSubtree`; `escapeName`, `emitName`, `nextElement`, `fenceReadsBack`, `valueIsUtf8`, `targetsAt`, `lineOfOne`, `spotList`, `takeBanners`, `commentOutKept`, `keptNamed`, `leadsMut`, `nodeAt`, `rawOf`, `scalarElement`, `readScalar`, `ReadAuthoredName`, `ReadKind`, `ReadLines`, `ReadChildren`, `containsIndex`, `deletionSpellings` and `vSuggest`'s index, whose spellings stop at 18 characters, and `windowsStdinIsTerminal`. The rest of the list is in `go-unnamed-fns.bash`'s output.
+		- Typed reads with 16 Unicode and control blanks before or after the value, under each of the 6 types and the 3 levels, 576 cases: the 4 CLIs agree on exit code and stdout.
+		- Probed and found clean at new seeds: `go-api-fuzz` in reload mode, 40,000 documents and 71,040 edits (15200001); its default mode, 40,000 (15200002); its race mode, 1,000 documents read from 8 goroutines (15200003); `go-native-fuzz` `FuzzFixpoint`, 929,948 runs in 3 minutes at 4 workers with a fresh cache; and `cli-mutdiff.py` with `STAMPS=1`, 1,500 documents through the Go, Rust and C CLIs (15300001), with no disagreement.
+		- Looked at and left alone: removing E fields one `--remove` at a time from N siblings costs E times N in all 3 CLIs timed, since each remove rebuilds its parent's list, 0.4 s for 2,000 removes from 20,000 fields. Those are the caller's own edits. `paths`, `InstancePaths` and `Fields` give back every path, so their size is the answer's.
+		- Not covered: a box with LongPathsEnabled off, since vm925w needs its key loaded by hand, and a full 64-bit FNV collision set for 2026121520411093.
+	- Progress log: 20261215: filed 2026121521013629 (High). So pass 15 isn't clean.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261215-211400
+	- Closed reason: Done
+	- Commit: bc9f1db2
+
+- Whole-tree review pass 15: C++ interface
+	- ID: 2026120918562401
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512312, 2026120815104308
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at 9e4fe29e, whose `source/` has this round's 3 `shcl.h` changes: 5d966198's map key, 2c52271e's field-read paths and 2fe39df2's `V001` cut. `shcl.hpp` is unchanged since pass 9 (81f70ec5). g++ 14.2, and the Rust CLI built in release from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a cost property over the C++ calls on hostile text (`cxx-p15-cost-prop.cpp` and `cxx-p15-cost-inputs.py`, new). Each of 54 calls runs in its own child on 13 files of 0.5 to 7 MB, and prints its CPU time and peak growth beside what it gives back. The files: a 1 MB name with 2,000 children, a chain of 480 names of 2,000 bytes, 50,000 repeats, 100,000 siblings, long values, long and many comments, 60,000 error lines, the depth cap 8 times, an escaped name, 50,000 dotted lines, many multi-byte chains, and `c-fnv-flood.py`'s 7 MB attack and control. Also a differential of `validate`'s text against the Rust CLI's `check --schema` over chains whose `V001` path lands near the 200-character cut (`cxx-p15-v001-gen.py` and `cxx-p15-v001-diff.cpp`, new).
+		- Read line by line: 5d966198's `cmap_mix`, `cmap_slot`, `cmap_key`, the 4 bucket picks, `cmap_reserve`, and every map made with `memset` or `{0, 0, 0, 0}`. The key is kept in the map, so a moved map keeps it, and only the grow walks buckets. 2c52271e's `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk` and the 2 reads that call them: the veneer's `read_fields` and `read_child_fields` take `fresh`, the numbering goes to scratch after the resolve, and the paths go to the read arena the next call releases. 2fe39df2's `v_diag_path` and the name cache in `v_unknown`: the tail fills at most 101 of its 201 slots, and the cache is cut to the frame's depth before use, which the walk's order keeps right. `shcl_read_named_schema` and `s_read_schema_file` refuse a FIFO, device or folder before the open.
+		- `cxx-p15-cost-prop`: every call costs about what it gives back, or a small multiple of the text, except one. 60,000 error lines cost 148 MB in `to_canonical`, Low 2026121522251375. The answers sized by the paths (`paths`, `fields`, `instance_paths`, a star read under a long name) peak at about twice the answer, the case 2026121521013629 left by design. The FNV attack costs the same as its control in every call, among them the parse, `merge`, `compact`, `validate`, `generate`, the setters and a keep-lines parse. A `read_fields` of one value among 100,000 siblings takes 10 ms, one numbering walk per read, as 2c52271e's Decisions give.
+		- `cxx-p15-v001-diff`: 10,057 `V001` lines at seeds 15011 to 15018, 3,359 of them cut, under the schema `field: "*"` and a one-field schema, with multi-byte and 4-byte characters, escapes, dots, blanks and empty names. The C++ text and the Rust CLI's stderr are the same bytes on every file. Watched to fail: on `shcl.h` from before 2fe39df2, 96 to 321 lines differ per file.
+		- `cxx-p15-threads.cpp` (new) under TSan: 8 threads share one const document over `read_fields`, `read_child_fields`, `fields`, `count` and `validate`, while 4 parse their own copies. 112 answers on each of 2 files, none apart, and no report. Watched to fail: with `held()` taking no lock, 60 reports and a hang.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, 30 PASS, and the cost property's validation, field-read, save and merge calls on 6 of the files under the same flags.
+		- Found: no Critical or High, and 1 Low, 2026121522251375.
+		- Not covered: MSVC's unpatched build, the open item 2026113012554159. aarch64 and Windows, since none of the round's changes is platform code. Names with one whole FNV hash, open as Avg 2026121520411093. The Go, Python and C CLIs on the `V001` differential, which 2026121521425694's own check ran in all 4.
+	- Progress log: 20261215: no Critical or High filed. Filed Low 2026121522251375.
+	- Actual effort: Avg
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no Critical or High filed.
+	- Closed: 20261215-222555
+	- Closed reason: Done
+	- Commit: 41d88ce6
+
+- Whole-tree review pass 15: C core and C CLI
+	- ID: 2026120918562456
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512256, 2026120815104252
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at a04884ea. `shcl.h` and `main.c` are 1d8e75a8's, as in pass 14, since only the C tests changed after it (aa409d77). The C CLI built with clang 19's ASan and UBSan at -O1, with UBSan's unsigned-overflow, unsigned-shift, implicit-conversion, local-bounds and pointer-overflow checks added and recovering, beside the Rust CLI (debug) and the Go CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: the C CLI under UBSan's unsigned-overflow checks, where a size sum that wraps isn't UB and the usual build can't see it; hash flooding of the C maps (`c-fnv-flood.py`, new), which found High 2026121520180462; and a read driven by a list of every function in `shcl.h` and `main.c` that no backlog or details text names (`c-unnamed-fns.bash`, new). 123 of 883 in `shcl.h` and none in `main.c` were unnamed before this pass.
+		- Unsigned overflow: the 227 corpus cases through 10 read commands, `init` and `check` with their schema, `get`, `count`, `instances` and `set` on each `reads.tsv` path, and `fmt`, `upgrade`, `migrate` and `set` with `--write`; then `cli-mutdiff.py` with `STAMPS=1`, 1,000 documents at seeds 15110001 to 15140001 through that C CLI, Rust and Go, with no disagreement. Reports came from 6 sites only, all wraps the code means: `fnv_byte`'s multiply, the `(size_t)-1` sentinels at `shcl.h` 7498 and 13543, the countdown loops at 13535, 13546 and 13548, and the digit test at `main.c` 1034. No ASan report. The 6 sites reported on every run, so the check was live.
+		- Read line by line, which no pass named: `big_set`, `big_mul_small`, `big_mul_pow10`, `big_shl` and `big_cmp` with `f64_interval`, `f64_reads_back`, `f64_neighbor` and `shcl_format_float` (the 96-limb number holds the worst case, about 2^1190, and `SHCL_FLOAT_BUF`'s 512 bytes hold the longest output, about 330); `cmap_first`, `cmap_next`, `cmap_put`, `cmap_reserve`, `cmap_del` and `map_mut`; `edit_push`; `read_int_array_in` and the float, bool, datetime and string array reads with `worst_slot`, and their `_to` forms; `w_cell1`, `w_array`, `array_mark_set` and `array_mark_pop`; `v_char_count` with `utf8_len`, which never returns 0; `trie_node`, `trie_child`, `trie_add`, `trie_build`, `trie_look` and `trie_step`; `suggest_cps`, `deletion_spellings`, `suggest_file`, `suggest_consider`, `suggest_find` and `v_suggest`; and every `qsort` comparator (`size_cmp`, `late_dup_cmp`, `reopen_cmp`, `place_cmp`, `fold_rec_cmp`, `fold_move_cmp`, `code_cmp`) with `among_sort` and `notes_sort`. Each comparator is a total order. `place_cmp` leaves ties, and `place_folded`'s answer doesn't depend on their order, since a move's place depends only on its own line. Nothing looked wrong but the bucket pick in 2026121520180462.
+		- b29w, pass 14's Not covered line: 2026120917322234's long path through the CLI, with mingw `-static -O1`, beside the Rust CLI (`winbox-c-review/run-probe-paths.ps1`, new). Confirmed, and noted on that item. A file held open and a missing folder through `\\?\` give the same message in both CLIs, and both replace a read-only file at exit 0.
+		- Not covered: whether Rust's folded `PreHashed` can be flooded the same way, which needs collisions in about 50 bits of FNV state (Plausible on 2026121520180462); MSVC's C++ build of the interface (2026113012554159); and the functions `c-unnamed-fns.bash` still lists, in `private/claude_simple/20261215/c-unnamed-functions.txt`.
+	- Progress log: 20261215: filed 2026121520180462 (High). So pass 15 isn't clean.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261215-202630
+	- Closed reason: Done
+	- Commit: 488e6d1b
+
+- codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
+	- ID: 2026120921011936
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-210119
+	- Opened by: me, while fixing 2026120920324282
+	- Related IDs: 2026120908123388, 2026120920324282
+	- Version and build: dec10 at 3e442df5, whose commented-out tests are 1d8e75a8's
+	- Steps to reproduce: `CPU_CAP=8 cicd/utility/codeql-scan.bash` from the repo root.
+	- Incorrect behavior: 14 `py/commented-out-code` findings in `source/python/tests/conformance.py` and 4 `cpp/commented-out-code` in `source/c/tests/conformance.c` and `veneer_smoke.cpp`, so `de5ag` and `de5aj` fail, and the full run's leak stage with it. `git blame` puts every flagged line in 1d8e75a8.
+	- Expected behavior: each commented-out test has the `codeql[...]` line with its reason above it, as the 20261024 batch gave the older ones, and the scan passes.
+	- Reproduced: Yes, 20261209, on the worktree of dec10.
+	- Estimated effort: Low
+	- Note: Avg by the tooling rule. It would be High if the leak stage of the cut's full run counts as a required release gate.
+	- Actual cause: confirmed. 1d8e75a8 commented out tests without the suppression line. In the `ddqrr` Python block that line alone wasn't enough: CodeQL's Python query treats a comment block with more than twice as many lines as code lines as example code, and reports nothing in it. 3 more lines tipped that block over, so its 4 findings vanished and the suppressions read as stale, which failed `de5am`.
+	- Actual fix: a `codeql[...]` line with its reason above each flagged line, 13 in `conformance.py` and 4 in the C runner and the veneer smoke. The `ddqrr` block is split before its migrate part by 3 blank lines, which end a comment block for CodeQL. Its first part keeps its 3 findings under their suppressions, and the migrate part, with 2 code lines in 9, reads as example code with no finding and no suppression.
+	- Decisions:
+		- me, 20261215: 3 blank lines in the `ddqrr` block, rather than rewording the commented-out test. Joining its 2 wrapped comment lines still left it 2 lines over CodeQL's limit. If a later edit tips a part back, `de5aj` or `de5am` shows it.
+	- Swept: every `commented-out-code` finding in the scans. The last one reports none in any language, and no stale suppression.
+	- Verified: 20261215, codeql-scan on the unfixed tree failed `de5ag` and `de5aj` with the 18 findings. On the fix all 17 of its tests pass, `de5ag`, `de5aj` and `de5am` included. `cicd.bash --backlog-run-quick python c` passed, lint report CLEAN.
+	- Test case: codeql-scan `de5ag`, `de5aj` and `de5am`.
+	- Acceptance signoff: Self-closed: the tests failed before and pass after.
+	- Branch: `dec15-2026121012535700`
+	- Closed: 20261215-200200
+	- Closed reason: Done
+	- Commit: aa409d77
 
 - Python: set_int and set_int_array write an int subclass by its str(), so an (int, Enum) member, or an IntEnum under Python 3.9, is written as its name at Ok
 	- ID: 2026120920324282
