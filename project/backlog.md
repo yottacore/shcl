@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
+	- ID: 2026121611571429
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-115714
+	- Opened by: me, in review pass 16 (2026121609325904)
+	- Related IDs: 2026121609325904, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 18a29514, whose source/c is 43879339's
+	- Steps to reproduce: build `private/claude_simple/tools/c-v001-nonutf8.c` as its header says and run it with 11. It parses `"<300 bytes of 0x80>": 1` with `shcl_parse` and validates it against the schema `field: known`. Control: 10, the same with 300 `a`s.
+	- Incorrect behavior: UBSan reports a pointer overflow at `v_diag_path`'s tail walk and in `s_slice`. The `V001` message's tail then starts 98 bytes before the shown name, so it has whatever the arena had there. ASan doesn't see it, since those bytes are inside the arena's block. The control prints the cut path at 231 bytes.
+	- Expected behavior: the cut stays inside the name, as it does for UTF-8.
+	- Reproduced: Yes, 20261216, clang 19 with ASan and UBSan at -O1. The CLIs refuse such a file at exit 8, so only the library and the C++ interface reach it.
+	- Possible cause: `v_diag_path` counts a name's characters forward with `utf8_len`, and walks the tail back by skipping continuation bytes. On bytes that aren't UTF-8 the back walk finds fewer characters than the count, so `at` goes past 0 and wraps.
+	- Estimated effort: Low
+	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
+	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
+	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
+
 - upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
 	- ID: 2026121611442825
 	- Type: Bug
@@ -9912,7 +9933,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: C core and C CLI
 	- ID: 2026121609325904
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093259
@@ -9933,6 +9954,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 18a29514, whose `source/c` is 43879339's. The C library and CLI built with clang 19's ASan and UBSan at -O1, UBSan halting. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a libFuzzer harness that validates fuzzed text against each of the 44 corpus schemas (`c-validate-fuzz.c`, new), seeded with the corpus inputs and 150 generated chains of long quoted names with multi-byte characters and bytes that aren't UTF-8. Earlier harnesses validated a document against itself, so no `V001` ran there. About 790,000 runs on 6 workers found only 2026121611571429. Watched to fail: built on the tree's `shcl.h` it stops on that bug in under 90 s. The clean run was on a copy with `if (!at) break;` before the tail walk. `c-api-fuzz.c` on the same copy, 80,000 runs on 6 workers, found nothing.
+		- Read line by line: 5d966198's `cmap_mix`, `cmap_slot`, `cmap_key`, the 4 bucket picks and `cmap_reserve`; 2c52271e's `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk` and the 2 reads; 2fe39df2's `v_diag_path` and `v_unknown`'s name cache; 43879339's casts and lint comments. All clean on UTF-8. `v_diag_path`'s tail walk on other bytes is 2026121611571429.
+		- Read line by line from `c-unnamed-functions.txt`: `shcl_schema_ref`, `s_read_schema_ref_at` with `schema_line_ref` and `raw_lines_step` (the ref is a slice of the caller's text, so freeing the call's arenas leaves it good), `w_format`, `shcl_upgraded_free`, `raw_body_line`, `shcl_read_instances`, `shcl_read_authored_name`, `shcl_try_clear_comments`, `kept_named_in`, `v_pick_repeat`, `v_pick_reopen`, `v_disavowed_names`, `suppress_owned` with `suppress_repeats_in` and `suppress_reopens_in`, `kept_among`, `tok_push_elem`, `tok_array_fault`, `diag_list_end`, `value_is_utf8` with `shcl_utf8_valid`, `v_allowed_join`, `lead_sum`, `kl_blank`, `sb_put_mark_note`, `shcl_set_int_array` and `shcl_set_float_array`. In `main.c`, `quoted` and `put_shown`: the output never passes `w.n + 48`. Nothing looked wrong.
+		- Every backward UTF-8 walk in `shcl.h` and `main.c` (`utf8_last`, `in_word`, `v_diag_path`): only `v_diag_path`'s doesn't stop at 0. The C CLI refuses a file or stdin that isn't UTF-8 at exit 8, so 2026121611571429 is reached through the library only.
+		- Not covered: a 4-CLI differential at new seeds, and the rest of `c-unnamed-functions.txt`. Pass 15's Rust `PreHashed` line is answered by 2026121520180462's fix and its Swept row. MSVC's C++ build is still 2026113012554159.
+		- Found: no Critical or High, and 1 Avg, 2026121611571429.
+	- Progress log: 20261216: filed 2026121611571429 (Avg). No Critical or High in this area.
+	- Branch: `dec16-2026121609325904`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-120733
+	- Closed reason: Done
 
 - Whole-tree review pass 16: Rust write half and CLI
 	- ID: 2026121609325935
