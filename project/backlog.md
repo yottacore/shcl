@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash's uninstall exits 1 with no message and leaves an empty install folder, on every rerun, when the caller exports SHELLOPTS and sh is bash, as on macOS
+	- ID: 2026121609285957
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-092859
+	- Opened by: me, whole-tree review pass 15 2026120918562429
+	- Related IDs: 2026120918562429, 2026120815104335
+	- Target OS: macOS, and Linux where /bin/sh is bash, such as Fedora and Arch
+	- Test environment: vmKt6m (macOS 15, stock Bash 3.2, /bin/sh is bash), user target as mactest. b23 (Debian 13, Bash 5.2) with a sh first on PATH that runs bash --posix. Both against an installer-probe.bash fixture
+	- Version and build: p15 on dec16 at 44fe8b9b, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: install a release, then run `install.bash --uninstall --yes` from a shell where `export SHELLOPTS` was run, or with SHELLOPTS=noclobber in the environment. `BOX_HOST=vmkt6m BOX_BASH=/bin/bash BOX_OS=macos-universal installer-callerenv-bsd.bash DIR install.bash shopt-noclobber shopt-xtrace`, under the host lock's `wrap` for vmKt6m, runs it there, with `base` as the control. On b23, put a `sh` that runs `/bin/bash --posix "$@"` first on PATH; the same run with Debian's dash removes everything.
+	- Incorrect behavior: the uninstall prints its "removing shcl:" line, removes the binary, both links and the payload folders, then exits 1 with no further line. `~/.local/share/shcl` stays, empty. A rerun says "removing shcl:" again and stops the same way, so the folder never goes and "removed" never prints.
+	- Expected behavior: the uninstall ends on "removed" at exit 0 and leaves nothing, whatever shell options the caller exported.
+	- Reproduced: Yes, 20261216, on vmKt6m under SHELLOPTS=noclobber and SHELLOPTS=xtrace, 2 of 2 runs each, and on b23 with sh as bash. The install, the move to dev and back, and the uninstall under base and POSIXLY_CORRECT passed on the same box.
+	- Possible cause: once SHELLOPTS came in from the environment, bash exports it with the script's own `set -euo pipefail` added. fRemoveLaidDown's `sh -c` then starts with errexit when sh is bash, and its `rmdir code scripts man completions`, which fails for any folder that isn't there, such as `scripts`, ends it before its `exit 0`. The uninstall's own `set -e` then stops before the `rmdir` of DEST and the closing line. dash and FreeBSD's sh ignore SHELLOPTS, which is why pass 13's Linux run and the FreeBSD run passed.
+	- Estimated effort: Low
+	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
+	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -159,7 +180,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: installers
 	- ID: 2026120918562429
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185624
@@ -180,6 +201,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 on dec16 at 44fe8b9b, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed. Methods new to this area: install.bash's release pick and older-than test run with FreeBSD's and macOS's own awk, sed and `sort -V`, against b23's GNU tools on the same lists (`installer-tagpick-box.bash`, new). install.bash's caller environments run on vmFreeBSD, and on vmKt6m under the stock Bash 3.2, with each box's own tools, plus cases only those tools read (`installer-callerenv-bsd.bash`, new). That was pass 14's first Not covered line.
+		- Tag pick: 3000 random lists and pairs at seed 1516 from `installer-tagpick-diff.bash`, where install.bash and install.ps1 agreed on all of them. Also 2500 lists and 2500 pairs of usual semver spellings, and 15 hand lists and 16 hand pairs around beta1, beta.2, beta.10, rc1 and rc.1. vmFreeBSD (sort 2.3-FreeBSD) and vmKt6m (sort 2.3-Apple) picked the same tag as GNU in every list, and gave the same older-than answer on every usual and hand pair.
+		- Read and left alone: 19 of the 3000 random pairs differ on both BSD sorts. Each is a version ending in `.` against the same one plus `a`, such as `9.3.2-.` and `9.3.2-.a`, since GNU's `sort -V` reads a trailing `.a` as a file extension. A pre-release part can't end in `.` under semver, and Cargo refuses such a version, so no release tag can have one. No pick differed.
+		- Caller environments: a new install of stable, a rerun, a move to dev, back to stable and the uninstall, under pass 13's 20 cases plus GREP_OPTIONS with `-v`, with `--color=always` and with `-F -i`, TAR_READER_OPTIONS bogus and `hdrcharset=BINARY`, OPENSSL_CONF naming a broken file and a missing one, and LC_ALL=tr_TR.UTF-8. 125 of 140 steps passed on vmFreeBSD and 119 on vmKt6m, each whole at exit 0 with nothing left in TMPDIR, and each passing uninstall left nothing.
+		- The flags: an exported SHELLOPTS on vmKt6m stops the uninstall, filed as 2026121609285957. GREP_OPTIONS on both boxes is noted on 2026120416573553. `hdrcharset=BINARY` stops on bsdtar's "iconv_open failed", and OPENSSL_CONF naming a broken file stops LibreSSL on macOS at its parse error, both after the downloads with nothing written. Both are a broken setting of the user's own, left alone as pass 13 left the curlrc cases.
+		- Read line by line and found clean, for BSD and macOS tools: fRmTmp, fUnlock, and fLayDown's lock, staging, moves, removals and links. `rm --version` picks `--one-file-system` or `-x`, and BSD `readlink --` and `ln -sfn` acted as GNU's on both boxes. The lock's `sh -c 'kill -0'` gives the same answer under an exported SHELLOPTS, by reading.
+		- Read line by line and found clean, install.ps1's Update-ShclPath on odd PATH values: an entry differing only in case counts as ours, an unexpanded `%LOCALAPPDATA%` spelling is the user's own and stays, a missing Path value gets only the entry, and a remove writes nothing when the entry isn't there.
+		- The stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026121609285957 (Low, install.bash's uninstall exits 1 and leaves an empty folder under an exported SHELLOPTS where sh is bash). A note on 2026120416573553. No Critical or High.
+		- Not covered: the wget arm on macOS and FreeBSD, the caller environments in the system target on those boxes, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Actual effort: Medium
+	- Progress log: 20261216: 1 Low Bug filed, and a note on 2026120416573553. No Critical or High.
+	- Branch: dec16-2026120918562429
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-093026
+	- Closed reason: Done
 
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093
@@ -1082,6 +1120,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261204: Low. It takes an old variable set to `always`, the run stops before a binary download and writes nothing, and `env -u GREP_OPTIONS` or `--release dev` gets past it.
 	- Sweep: every grep in install.bash. fWget's Location check and the drop-ins check are `-q`, the 2 sums lookups match after a blank, and fPickTag's is the one hit. install-dev.bash has a `-q` grep only (read).
+	- 20261216: pass 15 (2026120918562429) ran the installer itself with the variable set, on vmFreeBSD and vmKt6m in the user target (`installer-callerenv-bsd.bash`). With `--color=always` it stops as above, and the dev channel installs. With `-v` or `-F -i` in GREP_OPTIONS every run stops, the dev channel included, on "sha256 mismatch" or "doesn't have a freebsd-x86_64 binary", and the stable plan line first says there's no full release yet. So the 2 sums lookups in the Sweep are hit too, and `--release dev` gets past only the color case. Each stop wrote nothing, and the uninstall still worked.
 
 - The C++ interface names a from holding a NUL with U+FFFD in E030 and in upgrade_file's BadFrom message, where Python writes the NUL's escape name
 	- ID: 2026120416443614
