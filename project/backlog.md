@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C binding's field maps go quadratic on names whose hashes share their low bits, so a crafted 7 MB file takes 2 minutes to load
+	- ID: 2026121520180462
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-201804
+	- Opened by: me, in review pass 15 (2026120918562456)
+	- Related IDs: 2026120918562456
+	- Target OS: all
+	- Version and build: p15 on dec15 at a04884ea, whose source/c is 1d8e75a8's
+	- Steps to reproduce: `python3 private/claude_simple/tools/c-fnv-flood.py 20 17 attack > a.shcl` writes 131,072 top-level fields, `kNAME: 1`, whose names share the low 20 bits of the FNV-1a hash the C child map keys on. `control` in place of `attack` writes the same count of random names of the same length. Then `time shcl fmt a.shcl` with the C CLI built at -O2. Any load, get or check does the same.
+	- Incorrect behavior: the C CLI takes 120 s of CPU on the attack file and 0.19 s on the control, both 7 MB. It's quadratic: 1.7 s, 7 s and 28 s at 16,384, 32,768 and 65,536 names, so 28 MB would take about half an hour. The Rust, Go and Python CLIs read the same attack file in the time they take on the control.
+	- Expected behavior: a load stays near linear on any names, as README.md's 'safe on untrusted input' claims, and as in the other 3 bindings.
+	- Reproduced: Yes, 20261215, the C CLI from that tree with cc -O2, at a load of 15 on 32 cores. Control: the random-name file of the same size and line count.
+	- Possible cause: `cmap_first`, `cmap_put` and `cmap_del` pick the bucket from the hash's low bits only, `h & (cap - 1)`, and FNV-1a's low bits depend only on the low bits of the state before. So names that agree there pile into one chain, which every insert and lookup walks, and each grow walks it again to append. Rust's `PreHashed::write_u64` folds the high half in first, and Go and Python use the runtime's seeded maps. A copy of `shcl.h` with Rust's fold, `h ^ (h >> 32)`, in the 4 bucket picks reads the attack file in 0.15 s, with the same `fmt` output as the unchanged build (not a fix proposal, since the fold isn't keyed either).
+	- Estimated effort: Low
+	- Origin: 69eff10a (2026-07-19), which added the C map. Rust's `PreHashed` got its fold in a134efeb (2026-09-22), with a comment that FNV's low bits are its weak ones, and the C map never did. No earlier pass named it. Confirmed.
+	- Note: High by the severity rule, a hang in a binding and a CLI on a file that README.md says is safe to read untrusted. The other reading is Low, as slow on a crafted file only, with no wrong value. Kept High, since the README makes hostile input a supported case and the time grows without bound. `shcl_parse_limited`'s node cap, which spec.md's Limits gives for input the consumer doesn't control, bounds memory and not this: 131,072 nodes is under any cap that admits a large real config (read, not run).
+	- Sweep: every `ShclCMap` user in `shcl.h`, 33 `cmap_put` sites, among them the per-node child and display maps, the setter's name index, the fold and settle maps, the suggestion index, the schema's fragment map `fmap` and the path trie. All pick the bucket in `cmap_first`, `cmap_put` and `cmap_del`. Rust's `PreHashed` fold raises the cost but isn't keyed, so names that collide in the low bits of `h ^ (h >> 32)` reach it the same way (read only, Plausible). Go's and Python's maps are seeded by their runtimes. The C++ interface reaches the C maps through its load.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -260,7 +281,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: C core and C CLI
 	- ID: 2026120918562456
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185624
@@ -281,6 +302,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at a04884ea. `shcl.h` and `main.c` are 1d8e75a8's, as in pass 14, since only the C tests changed after it (aa409d77). The C CLI built with clang 19's ASan and UBSan at -O1, with UBSan's unsigned-overflow, unsigned-shift, implicit-conversion, local-bounds and pointer-overflow checks added and recovering, beside the Rust CLI (debug) and the Go CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: the C CLI under UBSan's unsigned-overflow checks, where a size sum that wraps isn't UB and the usual build can't see it; hash flooding of the C maps (`c-fnv-flood.py`, new), which found High 2026121520180462; and a read driven by a list of every function in `shcl.h` and `main.c` that no backlog or details text names (`c-unnamed-fns.bash`, new). 123 of 883 in `shcl.h` and none in `main.c` were unnamed before this pass.
+		- Unsigned overflow: the 227 corpus cases through 10 read commands, `init` and `check` with their schema, `get`, `count`, `instances` and `set` on each `reads.tsv` path, and `fmt`, `upgrade`, `migrate` and `set` with `--write`; then `cli-mutdiff.py` with `STAMPS=1`, 1,000 documents at seeds 15110001 to 15140001 through that C CLI, Rust and Go, with no disagreement. Reports came from 6 sites only, all wraps the code means: `fnv_byte`'s multiply, the `(size_t)-1` sentinels at `shcl.h` 7498 and 13543, the countdown loops at 13535, 13546 and 13548, and the digit test at `main.c` 1034. No ASan report. The 6 sites reported on every run, so the check was live.
+		- Read line by line, which no pass named: `big_set`, `big_mul_small`, `big_mul_pow10`, `big_shl` and `big_cmp` with `f64_interval`, `f64_reads_back`, `f64_neighbor` and `shcl_format_float` (the 96-limb number holds the worst case, about 2^1190, and `SHCL_FLOAT_BUF`'s 512 bytes hold the longest output, about 330); `cmap_first`, `cmap_next`, `cmap_put`, `cmap_reserve`, `cmap_del` and `map_mut`; `edit_push`; `read_int_array_in` and the float, bool, datetime and string array reads with `worst_slot`, and their `_to` forms; `w_cell1`, `w_array`, `array_mark_set` and `array_mark_pop`; `v_char_count` with `utf8_len`, which never returns 0; `trie_node`, `trie_child`, `trie_add`, `trie_build`, `trie_look` and `trie_step`; `suggest_cps`, `deletion_spellings`, `suggest_file`, `suggest_consider`, `suggest_find` and `v_suggest`; and every `qsort` comparator (`size_cmp`, `late_dup_cmp`, `reopen_cmp`, `place_cmp`, `fold_rec_cmp`, `fold_move_cmp`, `code_cmp`) with `among_sort` and `notes_sort`. Each comparator is a total order. `place_cmp` leaves ties, and `place_folded`'s answer doesn't depend on their order, since a move's place depends only on its own line. Nothing looked wrong but the bucket pick in 2026121520180462.
+		- b29w, pass 14's Not covered line: 2026120917322234's long path through the CLI, with mingw `-static -O1`, beside the Rust CLI (`winbox-c-review/run-probe-paths.ps1`, new). Confirmed, and noted on that item. A file held open and a missing folder through `\\?\` give the same message in both CLIs, and both replace a read-only file at exit 0.
+		- Not covered: whether Rust's folded `PreHashed` can be flooded the same way, which needs collisions in about 50 bits of FNV state (Plausible on 2026121520180462); MSVC's C++ build of the interface (2026113012554159); and the functions `c-unnamed-fns.bash` still lists, in `private/claude_simple/20261215/c-unnamed-functions.txt`.
+	- Progress log: 20261215: filed 2026121520180462 (High). So pass 15 isn't clean.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261215-202630
+	- Closed reason: Done
 
 - codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
 	- ID: 2026120921011936
@@ -800,6 +832,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the fixed `probe[4096]` buffer in `dir_takes_a_temp`, sized for POSIX's PATH_MAX, where Windows takes `\\?\` paths to about 32,767 characters.
 	- Estimated effort: Low
 	- Origin: 722a2cd8 (2026-09-03), which added the probe with this buffer. No earlier pass named it. Confirmed for the probe, Plausible for the Windows CLI.
+	- Note: the Windows CLI case ran on b29w in review pass 15 (2026120918562456), with mingw `-static -O1` on dec15's `main.c`, which is dec9b's. `set --write --set=a=1` on a `\\?\` path of 4,430 bytes, 2 missing folders below a real one about 3,990 deep, exits 8 with the bare `No such file or directory`, where the Rust CLI says "can't create a temporary file". Control: the same layout at 3,738 bytes, where the C CLI says "can't create a temporary file" too. `private/claude_simple/tools/winbox-c-review/run-probe-paths.ps1` runs both, with a file held open and a missing folder through `\\?\`, where the 2 CLIs agree.
 
 - A file the upgrade takes as a 3.0 pin's, by its mtime or by `--from=3.0-a37`, keeps its original as `format-v2`, where the 4 CLIs' help says N is the format the original was written for
 	- ID: 2026120916181539
