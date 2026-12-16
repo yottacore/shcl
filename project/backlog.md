@@ -202,6 +202,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 12 isn't clean. Its Go area filed 2026120813202613 and 2026120813203719, and its C++ area filed 2026120814031676. All 3 are fixed in round dec8c, the stamp one by a ranking (its Decisions row). Pass 12's installers area 2026120809423209 is still open. Pass 13 is the first of a new pair, filed as 2026120815104252 to 2026120815104448, each with that area and the 3 Highs as Prereq IDs.
 	- 20261209: pass 12's installers area 2026120809423209 closed with no High, so pass 12 ends with the 3 Highs fixed in dec8c. Pass 13 isn't clean. Its Rust read area filed 2026120818280604 (a pin no row has, spelled other than exactly, outranks a real stamp), fixed in round dec9 by a ranking, the fifth in that class (its Decisions row). The other 7 areas filed no High. Pass 14 is the first of a new pair, filed as 2026120821512256 to 2026120821512449, Medium, each with that High as a Prereq ID.
 	- 20261210: pass 14 is clean. None of its 8 areas filed a Critical or High (dec9b and dec10). Pass 15, filed as 2026120918562372 to 2026120918562568, isn't clean. Its Python area filed High 2026120920324282 (an int subclass such as an (int, Enum) member is written by its name), fixed in round dec10. Its Rust read, Rust write and format areas filed no High. C, Go, C++ and installers are still open, and pass 16 is the first of a new pair once pass 15 ends.
+	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
 
 - Whole-tree review pass 15: Go binding and CLI
 	- ID: 2026120918562372
@@ -313,6 +314,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its finding filed.
 	- Closed: 20261215-202630
 	- Closed reason: Done
+	- Commit: 488e6d1b
 
 - codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
 	- ID: 2026120921011936
