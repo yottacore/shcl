@@ -74,6 +74,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
 	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
 	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
+		- JC kept it High (2026-12-16).
 
 - A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
 	- ID: 2026121611320932
