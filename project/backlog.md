@@ -53,6 +53,71 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
+- C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
+	- ID: 2026121611571429
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-115714
+	- Opened by: me, in review pass 16 (2026121609325904)
+	- Related IDs: 2026121609325904, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 18a29514, whose source/c is 43879339's
+	- Steps to reproduce: build `private/claude_simple/tools/c-v001-nonutf8.c` as its header says and run it with 11. It parses `"<300 bytes of 0x80>": 1` with `shcl_parse` and validates it against the schema `field: known`. Control: 10, the same with 300 `a`s.
+	- Incorrect behavior: UBSan reports a pointer overflow at `v_diag_path`'s tail walk and in `s_slice`. The `V001` message's tail then starts 98 bytes before the shown name, so it has whatever the arena had there. ASan doesn't see it, since those bytes are inside the arena's block. The control prints the cut path at 231 bytes.
+	- Expected behavior: the cut stays inside the name, as it does for UTF-8.
+	- Reproduced: Yes, 20261216, clang 19 with ASan and UBSan at -O1. The CLIs refuse such a file at exit 8, so only the library and the C++ interface reach it.
+	- Possible cause: `v_diag_path` counts a name's characters forward with `utf8_len`, and walks the tail back by skipping continuation bytes. On bytes that aren't UTF-8 the back walk finds fewer characters than the count, so `at` goes past 0 and wraps.
+	- Estimated effort: Low
+	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
+	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
+	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
+	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
+
+- A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
+	- ID: 2026121611320932
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-113209
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026120215010501, 2026121609325996
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's
+	- Steps to reproduce: `printf 'z: 1\n## SHCL format 3.0\n' > base.shcl; printf 'a: x, y\nq: 2\n' > over.shcl; touch -d '2026-08-30 12:00' over.shcl`. Load both, save over, merge over into base, then save base. `private/claude_simple/tools/merge-oldformat-probe/run.bash REPO WORK` does it in all 4 bindings.
+	- Incorrect behavior: the save of over is refused as an older format, naming line 1, in all 4. The save of the merged base writes at Ok in all 4: `a: x, y` goes out under `## SHCL format 3.0`. From then on `check` gives `E026` on that line and `upgrade` says nothing to upgrade, so 2.0's reading of it, the list `[x, y]`, can't be got back from base. This is the harm 2026120215010501 fixed for a document's own file.
+	- Expected behavior: a merged document has the layer's lines, so its save is refused as the layer's would be, naming the line, the way `newer` and `lost` already pass across a merge.
+	- Reproduced: Yes, 20261216, the Rust, Go, C and Python libraries at that tree. The C++ interface wraps C's merge and save. The CLIs refuse `--write` with `--layer`, so they don't reach it.
+	- Possible cause: the save asks only the document's own file for its unconverted line (Python `self._file.unconverted()`, and its twins). `merge` adds over's `newer`, `lost` and `kept_owed` to base, but not its file's unconverted line.
+	- Estimated effort: Low
+	- Origin: c832f429 (2026-12-03), the old-format save refusal of 2026120215010501, which checks the document's own file only. `merge` got its `newer` line in 7f2aa27c (2026-10-29). Pass 15's format area left layers and merges uncovered. Confirmed.
+	- Sweep: `merge` in the 4 bindings and the C++ interface's; the save and `to_text_keep_lines` after a merge; a layer loaded with `migrate` that still has a line its upgrade names; a merge of a merged document.
+	- Note: High by the severity rule, as the twin of High 2026120215010501: a save stamps lines it never converted, and the file can't be upgraded after. The other reading is Avg: the saved file reads as the merged document did, the layer's own file is left as it was and still upgrades, and it takes a library caller that merges an old layer and saves the merged document.
+	- 20261216: in Python, `to_text_keep_lines` of the merged document gives the same text, with no refusal, and a `parse` merged with the same layer saves it to a new path. A layer loaded with `migrate` converts that line, so its own save and a merge of it have nothing to refuse.
+
+- A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
+	- ID: 2026121611225671
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-112256
+	- Opened by: me, in review pass 16 (2026121609325965)
+	- Related IDs: 2026121609325965, 2026120219214186, 2026120116172612, 2026121520180462
+	- Target OS: all
+	- Version and build: dec16 at 8d3793db, whose source/ is 43879339's
+	- Steps to reproduce: `private/claude_simple/tools/py-kept2ways-scale.py SHCL_PY_DIR WORKDIR stamp 4000 8000 16000` writes a file stamped `## SHCL format 3.0` with N lines `kI: a, b` and loads it with `load_file_opts(path, Standard, LoadOptions(migrate=True, from_="2.0"))`, beside a plain load. `twoway` in place of `stamp` writes N lines `pI: a,b` and a `*` list at a 1.1-era mtime and loads with `migrate=True` and no `from_`. For Rust, `private/claude_simple/tools/rust-kept2ways-scale` (`N DIR`, `NOFROM=1` for no from) does the `stamp` load through `Document::load_file_opts`.
+	- Incorrect behavior: Python, `stamp`: 0.8, 2.1, 6.4, 22 and 107 s at 4,000 to 64,000 lines, against 0.09 to 1.4 s for the plain load. 64,000 lines is 0.8 MB. `twoway`: 2.8, 6.6, 16.7 and 47 s at 8,000 to 64,000 lines. Rust, `stamp`: 0.19, 2.2 and 34 s at 16,000, 64,000 and 256,000 lines (3.3 MB), against 0.19 s at 256,000 with no `from`. Each 4 times the lines costs about 16 times the time, so a 13 MB file would take about 9 minutes in Rust.
+	- Expected behavior: a load with `migrate` costs about what the conversion and the parse do, near linear in the file's size, as a plain load does.
+	- Reproduced: Yes, 20261216, the Python library under 3.13 and a release Rust build of the same tree, at a load of 6 to 9 on 32 cores. Control: the plain load of the same file, and the Rust load with no `from`.
+	- Possible cause: `_kept_2_ways` adds one `E031` at a time, each placed in line order: Python builds a list of every diagnostic's line for each `bisect_right` and inserts into the list, Rust and Go do a binary search and an insert that moves the tail, and C scans from the start and moves the tail. So N kept lines cost about N times the diagnostic count. A cProfile of the Python `stamp` load at 16,000 lines puts 4.1 of its 6.5 s in `_kept_2_ways`. Merging the sorted lines into the list once would make it linear. The `twoway` load also parses the text about 11 times, which is linear and not this bug.
+	- Estimated effort: Low
+	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
+	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
+	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
+
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -156,30 +221,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
-- Whole-tree review pass 15: installers
-	- ID: 2026120918562429
-	- Type: Task
+- shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
+	- ID: 2026121609524069
+	- Type: Bug
 	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261209-185624
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026120908123388
-	- Related IDs: 2026120821512338, 2026120815104335
-	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-095240
+	- Opened by: me, in review pass 16 (2026121609330029)
+	- Related IDs: 2026121609330029, 2026121521013629, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 73a25265. The 4 CLIs built from that tree, Rust in release, C with cc -O2
+	- Steps to reproduce: `python3 private/claude_simple/tools/paths-dup-amp.py 1000000 1000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 1,000 children `x: 0` to `x: 999`, 1 MB in all. Then `/usr/bin/time -f %M shcl paths a.shcl`. Control: the same with `control` as a third argument, which puts the children under a short name.
+	- Incorrect behavior: `paths` prints 2 paths, 2 MB in all, and peaks at 984 MB in the Rust CLI and 983 MB in the C CLI, against 7 MB and 4 MB on the control. With 200 children it peaks at 203 and 199 MB, so it grows with the children times the name's length, and 50,000 children under a 1 MB name, 1.3 MB of file, would need about 50 GB. Go peaks at 14 MB and Python at 26 MB on the same file. All 4 build each child's whole path before dropping the repeat, so each pays that product in time too, 0.2 to 1 s here.
+	- Expected behavior: memory near the file's size plus the answer's, as in Go and Python. README.md's hostile-input line leaves `shcl paths` out of the caps because its answer has each field's whole path, and here the answer is 2 MB.
+	- Reproduced: Yes, 20261216, the 4 CLIs, at a load of 9 on 32 cores.
+	- Possible cause: Rust's `paths()` pushes each child on its walk stack with its own copy of the parent's path (`path.clone()`), so a parent's children hold one copy each at once. C's `shcl_paths` shares the prefix but builds each child's path in the answer's arena, where a repeat stays after it's dropped. Go and Python share the parent's string and free a repeat. Building a path only for a name not seen under that parent would keep the time down in all 4.
+	- Estimated effort: Low
+	- Origin: d00144b5 (2026-07-21) for the Rust walk's per-child copy. No earlier pass ran a long name with repeated children. Confirmed.
+	- Note: Avg by the severity rule's reading notes, since README.md says the caps don't cover `shcl paths`, so a caller who follows it doesn't count on them there. The other reading is High, an out-of-memory crash in 2 bindings and their CLIs on a 1 MB file, since README.md's reason for leaving the call out is its answer's size, which this file doesn't have. Kept Avg, since the line names the call.
+	- Sweep: `paths()` and its twins in the 4 bindings, and any other whole-tree walk that builds a path per node. `instance_walk` and its twins build each path once from the parent's row since 2026121521013629, and their answer has every path.
 
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093
@@ -370,6 +431,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
 	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
 	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
+	- 20261216: pass 16 (2026121609325812) hit it again on vmKt6m as collierjr, in the system target under umask 077 with `installer-callerenv-bsd.bash`'s `BOX_TARGET=system`: the new install ended at exit 0 with both links `lrwx------` root's, the rerun, the move to dev and back each stopped on this item's line, and the uninstall said "removed" and left both links. The same case on vmFreeBSD was clean.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -646,6 +708,109 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- Under SHCL_NO_FILE_IO, a setter's note and backup_file_name read the clock through gmtime and localtime's shared buffer, so 2 threads on separate documents can stamp UTC as local time
+	- ID: 2026121612363506
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-123635
+	- Opened by: me, in review pass 16 (2026121609325874)
+	- Related IDs: 2026121609325874, 2026112820090304
+	- Target OS: any build with SHCL_NO_FILE_IO
+	- Version and build: dec16 at 58ff9af8, whose source/ is dec15's. g++ 14.2
+	- Steps to reproduce: build `private/claude_simple/tools/cxx-p16-clock-value.cpp` with `-DSHCL_NO_FILE_IO` as its header says, then `TZ=America/New_York cv 50000 8`. It calls `backup_file_name` from 8 threads with no document and checks each name's stamp against `localtime_r`. `cxx-p16-clock-race.cpp` beside it, built with `-fsanitize=thread`, runs the same under TSan, and `TZ=America/New_York cr 100 setters` runs only a default setter over a value of another type and a setter over a kept error line. Control: the same builds without `SHCL_NO_FILE_IO`.
+	- Incorrect behavior: 83,759 of 400,000 names have the UTC time, 5 hours off, such as `cfg_backup_20261216-202958_format-v2.shcl` at local 15:29:58. TSan reports a data race in `gmtime` under `local_clock`, reached from `shcl_backup_file_name` and from `note_stamp`, which writes the time into the "replaced by shcl" and "commented out by shcl" notes a setter leaves in the document. The control builds give 0 wrong names and no report with TZ set.
+	- Expected behavior: calls on separate documents, or on none, are safe from several threads, as spec.md's C and C++ bullets give, and every stamp is local time.
+	- Reproduced: Yes, 20261216, the C++ interface at -O2 and under TSan, at a load of 7 on 32 cores.
+	- Possible cause: the no-file-tier `local_clock` calls `gmtime` and then `localtime`, which share one static `struct tm`, and copies each out after the call. Another thread's call can overwrite it in between. The POSIX branch uses `gmtime_r` and `localtime_r`.
+	- Estimated effort: Low
+	- Origin: 80d64922 (2026-10-04), which added the no-file-tier clock. Review pass 2 (2026112820090304) read the backup-name half and left it, since such a build writes no backup. The setter notes weren't named. Confirmed.
+	- Note: Low by the severity rule: only the time in a comment note or a backup name is wrong, with every value and line kept. A build without a file tier may have no threads. The race is undefined behavior in C and C++ all the same.
+	- Sweep: every caller of `clock_now` (`note_stamp` for `w_replace_default` and `note_lead`, and `shcl_backup_file_name`), and the Windows no-file-tier branch, whose CRT keeps the buffer per thread. Rust, Go and Python don't use the C clock.
+
+- upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
+	- ID: 2026121611442825
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-114428
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026121609325996, 2026120821512422
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's. Release builds of the 4 CLIs
+	- Steps to reproduce: `printf ' ## SHCL format 2.0\nk[x].c: 1\n' > n.shcl; touch -d '2026-12-10' n.shcl; shcl upgrade --write n.shcl; shcl fmt --check n.shcl`. The same with `--from=2.0`, and with the line spelled `##    Format   02.1` after a space, at a 3.0-era mtime.
+	- Incorrect behavior: the 4 CLIs write `k: x` then `c: 1` indented by one space, and `fmt --check` then exits 6. Without the leading space on the stamp line the child gets a tab. Paths and values are the same either way.
+	- Expected behavior: the upgrade writes the canonical form, with a tab, as for the same text without the space.
+	- Reproduced: Yes, 20261216, the 4 CLIs alike. Found by `cli-stamp-ignored-diff.py` on `rust-stamp-ignored-probe`'s pair o_388 at seed 16420001.
+	- Possible cause: the upgrade takes the stamp line off with the old block, but the indent unit for the canonical text seems to be read from the input with that line still in it. Not traced.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low: only an indent changes, and a fmt puts it right. No value or line is lost.
+
+- Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
+	- ID: 2026121610150875
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101508
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: Linux, macOS and BSD
+	- Version and build: dec16 at 84cd7dfa, the 4 CLIs built from that tree
+	- Steps to reproduce: a file holding `a: [1, 2` and `b: 1`, then `TZ='<-03>3' shcl set f.shcl --set a=5` with SHCL_TEST_CLOCK unset, through the 4 CLIs. Also `TZ='XYZ-14:45'`, `TZ='<+0545>-5:45'` and `TZ=A-1B`.
+	- Incorrect behavior: the comment-out note on the old `a` line reads `2026-12-16 15:14:53 UTC-03:00` from the Rust, C and Python CLIs and `2026-12-16 18:14:53 UTC` from the Go CLI. Each instant is right, but Go's text differs, and so does what `set --write` saves. Zone names from the tz database, such as `Asia/Kolkata`, `Pacific/Chatham` and `Etc/GMT+12`, and an empty TZ give the same text in all 4 (24 TZ values tried).
+	- Expected behavior: the same local time and label in all 4, as for a tz database name.
+	- Reproduced: Yes, 20261216, the 4 CLIs on Debian.
+	- Possible cause: Go's `localClock` takes `time.Now().Zone()`, and Go's runtime reads TZ only as a tz database name, falling back to UTC for anything else. The other 3 call the C library's `localtime_r`, which takes a POSIX rule too.
+	- Estimated effort: Low
+	- Origin: Go's `localClock`, not blamed. No earlier pass set TZ, since the tests pin SHCL_TEST_CLOCK. Confirmed.
+	- Note: Low by the severity rule: comment text only, with the instant right and every value the same. A TZ of plain text such as `garbage` names no zone, and the C library calls it UTC with that name, so Rust, C and Python write `18:14:53 garbage` and Go `18:14:53 UTC`. That one is the same class.
+
+- The C CLI's --write says FILE: File exists when every temp name beside FILE is taken, as if the config were the problem
+	- ID: 2026121610102625
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-101026
+	- Opened by: me, in review pass 16 (2026121609325935)
+	- Related IDs: 2026121609325935
+	- Target OS: all but Windows (not run there)
+	- Version and build: dec16 at 84cd7dfa, the C CLI built with cc -O2
+	- Steps to reproduce: in a folder with `t.shcl` holding `a: 1`, run `bash -c 'for i in 0 1 2 3 4 5 6 7; do printf x > .t.shcl.tmp$$.$i; done; exec shcl set --write t.shcl --set a=2'`, so the 8 temp names the save tries are taken under the pid it runs as. `private/claude_simple/tools/cli-save-meta-grid.bash` runs it as its `temps-files` case.
+	- Incorrect behavior: the C CLI exits 8 with `t.shcl: File exists`. The file is left as it was, as it should be. The Rust, Go and Python CLIs say `t.shcl: can't create a temporary file: File exists`. The C wording names the config as the thing that exists, which reads as a refusal to write over it.
+	- Expected behavior: the same words as the other 3 CLIs, naming the temporary file.
+	- Reproduced: Yes, 20261216, the 4 CLIs on ext4.
+	- Possible cause: `shcl_save` gives back only errno, so the C CLI works out the step itself. It says `can't create a temporary file` only when `dir_takes_a_temp` finds the folder won't take one, and here the folder takes one and only the 8 names are taken. Both sites in main.c, the save error and the upgrade's, do the same.
+	- Estimated effort: Low
+	- Origin: the C CLI's save error text, not blamed. No earlier pass took the temp names. Confirmed.
+	- Note: Low by the severity rule: a message that names the wrong thing, with the right exit code and nothing changed.
+
+- install.bash's uninstall exits 1 with no message and leaves an empty install folder, on every rerun, when the caller exports SHELLOPTS and sh is bash, as on macOS
+	- ID: 2026121609285957
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-092859
+	- Opened by: me, whole-tree review pass 15 2026120918562429
+	- Related IDs: 2026120918562429, 2026120815104335
+	- Target OS: macOS, and Linux where /bin/sh is bash, such as Fedora and Arch
+	- Test environment: vmKt6m (macOS 15, stock Bash 3.2, /bin/sh is bash), user target as mactest. b23 (Debian 13, Bash 5.2) with a sh first on PATH that runs bash --posix. Both against an installer-probe.bash fixture
+	- Version and build: p15 on dec16 at 44fe8b9b, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: install a release, then run `install.bash --uninstall --yes` from a shell where `export SHELLOPTS` was run, or with SHELLOPTS=noclobber in the environment. `BOX_HOST=vmkt6m BOX_BASH=/bin/bash BOX_OS=macos-universal installer-callerenv-bsd.bash DIR install.bash shopt-noclobber shopt-xtrace`, under the host lock's `wrap` for vmKt6m, runs it there, with `base` as the control. On b23, put a `sh` that runs `/bin/bash --posix "$@"` first on PATH; the same run with Debian's dash removes everything.
+	- Incorrect behavior: the uninstall prints its "removing shcl:" line, removes the binary, both links and the payload folders, then exits 1 with no further line. `~/.local/share/shcl` stays, empty. A rerun says "removing shcl:" again and stops the same way, so the folder never goes and "removed" never prints.
+	- Expected behavior: the uninstall ends on "removed" at exit 0 and leaves nothing, whatever shell options the caller exported.
+	- Reproduced: Yes, 20261216, on vmKt6m under SHELLOPTS=noclobber and SHELLOPTS=xtrace, 2 of 2 runs each, and on b23 with sh as bash. The install, the move to dev and back, and the uninstall under base and POSIXLY_CORRECT passed on the same box.
+	- Possible cause: once SHELLOPTS came in from the environment, bash exports it with the script's own `set -euo pipefail` added. fRemoveLaidDown's `sh -c` then starts with errexit when sh is bash, and its `rmdir code scripts man completions`, which fails for any folder that isn't there, such as `scripts`, ends it before its `exit 0`. The uninstall's own `set -e` then stops before the `rmdir` of DEST and the closing line. dash and FreeBSD's sh ignore SHELLOPTS, which is why pass 13's Linux run and the FreeBSD run passed.
+	- Estimated effort: Low
+	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
+	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
+	- 20261216: pass 16 (2026121609325812) ran SHELLOPTS=noclobber and SHELLOPTS=xtrace in the system target through sudo on vmKt6m and vmFreeBSD, and every step, both uninstalls included, ended clean at exit 0. So the Sweep's reading that sudo drops it is confirmed by run. A root shell that runs the script without sudo wasn't tried.
+
 - C's canonical emit keeps about 2.5 KB per kept malformed line until the emit ends, so a save or to_canonical of a 1 MB file of error lines peaks near 180 MB, where Rust takes 27 MB
 	- ID: 2026121522251375
 	- Type: Bug
@@ -687,6 +852,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261209: Low. It takes a box with no curl and a wgetrc that sets wget's own default by hand. Nothing is written, nothing wrong runs, and installing curl or taking the line out gets past it. Only the cause is hidden. 2026113013212407 asks for one plain line, so a fix that clears the conflict, rather than one that prints wget's message, keeps to it.
 	- Sweep: fWget, fFetch, fFetchApi and fApiStatus in the wget arm, every call that passes `-q`. The curl arm reads `~/.curlrc`, which pass 13 covered. install.ps1 has no wget arm.
+	- 20261216: pass 16 (2026121609325812) got the same stop on vmFreeBSD and on vmKt6m, each with its own GNU Wget 1.25 (`installer-wgetrc-box.bash`, cases `verbose` and `token-noeol`), with nothing written.
 
 - The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
 	- ID: 2026120917322234
@@ -1082,6 +1248,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261204: Low. It takes an old variable set to `always`, the run stops before a binary download and writes nothing, and `env -u GREP_OPTIONS` or `--release dev` gets past it.
 	- Sweep: every grep in install.bash. fWget's Location check and the drop-ins check are `-q`, the 2 sums lookups match after a blank, and fPickTag's is the one hit. install-dev.bash has a `-q` grep only (read).
+	- 20261216: pass 15 (2026120918562429) ran the installer itself with the variable set, on vmFreeBSD and vmKt6m in the user target (`installer-callerenv-bsd.bash`). With `--color=always` it stops as above, and the dev channel installs. With `-v` or `-F -i` in GREP_OPTIONS every run stops, the dev channel included, on "sha256 mismatch" or "doesn't have a freebsd-x86_64 binary", and the stable plan line first says there's no full release yet. So the 2 sums lookups in the Sweep are hit too, and `--release dev` gets past only the color case. Each stop wrote nothing, and the uninstall still worked.
+	- 20261216: pass 16 (2026121609325812) got the same stops in the system target on vmFreeBSD, each leaving the release before it whole. On vmKt6m as collierjr, whose PATH has GNU grep 3.12 first, all 3 GREP_OPTIONS cases ran clean.
 
 - The C++ interface names a from holding a NUL with U+FFFD in E030 and in upgrade_file's BadFrom message, where Python writes the NUL's escape name
 	- ID: 2026120416443614
@@ -2621,6 +2789,49 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 15: installers
+	- ID: 2026120918562429
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261209-185624
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120908123388
+	- Related IDs: 2026120821512338, 2026120815104335
+	- Problem description: one area of the fifteenth whole-tree review 2026112509394527. Pass 14 filed no Critical or High, so this is the second pass of its pair. If this pass files no Critical or High either, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec10's branch after pass 14's last area, or on dev after dec10's merge. The 2M release fuzz passed on round dec9b's tree (3bdd87c0), and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 14's fix, JC's stamp rule from round dec9b, where it reaches this area. Only a stamp shcl has written decides: `## SHCL format 3.0`, the info row `Format 3.0`, beta1's `Format 3`, or one naming a newer format. The newest of them wins and the first wins a tie, and every other stamp line is ignored and kept as typed. `H007` is retired, and a save leaves an older Format line in place beside the 3.0 stamp (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p15 on dec16 at 44fe8b9b, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed. Methods new to this area: install.bash's release pick and older-than test run with FreeBSD's and macOS's own awk, sed and `sort -V`, against b23's GNU tools on the same lists (`installer-tagpick-box.bash`, new). install.bash's caller environments run on vmFreeBSD, and on vmKt6m under the stock Bash 3.2, with each box's own tools, plus cases only those tools read (`installer-callerenv-bsd.bash`, new). That was pass 14's first Not covered line.
+		- Tag pick: 3000 random lists and pairs at seed 1516 from `installer-tagpick-diff.bash`, where install.bash and install.ps1 agreed on all of them. Also 2500 lists and 2500 pairs of usual semver spellings, and 15 hand lists and 16 hand pairs around beta1, beta.2, beta.10, rc1 and rc.1. vmFreeBSD (sort 2.3-FreeBSD) and vmKt6m (sort 2.3-Apple) picked the same tag as GNU in every list, and gave the same older-than answer on every usual and hand pair.
+		- Read and left alone: 19 of the 3000 random pairs differ on both BSD sorts. Each is a version ending in `.` against the same one plus `a`, such as `9.3.2-.` and `9.3.2-.a`, since GNU's `sort -V` reads a trailing `.a` as a file extension. A pre-release part can't end in `.` under semver, and Cargo refuses such a version, so no release tag can have one. No pick differed.
+		- Caller environments: a new install of stable, a rerun, a move to dev, back to stable and the uninstall, under pass 13's 20 cases plus GREP_OPTIONS with `-v`, with `--color=always` and with `-F -i`, TAR_READER_OPTIONS bogus and `hdrcharset=BINARY`, OPENSSL_CONF naming a broken file and a missing one, and LC_ALL=tr_TR.UTF-8. 125 of 140 steps passed on vmFreeBSD and 119 on vmKt6m, each whole at exit 0 with nothing left in TMPDIR, and each passing uninstall left nothing.
+		- The flags: an exported SHELLOPTS on vmKt6m stops the uninstall, filed as 2026121609285957. GREP_OPTIONS on both boxes is noted on 2026120416573553. `hdrcharset=BINARY` stops on bsdtar's "iconv_open failed", and OPENSSL_CONF naming a broken file stops LibreSSL on macOS at its parse error, both after the downloads with nothing written. Both are a broken setting of the user's own, left alone as pass 13 left the curlrc cases.
+		- Read line by line and found clean, for BSD and macOS tools: fRmTmp, fUnlock, and fLayDown's lock, staging, moves, removals and links. `rm --version` picks `--one-file-system` or `-x`, and BSD `readlink --` and `ln -sfn` acted as GNU's on both boxes. The lock's `sh -c 'kill -0'` gives the same answer under an exported SHELLOPTS, by reading.
+		- Read line by line and found clean, install.ps1's Update-ShclPath on odd PATH values: an entry differing only in case counts as ours, an unexpanded `%LOCALAPPDATA%` spelling is the user's own and stays, a missing Path value gets only the entry, and a remove writes nothing when the entry isn't there.
+		- The stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026121609285957 (Low, install.bash's uninstall exits 1 and leaves an empty folder under an exported SHELLOPTS where sh is bash). A note on 2026120416573553. No Critical or High.
+		- Not covered: the wget arm on macOS and FreeBSD, the caller environments in the system target on those boxes, pass 4's localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM.
+	- Actual effort: Medium
+	- Progress log: 20261216: 1 Low Bug filed, and a note on 2026120416573553. No Critical or High.
+	- Branch: dec16-2026120918562429
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-093026
+	- Closed reason: Done
+	- Commit: 6009fec6
 
 - Validation writes each unknown field's whole path into its V001 message, so a crafted 1.3 MB file checked against a schema can take 50 GB
 	- ID: 2026121521425694
@@ -9669,6 +9880,349 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing filed.
 	- Closed: 20261209-192949
 	- Closed reason: Done
+
+- Whole-tree review pass 16: installers
+	- ID: 2026121609325812
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562429, 2026120821512338
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 0800ab5e, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e. Methods new to this area: install.bash's wget arm on vmFreeBSD and vmKt6m with each box's own GNU Wget 1.25 and no curl, against `installer-wgetrc-srv.py` run on the box itself (`installer-wgetrc-box.bash`, new). The caller environments in the system target through sudo on both boxes (`BOX_TARGET=system` in `installer-callerenv-bsd.bash`, new). Both were pass 15's first Not covered lines.
+		- wget arm: 46 cases, pass 14's 38 less busybox plus restrict_file_names unix and windows, iri with remote and local encodings, inet4_only, inet6_only, retry_connrefused, LC_ALL=tr_TR.UTF-8, POSIXLY_CORRECT and a TMPDIR with a blank. Each case ran a new install of dev, a move to stable and the uninstall. All 138 steps were whole at exit 0 or stopped with nothing of shcl changed and nothing in TMPDIR or the working folder, on vmFreeBSD (bash 5.3, base OpenSSL 3.5) and on vmKt6m as mactest (stock bash 3.2, LibreSSL). vmKt6m as collierjr gave the same 138 with MacPorts' OpenSSL 3.6 first on PATH, and 21 of 21 with Homebrew's OpenSSL 4.0, whose signature check refused the 2 broken sums files.
+		- The stops matched pass 14's on b23 line for line: save_headers and start_pos on the signature check, spider and method HEAD on "no dev release found", max_redirect 0 on "download failed: sha256sums", and verbose (2026120918533260), post_data, input, an unknown wgetrc line, a missing WGETRC and a missing CA on the generic "can't fetch" line. inet6_only stops on that line too, since the stand-in listens on IPv4 only. With GITHUB_TOKEN the API requests had it, no download did, no wget command line had it, and nothing was left in TMPDIR.
+		- System target: 28 cases, pass 15's, each a new install, a rerun, a move to dev, back to stable and 2 uninstalls. vmFreeBSD into /usr/local/shcl: 153 of 168 steps passed, and the 15 others are the user target's GREP_OPTIONS and `hdrcharset=BINARY` stops, each leaving the release before it whole. vmKt6m as collierjr into /opt/shcl: 158 of 168. umask 077 stopped the rerun on 2026120117321263's line, and its uninstall left both links, so the run stopped there and the rest went in a second run. OPENSSL_CONF naming a broken file stops LibreSSL as in the user target. SHELLOPTS with noclobber and with xtrace ran clean in both, since sudo drops it (2026121609285957). The system paths were empty before and after on both boxes.
+		- Read line by line for localized Windows and found clean: install.ps1 branches on no localized text. Its one test of an exception is the HResult's sharing violation, its only text read back is the sums file and shcl's own `--version` output, decoded as UTF-8, and it names no account or group. Folder names come from LOCALAPPDATA, ProgramW6432 and ProgramFiles. `ToLower` sees hex digits only. tar.exe's narrow code page is 2026120117321288.
+		- Pass 15's 4 High fixes and the stamp rule don't reach this area. The installers run only `shcl --version`.
+		- Filed: none. Notes on 2026120117321263, 2026120918533260, 2026121609285957 and 2026120416573553. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, Windows on ARM, the wget arm in the system target (its downloads run as the caller, the same code as the user target, by reading), and a root shell without sudo on macOS under an exported SHELLOPTS.
+	- Actual effort: Medium
+	- Progress log: 20261216: no Bug filed, and notes on 4 open items. No Critical or High.
+	- Branch: dec16-2026121609325812
+	- Test case: n/a, a review. It filed no Bug.
+	- Acceptance signoff: Self-closed: review done, no new finding.
+	- Closed: 20261216-125757
+	- Closed reason: Done
+	- Commit: e45a9133
+
+- Whole-tree review pass 16: Go binding and CLI
+	- ID: 2026121609325843
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562372, 2026120821512285
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 00d39668, whose `source/go` is 2fe39df2's. Since pass 15, `shcl.go` changed only in 2c52271e (field-list paths) and 2fe39df2 (`V001` cut). Release builds of the Go, Rust, C and Python CLIs from `git archive` of that tree, with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 15's Not covered lines: a box with LongPathsEnabled off is still not run, since pass 15's fixes change no path or save code. The 64-bit FNV collision set is 2026121520411093's, and Go's maps are seeded by the runtime.
+		- Pass 15's fixes in Go, read line by line: `instancePlaces`, `instanceSegment`, `instancePathOf`, `instanceWalk`, `InstancePaths`, `Fields`, `ReadFields`, `ReadChildFields`, `fieldOf`, `diagPath`, `diagSeg`, and the `segs` stack in `vUnknown`, plus the CLI's 4 callers (`get --json`, `instances --json` and `--paths`, `children --json`, `paths --json`). `segs` is cut to the frame's depth before each push, so it's always a prefix of `path`. `diagPath`'s tail walk can't pass 0, since `DecodeLastRuneInString` of "" gives width 0, and it counts each byte that isn't UTF-8 as one character, as `RuneCountInString` does. So C's 2026121611571429 has no Go twin: hand cases with 300 bytes of 0x80, cut 3-byte and 4-byte sequences and stray continuation bytes in a quoted name give a cut of 100 and 100 characters inside the name. The Python int setter fix and the C and Rust map key are outside Go.
+		- New method, a coverage-guided property over the field-list reads and `V001` (`go-native-fuzz` `FuzzFieldPaths`, new): after 0 to 4 random edits and maybe a merge, a descent by `ReadChildFields` from the root gives the same fields in the same order as `Fields()`, `ReadFields` of each field's path is that field alone, and each `V001` under a schema of a random subset of `Paths()` names one of `Paths()`, cut as spec.md says, counted forward. A flag nests the text under a long quoted name, 60 to 225 repeats of `p`, `é`, `日`, an emoji, `a b` or `q'`, so the cut runs. 2,638,340 runs in 8 minutes at 6 workers with a fresh cache, nothing found. Watched to fail with `FUZZ_FAULT=1`, which drops a character from each expected cut.
+		- New method, a real box: the whole Go suite built for windows on b29w at this tree under a short-name TEMP (`winbox-savetests/run-2026121609325843.ps1`, new), with the memory pins `dgp80` and `dgp91` and the cap tests named first. All pass.
+		- Differential at new seeds, with `STAMPS=1`: `cli-mutdiff.py` 2,500 documents through the Go, Rust and C CLIs (16990001) and 600 through all 4 (16980001). No disagreement.
+		- Reload, race and alias properties at new seeds: `go-api-fuzz` in reload mode with error lines kept, at Loose after a merge, 25,000 documents and 74,583 edits (16950001), and at Strict, 40,000 and 140,418 (16960001); its race mode, 1,500 documents read from 8 goroutines (16970001); alias mode, 10,000 merges (16990601); and its default mode, 20,000 (16990501). No finding.
+		- Read line by line and found clean, from `go-unnamed-fns.bash`'s list: `cutEnds`, `stripSign`, `trimWsp`, `parseIndex`, `selectorOf`, `selectorBase`, `lineEnd`, `eolOf`, `byIndex`, `headOf` with its 3 callers, `chainDepth`, `indentFor`, `writeTabs`, `selectOrCreate`, `absDiff`, `min3`, `parseBoolText` and `singleText`. `headOf` climbing past the top stays at the root, whose parent is itself. 172 names are left on the list.
+		- Looked at and left alone: `get --json` on a path that repeats under a long name prints each instance's whole path, so its memory is its answer's size. `go-floor-api-check.py` gives only same-named methods of newer types, none of them called. A go 1.20 build wasn't run, since the 2 commits use only `strings.Builder`, `utf8` and `strconv`.
+		- Not covered: a box with LongPathsEnabled off, macOS and FreeBSD, and the rest of the unnamed list.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Branch: `dec16-2026121609325843`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261216-122500
+	- Closed reason: Done
+	- Commit: bc74255b
+
+- Whole-tree review pass 16: C++ interface
+	- ID: 2026121609325874
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093258
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562401, 2026120821512312
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 58ff9af8, whose `source/` is dec15's 43879339, pass 15's tree plus 2 casts and 2 NOLINT comments in `shcl.h`. `shcl.hpp` is unchanged since pass 9 (81f70ec5). g++ 14.2 and clang 19.1, and the C, Go and Python CLIs from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: writers on separate documents, and `backup_file_name` with no document, from 8 threads under TSan, with and without `SHCL_NO_FILE_IO` (`cxx-p16-clock-race.cpp`, new), and the wrong stamps counted at -O2 (`cxx-p16-clock-value.cpp`, new), which found Low 2026121612363506. A build of 3 files: the implementation, a consumer whose static initializer reads the constants and which calls `get<T>` and `get_or<T>`, and a main that shares a const document with it on 6 threads while 2 write their own (`cxx-p16-multi-tu/`, new). It links with LTO and `-Wall -Wextra -Wodr -Werror` under g++ and clang++ at C++17, 20 and 23. Memory per call of the 22 reads that take the lock without releasing the read arena, on 14 paths with quoted names, escapes, selectors, a star, a 1,000-byte name and an array (`cxx-p16-held-grow.cpp`, new), where `cxx-veneer-probe`'s grow case used plain paths.
+		- Not covered lines of passes 14 and 15: the `V001` differential now runs through the C, Go and Python CLIs, below. MSVC is open as 2026113012554159, and names with one whole FNV hash as 2026121520411093. aarch64 and Windows: no platform code changed since pass 9. A stamp inside a raw block under the model: pass 14's CLI differential covers it, and the stamp code is unchanged since.
+		- Read line by line: the implementation half of `shcl.hpp`, lines 870 to 1709. Each const member takes `held` or `fresh`, and `validate` takes both documents' locks through `std::lock`, which passes when both addresses pick one recursive mutex. No member takes a second lock while it holds one, so the shared lock set can't deadlock. Every result in the read arena is copied while the lock is held, and every C buffer a free function gets is owned before the copy, but for the 2 sites in Low 2026112918244223. `quote_segment`, `tokenize` and `tokenize_value` copy before their scratch document goes. `SaveOptions::mode` is masked to 0777 in the core, and `DateTime::str()` stays inside `SHCL_DT_BUF`, since the core clamps a hand-built value. Pass 15's 4 High fixes are in `shcl.h` and `shcl.py`. The veneer reaches the map key through every load, and the path fixes through `fields`, `instance_paths`, `read_fields`, `read_child_fields` and `validate`, which pass 15 read and probed.
+		- `cxx-p16-clock-race`: with TZ set, the `SHCL_NO_FILE_IO` build reports a race in `gmtime` under `local_clock`, from `backup_file_name`, and with `setters` from a default setter's note. The POSIX build reports none. Without TZ, both builds report races on a `free` inside glibc's `tzset`, read as glibc's own, since it frees and copies TZ under a lock TSan doesn't see (glibc source, not run). `cxx-p16-clock-value`: 83,759 of 400,000 names wrong under `SHCL_NO_FILE_IO`, and none in the POSIX build.
+		- `cxx-p16-multi-tu`: the 6 builds link with no warning, and each gives 16,000 answers, none apart. The g++ C++17 build under TSan gives no report.
+		- `cxx-p16-held-grow`: all 22 reads stay flat over 50,000 calls on each path. Watched to fail: against a copy of `shcl.hpp` whose `fresh` doesn't release, `read_string` of the array grows by 2.1 MB.
+		- `V001` differential (`cxx-p15-v001-gen.py` at seeds 16011 to 16016): 7,432 `V001` lines, 2,535 of them cut, under `field: "*"` and a one-field schema. The C++ text and each CLI's stderr are the same bytes on all 36 file and CLI pairs, but for the CLIs' closing explain line.
+		- The reload property (`cxx-reload-fuzz.cpp`) under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, from seeds 16100000 to 16600000: 36,000 documents, 34,146 saves read back, no find and no report.
+		- Found: no Critical or High, and 1 Low, 2026121612363506.
+	- Progress log: 20261216: no Critical or High filed. Filed Low 2026121612363506.
+	- Actual effort: Avg
+	- Branch: `dec16-2026121609325874`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no Critical or High filed.
+	- Closed: 20261216-123911
+	- Closed reason: Done
+	- Commit: b3e717fa
+
+- Whole-tree review pass 16: C core and C CLI
+	- ID: 2026121609325904
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562456, 2026120821512256
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 18a29514, whose `source/c` is 43879339's. The C library and CLI built with clang 19's ASan and UBSan at -O1, UBSan halting. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a libFuzzer harness that validates fuzzed text against each of the 44 corpus schemas (`c-validate-fuzz.c`, new), seeded with the corpus inputs and 150 generated chains of long quoted names with multi-byte characters and bytes that aren't UTF-8. Earlier harnesses validated a document against itself, so no `V001` ran there. About 790,000 runs on 6 workers found only 2026121611571429. Watched to fail: built on the tree's `shcl.h` it stops on that bug in under 90 s. The clean run was on a copy with `if (!at) break;` before the tail walk. `c-api-fuzz.c` on the same copy, 80,000 runs on 6 workers, found nothing.
+		- Read line by line: 5d966198's `cmap_mix`, `cmap_slot`, `cmap_key`, the 4 bucket picks and `cmap_reserve`; 2c52271e's `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk` and the 2 reads; 2fe39df2's `v_diag_path` and `v_unknown`'s name cache; 43879339's casts and lint comments. All clean on UTF-8. `v_diag_path`'s tail walk on other bytes is 2026121611571429.
+		- Read line by line from `c-unnamed-functions.txt`: `shcl_schema_ref`, `s_read_schema_ref_at` with `schema_line_ref` and `raw_lines_step` (the ref is a slice of the caller's text, so freeing the call's arenas leaves it good), `w_format`, `shcl_upgraded_free`, `raw_body_line`, `shcl_read_instances`, `shcl_read_authored_name`, `shcl_try_clear_comments`, `kept_named_in`, `v_pick_repeat`, `v_pick_reopen`, `v_disavowed_names`, `suppress_owned` with `suppress_repeats_in` and `suppress_reopens_in`, `kept_among`, `tok_push_elem`, `tok_array_fault`, `diag_list_end`, `value_is_utf8` with `shcl_utf8_valid`, `v_allowed_join`, `lead_sum`, `kl_blank`, `sb_put_mark_note`, `shcl_set_int_array` and `shcl_set_float_array`. In `main.c`, `quoted` and `put_shown`: the output never passes `w.n + 48`. Nothing looked wrong.
+		- Every backward UTF-8 walk in `shcl.h` and `main.c` (`utf8_last`, `in_word`, `v_diag_path`): only `v_diag_path`'s doesn't stop at 0. The C CLI refuses a file or stdin that isn't UTF-8 at exit 8, so 2026121611571429 is reached through the library only.
+		- Not covered: a 4-CLI differential at new seeds, and the rest of `c-unnamed-functions.txt`. Pass 15's Rust `PreHashed` line is answered by 2026121520180462's fix and its Swept row. MSVC's C++ build is still 2026113012554159.
+		- Found: no Critical or High, and 1 Avg, 2026121611571429.
+	- Progress log: 20261216: filed 2026121611571429 (Avg). No Critical or High in this area.
+	- Branch: `dec16-2026121609325904`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-120733
+	- Closed reason: Done
+	- Commit: 0c20917a
+
+- Whole-tree review pass 16: Rust write half and CLI
+	- ID: 2026121609325935
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562484, 2026120821512366
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 at 84cd7dfa on dec16, after pass 16's installers and Rust read areas. `source/` is dev 44fe8b9b's, after dec15's merge. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line names Windows and Miri on 5 slow write-side tests. Rust's save path hasn't changed since pass 9 ran it on b29w (`git diff 94225f19` has no line of `write_file_how` or the publish, backup and resolve calls), so this pass left Windows. Miri is below.
+		- Pass 15's 3 fixes where they reach this area: the merge's `by_key` map is a `U64Map` with its own `PickKey`, and the setters, `keep_lines` and the save don't build instance paths or `V001` text. `instance_places` and `diag_path` are read-side, and pass 16's Rust read area read them. The Python int setter fix is outside `lib.rs`.
+		- New method, a memory and CPU sweep of the write commands on long-name files (`cli-write-amp-sweep.bash`, new). A 100,000-character name over 10,000 children, 3 ways: distinct names, one repeated name, and kept `E019` lines. 23 commands each: `set` with each edit option at the top and under the long name, an ops script, `--write`, `--lossy`, `--layer`, `fmt`, `fmt --write`, `fmt --check`, `fmt --layer`, `migrate` and `upgrade` with and without `--from=2.0`, and `upgrade --write`. Rust, Go and C stay at 6 to 73 MB and at most 0.25 s of user time, and Python at 25 to 40 MB, its slowest the 5 s it takes on the short-name control. The 4 agree on every exit code and on the sizes of stdout, stderr and the file left. In Rust a 1 MB name over 1,000 children stays under 17 MB too, with the edits at the top, since an argv word stops at 128 KB.
+		- New method, the C map flood file through the write commands (`c-fnv-flood.py 20 17`, 131,072 names, 7 MB): `set --set`, `fmt --layer`, `set --layer` and `upgrade --from=2.0` in Rust, C and Go take the same time and memory on the attack file as on the control.
+		- New method, the POSIX rows of Saving a file and Save outcomes as hand cases through the 4 CLIs (`cli-save-meta-grid.bash`, new). setuid, setgid, sticky, `6750`, `0444` and `0600` modes are kept, a secondary group is kept with and without setgid, a second hard link keeps the old text, a folder without write exits 8 with nothing left, a 255-byte name and 62 four-byte characters save with no temp left, a canonical file keeps its inode and mtime under `fmt --write` and a no-op `set --write`, and the 8 temp names taken exit 8 with the file as it was. With 7 of them links to another file, the eighth is used and the other file is left alone. The 4 agree but for one message: Low 2026121610102625. `upgrade --write` on a 240-byte name exits 8 in all 4, naming the backup's name as too long, with the file left alone.
+		- New method, `set --write` under an open-file limit of 3 to 12 through the 4 CLIs. Each run writes the edit or fails with the file as it was and no temp file left: Rust and C can't load at 3, Go exits 8 at 3 and its runtime stops at 4 and 5, and Python writes from 4 up.
+		- New method, the setter's comment-out note with SHCL_TEST_CLOCK unset, under 24 TZ values through the 4 CLIs (`cli-note-tz-diff.bash`, new), and `local_clock` under ASan across 9 of them. ASan reports nothing, and each offset is right, half and quarter hours included. Under a POSIX rule as TZ, Go gives UTC: Low 2026121610150875. Miri can't run `local_clock`, since it has no `tzset`.
+		- New method, ops-script escapes through the 4 CLIs: 21 op lines with escapes in a string, a literal, a comment, a raw block's info and body and a path, mixed with both quote kinds, a CR at the end, an unknown or empty escape and a trailing backslash. The 4 agree on exit code, stdout and stderr, and a raw body line ending in an escaped tab reads back.
+		- Reload and differential properties at new seeds: `cli-print-write-diff.py` 1,500 at 16710001 through Rust, Go and C and 400 at 16712001 through Rust and Python, `cli-layer-difffuzz.py` 1,500 at 16720001, `cli-selwrite-fuzz.py` 3,000 at 16740001 (2,235 writes), `cli-write-difffuzz-allops.py` 3,000 at 16750001, and `cli-save-reload.py` with `STAMPS=1`, Rust 5,000 at 16730001 (4,421 writes), Go 2,500 at 16780001 (2,154), C 2,500 at 16790001 (2,246) and Python 1,000 at 16791001 (891). No finding and no disagreement. `cli-oldsave-meaning.py` 1,500 at 16760001 gives 31 finds, each undated by `_dated_formats`, the recorded tells-alone case, with the 3 CLIs agreeing. `rust-reload-fuzz` with comments left out: 18,000 kept-line checks after a merge at Loose with 30 edits (16810000 and 16816000), 30,000 fixpoint checks at Strict with 8 mutations and 20 edits on the fence files (16820000), and 30,000 loss checks after a merge with 8 mutations (16830000). No finding.
+		- Read line by line, which no earlier pass here lists as read: `write_file_how`, the POSIX `publish_file` and `publish_new_file`, `resolve_target`, `names_a_directory`, `link_at`, `write_backup`, `check_kept_file`, `create_backup`, `note_stamp`, `clock_now`, `test_clock`, `zone_label`, the unix `local_clock`, the 12 default setters with `set_bool`, the merge's `by_key` lookup, and the CLI's `op_text`, `Kind::from_opt`, `say_diagnostics_from` and `push_array`. Only the 2 Lows above came of it. The `Tm` struct is 104 bytes against glibc's 56.
+		- Miri with `--miri-all` and a 2,700 s limit on 2 of pass 15's 5 unread tests, `merge_never_panics_and_stays_fixpoint` and `upgrade_leaves_its_own_output_alone`. Both ran past the limit and were stopped, with nothing reported before then.
+		- Found: Lows 2026121610102625 and 2026121610150875. No Critical or High.
+		- Looked at and left alone: a setter over a kept line writes the whole path into its note, so a 100,000-character name costs that once per edit, which the caller's own path text already costs. A TZ of plain text, such as `garbage`, is written as the zone name by Rust, C and Python, as the C library names it.
+		- Not covered: Windows, and Miri on the 5 slow write-side tests, which need a limit past 45 minutes.
+	- Progress log: 20261216: filed Lows 2026121610102625 and 2026121610150875. No Critical or High in this area, so pass 16's Rust write area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261216-105022
+	- Closed reason: Done
+	- Commit: e0c4c44d
+
+- Whole-tree review pass 16: Python binding and CLI
+	- ID: 2026121609325965
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562512, 2026120821512393
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 at 8d3793db on dec16, whose `source/` is 43879339's, with pass 15's 4 High fixes. The Python library and CLI from `git archive` under Python 3.13.5, 3.10.22 and 3.14.11, beside release builds of the Rust, Go and C CLIs from the same tree. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line: Python 3.10 and the stamp rule's file property at new seeds. Both ran, below.
+		- Methods new to this area: Python 3.10 and 3.14 under `-X dev -W error`; pass 15's path-read fix against the code before it on edited documents; `V001`'s cut at its edges through the 4 CLIs; lone surrogates through the library's calls; and the time of a load with `migrate` against the file's size, which found the High below.
+		- Probed and found clean on Python 3.10.22 (python:3.10-slim), where IntEnum's str is still its name: `py-int-subclass-probe.py` (12 cases) and the conformance suite under `-X dev -W error` (225 cases). On 3.14.11 (python:3.14-slim): the same 2, `py-write-outcomes.py` (49 cases) and `py-api-exc-fuzz.py` 4,000 documents (161600001).
+		- Probed at new seeds: `rust-stamp-ignored-probe` 200,000 at 16700001 (1,000,000 runs, 0 finds), its 49,998 dumped pairs through `py-stamp-ignored-file.py`, 40,000 cases at 16900001 and 16910001. The 2 finds are an upgrade's layout, kept lines on one side and canonical on the other, with the same paths and values, the class pass 14 left to the format area.
+		- Probed and found clean, a new method: `py-field-paths-oldnew.py` (new). `read_fields` and `read_child_fields` at every instance path, a wildcard per depth and the root, with `instance_paths` and `fields`, after random removes, sets that create paths, comments and merges, on plain and keep-lines parses, against `shcl.py` from 1d8e75a8. 1,800 mutated corpus documents at 16500001 and 16510001 give the same answers. Watched to fail with `FAULT=1`.
+		- Probed through the 4 CLIs, a new method: `cli-v001-cut-diff.py` (new), 528 documents whose unknown field's path is 190 to 211 characters over 1 to 5 names, with multi-byte, emoji, quoted and dotted names, so the cut falls on a dot, a quote or a character of several bytes. 92 of them cut. The 4 give the same `check --schema` output and exit code on all 528.
+		- Probed, a new method: lone surrogates, which only a Python caller can pass, in a value, a name, a comment, a backtick value, a raw body and an array, through parse, `to_canonical`, `save_file`, the setters, validate, merge, `find_format`, `format_value`, `write_backup` and `backup_file_name`. The setters give `NotUtf8`, and a save raises `SaveFailed` with no file written, as `_write_status_of` says for text the encoder refuses. Nothing else raised. A 2.x file with `\uD800` text through `migrate --from=2.0` and `◉U+D800◉` through `fmt` give the same output in the 4 CLIs.
+		- Read line by line, pass 15's Python changes: `_num_text` and its 3 callers, `_instance_places`, `_instance_segment`, `_instance_path_of` and the new `_instance_walk`, `_diag_path` and the `segs` cache in validation's `V001` walk. The cache keeps an ancestor's shown name only while the walk is under it. Nothing looked wrong.
+		- Read line by line, which no Python pass named: in main.py, `status_code`, `known_option`, `note_clash`, `bracket_path`, `help_for`, `say_diagnostics`, `say_diagnostics_from`, `leading_zero_fix`, `do_explain`, `do_tokens` and `_op_int`, and `main`'s stream setup and `utf8_mode_or_reexec`. In shcl.py, `_load_file_gated`, `_load_file_any`, `_write_target`, `_write_status_of`, `_failed`, `_save_text`, `_after_create_check`, `_remove_quietly`, `_file_name_start`, `_test_clock`, `_zone_label`, `_local_clock`, `_quote_text`, `_quote_with`, `_escape_name`, `_invisible_at`, `_flag_tag`, `_has_invisible`, `_value_encodable`, `_decimal_at`, `_scaled`, `_parse_duration_text` and `_parse_size_text`. Nothing looked wrong but `_kept_2_ways`, below.
+		- Found, a new method: High 2026121611225671. A load with `migrate` that keeps many lines as typed with `E031` is quadratic in all 4 bindings, so a crafted 0.8 MB file takes 107 s in Python (`py-kept2ways-scale.py`, new; Rust: `rust-kept2ways-scale`, new). `_kept_2_ways` is the only place in shcl.py that inserts diagnostics one at a time (grep of `diags.insert` and `bisect`).
+		- Looked at and left alone: the `twoway` load in that item parses the text about 11 times, which costs a constant factor and isn't a bug. `_op_int` refuses `00` and `-01`, by its comment, as a read refuses a leading zero.
+		- Not covered: Windows and the other boxes, since pass 15's fixes change no path code, and Python 3.11 and 3.12.
+	- Progress log: 20261216: 1 High filed, 2026121611225671, so pass 16 isn't clean.
+	- Test case: n/a, a review. The Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Actual effort: Medium
+	- Closed: 20261216-112337
+	- Closed reason: Done
+	- Commit: bab6b189
+
+- Whole-tree review pass 16: format detection, migrate and upgrade
+	- ID: 2026121609325996
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093259
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562540, 2026120821512422
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 at 5695612c on dec16, whose `source/` is 43879339's, with pass 15's 4 High fixes. Release builds of the 4 CLIs from `git archive` of that tree. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line: layers and merges with ignored stamp lines are below, and filed High 2026121611320932. Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed since. The rule's own Rust test to the end under Miri is still not run, as it needs over 25 minutes in a run of its own.
+		- Methods new to this area: a merge-and-save differential through the 4 libraries; repeat runs of the C and Rust CLIs, whose maps take a new random key each run since 2026121520180462; and a line-by-line read of `merge`'s format state in the 4 bindings.
+		- Read where pass 15's Highs reach this area: the map key (5d966198, 43879339) changes no bucket walk that orders output, which the repeat runs below confirm. The field-list read and `V001` fixes don't reach the stamp, `find_format`, `pick_format`, `migrate` or `upgrade` code (diff of `source/` since b01f2290). The Python int setters fix is outside it.
+		- Read line by line and found the same in the 4: the head of `merge` (Rust, Python, Go `Merge`, C `shcl_merge`) passes `lost`, `newer`, `kept_owed`, `kept` and `arrays` from the layer, and nothing about the layer's file, which is 2026121611320932's cause.
+		- Probed, new method, 1 find: `merge-oldformat-probe/merge-stamp-diff.py` (new), 3,168 cases: a base with 2 stamp lines in every order from 12 spellings (written, ignored, pin, newer, either head) and a layer with one, the layer at a recent or a 2.0-era mtime, loaded, the layer saved, merged and the base saved, in Rust, Go, C and Python. The 4 agree on both outcomes and both files' bytes in every case, and every merged save outside the find reloads current. In 630 cases the layer's save is refused as an older format and the merged save writes its lines: High 2026121611320932.
+		- Probed and found clean, a new method: `cli-mapkey-repeat.py` (new) on the 227 corpus inputs at a 2.0-era and a recent mtime, through `fmt`, `upgrade`, `migrate`, `upgrade --from=2.0`, `migrate --from=2.0`, `upgrade --from=3.0-a37` and `check`: the C and Rust CLIs 4 times each, then Go and Python. No CLI gave 2 answers to one command, and the 4 agree but for the OS error text on a missing Schema file, in 3 inputs.
+		- Probed and found clean under the rule: `cli-stamp-layer-diff.py` (pass 10's), 1,440 cases of `fmt --layer` with stamp lines in base and layer: the 4 agree and each print reads back current. `--write` with `--layer` is a usage error at exit 1 in the 4, so the CLIs don't reach the merge save.
+		- Probed and found clean, a rerun on this tree: `cli-p15-format-rule-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt` through the 4 CLIs with the bytes left, 117 cases and 464 commands, and `cli-layer-hand-cases.txt`, 33 cases: no CLI apart.
+		- Probed at a new seed: `rust-stamp-ignored-probe` at seeds 16420001 and 16420002, 300,000 runs: 0 finds. `cli-upgrade-fixpoint.py` on its 3,999 dumped files through Rust, Go and C, and 1,200 through Python: no find. `cli-stamp-ignored-diff.py` on 1,200 pairs: 26 pairs read apart in the upgrade in all 4 CLIs alike, and no CLI apart on any file. 12 are pass 14's upgrade layout class, judged Works as designed there. 14 are a space-indented old stamp line whose space the upgrade's canonical text uses as a child's indent: Low 2026121611442825.
+	- Progress log: 20261216: filed High 2026121611320932 and Low 2026121611442825. So pass 16 isn't clean.
+	- Test case: n/a, a review. Its finds have their own repro commands, and its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done. Its one High waits for the next fix round, per its own text.
+	- Actual effort: Avg
+	- Closed: 20261216-115104
+	- Closed reason: Done
+	- Commit: 55aab168
+
+- Whole-tree review pass 16: Rust parse and read half
+	- ID: 2026121609330029
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-093300
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026120920324282, 2026121520180462, 2026121521013629, 2026121521425694
+	- Related IDs: 2026120918562568, 2026120821512449
+	- Problem description: one area of the sixteenth whole-tree review 2026112509394527. Pass 15 filed 4 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec16's branch after pass 15's last area, or on dev after dec16's merge. The 2M release fuzz passed on round dec15's tree, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 15's 4 High fixes where they reach this area: Python's int setters no longer write an int-subclass Enum by name (2026120920324282), C and Rust maps pick buckets with a per-map random key (2026121520180462), field-list reads build paths only for the nodes they return, in all 4 bindings (2026121521013629), and `V001` cuts a path past 200 chars, in all 4 bindings (2026121521425694). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p16 at 73a25265 on dec16, whose `source/` is dev 44fe8b9b's, after dec15's merge. Since pass 15, `lib.rs` changed in 5d966198 (map key), 2c52271e (field-list paths) and 2fe39df2 (`V001` cut). Release builds of the 4 CLIs and of 1 Rust library probe with a new mode. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 14 and 15 name Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests. This area has no path code, and the upgrade and save steps and the write-side tests are the format and Rust write areas'. `reads_match_expected` needs more than 30 minutes under Miri, past this item's time.
+		- Pass 15's 3 fixes in `lib.rs`, read line by line: `PickKey`, `pick_mix`, `PreHashed::write_u64` and every `U64Map` user, none of them iterated; `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk`, `read_fields`, `read_child_fields` and `field_of`; `diag_path` and the `segs` stack in `v_unknown`. A shown name in `segs` always belongs to the node at its depth, since `path` and `segs` are cut to the same depth before each push. `diag_path`'s head and tail are the joined path's first and last 100 characters. Nothing looked wrong. The Python int setter fix is outside `lib.rs`.
+		- New method, the bucket pick under random keys (scratch scripts, not kept): for all 2,080 one- and two-bit XOR differences, the share of 200,000 random keys where 2 hashes share one of 1,024 buckets is at most 1.1%. Key sets built so the mix's first multiply keeps their low bits equal (`x = L^-1(i << s)`, s from 40 to 52) put at most 7 of 4,096 or 65,536 keys in one bucket, over 60 random map keys each. No pile-up.
+		- New method, the field-list fix as a property (`rust-read-probe` mode `fieldpaths`, new): after 0 to 2 random removes and sets, `read_fields` of each instance path, `read_child_fields` of each instance path and of `""`, and `read_fields` of each `paths()` entry and its `(*)` agree with `fields()` and `count()`. 300,000 at 16110001, 200,000 Loose with 8 mutations at 16120001, and 100,000 Strict at 16130001. No finding. Watched to fail on a library whose `instance_path_of` skips its reverse past depth 2: 2,430 finds in 20,000.
+		- New method, hand cases on the `V001` cut through the 4 CLIs (`cli-p16-v001-cut-hand.txt`, new, through `cli-hand-batch.py`): 11 cases, 12 commands. They cover the head and the tail cut inside an escape mark, a cut on a dot, 199, 200 and 201 shown characters with quotes, multi-byte and combining names past the cut, 5 unknown children of a 300-character name, a long name shown in single quotes, and a repeated long name. The 4 agree, stderr included.
+		- New method, a memory sweep of the read commands on a 1 MB name over 1,000 repeated children (`paths-dup-amp.py` and `cli-amp-sweep.bash`, new) in the Rust, C and Go CLIs. `get`, `get --json`, `instances --json`, `count`, `children`, `check`, `check --schema`, `fmt` and wildcard reads through the long name stay at 4 to 16 MB. `paths` peaks near 1 GB in Rust and C for 2 MB of answer: 2026121609524069 (Avg).
+		- Miri on the 3 new tests (`sanitize-rust.bash`): `field_reads_build_only_their_paths` and `unknown_field_messages_cut_a_long_path` with `--miri-all`, and `bucket_pick::a_crafted_bucket_cannot_pile_up` with `--miri`. Nothing reported.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 300,000 at 16540001, 200,000 Strict at 16570001 and 200,000 Loose with 8 mutations at 16580001, `meta` 200,000 at 16520001, `inline` 200,000 at 16530001, `caps` 200,000 at 16550001, and `validate` 100,000 at 16140001. No finding.
+		- Older 4-CLI checks at new seeds: `cli-read-difffuzz.py` (300 at 16600001), `cli-schema-difffuzz.py` (200 at 16620001), `cli-tokens-difffuzz.py` with `FMT=1` (300 at 16610001), and `cli-json-path-readback.py` over the corpus (225 files and 1,739 records in Rust, Go and C, the first 60 files in Python). No disagreement.
+		- Read line by line, which no earlier pass here lists as read: `children_named`, `resolve_from`, `resolve_mode`, `paths`, `read_children`, `SuggestNames::closest`, `edit_distance`, `deletion_spellings` and `v_suggest`. Only `paths` was wrong, as filed.
+		- Found: 2026121609524069 (Avg). No Critical or High.
+		- Looked at and left alone: a `V001` cut can split an escape mark, as `◉TA...`, since the path is counted as shown (2026121521425694's Decisions), and it changes no code or line. A combining mark can be cut from its letter, as in a value's cut.
+		- Not covered: Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests.
+	- Progress log: 20261216: filed Avg 2026121609524069. No Critical or High in this area, so pass 16's Rust read area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-095708
+	- Closed reason: Done
+	- Commit: a832e805
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
