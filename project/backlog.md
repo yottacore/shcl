@@ -64,7 +64,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every validation message that names a path, in the 4 bindings. Only `V001` names the document's path. The others name the schema's own path, from the program's schema, and a value through `one_line`, which was already cut. The C++ interface wraps C's `shcl_validate`. The CLIs print the library's messages and build no `V001` text of their own (grep of the 4 CLIs).
 	- Verified: the repro after the fix peaks at 4 to 7 MB in Rust, Go and C and 57 MB in Python, with 51 KB of stderr, the same bytes in all 4. 120 generated documents with long, multi-byte and quoted names on chains up to 7 deep give the same `check --schema` stderr and exit code in the 4 CLIs. On 400 more, the Python library's message is the old one's first and last 100 characters with its length, and unchanged at 200 or fewer. Each runner's new test failed on the old library and passes now. `--backlog-run-quick rust go python c cli` passed and lint-report reads it CLEAN. cli-regress (718 rows, 4231 checks) and crosscheck (24243 comparisons) passed.
 	- Branch: `dec15-2026121521425694`
-	- Commit: `9b9d0fab`
+	- Commit: 2fe39df2
 	- Test case: `unknown_field_messages_cut_a_long_path`, the same fixture in every runner: Rust `dgp90`, Go `dgp91`, Python `dgp92`, C `dgp93` (mem_bounds). Each checks 1,002 `V001` under a 100,000-character name, the exact text of a cut and an uncut path at 200 and 201 characters, the messages' total size and what validation allocates against the text.
 	- Acceptance signoff: Self-closed: the item's intent is clear, and its tests failed before and pass after. The message text and the README wording are calls recorded above.
 	- Closed: 20261215-220458
