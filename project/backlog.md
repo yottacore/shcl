@@ -91,7 +91,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The quick gate's rust, go, python, c and cli areas, cli-regress (718 rows, 4 bindings), crosscheck over the corpus (24,243 comparisons), perf-gate over the 4 CLIs, and Miri on `format_version_caps_at_32_bits` and `fields_give_each_instance_its_own_path`.
 	- Test case: `dgp80` (Go), `dgp81` (Rust), `dgp82` (Python), `dgp83` (C). One read allocates under 8 times the text on a 100 KB name with 1,000 children, and every instance path reads back as its own field. Each failed on the old code, at 100 to 200 MB.
 	- Branch: `dec15-2026121521013629`
-	- Commit: `0513d1ee`
+	- Commit: 2c52271e
 	- Acceptance signoff: Self-closed: the test failed before and passes after in all 4 bindings, with output unchanged.
 	- Closed: 20261215-214344
 	- Closed reason: Done
