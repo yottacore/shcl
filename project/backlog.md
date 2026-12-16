@@ -10444,7 +10444,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: Rust parse and read half
 	- ID: 2026121614240204
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142402
@@ -10465,6 +10465,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 at 2776c7ad on dec16b, after pass 16's 3 High fixes. Since pass 16, `lib.rs` changed in 53c0020d (`E031` merge) and 9d6c78fa (merged layer stamp). Release builds of 1 Rust library probe with a new mode, and Miri over the corpus reads. The tools named below are in the private tools folder.
+		- Pass 16's Not covered line names Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests. This area has no path code, and the upgrade and save steps and the write-side tests are the format and Rust write areas'. Miri on `reads_match_expected` is below.
+		- Pass 16's 2 fixes in `lib.rs`, read line by line: `kept_2_ways` and both its calls in `load_file_any`, and `Seen::unconverted`, `own_unconverted`, `layer` and the line in `merge` that sets it. The merge gives the old insert's order, ties included, since a plain load's diagnostics are in line order when it runs: the parse sorts them, its `max_diags` is 0 so no `E022` sits at the end, and `E030` goes in after. A merge keeps the first layer that has an answer, and a merged layer's answer takes in its own layers. Nothing looked wrong. C's `utf8_back` is outside `lib.rs`.
+		- New method, Miri over `reads_match_expected`, which passes 15 and 16 couldn't finish in their time: the 225 corpus cases split 7 ways by index, through a copy of the runner with a shard filter and `sanitize-rust.bash --miri-all`'s flags, run side by side. All 7 passed with nothing reported. They took 285 to 974 s of CPU each, about 59 minutes in all.
+		- New method, the getter tiers and wildcard slots as a property (`rust-read-probe` mode `slots`, new). On mutated corpus documents, the `get_*` and `_or` forms of all 14 read types agree with `read_*`. An array read of a path to one node agrees with its scalar read, its `quoted`, `backtick` and `line` included. Each slot of a wildcard array read, made by putting `(*)` after each plain segment of a listed path, agrees with the scalar read of that instance in int, float, bool and datetime, and the read's status is its worst slot. 300,000 at 17170001 and 100,000 at 17130001, 200,000 Strict at 17180001 and 60,000 at 17140001, 200,000 Loose with 8 mutations at 17190001 and 60,000 at 17150001, and 60,000 with 8 mutations at 17160001. No finding. Watched to fail on a library with 3 faults (an empty slot read as `BadType`, a one-element array read that drops its element's flags, and `get_bool` giving Ok on `Empty`): each of its 4 finding kinds fired, about 3,000 finds in 2,000 documents.
+		- Read line by line, which no earlier pass here lists as read: the `Read` type (`new`, `with_slots`, `at`, `ok`), `node_at`, `raw_of`, `scalar_element`, `read_scalar`, `read_named`, `read_string`, `read_raw`, `read_raw_info`, `read_array` and its 5 typed forms, `coerced`, the 14 `get_*` forms and their `_or` forms, `name_unit`, `decimal_at`, `scaled`, `parse_duration_text`, `parse_size_text`, `unit_clash`, `NameIndex::append` and `unlink`, `Tokens::clear`, `read_count`, `read_line`, `read_kind`, `read_lines`, `v_repeated` and `v_node`. Nothing looked wrong.
+		- Found: nothing. No Critical or High.
+		- Looked at and left alone: `scaled` refuses a fraction past 18 digits even when it comes out whole, so `0.0000019073486328125 TiB`, exactly 2 MiB, is `BadType` (the Rust CLI exits 4), as spec.md's Durations and sizes bullet says. `read_named` resolves its path twice, a cost only. `read_count` and `read_lines` count a wildcard slot that didn't resolve, as their docs say, so indices match `count()`.
+		- Not covered: Windows, the upgrade and save steps, and Miri over the slow write-side tests.
+	- Progress log: 20261216: no finding. No Critical or High in this area, so pass 17's Rust read area is clean.
+	- Branch: dec16b-2026121614240204
+	- Test case: n/a, a review. Its probe is in `private/claude_simple/tools/rust-read-probe/`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261216-145440
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
