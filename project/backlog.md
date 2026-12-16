@@ -141,7 +141,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: `dgq6c` (Rust), `dgq6d` (Go), `dgq6e` (Python), `dgq6f` (C), each with the same order row and a scale case. Each failed on the old function: Python read 9,000,000 lines against a bound of 18,000, Go took 45 s, C passed 5 s of CPU, and Rust failed the bound at 60,000 and ran past 3 minutes at 200,000.
 	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, and `check-migrate.bash` passed (646 documents).
 	- Branch: dec16b-2026121611225671
-	- Commit: b79a31cf, a6a0e7ce
+	- Commit: 53c0020d
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old function and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261216-140030
 	- Closed reason: Done
