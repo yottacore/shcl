@@ -39,8 +39,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026121611571429
 	- Type: Bug
 	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
+	- Severity: High
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-115714
 	- Opened by: me, in review pass 16 (2026121609325904)
 	- Related IDs: 2026121609325904, 2026121521425694
@@ -55,6 +55,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
 	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
 	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
+	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
 
 - upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
 	- ID: 2026121611442825
