@@ -80,6 +80,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Branch: `dec15-2026121012535700`
 	- Closed: 20261215-200200
 	- Closed reason: Done
+	- Commit: aa409d77
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -308,6 +309,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Branch: `dec15-2026121012535700`
 	- Closed: 20261215-200200
 	- Closed reason: Done
+	- Commit: aa409d77
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587
