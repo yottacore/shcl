@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A field read with --json, or ReadFields for one path, builds every node's path in the document, so a crafted 1 MB file takes 2 GB to read one value
+	- ID: 2026121521013629
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261215-210136
+	- Opened by: me, in review pass 15 (2026120918562372)
+	- Related IDs: 2026120918562372, 2026121520180462
+	- Target OS: all
+	- Version and build: p15 on dec15 at da47f25b, whose source/ is 1d8e75a8's but for 5d966198's map key. The 4 CLIs built from that tree, Rust in release
+	- Steps to reproduce: `python3 private/claude_simple/tools/path-amp.py 1000000 2000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 2,000 children, 1 MB in all. Then `/usr/bin/time -f %M shcl get --json a.shcl top`. In the Go library, `private/claude_simple/tools/go-path-amp/main_test.go` parses that text with `ParseLimited` at a node cap of 2,010 and calls `ReadFields("top")`, and fails on what the one read allocates. Control: the same command without `--json`.
+	- Incorrect behavior: the Go CLI peaks at 1.97 GB to print `{"path":"top","value":"1","line":1}`, against 7 MB for plain `get`. On the same file with 200 children, the Rust, C and Python CLIs peak at 200 to 218 MB, as Go does, against 4 to 25 MB for plain `get`. The Go test allocates 2.0 GB in the one `ReadFields` call. It grows with the children times the name's length, so 50,000 children under a 1 MB name, 1.3 MB of file, would need 50 GB. A chain of long names 500 deep costs the same way, since each level copies the path above it. `instances --json` and `ReadChildFields` do the same.
+	- Expected behavior: a read of one value costs about what the parse did, as plain `get` does. README.md says a parse with caps keeps a hostile file from running a program out of memory, and here the node cap is set and doesn't bound it.
+	- Reproduced: Yes, 20261215, the 4 CLIs and the Go library, at a load of 13 on 32 cores.
+	- Possible cause: `ReadFields` and `ReadChildFields` call `instancePathIndex`, which walks the whole tree and builds each node's instance path as a new string, parent path plus name, before picking the asked nodes. Rust's `instance_path_index`, C's `instance_path_index` and Python's `_instance_path_index` are the same walk (listjson, 2026-10-09, which picked one walk over a lookup per path, since that went quadratic on a wide parent). Building paths only for the asked nodes, numbering only their parents' children, would keep both bounds.
+	- Estimated effort: Avg
+	- Origin: the listjson item that added `--json`, `fields`, `read_fields` and `read_child_fields` in all 4 (250115f3, 2026-10-09). No earlier pass named `instancePathIndex` or ran a long name. Confirmed.
+	- Note: High by the severity rule, an out-of-memory crash in a binding and a CLI on a small file, under the node cap README.md gives for hostile input. The other reading is Avg, since only the field-list reads pay it and a crafted file is needed. `Paths`, `InstancePaths` and `Fields` give back every path, so their answer itself is that size. Whether README.md's claim covers them is a call for the fix.
+	- Sweep: every caller of the whole-tree path walk in the 4 bindings: Go `instanceWalk` and `instancePathIndex` (`InstancePaths`, `Fields`, `ReadFields`, `ReadChildFields`), and the twins in Rust, C and Python, the C++ interface's field calls, and each CLI's `get --json`, `instances --json`, `children --json` and `paths --json`.
+		- 20261215: validation copies the path the same way. `check --schema` with a schema of `field: "*"` on the 200-child file gives 200 `V001` lines of 1 MB each, 200 MB of stderr, and peaks at 394 MB in Go and 201 MB in Rust. A schema whose `V006` names the schema's own path stays at 4 to 8 MB. Plain `paths` peaks at 194 to 388 MB in the 4 CLIs, where the output itself is that size.
+
 - Names with one whole 64-bit FNV hash still share one chain in the C, Rust and Go maps, so a set crafted that way would make a load quadratic
 	- ID: 2026121520411093
 	- Type: Bug
@@ -238,7 +260,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 15: Go binding and CLI
 	- ID: 2026120918562372
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-185623
@@ -259,6 +281,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p15 on dec15 at da47f25b. `source/go` is unchanged since pass 14 (03389419), so pass 14's line-by-line read of the stamp rule in Go still stands. The Go and C CLIs built from that tree, the Rust CLI in release, and the Python CLI, with go 1.26.2. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: memory per answer on crafted files, a long name with many children (`path-amp.py`, `go-path-amp/`, new), which filed High 2026121521013629; CPU growth at N and 4N over 32 generated shapes through `fmt`, `check`, `paths` and `get` (`go-scale-probe.py`, new) and 22 edit, schema, `init`, `migrate` and `upgrade` shapes (`go-scale-probe2.py`, new), Go beside Rust and C; and a read driven by a list of every Go func that no backlog or details text names (`go-unnamed-fns.bash`, new). 240 of 702 in `shcl.go` and 1 in `main_windows.go` were unnamed; none in `main.go` or `shcl_windows.go`.
+		- Scale probe: every shape but `--remove`, below, grows linearly in Go, a ratio of 3 to 5.4 for 4 times the input where the time is measurable, at 5,000 to 20,000 lines and 5 shapes again at 100,000, as in Rust and C. Among them were instances, merges, selectors, stacked and multi-line arrays, error and kept lines, misplaced indents, raw blocks, stamps and 2.x lines, `--set`, ops scripts, `--write`, schema checks with unknown and wildcard names, and `init`.
+		- Memory probe: on a 1 MB file with one 1 MB name, `check`, `fmt`, `set`, `get`, `count`, `children`, `migrate --check` and `upgrade` stay at 3 to 25 MB in all 4 CLIs, as do 13 parse shapes with 200 bad, repeated, misplaced or raw lines under that name. Only the field-list reads and `V001` copy the long path per node, filed on 2026121521013629.
+		- Read line by line and found clean, which no pass named: `newFnv`, `mergeHash`, `valueHash`, `mergeEq`, `dispHash`, `dispHashText`, `slotInsert`, `slotFirstMatch`, `slotRemove` and `slot.remove`; `nameIndex`, `childrenNamed`, `instancePathIndex` and `instanceWalk`; `stripCurrency`, `thousandsNumber`, `floatShapeOK`, `satAdd`, `parseIntTextNoLoose`, `radixBody`, `hexDigit`, `decimalAt`, `unitNamed` and `unitClash` with `parseDurationText`, whose ok answer always has a unit; `cloneValue`, `cloneTrivia` and `cloneSubtree`; `escapeName`, `emitName`, `nextElement`, `fenceReadsBack`, `valueIsUtf8`, `targetsAt`, `lineOfOne`, `spotList`, `takeBanners`, `commentOutKept`, `keptNamed`, `leadsMut`, `nodeAt`, `rawOf`, `scalarElement`, `readScalar`, `ReadAuthoredName`, `ReadKind`, `ReadLines`, `ReadChildren`, `containsIndex`, `deletionSpellings` and `vSuggest`'s index, whose spellings stop at 18 characters, and `windowsStdinIsTerminal`. The rest of the list is in `go-unnamed-fns.bash`'s output.
+		- Typed reads with 16 Unicode and control blanks before or after the value, under each of the 6 types and the 3 levels, 576 cases: the 4 CLIs agree on exit code and stdout.
+		- Probed and found clean at new seeds: `go-api-fuzz` in reload mode, 40,000 documents and 71,040 edits (15200001); its default mode, 40,000 (15200002); its race mode, 1,000 documents read from 8 goroutines (15200003); `go-native-fuzz` `FuzzFixpoint`, 929,948 runs in 3 minutes at 4 workers with a fresh cache; and `cli-mutdiff.py` with `STAMPS=1`, 1,500 documents through the Go, Rust and C CLIs (15300001), with no disagreement.
+		- Looked at and left alone: removing E fields one `--remove` at a time from N siblings costs E times N in all 3 CLIs timed, since each remove rebuilds its parent's list, 0.4 s for 2,000 removes from 20,000 fields. Those are the caller's own edits. `paths`, `InstancePaths` and `Fields` give back every path, so their size is the answer's.
+		- Not covered: a box with LongPathsEnabled off, since vm925w needs its key loaded by hand, and a full 64-bit FNV collision set for 2026121520411093.
+	- Progress log: 20261215: filed 2026121521013629 (High). So pass 15 isn't clean.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261215-211400
+	- Closed reason: Done
 
 - Whole-tree review pass 15: C++ interface
 	- ID: 2026120918562401
