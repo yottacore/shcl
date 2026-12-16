@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Under SHCL_NO_FILE_IO, a setter's note and backup_file_name read the clock through gmtime and localtime's shared buffer, so 2 threads on separate documents can stamp UTC as local time
+	- ID: 2026121612363506
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-123635
+	- Opened by: me, in review pass 16 (2026121609325874)
+	- Related IDs: 2026121609325874, 2026112820090304
+	- Target OS: any build with SHCL_NO_FILE_IO
+	- Version and build: dec16 at 58ff9af8, whose source/ is dec15's. g++ 14.2
+	- Steps to reproduce: build `private/claude_simple/tools/cxx-p16-clock-value.cpp` with `-DSHCL_NO_FILE_IO` as its header says, then `TZ=America/New_York cv 50000 8`. It calls `backup_file_name` from 8 threads with no document and checks each name's stamp against `localtime_r`. `cxx-p16-clock-race.cpp` beside it, built with `-fsanitize=thread`, runs the same under TSan, and `TZ=America/New_York cr 100 setters` runs only a default setter over a value of another type and a setter over a kept error line. Control: the same builds without `SHCL_NO_FILE_IO`.
+	- Incorrect behavior: 83,759 of 400,000 names have the UTC time, 5 hours off, such as `cfg_backup_20261216-202958_format-v2.shcl` at local 15:29:58. TSan reports a data race in `gmtime` under `local_clock`, reached from `shcl_backup_file_name` and from `note_stamp`, which writes the time into the "replaced by shcl" and "commented out by shcl" notes a setter leaves in the document. The control builds give 0 wrong names and no report with TZ set.
+	- Expected behavior: calls on separate documents, or on none, are safe from several threads, as spec.md's C and C++ bullets give, and every stamp is local time.
+	- Reproduced: Yes, 20261216, the C++ interface at -O2 and under TSan, at a load of 7 on 32 cores.
+	- Possible cause: the no-file-tier `local_clock` calls `gmtime` and then `localtime`, which share one static `struct tm`, and copies each out after the call. Another thread's call can overwrite it in between. The POSIX branch uses `gmtime_r` and `localtime_r`.
+	- Estimated effort: Low
+	- Origin: 80d64922 (2026-10-04), which added the no-file-tier clock. Review pass 2 (2026112820090304) read the backup-name half and left it, since such a build writes no backup. The setter notes weren't named. Confirmed.
+	- Note: Low by the severity rule: only the time in a comment note or a backup name is wrong, with every value and line kept. A build without a file tier may have no threads. The race is undefined behavior in C and C++ all the same.
+	- Sweep: every caller of `clock_now` (`note_stamp` for `w_replace_default` and `note_lead`, and `shcl_backup_file_name`), and the Windows no-file-tier branch, whose CRT keeps the buffer per thread. Rust, Go and Python don't use the C clock.
+
 - C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
 	- ID: 2026121611571429
 	- Type: Bug
@@ -9926,7 +9947,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: C++ interface
 	- ID: 2026121609325874
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093258
@@ -9947,6 +9968,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 58ff9af8, whose `source/` is dec15's 43879339, pass 15's tree plus 2 casts and 2 NOLINT comments in `shcl.h`. `shcl.hpp` is unchanged since pass 9 (81f70ec5). g++ 14.2 and clang 19.1, and the C, Go and Python CLIs from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: writers on separate documents, and `backup_file_name` with no document, from 8 threads under TSan, with and without `SHCL_NO_FILE_IO` (`cxx-p16-clock-race.cpp`, new), and the wrong stamps counted at -O2 (`cxx-p16-clock-value.cpp`, new), which found Low 2026121612363506. A build of 3 files: the implementation, a consumer whose static initializer reads the constants and which calls `get<T>` and `get_or<T>`, and a main that shares a const document with it on 6 threads while 2 write their own (`cxx-p16-multi-tu/`, new). It links with LTO and `-Wall -Wextra -Wodr -Werror` under g++ and clang++ at C++17, 20 and 23. Memory per call of the 22 reads that take the lock without releasing the read arena, on 14 paths with quoted names, escapes, selectors, a star, a 1,000-byte name and an array (`cxx-p16-held-grow.cpp`, new), where `cxx-veneer-probe`'s grow case used plain paths.
+		- Not covered lines of passes 14 and 15: the `V001` differential now runs through the C, Go and Python CLIs, below. MSVC is open as 2026113012554159, and names with one whole FNV hash as 2026121520411093. aarch64 and Windows: no platform code changed since pass 9. A stamp inside a raw block under the model: pass 14's CLI differential covers it, and the stamp code is unchanged since.
+		- Read line by line: the implementation half of `shcl.hpp`, lines 870 to 1709. Each const member takes `held` or `fresh`, and `validate` takes both documents' locks through `std::lock`, which passes when both addresses pick one recursive mutex. No member takes a second lock while it holds one, so the shared lock set can't deadlock. Every result in the read arena is copied while the lock is held, and every C buffer a free function gets is owned before the copy, but for the 2 sites in Low 2026112918244223. `quote_segment`, `tokenize` and `tokenize_value` copy before their scratch document goes. `SaveOptions::mode` is masked to 0777 in the core, and `DateTime::str()` stays inside `SHCL_DT_BUF`, since the core clamps a hand-built value. Pass 15's 4 High fixes are in `shcl.h` and `shcl.py`. The veneer reaches the map key through every load, and the path fixes through `fields`, `instance_paths`, `read_fields`, `read_child_fields` and `validate`, which pass 15 read and probed.
+		- `cxx-p16-clock-race`: with TZ set, the `SHCL_NO_FILE_IO` build reports a race in `gmtime` under `local_clock`, from `backup_file_name`, and with `setters` from a default setter's note. The POSIX build reports none. Without TZ, both builds report races on a `free` inside glibc's `tzset`, read as glibc's own, since it frees and copies TZ under a lock TSan doesn't see (glibc source, not run). `cxx-p16-clock-value`: 83,759 of 400,000 names wrong under `SHCL_NO_FILE_IO`, and none in the POSIX build.
+		- `cxx-p16-multi-tu`: the 6 builds link with no warning, and each gives 16,000 answers, none apart. The g++ C++17 build under TSan gives no report.
+		- `cxx-p16-held-grow`: all 22 reads stay flat over 50,000 calls on each path. Watched to fail: against a copy of `shcl.hpp` whose `fresh` doesn't release, `read_string` of the array grows by 2.1 MB.
+		- `V001` differential (`cxx-p15-v001-gen.py` at seeds 16011 to 16016): 7,432 `V001` lines, 2,535 of them cut, under `field: "*"` and a one-field schema. The C++ text and each CLI's stderr are the same bytes on all 36 file and CLI pairs, but for the CLIs' closing explain line.
+		- The reload property (`cxx-reload-fuzz.cpp`) under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, from seeds 16100000 to 16600000: 36,000 documents, 34,146 saves read back, no find and no report.
+		- Found: no Critical or High, and 1 Low, 2026121612363506.
+	- Progress log: 20261216: no Critical or High filed. Filed Low 2026121612363506.
+	- Actual effort: Avg
+	- Branch: `dec16-2026121609325874`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no Critical or High filed.
+	- Closed: 20261216-123911
+	- Closed reason: Done
 
 - Whole-tree review pass 16: C core and C CLI
 	- ID: 2026121609325904
