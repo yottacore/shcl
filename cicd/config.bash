@@ -376,7 +376,7 @@ LEAKCHECK_FAST=(
 )
 LEAKCHECK_STEPS=(
 	## CodeQL's security-and-quality suites over all 5 languages, in the
-	## build image. About 9 minutes; the databases and SARIF go in
+	## build image. About 9 minutes; the SARIF goes in
 	## cicd/artifacts/codeql/.
 	'cicd/utility/codeql-scan.bash'
 )

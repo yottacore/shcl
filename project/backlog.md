@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - codeql-scan leaves every run's query logs in the databases, 4.6 GB of 5.1 GB in cicd/artifacts/codeql
 	- ID: 2026121012535700
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Critical
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261210-125357
@@ -70,7 +70,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- JC, 2026-12-10: Critical, and fix it by emptying `db/<lang>/log/` after each language's analyze step.
 		- Follow-up, also JC's pick that day: drop the databases after the scan. Check first that nothing expects them, since the script's OK line says they are in `cicd/artifacts/codeql/`.
 		- me, 2026-12-10: `cicd/` otherwise changes only for a red required gate until the cut, so this is JC's exception. Not in git: `cicd/artifacts` is ignored, and `.git` is 209 MB.
-	- Test case: run the scan twice and check the log folders don't grow. A shell-regress row if one covers the script.
+		- me, 20261215: each database is built in the scan's scratch folder and dropped as soon as its language is judged. That covers both of JC's picks in one step, since the log folder goes with its database, so there's no separate step that empties it. Nothing else reads the databases: a grep of the repo, `cicd/`, the scripts and the docs finds only the script's own header and OK line and a comment in `config.bash`. If a database is ever wanted for debugging, the scan would need a flag to keep it.
+	- Actual cause: the databases lived in `cicd/artifacts/codeql/db/`, and every run's analyze step added its query log to `db/<lang>/log/`, which the next build left in place.
+	- Actual fix: `codeql-scan.bash` builds each database in its scratch folder and removes it once that language is judged, so at most one database is on disk, outside the repo. A run removes an old `cicd/artifacts/codeql/db/` once. The script's header and OK line and the `config.bash` comment now say only the SARIF and logs stay in `cicd/artifacts/codeql/`.
+	- Swept: CodeQL runs only in `codeql-scan.bash`. Its own `-create.log` and `-analyze.log` files in `cicd/artifacts/codeql/` are rewritten each run, so they don't grow.
+	- Verified: 20261215, 3 scans in a row. After each, `cicd/artifacts/codeql/` had no `db/` and held about 1.8 MB, and the scratch folder was gone. An old-layout `db/cpp/log/` planted before the first run was removed by it. Partway through, the scratch folder held only the language in progress, 387 MB for Rust. shell-regress passed.
+	- Test case: none automated. No shell-regress row covers `codeql-scan.bash`, and a pin would take 2 scans of about 7 minutes. The 3 scans in Verified checked it.
+	- Acceptance signoff: Self-closed: the fix does what both decisions asked, checked by 3 runs.
+	- Branch: `dec15-2026121012535700`
+	- Closed: 20261215-200200
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -275,7 +284,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - codeql-scan fails de5ag and de5aj on 18 commented-out tests from the stamp rule's commit that have no codeql suppression line
 	- ID: 2026120921011936
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261209-210119
@@ -288,6 +297,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261209, on the worktree of dec10.
 	- Estimated effort: Low
 	- Note: Avg by the tooling rule. It would be High if the leak stage of the cut's full run counts as a required release gate.
+	- Actual cause: confirmed. 1d8e75a8 commented out tests without the suppression line. In the `ddqrr` Python block that line alone wasn't enough: CodeQL's Python query treats a comment block with more than twice as many lines as code lines as example code, and reports nothing in it. 3 more lines tipped that block over, so its 4 findings vanished and the suppressions read as stale, which failed `de5am`.
+	- Actual fix: a `codeql[...]` line with its reason above each flagged line, 13 in `conformance.py` and 4 in the C runner and the veneer smoke. The `ddqrr` block is split before its migrate part by 3 blank lines, which end a comment block for CodeQL. Its first part keeps its 3 findings under their suppressions, and the migrate part, with 2 code lines in 9, reads as example code with no finding and no suppression.
+	- Decisions:
+		- me, 20261215: 3 blank lines in the `ddqrr` block, rather than rewording the commented-out test. Joining its 2 wrapped comment lines still left it 2 lines over CodeQL's limit. If a later edit tips a part back, `de5aj` or `de5am` shows it.
+	- Swept: every `commented-out-code` finding in the scans. The last one reports none in any language, and no stale suppression.
+	- Verified: 20261215, codeql-scan on the unfixed tree failed `de5ag` and `de5aj` with the 18 findings. On the fix all 17 of its tests pass, `de5ag`, `de5aj` and `de5am` included. `cicd.bash --backlog-run-quick python c` passed, lint report CLEAN.
+	- Test case: codeql-scan `de5ag`, `de5aj` and `de5am`.
+	- Acceptance signoff: Self-closed: the tests failed before and pass after.
+	- Branch: `dec15-2026121012535700`
+	- Closed: 20261215-200200
+	- Closed reason: Done
 
 - On Windows, a file that includes windows.h before the shcl.h implementation fails to build, since windows.h defines `near` as nothing and the emitter has a field named `near`
 	- ID: 2026120820430587

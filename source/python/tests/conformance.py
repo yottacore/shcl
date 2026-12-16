@@ -6069,6 +6069,7 @@ def main():
 	# # (2026100717500017).
 	# up_old = "port: 80\n##    Format   2\n"
 	# up = shcl.upgrade(up_old, "2.0", True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if up.current or up.format != 2 or up.lost != 0 or up.text != "port: 80\n##    Format   3.0\n":
 	# 	raise SystemExit(f"restamp: {up.current} {up.format} {up.lost} {up.text!r}")
 	# if not any(d.code == "H007" for d in up.diagnostics):
@@ -6076,12 +6077,17 @@ def main():
 	# if not shcl.upgrade(up.text, "2.0", True).current:
 	# 	raise SystemExit("the restamped text is not current")
 	# up = shcl.upgrade(up_old, None, True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if not up.current or up.text != up_old:
 	# 	raise SystemExit(f"without from_v2: {up.current} {up.text!r}")
 	# # Indent, trailing blanks, line end and BOM stay as they were.
 	# up = shcl.upgrade("\ufeffp: 1\r\n\t##    Format   1  \r\nq: 2", "2.0", True)
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if up.text != "\ufeffp: 1\r\n\t##    Format   3.0  \r\nq: 2":
 	# 	raise SystemExit(f"layout: {up.text!r}")
+
+
+
 	# # migrate writes its stamp there too, and adds one only to a file with
 	# # none (2026100916475300).
 	# for up_in, up_want in (
@@ -7634,6 +7640,7 @@ def main():
 	# # A pin no row has, as `3.0-zzz`, names no format, so beside a real `2.0`, `1.1` or `3.0-a37` stamp it ranks below it in either order, across majors too, and a plain save refuses as older. Alone it still counts (2026120814031676). Same rows in every runner.
 	# m3_body = "l: a, b\nq: a,b\n"
 	# m3_recent = 1796428800
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for m3_real in ("2.0", "1.1", "3.0-a37"):
 	# 	for m3_odd in ("3.0-zzz", "3.0-a99", "3.0-1"):
 	# 		for m3_real_first in (True, False):
@@ -7641,11 +7648,13 @@ def main():
 	# 			m3_st = shcl.read_format_version(m3_text)
 	# 			if (m3_st.line, m3_st.raw) != (1 if m3_real_first else 4, m3_real):
 	# 				raise SystemExit(f"{m3_text!r}: line {m3_st.line}, {m3_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if shcl.find_format(m3_text, m3_recent) != m3_real:
 	# 				raise SystemExit(f"{m3_text!r}: find {shcl.find_format(m3_text, m3_recent)!r}")
 	# 			if shcl.unconverted_line(m3_text, m3_recent) != 2:
 	# 				raise SystemExit(f"{m3_text!r}: unconverted {shcl.unconverted_line(m3_text, m3_recent)!r}")
 	# m3_text = f"{m3_body}## SHCL format 3.0-zzz\n"
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# if shcl.read_format_version(m3_text).raw != "3.0-zzz" or shcl.unconverted_line(m3_text, m3_recent) is not None:
 	# 	raise SystemExit(f"{m3_text!r}: lone pin no row has")
 	#
@@ -7654,6 +7663,7 @@ def main():
 	# ps_body = "l: a, b\nq: a,b\n"
 	# ps_recent = 1796428800
 	# ps_odds = []
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ps_m in ("1", "2", "3"):
 	# 	for ps_major in (ps_m, "0" + ps_m):
 	# 		for ps_minor in ("0", "00", "1"):
@@ -7665,6 +7675,7 @@ def main():
 	# if len(ps_odds) != 93:
 	# 	raise SystemExit(f"{len(ps_odds)} odd spellings")
 	# ps_i = 0
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ps_odd in ps_odds:
 	# 	ps_lone = f"{ps_body}## SHCL format {ps_odd}\n"
 	# 	if shcl.read_format_version(ps_lone).raw != ps_odd:
@@ -7674,6 +7685,7 @@ def main():
 	# 			ps_head = shcl.STAMP_HEAD if ps_i % 2 == 0 else shcl.FORMAT_LINE_HEAD
 	# 			ps_mtime = None if ps_i % 3 == 0 else ps_recent
 	# 			ps_i += 1
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if ps_real_first:
 	# 				ps_text = f"## SHCL format {ps_real}\n{ps_body}{ps_head}{ps_odd}\n"
 	# 				ps_control = f"## SHCL format {ps_real}\n{ps_body}# c\n"
@@ -7683,6 +7695,7 @@ def main():
 	# 			ps_st = shcl.read_format_version(ps_text)
 	# 			if (ps_st.line, ps_st.raw) != (1 if ps_real_first else 4, ps_real):
 	# 				raise SystemExit(f"{ps_text!r}: line {ps_st.line}, {ps_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 			if shcl.find_format(ps_text, ps_mtime) != shcl.find_format(ps_control, ps_mtime):
 	# 				raise SystemExit(f"{ps_text!r}: find {shcl.find_format(ps_text, ps_mtime)!r}")
 	# 			if shcl.unconverted_line(ps_text, ps_mtime) != shcl.unconverted_line(ps_control, ps_mtime):
@@ -7706,6 +7719,7 @@ def main():
 	# 	("1.0", shcl.STAMP_HEAD, "1.10", "1.0"),
 	# 	("1.1", shcl.STAMP_HEAD, "2.1", "1.1"),
 	# )
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# for ns_real, ns_head, ns_odd, ns_want in ns_rows:
 	# 	ns_control = f"## SHCL format {ns_real}\n{ns_body}"
 	# 	for ns_real_first in (True, False):
@@ -7713,6 +7727,7 @@ def main():
 	# 		ns_st = shcl.read_format_version(ns_text)
 	# 		if (ns_st.line, ns_st.raw) != (1 if ns_real_first else 4, ns_real):
 	# 			raise SystemExit(f"{ns_text!r}: line {ns_st.line}, {ns_st.raw!r}")
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 		for ns_m in (None, ns_recent):
 	# 			if shcl.find_format(ns_text, ns_m) != ns_want:
 	# 				raise SystemExit(f"{ns_text!r} at {ns_m}: {shcl.find_format(ns_text, ns_m)!r}")
@@ -7721,6 +7736,7 @@ def main():
 	# 		ns_up, ns_was = shcl.upgrade_dated(ns_text, ns_recent, None, False), shcl.upgrade_dated(ns_control, ns_recent, None, False)
 	# 		ns_vu = [ns_l for ns_l in ns_up.text.split("\n") if not ns_l.startswith("#")]
 	# 		ns_vw = [ns_l for ns_l in ns_was.text.split("\n") if not ns_l.startswith("#")]
+	# codeql[py/commented-out-code] a test commented out with its reason above, since old tests aren't deleted
 	# 		if ns_up.current or ns_vu != ns_vw:
 	# 			raise SystemExit(f"{ns_text!r}: upgraded {ns_up.text!r}, control {ns_was.text!r}")
 	# for ns_odd in ("2.1", "1.2", "1.10"):

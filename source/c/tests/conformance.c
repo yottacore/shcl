@@ -7068,6 +7068,7 @@ int main(int argc, char **argv) {
 		if (!up.current || !up_is(&up, same)) fail("upgrade_from_v2", "same");
 		shcl_upgraded_free(&up);
 	}
+	/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 	// Taken out by 2026120908123388: a Format line naming an older format is ignored and kept as typed, so neither upgrade --from nor migrate rewrites it in place, and no H007 is given.
 	// test_id("ddqrs", "an_older_format_line_becomes_this_one_in_place");
 	// {
@@ -10461,6 +10462,7 @@ int main(int argc, char **argv) {
 		}
 #undef WR_BODY
 	}
+	/* codeql[cpp/commented-out-code] a test commented out with its reason below, since old tests aren't deleted */
 	// Taken out by 2026120908123388: only a stamp shcl wrote counts, so a stamp line of an older format or a pin no longer decides, and there's no rank left to pin. a_written_stamp_decides_and_any_other_is_ignored pins the rule.
 	// test_id("dgbzm", "a_major_3_stamp_naming_no_format_never_outranks_a_real_one");
 	// {

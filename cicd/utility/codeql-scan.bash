@@ -27,7 +27,9 @@
 ##		The Rust extractor swaps a stable toolchain for the newer one its
 ##		rust-analyzer wants, and would install it, so this runs on the dated
 ##		nightly from rust-toolchain.toml, which it keeps.
-##		The databases, the SARIF, and findings.txt go in cicd/artifacts/codeql/.
+##		The SARIF, the logs and findings.txt go in cicd/artifacts/codeql/. Each
+##		database is built in the scratch dir and dropped once its language is
+##		judged, since each run's query logs grow it by up to 96 MB.
 ##		CodeQL is the version TOOL_PINS names and runs in the build image, with
 ##		no network. On a box without it this fetches the crates Cargo.lock
 ##		names for the Rust extractor into the cargo home --container runs use,
@@ -159,7 +161,9 @@ fBaits(){
 }
 
 if ((! skipping)); then
-	mkdir -p "${src}" "${work}/obj" "${work}/rtarget" "${art}/db"
+	## Older runs kept the databases here, with every run's query logs in them (2026121012535700).
+	fSafeRmUnder_IfThere "${art}" "${art}/db"
+	mkdir -p "${src}" "${work}/obj" "${work}/rtarget" "${work}/db"
 	## What git ignores stays out: the CLI builds and every target dir.
 	tar -C source --exclude='./rust/target*' --exclude=./c/shcl --exclude=./go/shcl --exclude=./python/build \
 		--exclude=./python/dist --exclude='*.egg-info' --exclude=__pycache__ -cf - ./c ./go ./python ./rust | tar -C "${src}" -xf -
@@ -178,7 +182,7 @@ if ((! skipping)); then
 
 	for spec in "${langs[@]}"; do
 		IFS='|' read -r lang ext pack exts baits <<<"${spec}"
-		db="${art}/db/${lang}"; log="${art}/${lang}-create.log"
+		db="${work}/db/${lang}"; log="${art}/${lang}-create.log"
 		opts=()
 		goos="$(go env GOOS 2>/dev/null || echo linux)"
 		case "${lang}" in
@@ -282,6 +286,7 @@ if ((! skipping)); then
 			esac
 		done < "${work}/${lang}-judged.tsv"
 		langClean["${lang}"]="${clean}"
+		fSafeRmUnder "${work}" "${db}"
 	done
 fi
 
@@ -326,7 +331,7 @@ fJudge "${suppressOk}"
 fTestEnd
 if ((nBad)); then exit 1; fi
 if ((! skipping)); then
-	echo "codeql-scan: OK: nothing found in the 5 languages, every bait was caught, and the databases and SARIF are in cicd/artifacts/codeql/ ($((SECONDS - start)) s)"
+	echo "codeql-scan: OK: nothing found in the 5 languages, every bait was caught, and the SARIF is in cicd/artifacts/codeql/ ($((SECONDS - start)) s)"
 fi
 exit 0
 
