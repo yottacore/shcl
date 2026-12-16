@@ -2257,6 +2257,16 @@ static size_t utf8_len(ShclStr s, size_t i) {
 	while (n < want && i + n < s.n && ((unsigned char)s.p[i + n] & 0xC0) == 0x80) n++;
 	return n;
 }
+/* Where the character ending at at starts, with s split as utf8_len splits it,
+   so a walk back counts what a walk forward counts. Skipping continuation bytes
+   alone didn't, and on bytes that aren't UTF-8 walked past 0 (2026121611571429). */
+static size_t utf8_back(ShclStr s, size_t at) {
+	for (size_t back = 1; back <= 4 && back <= at; back++) {
+		size_t j = at - back;
+		if (((unsigned char)s.p[j] & 0xC0) != 0x80) return j + utf8_len(s, j) == at ? j : at - 1;
+	}
+	return at - 1;
+}
 
 /* Where a file line's bare name that breaks the spelling rule stops. */
 static int name_stop(unsigned char b, char sep) {
@@ -16254,9 +16264,7 @@ static void v_diag_path(ShclArena *a, ShclSB *o, const ShclVecS *segs, const Shc
 		else {
 			/* From the end, so a long name costs only what is kept. */
 			size_t at = sg.n;
-			for (size_t n = 0; n < need; n++) {
-				do at--; while (at > 0 && ((unsigned char)sg.p[at] & 0xC0) == 0x80);
-			}
+			for (size_t n = 0; n < need; n++) at = utf8_back(sg, at);
 			tail[nt++] = s_slice(sg, at, sg.n);
 			need = 0;
 		}

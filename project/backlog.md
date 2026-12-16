@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
 	- ID: 2026121611571429
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-115714
@@ -69,12 +69,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Expected behavior: the cut stays inside the name, as it does for UTF-8.
 	- Reproduced: Yes, 20261216, clang 19 with ASan and UBSan at -O1. The CLIs refuse such a file at exit 8, so only the library and the C++ interface reach it.
 	- Possible cause: `v_diag_path` counts a name's characters forward with `utf8_len`, and walks the tail back by skipping continuation bytes. On bytes that aren't UTF-8 the back walk finds fewer characters than the count, so `at` goes past 0 and wraps.
+	- Actual cause: as above. `utf8_len` reads a stray continuation byte as one character, and a lead byte with too few continuation bytes as one character with what it has. The back walk folded every run of continuation bytes into the lead before it, or into the name's first byte, so it counted fewer characters than the forward count. Its next step then went below 0.
 	- Estimated effort: Low
+	- Actual effort: Low
 	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
 	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
 	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
+	- Swept: `0xC0) == 0x80` in `shcl.h`, `main.c` and `shcl.hpp`: `utf8_last` and `in_word` stop at 0, `utf8_len` walks forward, and the C CLI's `quoted` cuts forward with `utf8_len`. `shcl.hpp` has no walk of its own and wraps `shcl_validate`. Go's `diagPath` steps back with `DecodeLastRuneInString`, which gives width 0 only at 0, and pass 16 ran it on these bytes. Rust's `diag_path` uses `char_indices` and Python's `_diag_path` slices by index, and neither string type can hold these bytes. Each binding's other cut (`one_line_in`, `cutEnds`, `_cut_ends`) walks forward.
 	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
 		- JC kept it High (2026-12-16).
+		- me, 20261216: the walk back takes its step from `utf8_len` itself, through the new `utf8_back`, rather than a guard at 0. A guard would stop the read but leave the tail's count apart from the total in the message. For UTF-8 text the step is the same as before.
+		- me, 20261216: the test is in the C runner only. Rust and Python strings can't hold these bytes. Go can, but counts a short sequence such as `E2 80` as 2 characters where C counts 1, by reading Go's `utf8` package, so the 2 bindings' messages differ on such text. That's outside spec.md's UTF-8 rule and left alone.
+	- Actual fix: `utf8_back` in `shcl.h` finds where the character before a point starts, as `utf8_len` splits the text, and `v_diag_path`'s tail walk uses it.
+	- Verified: before the fix, `dgq5z` failed on all 3 names, with messages of 531, 381 and 693 bytes where 231, 231 and 363 were right. After, it passes, also under clang 19's ASan and UBSan, and `c-v001-nonutf8.c` cases 10 to 13 give no sanitizer report and cut inside the name. A walk back with `utf8_back` over 200,000 random strings of lead, continuation, invalid and ASCII bytes landed on every boundary of the forward walk. `--backlog-run-quick c` passed and lint-report reads it CLEAN.
+	- Branch: `dec16b-2026121611571429`
+	- Commit: 6f993a4f
+	- Test case: `dgq5z` (mem_bounds), `unknown_field_cut_of_a_name_that_isnt_utf8_stays_in_the_name`: 3 quoted names of 302 characters that aren't UTF-8, each in a block of its own size, with the exact cut message.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261216-132702
+	- Closed reason: Done
 
 - A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
 	- ID: 2026121611320932
