@@ -222,6 +222,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
 	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
+	- 20261216: pass 16 (2026121609325812) ran SHELLOPTS=noclobber and SHELLOPTS=xtrace in the system target through sudo on vmKt6m and vmFreeBSD, and every step, both uninstalls included, ended clean at exit 0. So the Sweep's reading that sudo drops it is confirmed by run. A root shell that runs the script without sudo wasn't tried.
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
@@ -576,6 +577,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: under umask 027 on vmKt6m the same steps ran clean as `collierjr`, an admin user: both links came out 750, the second run reached the release check, and the uninstall took both links (review pass 5, 2026120214033311). The link's group lets that user read it. A user outside the group, and `man` run as one, weren't tried.
 	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
 	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
+	- 20261216: pass 16 (2026121609325812) hit it again on vmKt6m as collierjr, in the system target under umask 077 with `installer-callerenv-bsd.bash`'s `BOX_TARGET=system`: the new install ended at exit 0 with both links `lrwx------` root's, the rerun, the move to dev and back each stopped on this item's line, and the uninstall said "removed" and left both links. The same case on vmFreeBSD was clean.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -893,6 +895,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions: me, 20261209: Low. It takes a box with no curl and a wgetrc that sets wget's own default by hand. Nothing is written, nothing wrong runs, and installing curl or taking the line out gets past it. Only the cause is hidden. 2026113013212407 asks for one plain line, so a fix that clears the conflict, rather than one that prints wget's message, keeps to it.
 	- Sweep: fWget, fFetch, fFetchApi and fApiStatus in the wget arm, every call that passes `-q`. The curl arm reads `~/.curlrc`, which pass 13 covered. install.ps1 has no wget arm.
+	- 20261216: pass 16 (2026121609325812) got the same stop on vmFreeBSD and on vmKt6m, each with its own GNU Wget 1.25 (`installer-wgetrc-box.bash`, cases `verbose` and `token-noeol`), with nothing written.
 
 - The C CLI's temp-file probe after a failed save cuts its path at 4,096 bytes, so on Windows a longer path probes, and briefly creates a file in, a folder above the target's
 	- ID: 2026120917322234
@@ -1289,6 +1292,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261204: Low. It takes an old variable set to `always`, the run stops before a binary download and writes nothing, and `env -u GREP_OPTIONS` or `--release dev` gets past it.
 	- Sweep: every grep in install.bash. fWget's Location check and the drop-ins check are `-q`, the 2 sums lookups match after a blank, and fPickTag's is the one hit. install-dev.bash has a `-q` grep only (read).
 	- 20261216: pass 15 (2026120918562429) ran the installer itself with the variable set, on vmFreeBSD and vmKt6m in the user target (`installer-callerenv-bsd.bash`). With `--color=always` it stops as above, and the dev channel installs. With `-v` or `-F -i` in GREP_OPTIONS every run stops, the dev channel included, on "sha256 mismatch" or "doesn't have a freebsd-x86_64 binary", and the stable plan line first says there's no full release yet. So the 2 sums lookups in the Sweep are hit too, and `--release dev` gets past only the color case. Each stop wrote nothing, and the uninstall still worked.
+	- 20261216: pass 16 (2026121609325812) got the same stops in the system target on vmFreeBSD, each leaving the release before it whole. On vmKt6m as collierjr, whose PATH has GNU grep 3.12 first, all 3 GREP_OPTIONS cases ran clean.
 
 - The C++ interface names a from holding a NUL with U+FFFD in E030 and in upgrade_file's BadFrom message, where Python writes the NUL's escape name
 	- ID: 2026120416443614
@@ -9880,7 +9884,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: installers
 	- ID: 2026121609325812
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093258
@@ -9901,6 +9905,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 on dec16 at 0800ab5e, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e. Methods new to this area: install.bash's wget arm on vmFreeBSD and vmKt6m with each box's own GNU Wget 1.25 and no curl, against `installer-wgetrc-srv.py` run on the box itself (`installer-wgetrc-box.bash`, new). The caller environments in the system target through sudo on both boxes (`BOX_TARGET=system` in `installer-callerenv-bsd.bash`, new). Both were pass 15's first Not covered lines.
+		- wget arm: 46 cases, pass 14's 38 less busybox plus restrict_file_names unix and windows, iri with remote and local encodings, inet4_only, inet6_only, retry_connrefused, LC_ALL=tr_TR.UTF-8, POSIXLY_CORRECT and a TMPDIR with a blank. Each case ran a new install of dev, a move to stable and the uninstall. All 138 steps were whole at exit 0 or stopped with nothing of shcl changed and nothing in TMPDIR or the working folder, on vmFreeBSD (bash 5.3, base OpenSSL 3.5) and on vmKt6m as mactest (stock bash 3.2, LibreSSL). vmKt6m as collierjr gave the same 138 with MacPorts' OpenSSL 3.6 first on PATH, and 21 of 21 with Homebrew's OpenSSL 4.0, whose signature check refused the 2 broken sums files.
+		- The stops matched pass 14's on b23 line for line: save_headers and start_pos on the signature check, spider and method HEAD on "no dev release found", max_redirect 0 on "download failed: sha256sums", and verbose (2026120918533260), post_data, input, an unknown wgetrc line, a missing WGETRC and a missing CA on the generic "can't fetch" line. inet6_only stops on that line too, since the stand-in listens on IPv4 only. With GITHUB_TOKEN the API requests had it, no download did, no wget command line had it, and nothing was left in TMPDIR.
+		- System target: 28 cases, pass 15's, each a new install, a rerun, a move to dev, back to stable and 2 uninstalls. vmFreeBSD into /usr/local/shcl: 153 of 168 steps passed, and the 15 others are the user target's GREP_OPTIONS and `hdrcharset=BINARY` stops, each leaving the release before it whole. vmKt6m as collierjr into /opt/shcl: 158 of 168. umask 077 stopped the rerun on 2026120117321263's line, and its uninstall left both links, so the run stopped there and the rest went in a second run. OPENSSL_CONF naming a broken file stops LibreSSL as in the user target. SHELLOPTS with noclobber and with xtrace ran clean in both, since sudo drops it (2026121609285957). The system paths were empty before and after on both boxes.
+		- Read line by line for localized Windows and found clean: install.ps1 branches on no localized text. Its one test of an exception is the HResult's sharing violation, its only text read back is the sums file and shcl's own `--version` output, decoded as UTF-8, and it names no account or group. Folder names come from LOCALAPPDATA, ProgramW6432 and ProgramFiles. `ToLower` sees hex digits only. tar.exe's narrow code page is 2026120117321288.
+		- Pass 15's 4 High fixes and the stamp rule don't reach this area. The installers run only `shcl --version`.
+		- Filed: none. Notes on 2026120117321263, 2026120918533260, 2026121609285957 and 2026120416573553. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, Windows on ARM, the wget arm in the system target (its downloads run as the caller, the same code as the user target, by reading), and a root shell without sudo on macOS under an exported SHELLOPTS.
+	- Actual effort: Medium
+	- Progress log: 20261216: no Bug filed, and notes on 4 open items. No Critical or High.
+	- Branch: dec16-2026121609325812
+	- Test case: n/a, a review. It filed no Bug.
+	- Acceptance signoff: Self-closed: review done, no new finding.
+	- Closed: 20261216-125757
+	- Closed reason: Done
 
 - Whole-tree review pass 16: Go binding and CLI
 	- ID: 2026121609325843
