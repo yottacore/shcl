@@ -81,7 +81,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual fix: a per-map key and a full mix before the bucket mask, in the C map (`cmap_slot`, `cmap_key`) and Rust's `PreHashed` with `PickKey`.
 	- Verified: 131,072-name files, `fmt`, CPU seconds at loads of 6 to 11 on 32 cores. C: 113 s before and 0.16 s after on the low-bit attack, 0.24 and 0.18 s on its control. Rust: 3.33 s before and 0.14 s after on the fold attack, 0.12 and 0.14 s on its control. `fmt` output is byte-identical before and after on all 4 files in both CLIs, and C's matches Rust's.
 	- Branch: dec15-2026121520180462
-	- Commit: 38914a13
+	- Commit: 5d966198
 	- Test case: `dgp6x` in the C conformance runner and `dgp6y`, Rust's `bucket_pick` unit test: 4,096 hashes that agree in the low 20 bits, or in all 52 low bits, spread over the buckets, and each is found. Failed before in both, 4,096 entries in one bucket in C and 1 bucket in Rust with the fold put back, and passes after.
 	- Acceptance signoff: Self-closed: reproduced, its test failed before and passes after, and the sweep is answered.
 	- Closed: 20261215-204143
