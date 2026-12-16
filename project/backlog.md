@@ -10266,6 +10266,206 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed reason: Done
 	- Commit: a832e805
 
+- Whole-tree review pass 17: installers
+	- ID: 2026121614235987
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142359
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325812, 2026120918562429
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: Go binding and CLI
+	- ID: 2026121614240018
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325843, 2026120918562372
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: C++ interface
+	- ID: 2026121614240049
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325874, 2026120918562401
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: C core and C CLI
+	- ID: 2026121614240080
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325904, 2026120918562456
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: Rust write half and CLI
+	- ID: 2026121614240110
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142401
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325935, 2026120918562484
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: Python binding and CLI
+	- ID: 2026121614240141
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142401
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325965, 2026120918562512
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: format detection, migrate and upgrade
+	- ID: 2026121614240173
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142401
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325996, 2026120918562540
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: Rust parse and read half
+	- ID: 2026121614240204
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142402
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609330029, 2026120918562568
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
 	- Type: Bug
