@@ -35,6 +35,48 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- upgrade takes off a space-indented old stamp line and indents a child with that space, so its output isn't canonical
+	- ID: 2026121611442825
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-114428
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026121609325996, 2026120821512422
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's. Release builds of the 4 CLIs
+	- Steps to reproduce: `printf ' ## SHCL format 2.0\nk[x].c: 1\n' > n.shcl; touch -d '2026-12-10' n.shcl; shcl upgrade --write n.shcl; shcl fmt --check n.shcl`. The same with `--from=2.0`, and with the line spelled `##    Format   02.1` after a space, at a 3.0-era mtime.
+	- Incorrect behavior: the 4 CLIs write `k: x` then `c: 1` indented by one space, and `fmt --check` then exits 6. Without the leading space on the stamp line the child gets a tab. Paths and values are the same either way.
+	- Expected behavior: the upgrade writes the canonical form, with a tab, as for the same text without the space.
+	- Reproduced: Yes, 20261216, the 4 CLIs alike. Found by `cli-stamp-ignored-diff.py` on `rust-stamp-ignored-probe`'s pair o_388 at seed 16420001.
+	- Possible cause: the upgrade takes the stamp line off with the old block, but the indent unit for the canonical text seems to be read from the input with that line still in it. Not traced.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low: only an indent changes, and a fmt puts it right. No value or line is lost.
+
+- A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
+	- ID: 2026121611320932
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-113209
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026120215010501, 2026121609325996
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's
+	- Steps to reproduce: `printf 'z: 1\n## SHCL format 3.0\n' > base.shcl; printf 'a: x, y\nq: 2\n' > over.shcl; touch -d '2026-08-30 12:00' over.shcl`. Load both, save over, merge over into base, then save base. `private/claude_simple/tools/merge-oldformat-probe/run.bash REPO WORK` does it in all 4 bindings.
+	- Incorrect behavior: the save of over is refused as an older format, naming line 1, in all 4. The save of the merged base writes at Ok in all 4: `a: x, y` goes out under `## SHCL format 3.0`. From then on `check` gives `E026` on that line and `upgrade` says nothing to upgrade, so 2.0's reading of it, the list `[x, y]`, can't be got back from base. This is the harm 2026120215010501 fixed for a document's own file.
+	- Expected behavior: a merged document has the layer's lines, so its save is refused as the layer's would be, naming the line, the way `newer` and `lost` already pass across a merge.
+	- Reproduced: Yes, 20261216, the Rust, Go, C and Python libraries at that tree. The C++ interface wraps C's merge and save. The CLIs refuse `--write` with `--layer`, so they don't reach it.
+	- Possible cause: the save asks only the document's own file for its unconverted line (Python `self._file.unconverted()`, and its twins). `merge` adds over's `newer`, `lost` and `kept_owed` to base, but not its file's unconverted line.
+	- Estimated effort: Low
+	- Origin: c832f429 (2026-12-03), the old-format save refusal of 2026120215010501, which checks the document's own file only. `merge` got its `newer` line in 7f2aa27c (2026-10-29). Pass 15's format area left layers and merges uncovered. Confirmed.
+	- Sweep: `merge` in the 4 bindings and the C++ interface's; the save and `to_text_keep_lines` after a merge; a layer loaded with `migrate` that still has a line its upgrade names; a merge of a merged document.
+	- Note: High by the severity rule, as the twin of High 2026120215010501: a save stamps lines it never converted, and the file can't be upgraded after. The other reading is Avg: the saved file reads as the merged document did, the layer's own file is left as it was and still upgrades, and it takes a library caller that merges an old layer and saves the merged document.
+	- 20261216: in Python, `to_text_keep_lines` of the merged document gives the same text, with no refusal, and a `parse` merged with the same layer saves it to a new path. A layer loaded with `migrate` converts that line, so its own save and a merge of it have nothing to refuse.
+
 - A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
 	- ID: 2026121611225671
 	- Type: Bug
@@ -9986,7 +10028,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: format detection, migrate and upgrade
 	- ID: 2026121609325996
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093259
@@ -10007,6 +10049,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 at 5695612c on dec16, whose `source/` is 43879339's, with pass 15's 4 High fixes. Release builds of the 4 CLIs from `git archive` of that tree. The tools named below are in the private tools folder.
+		- Pass 15's Not covered line: layers and merges with ignored stamp lines are below, and filed High 2026121611320932. Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed since. The rule's own Rust test to the end under Miri is still not run, as it needs over 25 minutes in a run of its own.
+		- Methods new to this area: a merge-and-save differential through the 4 libraries; repeat runs of the C and Rust CLIs, whose maps take a new random key each run since 2026121520180462; and a line-by-line read of `merge`'s format state in the 4 bindings.
+		- Read where pass 15's Highs reach this area: the map key (5d966198, 43879339) changes no bucket walk that orders output, which the repeat runs below confirm. The field-list read and `V001` fixes don't reach the stamp, `find_format`, `pick_format`, `migrate` or `upgrade` code (diff of `source/` since b01f2290). The Python int setters fix is outside it.
+		- Read line by line and found the same in the 4: the head of `merge` (Rust, Python, Go `Merge`, C `shcl_merge`) passes `lost`, `newer`, `kept_owed`, `kept` and `arrays` from the layer, and nothing about the layer's file, which is 2026121611320932's cause.
+		- Probed, new method, 1 find: `merge-oldformat-probe/merge-stamp-diff.py` (new), 3,168 cases: a base with 2 stamp lines in every order from 12 spellings (written, ignored, pin, newer, either head) and a layer with one, the layer at a recent or a 2.0-era mtime, loaded, the layer saved, merged and the base saved, in Rust, Go, C and Python. The 4 agree on both outcomes and both files' bytes in every case, and every merged save outside the find reloads current. In 630 cases the layer's save is refused as an older format and the merged save writes its lines: High 2026121611320932.
+		- Probed and found clean, a new method: `cli-mapkey-repeat.py` (new) on the 227 corpus inputs at a 2.0-era and a recent mtime, through `fmt`, `upgrade`, `migrate`, `upgrade --from=2.0`, `migrate --from=2.0`, `upgrade --from=3.0-a37` and `check`: the C and Rust CLIs 4 times each, then Go and Python. No CLI gave 2 answers to one command, and the 4 agree but for the OS error text on a missing Schema file, in 3 inputs.
+		- Probed and found clean under the rule: `cli-stamp-layer-diff.py` (pass 10's), 1,440 cases of `fmt --layer` with stamp lines in base and layer: the 4 agree and each print reads back current. `--write` with `--layer` is a usage error at exit 1 in the 4, so the CLIs don't reach the merge save.
+		- Probed and found clean, a rerun on this tree: `cli-p15-format-rule-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt` through the 4 CLIs with the bytes left, 117 cases and 464 commands, and `cli-layer-hand-cases.txt`, 33 cases: no CLI apart.
+		- Probed at a new seed: `rust-stamp-ignored-probe` at seeds 16420001 and 16420002, 300,000 runs: 0 finds. `cli-upgrade-fixpoint.py` on its 3,999 dumped files through Rust, Go and C, and 1,200 through Python: no find. `cli-stamp-ignored-diff.py` on 1,200 pairs: 26 pairs read apart in the upgrade in all 4 CLIs alike, and no CLI apart on any file. 12 are pass 14's upgrade layout class, judged Works as designed there. 14 are a space-indented old stamp line whose space the upgrade's canonical text uses as a child's indent: Low 2026121611442825.
+	- Progress log: 20261216: filed High 2026121611320932 and Low 2026121611442825. So pass 16 isn't clean.
+	- Test case: n/a, a review. Its finds have their own repro commands, and its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done. Its one High waits for the next fix round, per its own text.
+	- Actual effort: Avg
+	- Closed: 20261216-115104
+	- Closed reason: Done
 
 - Whole-tree review pass 16: Rust parse and read half
 	- ID: 2026121609330029
