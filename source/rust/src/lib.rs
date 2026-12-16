@@ -173,7 +173,7 @@ pub enum SaveError {
 	/// Nothing written, and no option overrides it. From
 	/// `to_text_keep_lines` the path is empty.
 	TooNew { path: String },
-	/// The file the document was loaded from is an older format, and `line`
+	/// The file the document was loaded from, or a layer merged into it, is an older format, and `line` of that file
 	/// reads differently in this one, so a save would put this format's
 	/// stamp over lines it never converted (see `unconverted_line`).
 	/// `upgrade_file` converts it. Nothing written, and no option overrides
@@ -283,11 +283,17 @@ struct Seen {
 	migrated: Option<Option<String>>,
 	/// What `unconverted` gives, 0 for None, worked out on the first save.
 	older: std::sync::OnceLock<usize>,
+	/// The first merged layer's `unconverted` answer, since its lines are in the document now (2026121611320932).
+	layer: Option<usize>,
 }
 
 impl Seen {
-	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186), else the first line `kept_by_stamp` gives (2026120116172612). None from a parse, which read no file (2026120215010501).
+	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186), else the first line `kept_by_stamp` gives (2026120116172612). None from a parse, which read no file (2026120215010501). Then a merged layer's line, which names a line of that layer's file (2026121611320932).
 	fn unconverted(&self) -> Option<usize> {
+		self.own_unconverted().or(self.layer)
+	}
+
+	fn own_unconverted(&self) -> Option<usize> {
 		let read = self.read.as_deref()?;
 		let at = *self.older.get_or_init(|| {
 			match &self.migrated {
@@ -16220,6 +16226,10 @@ impl Document {
 		self.lost += over.lost;
 		// The layer's lines are in the document now, read by these rules.
 		self.newer |= over.newer;
+		// And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp.
+		if self.seen.layer.is_none() {
+			self.seen.layer = over.seen.unconverted();
+		}
 		self.kept_owed += over.kept_owed;
 		// The layer's own kept lines were modeled against its own tree.
 		let fresh = over.kept;

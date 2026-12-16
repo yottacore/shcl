@@ -92,7 +92,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
 	- ID: 2026121611320932
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-113209
@@ -110,6 +110,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `merge` in the 4 bindings and the C++ interface's; the save and `to_text_keep_lines` after a merge; a layer loaded with `migrate` that still has a line its upgrade names; a merge of a merged document.
 	- Note: High by the severity rule, as the twin of High 2026120215010501: a save stamps lines it never converted, and the file can't be upgraded after. The other reading is Avg: the saved file reads as the merged document did, the layer's own file is left as it was and still upgrades, and it takes a library caller that merges an old layer and saves the merged document.
 	- 20261216: in Python, `to_text_keep_lines` of the merged document gives the same text, with no refusal, and a `parse` merged with the same layer saves it to a new path. A layer loaded with `migrate` converts that line, so its own save and a merge of it have nothing to refuse.
+	- Actual cause: as above. The save gate's answer came from the document's own file only, and `merge` passed nothing about the layer's file.
+	- Actual fix: `merge` keeps the first layer's old-format line beside the document's file record (Rust `Seen::layer`, Go `seenBytes.layer`, Python `_Seen.layer`, C `layer_old`), and the save gate gives the document's own line first, else that one. A layer's answer takes in its own layers, so a merge of a merged document refuses too. C's `compact` keeps it, and `shcl_old_format_line` and C++ `old_format_line()` give it. spec.md's old-format bullet says so.
+	- Decisions:
+		- me, 20261216: the refusal names the layer's line, a line of the layer's file, since that's the line `upgrade` would convert there. The save's path is still the merged document's.
+		- me, 20261216: the layer's answer is worked out at the merge, not lazily at the save, since C's merge takes its layer as const and keeping the layer's text for later would copy it. A layer whose stamp or mtime allows this format, the common case, answers without an upgrade, so most merges pay nothing new.
+		- me, 20261216: no new ranking or stamp rule. The refusal is the one 2026120215010501 added, per the stamp rule in memory.
+	- Swept: `merge` in the 4 bindings (Rust `merge`, Go `Merge`, Python `merge`, C `shcl_merge`), each the only merge entry, and the C++ interface's `merge`, which wraps C's. The save gate's 2 callers in each binding, the save and `to_text_keep_lines`, read the one answer. C `compact` copies the field. The CLIs parse their layers, so neither side has a file record and nothing changes there. A layer loaded with `migrate` whose upgrade still names a line refuses (row 6). A merge of a merged document refuses (each test's `twice`).
+	- Test case: `dgq7a` (Rust), `dgq7b` (Go), `dgq7c` (Python), `dgq7d` (C), `dgq7e` (C++), the same 6 rows in each. Each failed with the merge line taken out: Rust and Go saved the merged text, Python's `to_text_keep_lines` gave text, and C and C++ wrote the file.
+	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, `check-migrate.bash` passed (646 documents), and `sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'` reported nothing.
+	- Branch: dec16b-2026121611320932
+	- Commit: ac06f566
+	- Acceptance signoff: Self-closed: reproduced, each test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261216-141900
+	- Closed reason: Done
 
 - A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
 	- ID: 2026121611225671

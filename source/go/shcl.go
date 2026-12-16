@@ -12842,7 +12842,7 @@ func (e *SaveTooNew) Error() string {
 }
 
 // SaveOldFormat is the error every save returns for a document loaded from a
-// file found to be an older format, whose Line reads differently in this one,
+// file found to be an older format, or merged with a layer that was, whose Line of that file reads differently in this one,
 // so a save would put this format's stamp over lines it never converted (see
 // UnconvertedLine). UpgradeFile converts it. Nothing is written, and no option
 // overrides it.
@@ -12900,11 +12900,23 @@ type seenBytes struct {
 	// What unconverted gives, worked out once, on the first save.
 	olderOnce sync.Once
 	older     int
+	// The first merged layer's unconverted answer, since its lines are in the document now (2026121611320932).
+	layer int
 }
 
-// unconverted is the line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as UnconvertedLine gives it. After a load with migrate, which converted it, the first line the upgrade with the same from names in ErrorsLeft, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line keptByStamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501).
+// unconverted is the line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as UnconvertedLine gives it. After a load with migrate, which converted it, the first line the upgrade with the same from names in ErrorsLeft, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line keptByStamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501). Then a merged layer's line, which names a line of that layer's file (2026121611320932).
 func (s *seenBytes) unconverted() int {
-	if s == nil || s.read == nil {
+	if s == nil {
+		return 0
+	}
+	if line := s.ownUnconverted(); line != 0 {
+		return line
+	}
+	return s.layer
+}
+
+func (s *seenBytes) ownUnconverted() int {
+	if s.read == nil {
 		return 0
 	}
 	s.olderOnce.Do(func() {
@@ -16182,6 +16194,13 @@ func (d *Document) Merge(over *Document) {
 	d.lost += over.lost
 	// The layer's lines are in the document now, read by these rules.
 	d.newer = d.newer || over.newer
+	// And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp.
+	if d.file == nil {
+		d.file = &seenBytes{}
+	}
+	if d.file.layer == 0 {
+		d.file.layer = over.file.unconverted()
+	}
 	d.keptOwed += over.keptOwed
 	// The layer's own kept lines were modeled against its own tree.
 	fresh := over.kept

@@ -599,6 +599,7 @@ public:
 	// unconverted_line of the bytes the load read, at the file's mtime. After
 	// a load with migrate, the first line the upgrade with the same from names
 	// in errors_left. 0 for a parse, which read no file (2026120215010501).
+	// Else the first merged layer's answer, a line of that layer's file (2026121611320932).
 	std::size_t old_format_line() const;
 
 	// Schema validation (spec.md "Schema validation"): empty result = conforms.

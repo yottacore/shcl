@@ -10288,6 +10288,92 @@ func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 	}
 }
 
+// A merged document has its layers' lines, so a save of it refuses as the save of a layer found to be an older format would, naming that layer's line, rather than putting this format's stamp over them. So does ToTextKeepLines, a parse merged with such a layer, and a merge of the merged document. The document's own line comes first. A layer loaded with Migrate saves as before unless its upgrade still names a line, and one this format reads saves as before (2026121611320932). Same rows in every runner: base text and mtime, layer text and mtime, whether the layer loads with Migrate, the line the merged save names, 0 for none, and the line the layer alone names.
+func TestAMergeOfAnOlderFormatLayerRefusesItsSave(t *testing.T) {
+	defer testID(t, "dgq7b")
+	v20 := int64(1787227200)  // 2026-08-20 12:00
+	dec1 := int64(1796126400) // 2026-12-01 12:00
+	base := "z: 1\n## SHCL format 3.0\n"
+	old := "a: x, y\nq: 2\n"
+	rows := []struct {
+		btext   string
+		bmtime  int64
+		otext   string
+		omtime  int64
+		migrate bool
+		line    int
+		lline   int
+	}{
+		{base, dec1, old, v20, false, 1, 1},
+		{base, dec1, "q: 2\na: x, y\n", v20, false, 2, 2},
+		{"b: 1\na: x, y\n", v20, old, v20, false, 2, 1},
+		{base, dec1, old, v20, true, 0, 0},
+		{base, dec1, old, dec1, false, 0, 0},
+		{base, dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, true, 3, 3},
+	}
+	dir := t.TempDir()
+	f := filepath.Join(dir, "base.shcl")
+	g := filepath.Join(dir, "over.shcl")
+	fresh := filepath.Join(dir, "fresh.shcl")
+	put := func(path, text string, mtime int64) {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, time.Unix(mtime, 0), time.Unix(mtime, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range rows {
+		at := fmt.Sprintf("%q at %d, %q at %d, migrate %v", r.btext, r.bmtime, r.otext, r.omtime, r.migrate)
+		put(f, r.btext, r.bmtime)
+		put(g, r.otext, r.omtime)
+		os.Remove(fresh)
+		doc, _ := LoadFile(f)
+		over, _, _ := LoadFileOpts(g, Standard, LoadOptions{Migrate: r.migrate})
+		doc.Merge(over)
+		parsed := Parse("")
+		parsed.Merge(over)
+		twice := Parse("")
+		twice.Merge(doc)
+		if r.line == 0 {
+			if _, _, err := doc.ToTextKeepLines(); err != nil {
+				t.Errorf("%s: text call %v", at, err)
+			}
+			if err := doc.SaveFile(f); err != nil {
+				t.Errorf("%s: save %v", at, err)
+			}
+			if err := parsed.SaveFile(fresh); err != nil {
+				t.Errorf("%s: parse's save %v", at, err)
+			}
+			continue
+		}
+		var old *SaveOldFormat
+		if _, _, err := doc.ToTextKeepLines(); !errors.As(err, &old) || old.Line != r.line || old.Path != "" {
+			t.Errorf("%s: text call %v", at, err)
+		}
+		old = nil
+		if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != r.line || old.Path != f {
+			t.Errorf("%s: save %v", at, err)
+		}
+		if b, _ := os.ReadFile(f); string(b) != r.btext {
+			t.Errorf("%s: file now %q", at, b)
+		}
+		for i, d := range []*Document{parsed, twice} {
+			want := r.lline
+			if i == 1 {
+				want = r.line
+			}
+			old = nil
+			if err := d.SaveFile(fresh); !errors.As(err, &old) || old.Line != want {
+				t.Errorf("%s, %d: save %v", at, i, err)
+			}
+			if _, err := os.Lstat(fresh); err == nil {
+				t.Errorf("%s, %d: wrote %s", at, i, fresh)
+			}
+		}
+	}
+}
+
 // upgradeNames checks each row's text upgraded at its mtime and from names the lines given and writes nothing, and a load with Migrate loses a value exactly when a line is named.
 func upgradeNames(t *testing.T, rows []upgradeNamesRow) {
 	t.Helper()

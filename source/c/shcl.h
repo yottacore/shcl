@@ -250,6 +250,7 @@ int shcl_newer_format(const shcl_doc *d);
 // a load with migrate, which converted it, the first line the upgrade with the
 // same from names in errors_left, since that load keeps such a line as typed.
 // 0 for a document from a parse, which read no file (2026120215010501).
+// Else the first merged layer's answer, a line of that layer's file (2026121611320932).
 size_t shcl_old_format_line(shcl_doc *d);
 // How many error-severity diagnostics the document has - the "did this
 // file have errors?" predicate, so recover-and-continue can't read as success
@@ -1971,6 +1972,8 @@ struct shcl_doc {
 	int has_mtime;
 	int64_t read_mtime;
 	size_t older;
+	/* The first merged layer's shcl_old_format_line answer, since its lines are in the document now (2026121611320932). */
+	size_t layer_old;
 };
 
 /* Point every allocation a document can make at one recovery point, or back at
@@ -5911,9 +5914,14 @@ size_t shcl_unconverted_line(const char *text, size_t len, const int64_t *mtime)
 }
 
 size_t shcl_old_format_line(shcl_doc *d) {
-	if (!d->read_text) return 0;
-	if (!d->older) d->older = shcl_unconverted_line(d->read_text, d->read_len, d->has_mtime ? &d->read_mtime : NULL) + 1;
-	return d->older - 1;
+	if (d->read_text && !d->older) d->older = shcl_unconverted_line(d->read_text, d->read_len, d->has_mtime ? &d->read_mtime : NULL) + 1;
+	return d->read_text && d->older > 1 ? d->older - 1 : d->layer_old;
+}
+
+/* shcl_old_format_line for a merge's layer, which it only reads, so the answer isn't kept on it. */
+static size_t s_layer_old_line(const shcl_doc *over) {
+	size_t own = !over->read_text ? 0 : over->older ? over->older - 1 : shcl_unconverted_line(over->read_text, over->read_len, over->has_mtime ? &over->read_mtime : NULL);
+	return own ? own : over->layer_old;
 }
 
 /* The Schema line's reference: SHCL_GOOD with it in *out, SHCL_EMPTY for a
@@ -12030,6 +12038,8 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 	d->lost += over->lost;
 	/* The layer's lines are in the document now, read by these rules. */
 	d->newer |= over->newer;
+	/* And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp. */
+	if (!d->layer_old) d->layer_old = s_layer_old_line(over);
 	d->kept_owed += over->kept_owed;
 	/* The layer's own kept lines were modeled against its own tree. */
 	int fresh = over->kept;
@@ -14993,7 +15003,7 @@ void shcl_compact(shcl_doc *d) {
 	// file's record moves with it, past the last step that can fail, since the
 	// recovery above frees the copy.
 	n->read_text = d->read_text; n->read_len = d->read_len; n->saved_text = d->saved_text; n->saved_len = d->saved_len;
-	n->read_mtime = d->read_mtime; n->has_mtime = d->has_mtime; n->older = d->older;
+	n->read_mtime = d->read_mtime; n->has_mtime = d->has_mtime; n->older = d->older; n->layer_old = d->layer_old;
 	shcl_doc old = *d;
 	*d = *n;
 	free(n);

@@ -8030,6 +8030,73 @@ def main():
 		if not os_doc.save_file_keep_lines(os_f) or "\na: [x, y]\nb: 2\n" not in os_file():
 			raise SystemExit(f"after upgrade: {os_file()!r}")
 
+	test_id("dgq7c", "a_merge_of_an_older_format_layer_refuses_its_save")
+	# A merged document has its layers' lines, so a save of it refuses as the save of a layer found to be an older format would, naming that layer's line, rather than putting this format's stamp over them. So does to_text_keep_lines, a parse merged with such a layer, and a merge of the merged document. The document's own line comes first. A layer loaded with migrate saves as before unless its upgrade still names a line, and one this format reads saves as before (2026121611320932). Same rows in every runner: base text and mtime, layer text and mtime, whether the layer loads with migrate, the line the merged save names, 0 for none, and the line the layer alone names.
+	mo_v20 = 1787227200  # 2026-08-20 12:00
+	mo_dec1 = 1796126400  # 2026-12-01 12:00
+	mo_base = "z: 1\n## SHCL format 3.0\n"
+	mo_old = "a: x, y\nq: 2\n"
+	mo_rows = [
+		(mo_base, mo_dec1, mo_old, mo_v20, False, 1, 1),
+		(mo_base, mo_dec1, "q: 2\na: x, y\n", mo_v20, False, 2, 2),
+		("b: 1\na: x, y\n", mo_v20, mo_old, mo_v20, False, 2, 1),
+		(mo_base, mo_dec1, mo_old, mo_v20, True, 0, 0),
+		(mo_base, mo_dec1, mo_old, mo_dec1, False, 0, 0),
+		(mo_base, mo_dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, True, 3, 3),
+	]
+	with tempfile.TemporaryDirectory() as mo_dir:
+		mo_f = os.path.join(mo_dir, "base.shcl")
+		mo_g = os.path.join(mo_dir, "over.shcl")
+		mo_fresh = os.path.join(mo_dir, "fresh.shcl")
+
+		def mo_put(path, text, mtime):
+			with open(path, "w", encoding="utf-8", newline="") as fh:
+				fh.write(text)
+			os.utime(path, (mtime, mtime))
+
+		for mo_btext, mo_bmtime, mo_otext, mo_omtime, mo_migrate, mo_line, mo_lline in mo_rows:
+			mo_at = f"{mo_btext!r} at {mo_bmtime}, {mo_otext!r} at {mo_omtime}, migrate {mo_migrate}"
+			mo_put(mo_f, mo_btext, mo_bmtime)
+			mo_put(mo_g, mo_otext, mo_omtime)
+			if os.path.exists(mo_fresh):
+				os.remove(mo_fresh)
+			mo_doc, _ = shcl.Document.load_file(mo_f)
+			mo_over, _ = shcl.Document.load_file_opts(mo_g, shcl.Strictness.Standard, shcl.LoadOptions(migrate=mo_migrate))
+			mo_doc.merge(mo_over)
+			mo_parsed = shcl.Document.parse("")
+			mo_parsed.merge(mo_over)
+			mo_twice = shcl.Document.parse("")
+			mo_twice.merge(mo_doc)
+			if not mo_line:
+				mo_doc.to_text_keep_lines()
+				mo_doc.save_file(mo_f)
+				mo_parsed.save_file(mo_fresh)
+				continue
+			try:
+				mo_doc.to_text_keep_lines()
+				raise SystemExit(f"{mo_at}: text call gave text")
+			except shcl.SaveOldFormat as e:
+				if e.line != mo_line or str(e.path):
+					raise SystemExit(f"{mo_at}: text call {e}") from e
+			try:
+				mo_doc.save_file(mo_f)
+				raise SystemExit(f"{mo_at}: save wrote")
+			except shcl.SaveOldFormat as e:
+				if e.line != mo_line or e.path != mo_f:
+					raise SystemExit(f"{mo_at}: save {e}") from e
+			with open(mo_f, encoding="utf-8", newline="") as fh:
+				if fh.read() != mo_btext:
+					raise SystemExit(f"{mo_at}: file changed")
+			for mo_d, mo_want in ((mo_parsed, mo_lline), (mo_twice, mo_line)):
+				try:
+					mo_d.save_file(mo_fresh)
+					raise SystemExit(f"{mo_at}: merged parse's save wrote")
+				except shcl.SaveOldFormat as e:
+					if e.line != mo_want:
+						raise SystemExit(f"{mo_at}: merged parse's save {e}") from e
+				if os.path.lexists(mo_fresh):
+					raise SystemExit(f"{mo_at}: wrote {mo_fresh}")
+
 	test_id("dg2b4", "upgrade_refuses_a_field_an_index_or_an_item_held")
 	# A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner.
 	un_v10 = 1784548800  # 2026-07-20 12:00

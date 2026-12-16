@@ -10829,6 +10829,65 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(fdir);
 	}
+	test_id("dgq7d", "a_merge_of_an_older_format_layer_refuses_its_save");
+	{
+		/* A merged document has its layers' lines, so a save of it refuses as the save of a layer found to be an older format would, and shcl_old_format_line names that layer's line, rather than putting this format's stamp over them. So does shcl_to_text_keep_lines, a parse merged with such a layer, and a merge of the merged document. The document's own line comes first. A layer loaded with migrate saves as before unless its upgrade still names a line, and one this format reads saves as before (2026121611320932). Same rows in every runner: base text and mtime, layer text and mtime, whether the layer loads with migrate, the line the merged save names, 0 for none, and the line the layer alone names. */
+		const char *at = "merge of an old format layer";
+		const int64_t v20 = 1787227200; /* 2026-08-20 12:00 */
+		const int64_t dec1 = 1796126400; /* 2026-12-01 12:00 */
+		#define BASE "z: 1\n## SHCL format 3.0\n"
+		#define OLD "a: x, y\nq: 2\n"
+		const struct { const char *btext; int64_t bmtime; const char *otext; int64_t omtime; int migrate; size_t line, lline; } rows[] = {
+			{BASE, dec1, OLD, v20, 0, 1, 1},
+			{BASE, dec1, "q: 2\na: x, y\n", v20, 0, 2, 2},
+			{"b: 1\na: x, y\n", v20, OLD, v20, 0, 2, 1},
+			{BASE, dec1, OLD, v20, 1, 0, 0},
+			{BASE, dec1, OLD, dec1, 0, 0, 0},
+			{BASE, dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, 1, 3, 3},
+		};
+		#undef BASE
+		#undef OLD
+		char fdir[256], f[320], g[320], fresh[320];
+		up_dir(fdir, sizeof fdir, "mergeold");
+		snprintf(f, sizeof f, "%s/base.shcl", fdir);
+		snprintf(g, sizeof g, "%s/over.shcl", fdir);
+		snprintf(fresh, sizeof fresh, "%s/fresh.shcl", fdir);
+		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			size_t line = rows[i].line;
+			put_file(f, rows[i].btext);
+			pin_mtime(f, rows[i].bmtime);
+			put_file(g, rows[i].otext);
+			pin_mtime(g, rows[i].omtime);
+			remove(fresh);
+			shcl_load_options opts = {0};
+			opts.migrate = rows[i].migrate;
+			shcl_doc *doc = shcl_load_file(f, NULL);
+			shcl_doc *over = shcl_load_file_opts(g, SHCL_STANDARD, opts, NULL);
+			shcl_doc *parsed = shcl_parse("", 0);
+			shcl_doc *twice = shcl_parse("", 0);
+			if (!doc || !over || !parsed || !twice) { fail(at, "load"); shcl_free(doc); shcl_free(over); shcl_free(parsed); shcl_free(twice); continue; }
+			shcl_merge(doc, over);
+			shcl_merge(parsed, over);
+			shcl_merge(twice, doc);
+			if (shcl_old_format_line(doc) != line || shcl_old_format_line(parsed) != rows[i].lline || shcl_old_format_line(twice) != line) fail(at, rows[i].otext);
+			shcl_str t;
+			int kept = 0;
+			if (!line) {
+				if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OK) fail(at, rows[i].otext);
+				if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OK) fail(at, rows[i].otext);
+				if (shcl_save_file(parsed, fresh, NULL) != SHCL_SAVE_OK) fail(at, rows[i].otext);
+			} else {
+				if (shcl_to_text_keep_lines(doc, &t, &kept) != SHCL_SAVE_OLD_FORMAT || t.n) fail(at, rows[i].otext);
+				if (shcl_save_file(doc, f, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, rows[i].otext);
+				if (!file_is(f, rows[i].btext)) fail(at, "a refused save wrote the file");
+				if (shcl_save_file(parsed, fresh, NULL) != SHCL_SAVE_OLD_FORMAT || shcl_save_file(twice, fresh, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, rows[i].otext);
+				struct stat sb;
+				if (lstat(fresh, &sb) == 0) fail(at, "a refused save made the file");
+			}
+			shcl_free(doc); shcl_free(over); shcl_free(parsed); shcl_free(twice);
+		}
+		dir_clear(fdir);
+	}
 	test_id("dg2b5", "upgrade_refuses_a_field_an_index_or_an_item_held");
 	{
 		/* A field the old formats bound through an index selector after a `*` or `-` list, or indented under the item, is E001 now and binds nothing, at the top level or under a parent. In a file found to be older than 3.0-9ef the upgrade writes nothing and names the line, as with from, and a load with migrate counts it lost (2026120110525687). The same in a file found to be 3.0-9ef, which kept such a field with an E001, but not in one from 3.0-a65 on (2026120118015517). Same rows in every runner. */
