@@ -814,6 +814,7 @@ int main(void) {
 		memcpy(atext, "top: 1\n", 7); alen = 7;
 		memset(atext + alen, 'p', NAME_LEN); alen += NAME_LEN;
 		memcpy(atext + alen, ":\n", 2); alen += 2;
+		// codeql[cpp/overflowing-snprintf] cap gives each child 16 bytes, and its line takes at most 9
 		for (int k = 0; k < KIDS; k++) alen += (size_t)snprintf(atext + alen, acap - alen, "\tv%d: 1\n", k);
 		memset(deep, 'p', NAME_LEN); memcpy(deep + NAME_LEN, ".v999", 6);
 		shcl_doc *ad = shcl_parse_limited(atext, alen, SHCL_STANDARD, KIDS + 10, 16, 100);
@@ -863,6 +864,7 @@ int main(void) {
 		memcpy(utext, "top: 1\n", 7); ulen = 7;
 		memset(utext + ulen, 'p', NAME_LEN); ulen += NAME_LEN;
 		memcpy(utext + ulen, ":\n", 2); ulen += 2;
+		// codeql[cpp/overflowing-snprintf] cap gives each child 16 bytes, and its line takes at most 9
 		for (int k = 0; k < KIDS; k++) ulen += (size_t)snprintf(utext + ulen, ucap - ulen, "\tv%d: 1\n", k);
 		for (int q = 198; q <= 199; q++) { memset(utext + ulen, 'q', (size_t)q); ulen += (size_t)q; memcpy(utext + ulen, ":\n\tr: 1\n", 8); ulen += 8; }
 		shcl_doc *ud = shcl_parse(utext, ulen), *us = shcl_parse("field: \"*\"\n", 11);

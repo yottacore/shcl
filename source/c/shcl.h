@@ -6684,7 +6684,7 @@ static void cmap_put(ShclArena *a, ShclCMap *m, uint64_t h, size_t val) { // NOL
 		size_t nc = m->cap ? m->cap * 2 : 8;
 		ShclCMapEnt **nb = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 		memset(nb, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
-		if (!m->cap) cmap_key(m, nb);
+		if (!m->cap) cmap_key(m, (const void *)nb);
 		for (size_t b = 0; b < m->cap; b++)
 			for (ShclCMapEnt *e = m->buckets[b], *nx; e; e = nx) {
 				nx = e->next;
@@ -6711,7 +6711,7 @@ static void cmap_reserve(ShclArena *a, ShclCMap *m, size_t n) {
 	m->buckets = (ShclCMapEnt **)arena_alloc(a, nc * sizeof(ShclCMapEnt *));
 	memset(m->buckets, 0, nc * sizeof(ShclCMapEnt *)); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): zeroes the bucket array itself
 	m->cap = nc;
-	cmap_key(m, m->buckets);
+	cmap_key(m, (const void *)m->buckets);
 }
 /* Unlink the (hash, val) entry - a node holds at most one entry per map, so
    nothing else can match the pair. */
@@ -9584,7 +9584,7 @@ static size_t instance_places(shcl_doc *d, ShclArena *t, ShclPlace **places, siz
 	*places = pl; *order = arr; return n;
 }
 
-static void instance_segment(shcl_doc *d, ShclArena *a, ShclSB *b, size_t node, size_t nth) {
+static void instance_segment(shcl_doc *d, ShclArena *a, ShclSB *b, size_t node, size_t nth) { // NOLINT(bugprone-easily-swappable-parameters): the node, then its (i)
 	sb_putS(a, b, emit_name(a, NODE(d, node).name));
 	if (nth != NIL) {
 		char ix[32]; int len = snprintf(ix, sizeof ix, "(%llu)", (unsigned long long)nth);
@@ -9595,7 +9595,7 @@ static void instance_segment(shcl_doc *d, ShclArena *a, ShclSB *b, size_t node, 
 
 // One node's shcl_instance_paths path, from instance_places, built in a; the
 // chain above it goes to t. "" for a node no longer in the tree.
-static ShclStr instance_path_of(shcl_doc *d, ShclArena *a, ShclArena *t, const ShclPlace *pl, size_t node) {
+static ShclStr instance_path_of(shcl_doc *d, ShclArena *a, ShclArena *t, const ShclPlace *pl, size_t node) { // NOLINT(bugprone-easily-swappable-parameters): the path's arena, then scratch for the chain
 	ShclVecSize chain = {0};
 	for (size_t n = node; n != ROOT; n = pl[n].up) {
 		if (pl[n].up == NIL) return s_empty();
