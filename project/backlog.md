@@ -120,7 +120,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: `dgq7a` (Rust), `dgq7b` (Go), `dgq7c` (Python), `dgq7d` (C), `dgq7e` (C++), the same 6 rows in each. Each failed with the merge line taken out: Rust and Go saved the merged text, Python's `to_text_keep_lines` gave text, and C and C++ wrote the file.
 	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, `check-migrate.bash` passed (646 documents), and `sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'` reported nothing.
 	- Branch: dec16b-2026121611320932
-	- Commit: ac06f566
+	- Commit: 9d6c78fa
 	- Acceptance signoff: Self-closed: reproduced, each test failed before the fix and passes after, and the Sweep has its Swept answer.
 	- Closed: 20261216-141900
 	- Closed reason: Done
