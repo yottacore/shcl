@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
+	- ID: 2026121609524069
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-095240
+	- Opened by: me, in review pass 16 (2026121609330029)
+	- Related IDs: 2026121609330029, 2026121521013629, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 73a25265. The 4 CLIs built from that tree, Rust in release, C with cc -O2
+	- Steps to reproduce: `python3 private/claude_simple/tools/paths-dup-amp.py 1000000 1000 > a.shcl` writes `top: 1`, then one field named by 1 MB of `p` with 1,000 children `x: 0` to `x: 999`, 1 MB in all. Then `/usr/bin/time -f %M shcl paths a.shcl`. Control: the same with `control` as a third argument, which puts the children under a short name.
+	- Incorrect behavior: `paths` prints 2 paths, 2 MB in all, and peaks at 984 MB in the Rust CLI and 983 MB in the C CLI, against 7 MB and 4 MB on the control. With 200 children it peaks at 203 and 199 MB, so it grows with the children times the name's length, and 50,000 children under a 1 MB name, 1.3 MB of file, would need about 50 GB. Go peaks at 14 MB and Python at 26 MB on the same file. All 4 build each child's whole path before dropping the repeat, so each pays that product in time too, 0.2 to 1 s here.
+	- Expected behavior: memory near the file's size plus the answer's, as in Go and Python. README.md's hostile-input line leaves `shcl paths` out of the caps because its answer has each field's whole path, and here the answer is 2 MB.
+	- Reproduced: Yes, 20261216, the 4 CLIs, at a load of 9 on 32 cores.
+	- Possible cause: Rust's `paths()` pushes each child on its walk stack with its own copy of the parent's path (`path.clone()`), so a parent's children hold one copy each at once. C's `shcl_paths` shares the prefix but builds each child's path in the answer's arena, where a repeat stays after it's dropped. Go and Python share the parent's string and free a repeat. Building a path only for a name not seen under that parent would keep the time down in all 4.
+	- Estimated effort: Low
+	- Origin: d00144b5 (2026-07-21) for the Rust walk's per-child copy. No earlier pass ran a long name with repeated children. Confirmed.
+	- Note: Avg by the severity rule's reading notes, since README.md says the caps don't cover `shcl paths`, so a caller who follows it doesn't count on them there. The other reading is High, an out-of-memory crash in 2 bindings and their CLIs on a 1 MB file, since README.md's reason for leaving the call out is its answer's size, which this file doesn't have. Kept Avg, since the line names the call.
+	- Sweep: `paths()` and its twins in the 4 bindings, and any other whole-tree walk that builds a path per node. `instance_walk` and its twins build each path once from the parent's row since 2026121521013629, and their answer has every path.
+
 - install.bash's uninstall exits 1 with no message and leaves an empty install folder, on every rerun, when the caller exports SHELLOPTS and sh is bash, as on macOS
 	- ID: 2026121609285957
 	- Type: Bug
@@ -9888,7 +9909,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 16: Rust parse and read half
 	- ID: 2026121609330029
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-093300
@@ -9909,6 +9930,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p16 at 73a25265 on dec16, whose `source/` is dev 44fe8b9b's, after dec15's merge. Since pass 15, `lib.rs` changed in 5d966198 (map key), 2c52271e (field-list paths) and 2fe39df2 (`V001` cut). Release builds of the 4 CLIs and of 1 Rust library probe with a new mode. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 14 and 15 name Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests. This area has no path code, and the upgrade and save steps and the write-side tests are the format and Rust write areas'. `reads_match_expected` needs more than 30 minutes under Miri, past this item's time.
+		- Pass 15's 3 fixes in `lib.rs`, read line by line: `PickKey`, `pick_mix`, `PreHashed::write_u64` and every `U64Map` user, none of them iterated; `instance_places`, `instance_segment`, `instance_path_of`, `instance_walk`, `read_fields`, `read_child_fields` and `field_of`; `diag_path` and the `segs` stack in `v_unknown`. A shown name in `segs` always belongs to the node at its depth, since `path` and `segs` are cut to the same depth before each push. `diag_path`'s head and tail are the joined path's first and last 100 characters. Nothing looked wrong. The Python int setter fix is outside `lib.rs`.
+		- New method, the bucket pick under random keys (scratch scripts, not kept): for all 2,080 one- and two-bit XOR differences, the share of 200,000 random keys where 2 hashes share one of 1,024 buckets is at most 1.1%. Key sets built so the mix's first multiply keeps their low bits equal (`x = L^-1(i << s)`, s from 40 to 52) put at most 7 of 4,096 or 65,536 keys in one bucket, over 60 random map keys each. No pile-up.
+		- New method, the field-list fix as a property (`rust-read-probe` mode `fieldpaths`, new): after 0 to 2 random removes and sets, `read_fields` of each instance path, `read_child_fields` of each instance path and of `""`, and `read_fields` of each `paths()` entry and its `(*)` agree with `fields()` and `count()`. 300,000 at 16110001, 200,000 Loose with 8 mutations at 16120001, and 100,000 Strict at 16130001. No finding. Watched to fail on a library whose `instance_path_of` skips its reverse past depth 2: 2,430 finds in 20,000.
+		- New method, hand cases on the `V001` cut through the 4 CLIs (`cli-p16-v001-cut-hand.txt`, new, through `cli-hand-batch.py`): 11 cases, 12 commands. They cover the head and the tail cut inside an escape mark, a cut on a dot, 199, 200 and 201 shown characters with quotes, multi-byte and combining names past the cut, 5 unknown children of a 300-character name, a long name shown in single quotes, and a repeated long name. The 4 agree, stderr included.
+		- New method, a memory sweep of the read commands on a 1 MB name over 1,000 repeated children (`paths-dup-amp.py` and `cli-amp-sweep.bash`, new) in the Rust, C and Go CLIs. `get`, `get --json`, `instances --json`, `count`, `children`, `check`, `check --schema`, `fmt` and wildcard reads through the long name stay at 4 to 16 MB. `paths` peaks near 1 GB in Rust and C for 2 MB of answer: 2026121609524069 (Avg).
+		- Miri on the 3 new tests (`sanitize-rust.bash`): `field_reads_build_only_their_paths` and `unknown_field_messages_cut_a_long_path` with `--miri-all`, and `bucket_pick::a_crafted_bucket_cannot_pile_up` with `--miri`. Nothing reported.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 300,000 at 16540001, 200,000 Strict at 16570001 and 200,000 Loose with 8 mutations at 16580001, `meta` 200,000 at 16520001, `inline` 200,000 at 16530001, `caps` 200,000 at 16550001, and `validate` 100,000 at 16140001. No finding.
+		- Older 4-CLI checks at new seeds: `cli-read-difffuzz.py` (300 at 16600001), `cli-schema-difffuzz.py` (200 at 16620001), `cli-tokens-difffuzz.py` with `FMT=1` (300 at 16610001), and `cli-json-path-readback.py` over the corpus (225 files and 1,739 records in Rust, Go and C, the first 60 files in Python). No disagreement.
+		- Read line by line, which no earlier pass here lists as read: `children_named`, `resolve_from`, `resolve_mode`, `paths`, `read_children`, `SuggestNames::closest`, `edit_distance`, `deletion_spellings` and `v_suggest`. Only `paths` was wrong, as filed.
+		- Found: 2026121609524069 (Avg). No Critical or High.
+		- Looked at and left alone: a `V001` cut can split an escape mark, as `◉TA...`, since the path is counted as shown (2026121521425694's Decisions), and it changes no code or line. A combining mark can be cut from its letter, as in a value's cut.
+		- Not covered: Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests.
+	- Progress log: 20261216: filed Avg 2026121609524069. No Critical or High in this area, so pass 16's Rust read area is clean.
+	- Test case: n/a, a review. Its probes and hand cases are in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-095708
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
