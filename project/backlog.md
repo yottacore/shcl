@@ -10835,7 +10835,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: format detection, migrate and upgrade
 	- ID: 2026121617463500
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174635
@@ -10856,6 +10856,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec16c at e2e3b6d7, whose `source/` is 9d6c78fa's but for a whitespace `fmt` of a Rust test (fa266c60), so pass 17's tree. Release builds of the Rust CLI at v1.0.0, v1.1.0 and v2.0.0, and the 4 current CLIs from that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5. The tools named below are in the private tools folder.
+		- Pass 16's Not covered line: the rule's own Rust test, `dgddq`, under Miri to the end is below. Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed since.
+		- Methods new to this area: Miri over `dgddq` to the end, split 8 ways; a line-by-line read of the 2.x raw body and text helpers in Go, Python and C, which only probes had reached; and the 3 old CLIs as an oracle for raw bodies with drawn indents.
+		- New method, Miri: `rust-miri-shard/run-dgddq.bash` (new) splits the test's 52 pairs of base and ignored stamp 8 ways, and each shard also runs the test's tail rows, with `sanitize-rust.bash`'s Miri flags and `--include-ignored`. All 8 pass with nothing reported, 832 reads in all, at 566 to 958 s of CPU each, about 106 minutes in all. Watched to fail: with `FAULT=1`, a control body with no comma list, all 8 shards fail natively. Unfaulted, they pass natively with 112 or 96 reads each, 832 together.
+		- Read line by line against Rust and found the same: `v2_raw_body`, `v2_reads_body_otherwise` and `v2_fence_close` in Go, Python and C, with their calls in the `migrate_text` twins and C's `raw_body_line`. `v2_text`, `migrate_spelling` and `v2_bracket_array` in the 3. Python's and C's `v2_quotes` with its 2 calls in the path scan, whose Rust and Go twins pass 12's read area read. C's empty `want` is `s_empty()`, whose `p` isn't NULL, so a line written blank isn't taken for one left as typed.
+		- Probed and found clean, a new method: `format-rawbody-oracle.py` (new). A raw block with a drawn mix of indents, lines of blanks with no-break spaces and U+3000 among them, a closing fence at its own indent or with a no-break space beside it, LF or CRLF, at the top or under a parent, then plain fields, dated in 1.0's, 1.1's or 2.0's era. The era's old CLI reads the body and the fields after it. 2,100 files at 18110001 to 18130001 through `upgrade` and `upgrade --from`, and 1,800 more through `migrate` too, at 18150001, 18160001 and 18170002, the last with a Format line naming the era's format on top. The 4 CLIs print the same bytes in all 9,600 sets, and every `--from` upgrade and every `migrate` at exit 0 reads as the old CLI did. `migrate` without `from` refuses at exit 7 each body those formats read otherwise, as spec.md's migrate paragraph says, with or without the Format line, which the stamp rule ignores. Watched to fail with `FAULT=1`, the old read against the file before the upgrade: 36 of 40.
+		- Examined and left alone: about 2 in 3 of the plain `upgrade`s say nothing to upgrade and leave a body those formats read with its shared indent taken off, which now reads with it. That's open Avg 2026112914090753's class, where a load with `migrate` reads it the other way, and nothing new.
+		- Not covered: v1.2.0 as its own oracle, since 1.1's CLI stands for format 1.1 here. Windows, b29w, FreeBSD and macOS, as above. Merged layers and the library loads, which pass 17 ran on the same `source/`.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area, so pass 18's format area is clean.
+	- Branch: dec16c-2026121617463500
+	- Test case: n/a, a review. Its probes are `format-rawbody-oracle.py` and `rust-miri-shard/run-dgddq.bash` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Actual effort: Medium
+	- Closed: 20261216-193416
+	- Closed reason: Done
+	- Commit: 0998b100
 
 - Whole-tree review pass 18: Rust parse and read half
 	- ID: 2026121617463547
