@@ -10411,7 +10411,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: Python binding and CLI
 	- ID: 2026121614240141
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142401
@@ -10432,6 +10432,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 at 11d99699 on dec16b, after pass 16's 3 High fixes and pass 17's Rust areas. Since pass 16, `shcl.py` changed in 53c0020d (`E031` merge) and 9d6c78fa (merged layer stamp), and `main.py` didn't change. The Python library and CLI from `git archive` of that tree under Python 3.13.5, 3.9.25, 3.11.18 and 3.12.16, beside the worktree's release Rust CLI. The tools named below are in the private tools folder.
+		- Pass 16's Not covered line: Python 3.11 and 3.12 ran, below. Windows and the other boxes didn't, since neither fix touches path or save code.
+		- Methods new to this area: pass 16's `_kept_2_ways` fix against the insert it replaced, on real loads; the merged save gate on mutated corpus documents; the cost of a merge of an older-format layer against its size; and the Python CLI under a locale and stream encodings that aren't UTF-8, against Rust.
+		- Probed and found clean on Python 3.11.18 and 3.12.16 (python:3.11-slim, python:3.12-slim): the conformance suite under `-X dev -W error` (225 cases), `py-int-subclass-probe.py` (12), `py-write-outcomes.py` (49) and `py-api-exc-fuzz.py` 3,000 documents each (17100312, 17100313). On 3.9.25, the floor: the conformance suite under `-X dev -W error`, `py-kept2ways-oldnew.py` 1,500 (17230001) and `py-merge-gate-corpus.py` 2,000 (17530001).
+		- Probed and found clean, a new method: `py-kept2ways-oldnew.py` (new). Loads with `migrate` of mutated corpus documents with comma lists, `*` and `-` items, 6 stamp spellings or none, mtimes around each format's day and 10 `from` values, through the fixed `_kept_2_ways` and the insert per line it replaced. 8,000 documents at 17210001 and 17220001, 923 with `E031`, give the same diagnostics, lost count, canonical text and save-gate line. No call met a diagnostic list out of line order, so C's merge from the back and the other 3 bindings' merge from the front put the lines in the same order. Watched to fail with `FAULT=1`, an insert before the line's diagnostics: 21 splits in 300.
+		- Probed and found clean, a new method: `py-merge-gate-corpus.py` (new), rust-merge-gate-prop's property on mutated corpus documents of up to 60 lines plus old tells, where that tool used small files. 2 to 4 files with 8 stamp spellings or none, 12 mtime eras and LF or CRLF, loaded plain, keeping lines, or with `migrate` and one of 8 `from` values, the base a parse a quarter of the time, merged in a random order, and a quarter of the time a layer into a layer first. 12,000 cases at 17510001 and 17520001: 2,849 `TooNew`, 6,954 `OldFormat` and 2,197 writes. The save and `to_text_keep_lines` each give the base's own answer or else the first layer's, and the same after an edit. No exception. Watched to fail with `FAULT=1`, the merge's line taken out: it fails on the first case.
+		- Probed, a new method: `cli-unicode-difffuzz.py` with the Rust CLI beside the Python CLI under 3 settings made by `py-locale-wrappers/mk.bash` (new): `LC_ALL=C` with `PYTHONUTF8=0`, `LC_ALL=C` with `PYTHONIOENCODING=ascii:strict`, and the POSIX locale with coercion and UTF-8 mode off and `PYTHONIOENCODING=latin-1`. 150 documents at 17600001, 17610001 and 17620001, with no disagreement. Watched to work: with `utf8_mode_or_reexec` taken out, the first and third refuse a quoted `"ü"` argument as not UTF-8. `py-locale-wrappers/nonutf8-path-cases.bash` (new), 12 commands naming a path with a 0xFF byte: Rust and Python each refuse every one at exit 1 with `invalid argument encoding (expected UTF-8)` and write nothing.
+		- At new seeds: `py-merge-reload-fuzz.py` 40,000 documents with 37,537 saves read back (17700001, 17710001), no find.
+		- Read line by line, pass 16's Python changes: `_Seen.unconverted`, `_own_unconverted` and `layer`, the line in `merge` that sets it, the gate's 2 callers (`save_file_with` and `to_text_keep_lines`), the `SaveOldFormat` doc text, `_kept_2_ways`'s merge and both its callers in `_load_file_any`, and the tests `dgq6e` and `dgq7c`. The merge keeps the first layer with an answer, after the `over is self` return, as Rust does. Nothing looked wrong.
+		- Read line by line, which no Python pass here lists: in main.py, `write_target_ok`, `_stdin_unattached`, `read_input`, `load_doc_from`, `unchanged_since_read`, `gone_since_read`, `read_regular`, `write_back`, `load_layered`, `load_layered_from`, `migrate_would_refuse`, `older_line`, `file_mtime`, `cut_pairs` and `do_upgrade`. In shcl.py, `_read_regular`, `_Seen.holds`, `read_file`, `_something_at`, `_names_a_directory`, `_merge_top` and `_adopt_trivia`. Nothing looked wrong.
+		- Measured and left alone: a merge now works out the layer's save-gate line (2026121611320932). For an unstamped layer at a 2.0-era mtime it costs about 20 times the layer's load, and grows linearly: 2.4, 9.7 and 42 s of CPU at 4,000, 16,000 and 64,000 `kI: a, b` lines (0.8 MB), and 5.0 and 22 s at 4,000 and 16,000 `*` lists. An unstamped 3.0 layer at an older mtime pays it too, 4 s at 16,000 lines. A layer stamped 3.0, or with a 3.0-era mtime, merges in 0.2 s at 16,000. It's linear, it's what the layer's own save already paid, and that item's Decisions chose to answer at the merge (`py-merge-layer-scale.py`, new).
+		- Looked at and left alone: `read_file` and the CLI's `read_input` wait on a FIFO with no writer, which `shcl fmt <(cmd)` needs.
+		- Not covered: Windows and the other boxes, and a real locale that is neither UTF-8 nor C, such as a Latin-1 one, which this box doesn't have.
+	- Progress log: 20261216: no finding. No Critical or High in this area, so pass 17's Python area is clean.
+	- Branch: dec16b-2026121614240141
+	- Test case: n/a, a review. Its probes are `py-kept2ways-oldnew.py`, `py-merge-gate-corpus.py`, `py-merge-layer-scale.py` and `py-locale-wrappers/` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Actual effort: Medium
+	- Closed: 20261216-160734
+	- Closed reason: Done
 
 - Whole-tree review pass 17: format detection, migrate and upgrade
 	- ID: 2026121614240173
