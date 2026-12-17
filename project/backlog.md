@@ -35,6 +35,44 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
+	- ID: 2026121714145632
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261217-141456
+	- Opened by: me, in review pass 19 (2026121713100915)
+	- Related IDs: 2026121713100915, 2026121619112986
+	- Version and build: dec17 at 0beca008
+	- Steps to reproduce: build a locale with `localedef -i en_US -f GB18030 DIR/en_US.GB18030`, then with `LOCPATH=DIR LC_ALL=en_US.GB18030 PYTHONUTF8=0` pipe `x: 1` into `python3 source/python/cmd/shcl/main.py set - --set=a=a$(printf '\xe4\xb8\xad')9`, or `--set=a=a$(printf '\xe2\x82\xac')9`.
+	- Incorrect behavior: Python stops before main.py runs, at exit 1, with `Fatal Python error: memory allocation failed` under 3.11 to 3.14, or `_PyArgv_AsWstrList: cannot decode command line arguments` or `init_interp_main: can't finish initializing sys` under 3.9 to 3.11. Nothing is written. The Rust CLI takes the same arguments. It needs a 3-byte UTF-8 character, such as a CJK one or the euro sign, with an ASCII digit after it at the end of an argument, at an offset where GB18030 pairs the character's last byte with the digit as the start of a 4-byte sequence. `cli-unicode-difffuzz.py` found it at seed 19420038.
+	- Expected behavior: the CLI takes every UTF-8 argument whatever the locale, as 2026121619112986 set out, or says how to run it.
+	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.9.25, 3.10.22, 3.11.18, 3.12.16, 3.13.5 and 3.14.11, against the Rust CLI from the same tree. `python3 -X utf8 main.py` takes the same arguments.
+	- Possible cause: the interpreter decodes argv through the C library before any script runs, and fails on a trailing incomplete GB18030 sequence where other times it drops it. main.py can't reach it. A shebang with `-X utf8` would cover `./main.py` but not `python3 main.py`.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Avg, since it refuses at exit 1 with a message and writes nothing, the CLI isn't distributed, and `python3 -X utf8` gets around it.
+
+- Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
+	- ID: 2026121714072027
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-140720
+	- Opened by: me, in review pass 19 (2026121713100915)
+	- Related IDs: 2026121713100915, 2026121619112986, 2026121712580413, 2026112812385527
+	- Version and build: dec17 at 0beca008
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP` and link python3 into a folder whose UTF-8 name has U+4E00, as `W/py$(printf '\xe4\xb8\x80')/bin/python3`. Then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP PYTHONUTF8=0` run that python3 on `source/python/cmd/shcl/main.py set --write f.shcl --set=k=$(printf '\xe4\xb8\x80')`, with `f.shcl` holding `k: x`. Under `en_US.BIG5` the same, or a folder name with the Big5 bytes `a2 46`. Under `en_US.GB18030`, a folder name with the GB18030 bytes `81 35 f4 37` and the value `$(printf '\xc3\xbc')`. `private/claude_simple/tools/py-locale-argv/exe-path.bash MAIN_PY WORK` runs the first case under each locale beside C.UTF-8 and exits 1 on a difference.
+	- Incorrect behavior: the file gets `k` set to U+7B5D and a marked U+0080 under EUC-JP, and U+929D and a marked U+0080 under Big5, at exit 0, where C.UTF-8 and the Rust CLI write U+4E00. Under GB18030 it gets U+7709 for U+00FC at exit 0. It's the effect of 2026121619112986, through another site.
+	- Expected behavior: the rerun runs the interpreter that started the CLI, whatever its path, so every argument is read as UTF-8, as 2026121619112986 set out. Where it still can't rerun, a non-ASCII argument isn't saved as other text at exit 0.
+	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.13.5, all 3 cases, against the Rust CLI from the same tree. The EUC-JP and Big5 cases also under 3.9.25 (python:3.9-slim).
+	- Possible cause: `utf8_mode_or_reexec` passes `os.fsencode(sys.executable)` to execv. Python decoded the interpreter's path with the C library's tables, and fsencode goes back through Python's codec, the same mismatch 2026121619112986 fixed for the arguments. A lone 0x80 byte decodes to U+0080, which fsencode can't encode, so the UnicodeError is caught and the CLI goes on in the locale's reading. Native bytes reach it too: 260 Big5 characters fail fsencode, and 38 GB18030 ones come back as other bytes, so execv gets a path that isn't there.
+	- Estimated effort: Low
+	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
+	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
+	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
+
 - A comment op or a setter on a field headed by an E028 array line writes the line as a plain comment, so its error is gone, and a setter's comment has no note
 	- ID: 2026121713441778
 	- Type: Bug
@@ -11300,7 +11338,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: Python binding and CLI
 	- ID: 2026121713100915
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131009
@@ -11322,6 +11360,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p19 on dec17 at 0beca008. Since pass 18, `source/python` changed only in `main.py`'s argv rerun (6ef7773f, e7ab3233), so `shcl.py` is the tree passes 17 and 18 read. The Python library and CLI from `git archive` of that tree, beside a release Rust CLI from the same tree. Locales built with `localedef` into a temp folder and read through `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 18's Not covered line: Python 3.9.25, 3.10.22, 3.11.18, 3.12.16 and 3.14.11 (python:3.X-slim) ran under the 4 locales, below. Windows and the other boxes stay as pass 10 left them, since no path or save code changed.
+		- Read line by line, the dec17 High fix: `argv_as_typed`, `utf8_mode_or_reexec` and the new refusal in `main`. The kernel's copy splits on NUL with the trailing empty word popped, so an empty argument stays. The count check against `orig_argv`, or `sys.argv` on 3.9, turns down a copy that isn't the argv Python decoded. The fallback's Latin-1 test goes by the codec's own name. `-X utf8=0` after the rerun's `-X utf8` doesn't loop, since the first one wins (one rerun, checked by tracing execve). The read missed the interpreter's own path, which still goes through fsencode: Bug 2026121714072027.
+		- New method: the CLI end to end under the 4 locales against C.UTF-8 (`py-locale-argv/cli-sweep.py`, new). Every non-ASCII BMP character but surrogates and 1,105 astral ones as `--set` values in 1,000-character chunks, 40 file names and get queries of 40 characters each (seed 19400001), and the rerun with `-E`, `-I`, `-X utf8=0`, `-O` and `-X dev -W error` kept. Exit code, stdout, stderr and bytes on disk agree on every version, except the 5 option cases under GB18030 on 3.9 to 3.12, where the interpreter stops before main.py runs: Avg 2026121714145632. Watched to fail: `FAULT=1`, the rerun taken out, differs in every case.
+		- New method: a real system with no `/proc`, through `bwrap --tmpfs /proc`, in place of check-locale `dgrhz`'s stand-in. Non-ASCII under EUC-JP, Big5 and GB18030 exits 1 with the message, ASCII goes on, and Latin-1 writes U+4E00 as UTF-8.
+		- New method: the library's file calls under EUC-JP, Big5 and GB18030 with UTF-8 mode off (`py-locale-argv/lib-paths.py`, where pass 18 ran Latin-1 only). A name the locale can't encode gives the library's own error, and nothing else escapes.
+		- New method: `cli-unicode-difffuzz.py` with the Python CLI under EUC-JP, Big5 and GB18030 beside Rust, 60 documents at 19420001. The 2 disagreements are both 2026121714145632.
+		- New method: `py-locale-argv/native-fsencode.py` (new), each character's own bytes in the locale as argv, back through fsencode. EUC-JP gives every one of 13,010 back, Big5 fails on 260 of 13,706, and GB18030 gives 38 of 63,360 back as other bytes. That's what takes 2026121714072027 past UTF-8 path names.
+		- At new seeds: `py-merge-reload-fuzz.py` 30,000 documents at 19410001, 28,261 saves read back, and `py-api-exc-fuzz.py` 3,000 at 19430001 under EUC-JP and 30,000 at 19440001 under GB18030, with UTF-8 mode off. No find.
+		- Read against Rust line by line, which no Python pass names: `do_migrate`, `migrate_would_refuse`, `file_mtime`, `cut_pairs` and `do_upgrade`. They match.
+		- Looked at and left alone: a caller that imports main.py and calls `main()` with its own `sys.argv`, outside UTF-8 mode, reruns its own program, as the fsencode rerun did before the fix. No documented use does that. Latin-9 and other single-byte locales take the no-`/proc` refusal for non-ASCII though their tables agree, which refuses rather than writes other text.
+		- Not covered: Windows and the other boxes, and a real BSD box for the no-`/proc` fallback.
+	- Progress log: 20261217: filed High 2026121714072027 and Avg 2026121714145632. Pass 19's Python area isn't clean.
+	- Branch: dec17-2026121713100915
+	- Test case: n/a, a review. Its probes are `py-locale-argv/cli-sweep.py`, `exe-path.bash` and `native-fsencode.py` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its 2 findings filed as their own Bugs.
+	- Closed: 20261217-141900
+	- Closed reason: Done
 
 - Whole-tree review pass 19: format detection, migrate and upgrade
 	- ID: 2026121713100963
