@@ -11352,7 +11352,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
 	- Progress log: 20261217: no finding in this area, so pass 19's Rust read area is clean.
 	- Branch: dec17-2026121713101003
-	- Commit: e04aae1a
+	- Commit: 76a21574
 	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
 	- Acceptance signoff: Self-closed: review done, nothing found.
 	- Closed: 20261217-133100
