@@ -11291,7 +11291,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Not covered: Windows, and Miri on the 3 slow write-side tests past pass 18's 2 salts.
 	- Progress log: 20261217: filed Avg 2026121713441778. No Critical or High in this area.
 	- Branch: dec17-2026121713100859
-	- Commit: ad62fb7f
+	- Commit: d25ab1dd
 	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-kept-edits-grid.py`.
 	- Acceptance signoff: Self-closed: review done, one Avg filed, no Critical or High.
 	- Closed: 20261217-135508
