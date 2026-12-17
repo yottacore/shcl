@@ -246,6 +246,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 9399d3e5, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. `shcl.hpp` changed since pass 16 only for one comment line on `old_format_line()` (9d6c78fa). g++ 14.2 with ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, or TSan, and the Python library under 3.13.5, from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a merge-chain differential of the C++ interface against the C and Python libraries, checked against a model of spec.md's old-format bullet (`cxx-p17-merge-diff/`, new). Shared older-format layers merged from several threads under TSan (`cxx-p17-layer-threads.cpp`, new). `c-v001-nonutf8.c`'s names through `validate` (`cxx-p17-v001-nonutf8.cpp`, new).
+		- Read line by line: the wrappers pass 16's 3 fixes reach. `merge` takes the layer's lock through `held(over)` for the whole C call, so `s_layer_old_line` reads the layer's lazy `older` under the same lock as `old_format_line()`, which writes it. A merge onto itself returns in C before the new line. `compact` keeps `layer_old` through `shcl_compact`. `load_file_opts` reaches the `E031` merge, and `validate` reaches `utf8_back`, with no code of their own. The public half's comments on the old-format refusal: `old_format_line()` names merged layers, and `SaveResult::OldFormat` doesn't, noted on 2026120320331987.
+		- `cxx-p17-merge-diff`: 36,000 chains at seeds 17900011 to 17900013 and 17900021 to 17900024, over 60 or 120 drawn files at 5 mtimes, each loaded plain, keeping lines, with `migrate` and `from` none, `2.0` or `3.0-a37`, or parsed. Chains of 2 to 5 merged into the first, some through a middle layer (7,359 of the last 24,000), with `compact`, a move out and back, or a merge onto itself at random. Each chain's `old_format_line()`, `save_file`, `to_text_keep_lines`, `save_file_keep_lines`, canonical hash, lost count and diagnostics are the same in C++, C and Python, and the 3 refusals match the model: TooNew when any part is, else the base's own line, else the first layer's answer in merge order. 20,164 saves refused as OldFormat, and 1,009 of the last 24,000 bases had `E031`. No ASan or UBSan report. Watched to fail: on `shcl.h` from before 9d6c78fa, 390 of 1,000 chains differ from Python and 351 from the model, and `FAULT=1` gave 74 of 300.
+		- `cxx-p17-layer-threads`: 200 rounds, each with a fresh layer whose answer is still lazy, merged by 4 threads into documents of their own, half parsed, while 4 more ask the layer's line, its keep-lines text and a read. 10,400 answers, all right, and no TSan report. Watched to fail: with `merge` not taking the layer's lock, TSan reports the race on `older` in `shcl_old_format_line`.
+		- `cxx-p17-v001-nonutf8`: 6 names of 300 bytes, quoted and bare, in strings of their own size. The cut message is 231 bytes for 300 lone `0x80` and for 150 `z` then 150 `0x80`, as `dgq5z` gives, with every high byte from the name, and no sanitizer report. Watched to fail: on `shcl.h` from before 493b9347 they're 531 and 381 bytes.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at the pipeline's -Werror flags, 31 PASS with `dgq7e`. The reload property with `MIGRATE`, `GATE=1` and `FROM=1` under ASan and UBSan, 2,500 documents at 17800000 and 15,000 with `PINS=1 STAMP2=1` at 17810000, 8,836 saves read back, no find. `GATEFAULT=1` went red on 14 of 300.
+		- Not covered: MSVC, still 2026113012554159. Windows and aarch64, since no platform code changed since pass 9. The reload property's layers are parsed, so it never reaches a layer with a file of its own, which `cxx-p17-merge-diff` covers instead.
+		- Found: no Critical or High, and no new Bug. One more comment in the class of Low 2026120320331987, noted there.
+	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `SaveResult::OldFormat`'s comment is a new site of Low 2026120320331987, noted there.
+	- Actual effort: Avg
+	- Branch: `dec16c-2026121614240049`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
+	- Closed: 20261216-173414
+	- Closed reason: Done
 
 - Whole-tree review pass 17: C core and C CLI
 	- ID: 2026121614240080
@@ -1539,6 +1555,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: c832f429 (dec3c, old format save refusal). Confirmed by reading and by the probe.
 	- Note: Low: docs only. The call refuses as spec.md says, and the result kind names it.
 	- Sweep: the `to_text_keep_lines` comment in shcl.hpp, shcl.h, lib.rs, shcl.go and shcl.py. The `old_format_line` comments' missing `E031` line is on 2026120314592305.
+	- 20261216, review pass 17 (2026121614240049): the same class in the old-format result's own comment. Since 9d6c78fa a document merged with an older-format layer refuses too, but C++ `SaveResult::OldFormat` (shcl.hpp, above the enum) and C `SHCL_SAVE_OLD_FORMAT` (shcl.h) still say only a document loaded from such a file. The Rust, Go and Python comments for that kind name the layer. `grep -n "OldFormat is a document loaded\|SHCL_SAVE_OLD_FORMAT /\*" source/c/shcl.hpp source/c/shcl.h` shows both.
 
 - A merge keeps a layer's stamp when it sits right above the layer's first field, so the merged text holds the layer's old stamp line, or a second stamp, in its middle
 	- ID: 2026120316050686
