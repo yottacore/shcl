@@ -274,6 +274,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
 	- Closed: 20261216-170424
 	- Closed reason: Done
+	- Commit: 43ee6c4c
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
