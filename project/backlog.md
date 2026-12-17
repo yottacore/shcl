@@ -11267,7 +11267,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: Go binding and CLI
 	- ID: 2026121713100777
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131007
@@ -11289,6 +11289,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p19 on dec17 at c5e40c58, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 18's Not covered lines: the arm64 differential didn't run, below. A box with LongPathsEnabled off is still not run, since b29w's setting is shared and no path code changed.
+		- Real box: the whole Go suite cross-built for windows/amd64 and run on b29w under a short-name TEMP (`winbox-savetests/run-2026121713100777.ps1`, new). It's the first Windows run since dec16b's merged-layer and `kept2Ways` change. 439 test IDs pass, `dgq6d` and `dgq7b` among them, and the 3 symlink tests skip, since the test account can't make links.
+		- New method, the Go CLI under locales that aren't UTF-8, beside the Rust and C CLIs (`go-locale-argv/cli-sweep.py`, new), after pass 18's Python High. Every BMP character but surrogates, plus 1,105 astral ones, went in as `--set` values, and 60 groups of 40 as file names, `get` queries and `paths` at 19710001. Under EUC-JP, Big5, GB18030 and Latin-1, against C.UTF-8, 1,875 cases show no difference in exit code, stdout, stderr or bytes on disk, and the 3 CLIs agree. Watched to fail: arguments passed through the locale's codec, as a CLI reading the locale would get them, give 204 differences in 340.
+		- New method, syscall fault injection on the Go CLI (`c-syscall-fault.py`, which now counts a Go panic or fatal error as a crash). Cases: `set --write`, a new file, a save through a symlink, `upgrade --write`, `migrate --write` and `fmt --write`. Each file syscall failed once (658 runs), with the steering errnos (200), and from the Nth call on (337). Exit 0 always left the clean run's bytes, and a failure left the old or the new bytes and said why, unless stderr's own write was failing. The only crashes are in the Go runtime's own calls: its check of fds 0 to 2 at start, and its `netpollBreak` write. A failed unlink after a new file's link leaves the temp name, as `publishNewFile`'s comment says. A failed readlink replaces a symlink, which is Low 2026121714543222.
+		- New method, coverage. The Go suite reaches 93.7% of the library's statements, and `go-api-fuzz` built with `-cover` adds its share. 486 of 9,550 statements are reached by neither. Read line by line from that list, and found clean: `writeFileHow`'s 64-byte temp cut and error paths, `UpgradeFile`'s changed and failed-write paths, `readSchemaFile`, `ReadNamedSchema`, `openNoWait`, `settleArraysOnce`'s `among` loop against Rust's, `settleArrayRun`, `commentedBody`, `slot.remove`, `settleFenceName` and `foldListIntoEmpty`.
+			- The temp cut ran: names of 245 to 255 bytes, cut inside 2-, 3- and 4-byte characters, through the Go, Rust and C CLIs' `set --write`. All save, with no temp left.
+			- Schema lines ran: 24 spellings naming `/`, `.`, a FIFO, a link loop, `/dev/zero`, `/proc/self/maps`, a file that isn't UTF-8, an empty one, a quoted name, a trailing slash and a URL, through `check` in the 3 CLIs. Exit code and stdout agree, and none waits.
+			- `foldListIntoEmpty`'s join can't be reached, since the list was just unstacked and a field under it is a kept E001 line, as the commented-out `ddkgy` and its siblings say. Rust's is the same. 11 edits that empty an instance before a stacked list of its name, with comments, kept lines and raw bodies beside it, agree in the 3 CLIs.
+			- `slot.remove` and the rest of the bucket code run only on a whole 64-bit hash collision, which is Avg 2026121520411093.
+			- Go calls `stacks` after settling `leading`, where Rust asks first. `stacks` reads only `among` and notes, so the answer is the same.
+		- At new seeds: `go-api-fuzz` default mode, 4,000 at 19720001 and 20,000 at 19780001. Reload mode with error lines kept and comments left out, 4,000 at 19730001 and 30,000 Loose at 19760001. Reload after a merge, 3,000 Strict at 19740001 and 30,000 at 19770001. Alias mode 3,000 at 19750001, and race mode under `-race`, 3,000 at 19790001 from 8 goroutines each. No finding.
+		- Not run: the arm64 differential at 19310001, 250 documents and 6,760 calls, since another project's gate held vmDebARM64 for the whole pass. `go-arm64-clidiff/run.bash` now takes `VM_WAIT`, so a queued run waits rather than giving up.
+		- Looked at and left alone: the library builds for a 64-bit arch of 14 GOOS values, wasm included, and the CLI for all but ios, which needs cgo to link. And `go vet` passes for windows, darwin and freebsd. They don't build for 32-bit targets (`stampNumber`) or plan9 (the errno names), as 2026110611562400's Swept line and pass 8 already noted.
+		- Not covered: a box with LongPathsEnabled off, the arm64 differential's number calls past pass 18's first 3,600, Windows file calls under fault injection, and the rest of the 486 statements that neither the suite nor the fuzzer reaches.
+		- Found: nothing. No Critical or High.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17-2026121713100777`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-154410
+	- Closed reason: Done
 
 - Whole-tree review pass 19: C core and C CLI
 	- ID: 2026121713100820
