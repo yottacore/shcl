@@ -11317,7 +11317,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: Rust parse and read half
 	- ID: 2026121713101003
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131010
@@ -11339,6 +11339,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p19 on dec17 at 8faed086. Since pass 18, `source/` changed only in 6ef7773f, the Python CLI's argv rerun, so `lib.rs` and `main.rs` are the tree passes 17 and 18 read. Release builds of the 4 CLIs and of `rust-read-probe` from that tree. The tools named below are in the private tools folder.
+		- Pass 18's Not covered line names Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. 6ef7773f is the Python area's.
+		- New method, spec.md's escape table as hand cases through the 4 CLIs (`cli-escape-table-diff.py`, new). It reads the table out of spec.md as its oracle. Every name, alias and code point prefix, in random ASCII case and with 1 to 6 digits, goes in a bare, double- or single-quoted value, an array element, a quoted field name, a lookup path against another spelling of the same name, a comment, a backtick value, a raw body and a fence label. Bad spellings go in the same places: unknown words, look-alike letters such as the Kelvin sign or a long s, a doubled sign or separator, `0x`, `_` or a blank in the digits, fullwidth or Arabic-Indic digits, no digits, 7 digits, surrogates, past `10FFFF`, a lone mark, `◉◉` and a nested escape. A good escape reads as the table's character where escapes work and as typed where they don't, with `fmt` a fixpoint that reads back the same. A bad one is `E023` on its line, binds nothing, and the line under it still loads, except under a name. The CLIs agree on exit code, stdout and stderr of `check`, `fmt`, `paths` and the reads. 9,000 cases at 19910001 to 20410001, 5,891 good and 3,109 bad: no finding. Watched to fail with `FAULT=1`, which expects the wrong character for the TAB row. Its first run flagged `U` or `UNICODE` before `+41` or `-41`, which spell a good prefix, so the generator was wrong there, not the CLIs.
+		- New method, hand cases from spec.md's Whitespace, quoting, and reserved characters bullets, its Comments bullets on `H008`, and the rest of its Escapes bullets, which no pass ran as cases (`spec-quoting-cases.txt`, `spec-comment-hash-cases.txt` and `spec-escape-bullet-cases.txt`, new, through `cli-hand-batch.py`): 55 cases, 111 commands. They cover `E025` for a tab, a no-break space inside or at the edge, a quote and a bracket in a bare value, the apostrophe inside a word and after a blank, colons and commas with and without a blank after them, `E027` in an item, `E026`, `E014` names that keep their children, `E017`, backtick values, the writer's quoting and kept quote kind, bare thousands numbers, `H008` in each place the bullet lists and its no-hint cases, a `#` in a file selector and in a lookup path, a `◉` in a comment, a bad escape in a name taking its raw block, `--set-literal` and `--set` paths with a bad escape, and escapes in a selector body. The 4 agree, and each answer matches its sentence.
+		- Read line by line against the table: `resolve_marks`, `escape_text`, `CODE_PREFIXES`' order, and Python's `_escape_text`. A doubled sign, as `U++41`, fails both the `U+` and the `U` prefix, since only ASCII hex digits are taken before `from_str_radix`. `split_set` in `main.rs` gives no split for a path half with a bad escape, as its comment says.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 3,000,000 at 19540001, 1,000,000 Strict at 19570001 and 1,000,000 Loose with 8 mutations at 19580001, `slots` 200,000 at 19170001 and 60,000 Loose with 8 mutations at 19190001, `fieldpaths` 800,000 at 19110001 and 200,000 Loose with 8 mutations at 19120001, `meta` 800,000 at 19520001 and 200,000 Strict with 8 mutations at 19730001, `inline` 800,000 at 19530001, `caps` 600,000 at 19550001, and `validate` 400,000 at 19140001. No finding.
+		- Older 4-CLI checks at new seeds: `cli-read-difffuzz.py` (400 at 19600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 19610001), `cli-schema-difffuzz.py` (300 at 19620001), `cli-unicode-difffuzz.py` (300 at 19820001) and `cli-number-difffuzz.py` (300 at 19630001). No disagreement.
+		- Looked at and left alone: `--set` with a bad escape in its path says "want PATH=VALUE, quotes and parens balanced" in all 4 CLIs, since the split finds no path, and exits 1 as spec.md asks. `fmt --write` of a file with a bad escape in a name refuses at exit 7 for the `E018` lines under it, and `set --write` keeps them.
+		- Found: nothing. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log: 20261217: no finding in this area, so pass 19's Rust read area is clean.
+	- Branch: dec17-2026121713101003
+	- Commit: e04aae1a
+	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-133100
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
