@@ -99,13 +99,14 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Target version: v3.1.0
 	- Opened: 20261217-125804
 	- Opened by: me, in 2026121619112986
-	- Related IDs: 2026121619112986, 2026112812385527
+	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
 	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
 	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
 	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
 	- Estimated effort: Low
 	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
 	- Priority: Low
+	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
 
 - install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
 	- ID: 2026121712392162
