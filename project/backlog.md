@@ -184,7 +184,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: Go binding and CLI
 	- ID: 2026121614240018
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142400
@@ -205,6 +205,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 20aa5a60, whose `source/go` is 9d6c78fa's. Since pass 16, `shcl.go` changed only in 53c0020d (`kept2Ways`) and 9d6c78fa (merged layer). Built from `git archive` of that tree with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 16's Not covered lines: macOS and FreeBSD are run below. A box with LongPathsEnabled off is still not run, since neither fix changes path code.
+		- Pass 16's fixes in Go, read line by line: `kept2Ways` merges in one pass and puts each `E031` after the diagnostics on its line, as the old insert did, duplicates included. It sorts its caller's slice in place, and both callers pass a fresh one. `Merge` takes `over.file.unconverted()` once, only while `d.file.layer` is 0, and the nil and self guards come first. A parsed base gets an empty `seenBytes` at the merge, which the save makes anyway, so `holds` reads the same. `unconverted` gives the document's own line first, then the layer's, and both callers, `SaveFileWith` and `ToTextKeepLines`, ask after the `newer` check. The CLI parses its layers, so its merges have no file record and nothing changes there.
+		- New method, real boxes: the whole Go suite cross-built on vmFreeBSD (FreeBSD 15.1) and vmKt6m (macOS 15.8), with `dgq6d` and `dgq7b`, all pass. `cli-save-reload.py` on the Go CLI there, 600 documents (17810001) and 450 (17820001), and `cli-mutdiff.py` Go against Python, 200 (17810002) and 150 (17820002): no finding (`go-box-review/drive.bash`).
+		- New method, every exported `*Document` method by reflection, 111 of them, on a zero Document and 2 parsed ones, with 13 sets of empty, odd and huge arguments, saves included (`go-zero-sweep`, new). The only panic is `Validate(nil)`. Left alone: a nil schema is a caller error, C's `shcl_validate` doesn't take NULL either, and Rust and Python can't pass one.
+		- New method, the merged-layer answer under `-race`: 8 goroutines merge one layer at a 2.0-era mtime, loaded plain or with migrate, into their own bases at once, 200 rounds (`go-merge-layer-race`, new). No race, and every goroutine names the same line.
+		- At new seeds: `merge-chain-diff` `mdiff.py` with `GEN=40`, 6,200 merge chains through the 4 bindings against the merged-layer model (17840001), with no split. `go-api-fuzz` in reload mode after a merge with error lines kept and comments left out, 20,000 documents at each level (17880001, 17850001, 17860001), no finding. With comments read, about 2,000 findings at 17830001, all comment ownership after a kept line, noted on 2026112818362981.
+		- Read line by line and found clean, from `go-unnamed-fns.bash`'s list: `settleTail`, `settleHead`, `settleInside`, `settlePairs`, `refilePair`, `foldNodeInto`, `nameKey`, `srcMatchesDisplay`, `plainLead`, `isKeptLine`, `trivMut`, `newFault`, `looseColon`, `bareTrouble`, `pieceFault`, `arrayFault`, `valueFault`, `itemFault`, `pathFault`, `lineFault`, `nameFault`, `wildcardFault`, `valueSideFault`, `diagList`, `diagMore`, `h001Head`, `h002Head`, `SuppressDeclaredReopens`, `schemaLoadFault`, `ReadInstances`, `newChildUnder`, `StrictnessFromArg`, `ElementCount`, `DurationUnitFromSpelling`, `SizeUnitFromSpelling` and the `Get*Or` family, which falls back unless the read is Good, as spec.md says. 136 names are left on the list.
+		- Not covered: a box with LongPathsEnabled off, and the rest of the unnamed list.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Branch: `dec16c-2026121614240018`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261216-172500
+	- Closed reason: Done
 
 - Whole-tree review pass 17: C++ interface
 	- ID: 2026121614240049
@@ -2300,6 +2315,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Decisions:
 		- me, 20261128: Low. No value changes and nothing is lost; only which field owns a comment changes, and a program sees it only through the comment calls.
+	- 20261216, review pass 17 (2026121614240018): reached with no edit after a merge too, in Go at 9d6c78fa. `ParseKeepLines` of `m:` / `\t- 1` / ` x: 1` / `\t- 2`, merged with the same text with `\t x: 1`, gives `# x: 1` / `m: [1, 2]` / `\t# x: 1` as canonical text. The merged document reads no comments for `m`, and the reload reads `# x: 1`. `go-api-fuzz` in reload mode with `RELOAD_MERGE=1 RELOAD_ERRORS=1` and comments read gives about 2,000 such cases in 20,000 documents (17830001). Every value and line stays, so it stays Low.
 
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
