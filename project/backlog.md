@@ -262,6 +262,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
 	- Closed: 20261216-173414
 	- Closed reason: Done
+	- Commit: e77413bc
 
 - Whole-tree review pass 17: C core and C CLI
 	- ID: 2026121614240080
