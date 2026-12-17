@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
+	- ID: 2026121619112986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-191129
+	- Opened by: me, in review pass 18 (2026121617463455)
+	- Related IDs: 2026121617463455, 2026112812385527
+	- Version and build: dec16c at 5404c02b
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP`, then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP` run `python3 source/python/cmd/shcl/main.py set f.shcl --write --set "name=$(printf '\xe4\xb8\x80')"` on a file holding `name: x`. That is U+4E00 in UTF-8. Under `en_US.BIG5` use U+01A1, `$(printf '\xc6\xa1')`. Under `en_US.GB18030`, `set - --set=a=$(printf '\xe2\x80\x8d')1` on stdin. `private/claude_simple/tools/py-locale-argv/e2e.bash` runs all 3 beside the Rust CLI.
+	- Incorrect behavior: under EUC-JP the file gets U+7B5D and a marked U+0080 at exit 0, and under Big5 it gets U+F6B1. The Rust CLI writes U+4E00 and U+01A1. 13,950 characters hit under EUC-JP, common CJK ideographs among them, and 558 under Big5. A query or path argument with one of them misses the same way. Under GB18030 a valid UTF-8 argument whose end looks like the start of a 4-byte sequence is refused at exit 1 with `invalid argument encoding (expected UTF-8)`, where Rust takes it. Latin-1 is fine.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as 2026112812385527 set out, and as the Rust CLI reads it.
+	- Reproduced: Yes, 20261216, against the Rust CLI from the same tree.
+	- Possible cause: `utf8_mode_or_reexec` gets argv's bytes back with `os.fsencode`, which uses Python's codec, while the interpreter decoded argv with the C library's. Under EUC-JP and Big5 the C library gives characters Python's codec can't encode, such as U+0080 for a lone 0x80 byte, so the rerun is skipped and the CLI goes on with the locale's reading, which passes `run()`'s check when no surrogate is left. Under GB18030 the decode drops a trailing incomplete sequence, so the rerun gets fewer bytes than were typed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
+	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
+
 - Comments in all 4 libraries say a backtick value always stays in backticks, and spec.md says so once without the exception
 	- ID: 2026121617565601
 	- Type: Bug
@@ -10772,7 +10792,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: Python binding and CLI
 	- ID: 2026121617463455
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174634
@@ -10793,6 +10813,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 at 5404c02b on dec16c, whose `source/python` is 9d6c78fa's, unchanged since pass 17. The Python library and CLI from `git archive` of that tree under Python 3.13.5, beside release builds of the Rust, Go and C CLIs from the same tree. The tools named below are in the private tools folder.
+		- Pass 17's Not covered line: a real locale that is neither UTF-8 nor C. `localedef` builds one into a temp folder without root, read through `LOCPATH`. en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030 ran, below. Windows and the other boxes stay as pass 10 left them, since no path or save code changed.
+		- Methods new to this area: the library and CLI under real locales that aren't UTF-8, the CLI's argv reading checked character by character, and hand cases from spec.md's Durations and sizes bullets through the 4 CLIs.
+		- Probed, a new method: the CLI's argv under each locale (`py-locale-argv/argv-hits.py`, new). Every BMP character but surrogates, and 1,104 astral ones, as UTF-8 bytes in one argument. Latin-1 and GB18030 give each one back. Under EUC-JP 13,950 of them and under Big5 558 skip the UTF-8 rerun and read as other text, and under GB18030 a trailing incomplete sequence is dropped. Filed as Avg 2026121619112986, with `py-locale-argv/e2e.bash` (new) as its repro.
+		- Probed and found clean under the real Latin-1 locale: `cli-unicode-difffuzz.py`, the Python CLI beside Rust, 400 documents at 18610001 and 18620001, no disagreement. Watched to fail: with `utf8_mode_or_reexec` taken out, 43 disagreements in 25 documents. With UTF-8 mode off, `py-merge-reload-fuzz.py` 30,000 documents at 18710001, 28,459 saves read back, and `py-api-exc-fuzz.py` 4,000 at 18720001: no find.
+		- Probed and found clean, a new method: the library's file calls under the Latin-1 locale with UTF-8 mode off (`py-locale-argv/lib-paths.py`, new). 20 calls on 5 names: ASCII, one Latin-1 can spell, 2 it can't, and a surrogate-escaped byte. The calls are `write_file_atomic`, `read_file`, the 4 loads, the saves plain, keeping lines, create, force and into a missing folder, `backup_file_name`, `write_backup`, `upgrade_file` and `read_named_schema`. A name the locale can't spell gives Unreadable, SaveFailed, WriteError or UpgradeFailed, and nothing else escapes. The rest answer as under UTF-8 mode, with the locale's bytes on disk, as any Python program there names its files. The temp name's 64-byte cut tests for UTF-8 continuation bytes on the locale's bytes, which can only make the temp's name shorter.
+		- Probed and found clean, a new method: `cli-p18-dur-size-hand.py` (new), 363 hand cases from spec.md's Durations and sizes bullets through the 4 CLIs. Each unit, the order and once-only rules, blanks, letter case, fractions that come out whole and not, 18 and 19 fraction digits, a sign and an exponent, the duration cap at 9,223,372,036,854 ms in 4 spellings, the size cap, decimal, `kB` and `Mb`, the name endings with `timeoutMs` and `retries-min`, and `H005` from `check`. The 4 agree on exit code, stdout, stderr and `check`'s output, and the 42 answers checked by hand match the bullets.
+		- Read against Rust line by line, which no Python pass names: `do_check`, `schema_for`, `do_init`, `do_fmt`, `rewritten_lines`, `older_line`, `do_get` with `_fmt_scalar`, and `say_index_hints`. Nothing looked wrong.
+		- At a new seed: `py-merge-reload-fuzz.py` 30,000 documents at 18700001, 28,433 saves read back, no find.
+		- Not covered: Windows and the other boxes, and Python versions other than 3.13 under these locales.
+	- Progress log: 20261216: filed Avg 2026121619112986. No Critical or High in this area, so pass 18's Python area is clean.
+	- Branch: dec16c-2026121617463455
+	- Test case: n/a, a review. Its probes are `py-locale-argv/` and `cli-p18-dur-size-hand.py` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, its one finding filed as its own Bug.
+	- Actual effort: Medium
+	- Closed: 20261216-191530
+	- Closed reason: Done
 
 - Whole-tree review pass 18: format detection, migrate and upgrade
 	- ID: 2026121617463500
