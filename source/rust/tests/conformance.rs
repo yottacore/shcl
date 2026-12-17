@@ -9316,6 +9316,100 @@ fn a_save_of_an_older_format_file_refuses_and_names_the_line() {
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A merged document has its layers' lines, so a save of it refuses as the save of a layer found to be an older format would, naming that layer's line, rather than putting this format's stamp over them. So does `to_text_keep_lines`, a parse merged with such a layer, and a merge of the merged document. The document's own line comes first. A layer loaded with `migrate` saves as before unless its upgrade still names a line, and one this format reads saves as before (2026121611320932). Same rows in every runner: base text and mtime, layer text and mtime, whether the layer loads with `migrate`, the line the merged save names, 0 for none, and the line the layer alone names.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_merge_of_an_older_format_layer_refuses_its_save() {
+	let _id = test_id("dgq7a");
+	use shcl::{LoadOptions, SaveError};
+	use std::time::{Duration, UNIX_EPOCH};
+	let v20 = 1787227200; // 2026-08-20 12:00
+	let dec1 = 1796126400; // 2026-12-01 12:00
+	let base = "z: 1\n## SHCL format 3.0\n";
+	let old = "a: x, y\nq: 2\n";
+	let rows: [(&str, i64, &str, i64, bool, usize, usize); 6] = [
+		(base, dec1, old, v20, false, 1, 1),
+		(base, dec1, "q: 2\na: x, y\n", v20, false, 2, 2),
+		("b: 1\na: x, y\n", v20, old, v20, false, 2, 1),
+		(base, dec1, old, v20, true, 0, 0),
+		(base, dec1, old, dec1, false, 0, 0),
+		(
+			base,
+			dec1,
+			"srv:\n\t- web\nsrv(0).tls: on\nb: 1\n",
+			1792497600,
+			true,
+			3,
+			3,
+		),
+	];
+	let dir = std::env::temp_dir().join(format!("shcl-mergeold-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let f = dir.join("base.shcl").to_str().unwrap().to_string();
+	let g = dir.join("over.shcl").to_str().unwrap().to_string();
+	let put = |path: &str, text: &str, mtime: i64| {
+		std::fs::write(path, text).unwrap();
+		let file = std::fs::File::options().write(true).open(path).unwrap();
+		file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime as u64))
+			.unwrap();
+	};
+	for (btext, bmtime, otext, omtime, migrate, line, lline) in rows {
+		let at = format!("{btext:?} at {bmtime}, {otext:?} at {omtime}, migrate {migrate}");
+		put(&f, btext, bmtime);
+		put(&g, otext, omtime);
+		let opts = LoadOptions {
+			keep_lines: false,
+			migrate,
+			from: None,
+		};
+		let (mut doc, _) = Document::load_file(&f);
+		let (over, _) = Document::load_file_opts(&g, Strictness::Standard, &opts).unwrap();
+		doc.merge(&over);
+		let mut parsed = Document::parse("");
+		parsed.merge(&over);
+		let mut twice = Document::parse("");
+		twice.merge(&doc);
+		let fresh = dir.join("fresh.shcl").to_str().unwrap().to_string();
+		let _ = std::fs::remove_file(&fresh);
+		if line == 0 {
+			assert!(doc.to_text_keep_lines().is_ok(), "{at}");
+			assert!(doc.save_file(&f).is_ok(), "{at}");
+			assert!(parsed.save_file(&fresh).is_ok(), "{at}");
+			continue;
+		}
+		assert_eq!(
+			doc.to_text_keep_lines(),
+			Err(SaveError::OldFormat {
+				path: String::new(),
+				line
+			}),
+			"{at}"
+		);
+		assert_eq!(
+			doc.save_file(&f),
+			Err(SaveError::OldFormat {
+				path: f.clone(),
+				line
+			}),
+			"{at}"
+		);
+		assert_eq!(std::fs::read_to_string(&f).unwrap(), btext, "{at}");
+		for (d, line) in [(&mut parsed, lline), (&mut twice, line)] {
+			assert_eq!(
+				d.save_file(&fresh),
+				Err(SaveError::OldFormat {
+					path: fresh.clone(),
+					line
+				}),
+				"{at}"
+			);
+			assert!(!Path::new(&fresh).exists(), "{at}");
+		}
+	}
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Each row's text upgraded at its mtime and `from` names the lines given and writes nothing, and a load with `migrate` loses a value exactly when a line is named.
 fn assert_upgrade_names(tag: &str, rows: &[(&str, i64, Option<&str>, Vec<usize>)]) {
 	use shcl::LoadOptions;

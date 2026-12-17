@@ -1283,6 +1283,75 @@ static int a_save_of_an_older_format_file_refuses_and_names_the_line() {
 	return test_id_end(fails);
 }
 
+// A merged document has its layers' lines, so a save of it is OldFormat as the
+// save of a layer found to be an older format is, and old_format_line names
+// that layer's line. So is to_text_keep_lines, a parse merged with such a
+// layer, and a merge of the merged document. The document's own line comes
+// first. A layer loaded with migrate saves as before unless its upgrade still names a line, and one this format reads saves as
+// before (2026121611320932). The C runner's rows, through the veneer.
+static int a_merge_of_an_older_format_layer_refuses_its_save() {
+	test_id("dgq7e", "a_merge_of_an_older_format_layer_refuses_its_save");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-mergeold-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	using R = shcl::SaveResult;
+	const std::int64_t v20 = 1787227200, dec1 = 1796126400;
+	const std::string base = "z: 1\n## SHCL format 3.0\n", old = "a: x, y\nq: 2\n";
+	struct Row { std::string btext; std::int64_t bmtime; std::string otext; std::int64_t omtime; bool migrate; std::size_t line, lline; };
+	const Row rows[] = {
+		{base, dec1, old, v20, false, 1, 1},
+		{base, dec1, "q: 2\na: x, y\n", v20, false, 2, 2},
+		{"b: 1\na: x, y\n", v20, old, v20, false, 2, 1},
+		{base, dec1, old, v20, true, 0, 0},
+		{base, dec1, old, dec1, false, 0, 0},
+		{base, dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, true, 3, 3},
+	};
+	const std::string f = dir + "/base.shcl", g = dir + "/over.shcl", fresh = dir + "/fresh.shcl";
+	for (const Row &r : rows) {
+		CHECK(shcl::write_file_atomic(f, r.btext) == shcl::WriteStatus::Ok);
+		vn_mtime(f, r.bmtime);
+		CHECK(shcl::write_file_atomic(g, r.otext) == shcl::WriteStatus::Ok);
+		vn_mtime(g, r.omtime);
+		std::remove(fresh.c_str());
+		shcl::LoadOptions opts;
+		opts.migrate = r.migrate;
+		auto loaded = shcl::Document::load_file(f);
+		auto &doc = loaded.first;
+		auto over = shcl::Document::load_file_opts(g, shcl::Strictness::Standard, opts);
+		doc.merge(over.first);
+		auto parsed = shcl::Document::parse("");
+		parsed.merge(over.first);
+		auto twice = shcl::Document::parse("");
+		twice.merge(doc);
+		CHECK(doc.old_format_line() == r.line);
+		CHECK(parsed.old_format_line() == r.lline);
+		CHECK(twice.old_format_line() == r.line);
+		if (!r.line) {
+			CHECK(std::get<0>(doc.to_text_keep_lines()) == R::Ok);
+			CHECK(doc.save_file(f) == R::Ok);
+			CHECK(parsed.save_file(fresh) == R::Ok);
+			continue;
+		}
+		CHECK(doc.to_text_keep_lines() == std::make_tuple(R::OldFormat, std::string(), false));
+		CHECK(doc.save_file(f) == R::OldFormat);
+		CHECK(shcl::read_file(f) == std::make_pair(r.btext, shcl::FileStatus::Clean));
+		CHECK(parsed.save_file(fresh) == R::OldFormat);
+		CHECK(twice.save_file(fresh) == R::OldFormat);
+		CHECK(shcl::read_file(fresh).second == shcl::FileStatus::NotFound);
+	}
+	std::remove(f.c_str());
+	std::remove(g.c_str());
+	std::remove(fresh.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
+
 // A load with migrate and a from before this major, of a file whose stamp names
 // this major and that loads with an error, gives E031 on each line the upgrade
 // with the same from rewrites, and its save is OldFormat naming the first,
@@ -2563,6 +2632,8 @@ int main() {
 	fails = 0;
 	const int old_saves = a_save_of_an_older_format_file_refuses_and_names_the_line();
 	fails = 0;
+	const int merge_old = a_merge_of_an_older_format_layer_refuses_its_save();
+	fails = 0;
 	const int stamp3_from = a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses();
 	fails = 0;
 	const int pin_from = a_migrate_load_with_a_pins_from_of_a_clean_file_stamped_3_0_reads_it_as_the_upgrade_leaves_it();
@@ -2579,7 +2650,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | newer | old_saves | merge_old | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

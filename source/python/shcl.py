@@ -415,7 +415,7 @@ class SaveTooNew(SaveError):
 
 
 class SaveOldFormat(SaveError):
-	"""The file the document was loaded from is an older format, and line
+	"""The file the document was loaded from, or a layer merged into it, is an older format, and line of that file
 	reads differently in this one, so a save would put this format's stamp
 	over lines it never converted (see unconverted_line). upgrade_file
 	converts it. Nothing was written, and no option overrides it. From
@@ -483,7 +483,7 @@ class _Seen:
 	and what this document's last save wrote. No path is kept, since a path
 	taken at the load names another file by the save once a folder or a link
 	on it changes, and every spelling of one file reads the same bytes."""
-	__slots__ = ("read", "saved", "mtime", "migrated", "older")
+	__slots__ = ("read", "saved", "mtime", "migrated", "older", "layer")
 
 	def __init__(self) -> None:
 		# None when the load found nothing there, or no load read a file.
@@ -495,9 +495,14 @@ class _Seen:
 		self.migrated: tuple[str | None] | None = None
 		# What unconverted gives, worked out on the first save.
 		self.older: int | None = None
+		# The first merged layer's unconverted answer, since its lines are in the document now (2026121611320932).
+		self.layer = 0
 
 	def unconverted(self) -> int:
-		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line _kept_by_stamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501)."""
+		"""The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as unconverted_line gives it. After a load with migrate, which converted it, the first line the upgrade with the same from_ names in errors_left, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives E031 (2026120219214186), else the first line _kept_by_stamp gives (2026120116172612). 0 from a parse, which read no file (2026120215010501). Then a merged layer's line, which names a line of that layer's file (2026121611320932)."""
+		return self._own_unconverted() or self.layer
+
+	def _own_unconverted(self) -> int:
 		if self.read is None:
 			return 0
 		if self.older is None:
@@ -8498,9 +8503,19 @@ class Document:
 		"""An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost."""
 		# Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
 		self._lost += len(apart)
-		for line in apart:
-			at = bisect.bisect_right([d.line for d in self.diags], line)
-			self.diags.insert(at, Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031"))
+		if not apart:
+			return
+		# One merge, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671).
+		merged: list[Diagnostic] = []
+		lines = sorted(apart)
+		j = 0
+		for d in self.diags:
+			while j < len(lines) and lines[j] < d.line:
+				merged.append(Diagnostic(lines[j], Severity.Error, _READS_2_WAYS, "E031"))
+				j += 1
+			merged.append(d)
+		merged.extend(Diagnostic(line, Severity.Error, _READS_2_WAYS, "E031") for line in lines[j:])
+		self.diags[:] = merged
 
 	@staticmethod
 	def _load_file_any(
@@ -11098,6 +11113,9 @@ class Document:
 		self._lost += over._lost
 		# The layer's lines are in the document now, read by these rules.
 		self._newer = self._newer or over._newer
+		# And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp.
+		if not self._file.layer:
+			self._file.layer = over._file.unconverted()
 		self._kept_owed += over._kept_owed
 		# The layer's own kept lines were modeled against its own tree.
 		fresh = over._kept

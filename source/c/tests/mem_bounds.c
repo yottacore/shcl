@@ -899,6 +899,42 @@ int main(void) {
 		shcl_validation_free(uv); shcl_free(ud); shcl_free(us); free(utext); free(uwant);
 	}
 
+	/* The cut's walk back skipped continuation bytes, so on a quoted name that isn't UTF-8 it found fewer characters than the count and read before the name (2026121611571429). The cut stays inside the name, counted as utf8_len counts. C only: Rust and Python strings can't hold these bytes. */
+	test_id("dgq5z", "unknown_field_cut_of_a_name_that_isnt_utf8_stays_in_the_name");
+	{
+		enum { GROUPS = 100 };
+		/* 300 lone continuation bytes; 150 z then 150 of them; a 3-byte character and 2 strays, 100 times. Each is 302 characters with its quotes. */
+		static const char *const want_tail[] = {"\x80", "\x80", "\xE2\x80\x80\x80\x80"};
+		static const char *const want_head[] = {"\x80", "z", "\xE2\x80\x80\x80\x80"};
+		for (int k = 0; k < 3; k++) {
+			char *nt = (char *)malloc(1024), *nw = (char *)malloc(1024);
+			if (!nt || !nw) { fail("out of memory"); free(nt); free(nw); break; }
+			size_t tn = 0, mn = 0;
+			nt[tn++] = '"';
+			if (k < 2) { memset(nt + tn, k ? 'z' : (char)0x80, 150); memset(nt + tn + 150, (char)0x80, 150); tn += 300; }
+			else for (int g = 0; g < GROUPS; g++) { memcpy(nt + tn, want_tail[2], 5); tn += 5; }
+			memcpy(nt + tn, "\": 1\n", 5); tn += 5;
+			/* Exact size, so a read before the name leaves the block. */
+			char *exact = (char *)malloc(tn);
+			if (!exact) { fail("out of memory"); free(nt); free(nw); break; }
+			memcpy(exact, nt, tn);
+			shcl_doc *nd = shcl_parse(exact, tn), *ns = shcl_parse("field: known\n", 13);
+			shcl_validation *nv2 = nd && ns ? shcl_validate(nd, ns) : NULL;
+			mn += (size_t)snprintf(nw, 1024, "unknown field '\"");
+			size_t hl = strlen(want_head[k]), tl = strlen(want_tail[k]);
+			for (size_t c = 0; c < (k == 2 ? 33u : 99u); c++) { memcpy(nw + mn, want_head[k], hl); mn += hl; }
+			memcpy(nw + mn, "...", 3); mn += 3;
+			for (size_t c = 0; c < (k == 2 ? 33u : 99u); c++) { memcpy(nw + mn, want_tail[k], tl); mn += tl; }
+			mn += (size_t)snprintf(nw + mn, 1024 - mn, "\"' (302 chars)");
+			if (!nv2 || shcl_validation_count(nv2) != 1 || strcmp(shcl_validation_code(nv2, 0), "V001") != 0) fail("a name that isn't UTF-8: no V001");
+			else {
+				shcl_str m = shcl_validation_message(nv2, 0);
+				if (m.n != mn || memcmp(m.p, nw, mn) != 0) { fail("a V001 cut of a name that isn't UTF-8 left the name"); printf("  case %d: %zu bytes, want %zu\n", k, m.n, mn); }
+			}
+			shcl_validation_free(nv2); shcl_free(nd); shcl_free(ns); free(exact); free(nt); free(nw);
+		}
+	}
+
 	int last_failed = failures > open_base;
 	if (!failures) printf("mem_bounds: OK\n");
 	test_id_end(last_failed);

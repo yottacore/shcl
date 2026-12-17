@@ -9464,6 +9464,42 @@ func TestAMigrateLoadNamesAValueThatReads2WaysAndItsSaveRefuses(t *testing.T) {
 	}
 }
 
+// Each E031 from kept2Ways goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call costs about the lines plus the diagnostics: 60,000 of each, every one going in ahead of all, took many seconds one insert at a time (2026121611225671). Same rows in every runner.
+func TestKept2WaysMergesInLineOrderInNearLinearTime(t *testing.T) {
+	defer testID(t, "dgq6d")
+	doc := newParser().parse("", Standard)
+	for _, l := range []int{1, 2, 2, 5} {
+		doc.diags = append(doc.diags, Diagnostic{Line: l, Severity: SeverityError, Code: "E026"})
+	}
+	doc.kept2Ways([]int{5, 2, 0, 7, 2})
+	got := ""
+	for _, d := range doc.diags {
+		got += fmt.Sprintf("%d%s ", d.Line, d.Code)
+	}
+	if want := "0E031 1E026 2E026 2E026 2E031 2E031 5E026 5E031 7E031 "; got != want || doc.lost != 5 {
+		t.Fatalf("got %q lost %d, want %q lost 5", got, doc.lost, want)
+	}
+	const many = 60000
+	doc = newParser().parse("", Standard)
+	apart := make([]int, 0, many)
+	for i := 0; i < many; i++ {
+		doc.diags = append(doc.diags, Diagnostic{Line: 1000000 + i, Severity: SeverityError, Code: "E026"})
+		apart = append(apart, many-1-i)
+	}
+	start := time.Now()
+	doc.kept2Ways(apart)
+	took := time.Since(start)
+	for i, d := range doc.diags {
+		if (i < many && (d.Line != i || d.Code != "E031")) || (i >= many && (d.Line != 1000000+i-many || d.Code != "E026")) {
+			t.Fatalf("diag %d is %d %s", i, d.Line, d.Code)
+		}
+	}
+	// The old insert took many seconds here unloaded, and the merge milliseconds, so the bound sits far from both.
+	if took > 5*time.Second {
+		t.Fatalf("took %v", took)
+	}
+}
+
 // A load with Migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with *SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031.
 func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *testing.T) {
 	defer testID(t, "dg5c1")
@@ -10249,6 +10285,92 @@ func TestASaveOfAnOlderFormatFileRefusesAndNamesTheLine(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(f); !strings.Contains(string(b), "\na: [x, y]\nb: 2\n") {
 		t.Errorf("after upgrade: %q", b)
+	}
+}
+
+// A merged document has its layers' lines, so a save of it refuses as the save of a layer found to be an older format would, naming that layer's line, rather than putting this format's stamp over them. So does ToTextKeepLines, a parse merged with such a layer, and a merge of the merged document. The document's own line comes first. A layer loaded with Migrate saves as before unless its upgrade still names a line, and one this format reads saves as before (2026121611320932). Same rows in every runner: base text and mtime, layer text and mtime, whether the layer loads with Migrate, the line the merged save names, 0 for none, and the line the layer alone names.
+func TestAMergeOfAnOlderFormatLayerRefusesItsSave(t *testing.T) {
+	defer testID(t, "dgq7b")
+	v20 := int64(1787227200)  // 2026-08-20 12:00
+	dec1 := int64(1796126400) // 2026-12-01 12:00
+	base := "z: 1\n## SHCL format 3.0\n"
+	old := "a: x, y\nq: 2\n"
+	rows := []struct {
+		btext   string
+		bmtime  int64
+		otext   string
+		omtime  int64
+		migrate bool
+		line    int
+		lline   int
+	}{
+		{base, dec1, old, v20, false, 1, 1},
+		{base, dec1, "q: 2\na: x, y\n", v20, false, 2, 2},
+		{"b: 1\na: x, y\n", v20, old, v20, false, 2, 1},
+		{base, dec1, old, v20, true, 0, 0},
+		{base, dec1, old, dec1, false, 0, 0},
+		{base, dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, true, 3, 3},
+	}
+	dir := t.TempDir()
+	f := filepath.Join(dir, "base.shcl")
+	g := filepath.Join(dir, "over.shcl")
+	fresh := filepath.Join(dir, "fresh.shcl")
+	put := func(path, text string, mtime int64) {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, time.Unix(mtime, 0), time.Unix(mtime, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range rows {
+		at := fmt.Sprintf("%q at %d, %q at %d, migrate %v", r.btext, r.bmtime, r.otext, r.omtime, r.migrate)
+		put(f, r.btext, r.bmtime)
+		put(g, r.otext, r.omtime)
+		os.Remove(fresh)
+		doc, _ := LoadFile(f)
+		over, _, _ := LoadFileOpts(g, Standard, LoadOptions{Migrate: r.migrate})
+		doc.Merge(over)
+		parsed := Parse("")
+		parsed.Merge(over)
+		twice := Parse("")
+		twice.Merge(doc)
+		if r.line == 0 {
+			if _, _, err := doc.ToTextKeepLines(); err != nil {
+				t.Errorf("%s: text call %v", at, err)
+			}
+			if err := doc.SaveFile(f); err != nil {
+				t.Errorf("%s: save %v", at, err)
+			}
+			if err := parsed.SaveFile(fresh); err != nil {
+				t.Errorf("%s: parse's save %v", at, err)
+			}
+			continue
+		}
+		var old *SaveOldFormat
+		if _, _, err := doc.ToTextKeepLines(); !errors.As(err, &old) || old.Line != r.line || old.Path != "" {
+			t.Errorf("%s: text call %v", at, err)
+		}
+		old = nil
+		if err := doc.SaveFile(f); !errors.As(err, &old) || old.Line != r.line || old.Path != f {
+			t.Errorf("%s: save %v", at, err)
+		}
+		if b, _ := os.ReadFile(f); string(b) != r.btext {
+			t.Errorf("%s: file now %q", at, b)
+		}
+		for i, d := range []*Document{parsed, twice} {
+			want := r.lline
+			if i == 1 {
+				want = r.line
+			}
+			old = nil
+			if err := d.SaveFile(fresh); !errors.As(err, &old) || old.Line != want {
+				t.Errorf("%s, %d: save %v", at, i, err)
+			}
+			if _, err := os.Lstat(fresh); err == nil {
+				t.Errorf("%s, %d: wrote %s", at, i, fresh)
+			}
+		}
 	}
 }
 

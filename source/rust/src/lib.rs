@@ -173,7 +173,7 @@ pub enum SaveError {
 	/// Nothing written, and no option overrides it. From
 	/// `to_text_keep_lines` the path is empty.
 	TooNew { path: String },
-	/// The file the document was loaded from is an older format, and `line`
+	/// The file the document was loaded from, or a layer merged into it, is an older format, and `line` of that file
 	/// reads differently in this one, so a save would put this format's
 	/// stamp over lines it never converted (see `unconverted_line`).
 	/// `upgrade_file` converts it. Nothing written, and no option overrides
@@ -283,11 +283,17 @@ struct Seen {
 	migrated: Option<Option<String>>,
 	/// What `unconverted` gives, 0 for None, worked out on the first save.
 	older: std::sync::OnceLock<usize>,
+	/// The first merged layer's `unconverted` answer, since its lines are in the document now (2026121611320932).
+	layer: Option<usize>,
 }
 
 impl Seen {
-	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186), else the first line `kept_by_stamp` gives (2026120116172612). None from a parse, which read no file (2026120215010501).
+	/// The line a save names when it refuses to put this format's stamp over a file found to be an older format and not converted, as `unconverted_line` gives it. After a load with `migrate`, which converted it, the first line the upgrade with the same `from` names in `errors_left`, since that load keeps such a line as typed, or the first piece it counts as reading 2 ways, which the load gives `E031` (2026120219214186), else the first line `kept_by_stamp` gives (2026120116172612). None from a parse, which read no file (2026120215010501). Then a merged layer's line, which names a line of that layer's file (2026121611320932).
 	fn unconverted(&self) -> Option<usize> {
+		self.own_unconverted().or(self.layer)
+	}
+
+	fn own_unconverted(&self) -> Option<usize> {
 		let read = self.read.as_deref()?;
 		let at = *self.older.get_or_init(|| {
 			match &self.migrated {
@@ -9052,21 +9058,31 @@ impl Document {
 	}
 
 	/// An `E031` error on each line, kept as typed since it reads 2 ways, and each counts lost.
-	fn kept_2_ways(&mut self, apart: Vec<usize>) {
+	fn kept_2_ways(&mut self, mut apart: Vec<usize>) {
 		// Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse.
 		self.lost += apart.len();
-		for line in apart {
-			let at = self.diags.partition_point(|d| d.line <= line);
-			self.diags.insert(
-				at,
-				Diagnostic {
-					line,
-					severity: Severity::Error,
-					code: "E031",
-					message: READS_2_WAYS.to_string(),
-				},
-			);
+		if apart.is_empty() {
+			return;
 		}
+		// One merge, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671).
+		apart.sort_unstable();
+		let e031 = |line| Diagnostic {
+			line,
+			severity: Severity::Error,
+			code: "E031",
+			message: READS_2_WAYS.to_string(),
+		};
+		let old = std::mem::take(&mut self.diags);
+		let mut merged = Vec::with_capacity(old.len() + apart.len());
+		let mut lines = apart.into_iter().peekable();
+		for d in old {
+			while let Some(line) = lines.next_if(|&l| l < d.line) {
+				merged.push(e031(line));
+			}
+			merged.push(d);
+		}
+		merged.extend(lines.map(e031));
+		self.diags = merged;
 	}
 
 	/// `migrate` is Some(from) to parse the migrated text.
@@ -16210,6 +16226,10 @@ impl Document {
 		self.lost += over.lost;
 		// The layer's lines are in the document now, read by these rules.
 		self.newer |= over.newer;
+		// And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp.
+		if self.seen.layer.is_none() {
+			self.seen.layer = over.seen.unconverted();
+		}
 		self.kept_owed += over.kept_owed;
 		// The layer's own kept lines were modeled against its own tree.
 		let fresh = over.kept;
@@ -20580,6 +20600,58 @@ mod kept_gate {
 				name
 			);
 		}
+	}
+
+	/// Each `E031` from `kept_2_ways` goes after the diagnostics on its line, in line order, whatever order the lines come in, and the call costs about the lines plus the diagnostics: 200,000 of each, every one going in ahead of all, took minutes one insert at a time (2026121611225671). Same rows in every runner. Off under Miri, since 400,000 entries and a wall-clock bound are no test there.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn kept_2_ways_merges_in_line_order_in_near_linear_time() {
+		let _id = test_id("dgq6c");
+		let diag = |line, code| Diagnostic {
+			line,
+			severity: Severity::Error,
+			code,
+			message: String::new(),
+		};
+		let mut doc = Parser::new().parse("", Strictness::Standard);
+		doc.diags = [1, 2, 2, 5].map(|l| diag(l, "E026")).to_vec();
+		doc.kept_2_ways(vec![5, 2, 0, 7, 2]);
+		let got: Vec<(usize, &str)> = doc.diags.iter().map(|d| (d.line, d.code)).collect();
+		assert_eq!(
+			got,
+			[
+				(0, "E031"),
+				(1, "E026"),
+				(2, "E026"),
+				(2, "E026"),
+				(2, "E031"),
+				(2, "E031"),
+				(5, "E026"),
+				(5, "E031"),
+				(7, "E031")
+			]
+		);
+		assert_eq!(doc.lost, 5);
+		let many = 200_000;
+		let mut doc = Parser::new().parse("", Strictness::Standard);
+		doc.diags = (0..many).map(|i| diag(1_000_000 + i, "E026")).collect();
+		let t = std::time::Instant::now();
+		doc.kept_2_ways((0..many).rev().collect());
+		let took = t.elapsed();
+		assert!(
+			doc.diags[..many]
+				.iter()
+				.enumerate()
+				.all(|(i, d)| d.line == i && d.code == "E031")
+		);
+		assert!(
+			doc.diags[many..]
+				.iter()
+				.enumerate()
+				.all(|(i, d)| d.line == 1_000_000 + i && d.code == "E026")
+		);
+		// The old insert took minutes here, and the merge milliseconds, so the bound sits far from both.
+		assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";

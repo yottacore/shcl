@@ -250,6 +250,7 @@ int shcl_newer_format(const shcl_doc *d);
 // a load with migrate, which converted it, the first line the upgrade with the
 // same from names in errors_left, since that load keeps such a line as typed.
 // 0 for a document from a parse, which read no file (2026120215010501).
+// Else the first merged layer's answer, a line of that layer's file (2026121611320932).
 size_t shcl_old_format_line(shcl_doc *d);
 // How many error-severity diagnostics the document has - the "did this
 // file have errors?" predicate, so recover-and-continue can't read as success
@@ -1971,6 +1972,8 @@ struct shcl_doc {
 	int has_mtime;
 	int64_t read_mtime;
 	size_t older;
+	/* The first merged layer's shcl_old_format_line answer, since its lines are in the document now (2026121611320932). */
+	size_t layer_old;
 };
 
 /* Point every allocation a document can make at one recovery point, or back at
@@ -2256,6 +2259,16 @@ static size_t utf8_len(ShclStr s, size_t i) {
 	size_t n = 1;
 	while (n < want && i + n < s.n && ((unsigned char)s.p[i + n] & 0xC0) == 0x80) n++;
 	return n;
+}
+/* Where the character ending at at starts, with s split as utf8_len splits it,
+   so a walk back counts what a walk forward counts. Skipping continuation bytes
+   alone didn't, and on bytes that aren't UTF-8 walked past 0 (2026121611571429). */
+static size_t utf8_back(ShclStr s, size_t at) {
+	for (size_t back = 1; back <= 4 && back <= at; back++) {
+		size_t j = at - back;
+		if (((unsigned char)s.p[j] & 0xC0) != 0x80) return j + utf8_len(s, j) == at ? j : at - 1;
+	}
+	return at - 1;
 }
 
 /* Where a file line's bare name that breaks the spelling rule stops. */
@@ -5901,9 +5914,14 @@ size_t shcl_unconverted_line(const char *text, size_t len, const int64_t *mtime)
 }
 
 size_t shcl_old_format_line(shcl_doc *d) {
-	if (!d->read_text) return 0;
-	if (!d->older) d->older = shcl_unconverted_line(d->read_text, d->read_len, d->has_mtime ? &d->read_mtime : NULL) + 1;
-	return d->older - 1;
+	if (d->read_text && !d->older) d->older = shcl_unconverted_line(d->read_text, d->read_len, d->has_mtime ? &d->read_mtime : NULL) + 1;
+	return d->read_text && d->older > 1 ? d->older - 1 : d->layer_old;
+}
+
+/* shcl_old_format_line for a merge's layer, which it only reads, so the answer isn't kept on it. */
+static size_t s_layer_old_line(const shcl_doc *over) {
+	size_t own = !over->read_text ? 0 : over->older ? over->older - 1 : shcl_unconverted_line(over->read_text, over->read_len, over->has_mtime ? &over->read_mtime : NULL);
+	return own ? own : over->layer_old;
 }
 
 /* The Schema line's reference: SHCL_GOOD with it in *out, SHCL_EMPTY for a
@@ -12020,6 +12038,8 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 	d->lost += over->lost;
 	/* The layer's lines are in the document now, read by these rules. */
 	d->newer |= over->newer;
+	/* And a layer's save refusing its unconverted lines refuses them here too, or they'd go out under this format's stamp. */
+	if (!d->layer_old) d->layer_old = s_layer_old_line(over);
 	d->kept_owed += over->kept_owed;
 	/* The layer's own kept lines were modeled against its own tree. */
 	int fresh = over->kept;
@@ -14983,7 +15003,7 @@ void shcl_compact(shcl_doc *d) {
 	// file's record moves with it, past the last step that can fail, since the
 	// recovery above frees the copy.
 	n->read_text = d->read_text; n->read_len = d->read_len; n->saved_text = d->saved_text; n->saved_len = d->saved_len;
-	n->read_mtime = d->read_mtime; n->has_mtime = d->has_mtime; n->older = d->older;
+	n->read_mtime = d->read_mtime; n->has_mtime = d->has_mtime; n->older = d->older; n->layer_old = d->layer_old;
 	shcl_doc old = *d;
 	*d = *n;
 	free(n);
@@ -16254,9 +16274,7 @@ static void v_diag_path(ShclArena *a, ShclSB *o, const ShclVecS *segs, const Shc
 		else {
 			/* From the end, so a long name costs only what is kept. */
 			size_t at = sg.n;
-			for (size_t n = 0; n < need; n++) {
-				do at--; while (at > 0 && ((unsigned char)sg.p[at] & 0xC0) == 0x80);
-			}
+			for (size_t n = 0; n < need; n++) at = utf8_back(sg, at);
 			tail[nt++] = s_slice(sg, at, sg.n);
 			need = 0;
 		}
@@ -17911,17 +17929,21 @@ static size_t s_kept_by_stamp(const char *text, size_t len, const int64_t *mtime
 	return kept;
 }
 
-/* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. */
-static void s_kept_2_ways(shcl_doc *d, const size_t *apart, size_t napart) {
+/* An E031 error on each line, kept as typed since it reads 2 ways, and each counts lost. Sorts apart. */
+static void s_kept_2_ways(shcl_doc *d, size_t *apart, size_t napart) {
 	/* Counted here rather than in the funnel, since these lines come from the upgrade with the same from, after the parse. */
 	d->lost += napart;
-	for (size_t k = 0; k < napart; k++) {
-		size_t at = 0;
-		while (at < d->diags.len && d->diags.data[at].line <= apart[k]) at++;
-		push_diag(d, apart[k], SHCL_SEV_ERROR, "E031", s_lit(SHCL_READS_2_WAYS));
-		ShclDiag last = d->diags.data[d->diags.len - 1];
-		memmove(d->diags.data + at + 1, d->diags.data + at, (d->diags.len - 1 - at) * sizeof *d->diags.data);
-		d->diags.data[at] = last;
+	if (!napart) return;
+	/* One merge from the back, each after the diagnostics on its line, since an insert per line went quadratic on a file with many (2026121611225671). */
+	qsort(apart, napart, sizeof *apart, size_cmp);
+	ShclStr msg = s_lit(SHCL_READS_2_WAYS);
+	size_t i = d->diags.len;
+	for (size_t k = 0; k < napart; k++) push_diag(d, 0, SHCL_SEV_ERROR, "E031", msg);
+	ShclDiag *dg = d->diags.data, e031 = dg[d->diags.len - 1];
+	size_t j = napart, at = d->diags.len;
+	while (j) {
+		if (i && dg[i - 1].line > apart[j - 1]) dg[--at] = dg[--i];
+		else { e031.line = apart[--j]; dg[--at] = e031; }
 	}
 }
 
