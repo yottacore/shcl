@@ -9333,7 +9333,15 @@ fn a_merge_of_an_older_format_layer_refuses_its_save() {
 		("b: 1\na: x, y\n", v20, old, v20, false, 2, 1),
 		(base, dec1, old, v20, true, 0, 0),
 		(base, dec1, old, dec1, false, 0, 0),
-		(base, dec1, "srv:\n\t- web\nsrv(0).tls: on\nb: 1\n", 1792497600, true, 3, 3),
+		(
+			base,
+			dec1,
+			"srv:\n\t- web\nsrv(0).tls: on\nb: 1\n",
+			1792497600,
+			true,
+			3,
+			3,
+		),
 	];
 	let dir = std::env::temp_dir().join(format!("shcl-mergeold-{}", std::process::id()));
 	let _ = std::fs::remove_dir_all(&dir);
