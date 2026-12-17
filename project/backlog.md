@@ -10456,7 +10456,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: format detection, migrate and upgrade
 	- ID: 2026121614240173
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142401
@@ -10477,6 +10477,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 at f354d361 on dec16b, whose `source/` is 9d6c78fa's, with pass 16's 3 High fixes. Since pass 16's tree, `source/` changed only in those 3 commits. Release builds of the 4 CLIs from `git archive` of that tree, and the C drivers built with ASan and UBSan. The tools named below are in the private tools folder.
+		- Pass 16's Not covered line: Windows, b29w, FreeBSD and macOS stay as pass 14 left them, since no path, file or mtime code changed. The rule's own Rust test to the end under Miri is still not run, as it needs over 25 minutes in a run of its own.
+		- Methods new to this area: a merge-chain differential through the 4 libraries against a model of the save gate, and an old-against-new differential of the `E031` merge in each binding.
+		- Read where pass 16's Highs reach this area: the `V001` cut (493b9347) is in validation, outside it. The `E031` merge (53c0020d) in all 4 keeps the old order: each line goes after the diagnostics on its line, as the old insert put it, as long as the list is sorted by line. Rust and Python sort it at the end of the parse, and none of the 11,000 loads below gave an unsorted list. C sorts `kept` in place before it reads `kept[0]`, but `s_kept_by_stamp` already gives its lines sorted and deduplicated, as Rust's does, so the line named is the same. The merged layer's line (9d6c78fa) is the same in the 4: the first layer with an answer wins, the document's own line comes first, and C's `compact` keeps it. Go's `Merge` now gives a parsed document an empty file record, and a save treats that the same as none.
+		- Probed and found clean, a new method: `merge-chain-diff/mdiff.py` (new), 9 fixed files at 5 loads (plain, parse, and `migrate` with no `from`, `2.0` or `3.0-a37`), a base with 1 or 2 layers or a merged layer, then the save and `to_text_keep_lines`: 3,260 and 6,070 cases. With 200 to 300 generated files in place of the fixed ones: 13,000 and 3 x 17,500 more. The 4 agree on every case, and every answer matches the model: newer first, then the document's own line, then the first layer's in merge order. On 9d6c78fa^ it fails 193 of 3,260.
+		- Probed and found clean, a new method: `merge-chain-diff/ediff.py` (new), 3,000 and 8,000 generated files loaded with `migrate` at 5 mtimes and 5 froms, 2,451 of them with `E031`: diagnostics in order, the lost count and `to_text_keep_lines` give the same answers at 53c0020d^ and now in each binding, and the 4 agree.
+		- Probed and found clean, a rerun on this tree: `merge-stamp-diff.py`, 3,168 cases: the 630 of 2026121611320932's class now refuse in all 4, and none apart. `cli-p15-format-rule-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt` through the 4 CLIs with the bytes left, 117 cases and 464 commands, and `cli-layer-hand-cases.txt` through `cli-layer-hand.py`, 33 cases: no CLI apart.
+		- Probed at a new seed: `rust-stamp-ignored-probe` at seed 17420001, 750,000 runs: 0 finds. `rust-migrate-read-probe` at seed 17000001, 8,000 documents: 8 finds, the same 8 at 53c0020d^, of the probe's known class where the upgrade moved or split a line past its line map (17000608 and 17003679 read). With `PIN=1` at seed 17000002: 0 finds.
+		- Examined and left alone: a merged save's refusal names the merged document's path with the layer's line, which 2026121611320932's decision records.
+	- Progress log: 20261216: filed nothing. This pass is clean in this area.
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Actual effort: Avg
+	- Closed: 20261216-162650
+	- Closed reason: Done
 
 - Whole-tree review pass 17: Rust parse and read half
 	- ID: 2026121614240204
