@@ -35,44 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- A save through a symlink replaces the link with a regular file at exit 0 when reading the link fails, in all 4 bindings
-	- ID: 2026121714543222
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
 	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-145432
-	- Opened by: me, in review pass 19 (2026121713100820)
-	- Related IDs: 2026121713100820
-	- Target OS: Linux, macOS, FreeBSD
-	- Version and build: dec17 at 57d5e94a
-	- Steps to reproduce: make `real/t.shcl` holding `port: 80` and a link `f.shcl` to it. Run `strace -f -qq -o /dev/null -e trace=readlink,readlinkat -e inject=readlink,readlinkat:error=EIO:when=1+ CLI set f.shcl --write --set port=81` with each of the 4 CLIs. Control: the same without strace keeps the link. `private/claude_simple/tools/c-syscall-fault.py` with `PERSIST=1` finds it as its `link` scenario.
-	- Incorrect behavior: every CLI exits 0 with no message. `f.shcl` is now a regular file with `port: 81`, and `real/t.shcl` still has `port: 80`.
-	- Expected behavior: a link that can't be read fails the save, as a link cycle does, and the link and its target stay as they were.
-	- Reproduced: Yes, 20261217, all 4 CLIs on Linux, with the control above.
-	- Possible cause: the resolve walk stops on any error from reading the link and treats the path as a plain file. Only EINVAL, not a link, and ENOENT, nothing there, mean that. C's `shcl_resolve_target` breaks on `got < 0`, Rust's `resolve_target` on any `read_link` error, Go's `resolveTarget` on any `Readlink` error, and Python's `_resolve_target` on any `OSError`, after a non-strict `realpath` that also skips the error. C's comment there says a regular file in place of the link is the replacement the walk exists to avoid.
-	- Estimated effort: Low
-	- Decisions: Low (me, 20261217): only a read error on the link itself reaches it, such as EIO from a failing disk, since any other path error also fails the write. Nothing is lost: the new bytes are at the path the caller named, and the target keeps the old ones. The link is gone with no message.
-	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
-	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
-
-- Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
-	- ID: 2026121714145632
-	- Type: Bug
-	- Status: Queued
+	- Status: Stalled
 	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261217-141456
-	- Opened by: me, in review pass 19 (2026121713100915)
-	- Related IDs: 2026121713100915, 2026121619112986
-	- Version and build: dec17 at 0beca008
-	- Steps to reproduce: build a locale with `localedef -i en_US -f GB18030 DIR/en_US.GB18030`, then with `LOCPATH=DIR LC_ALL=en_US.GB18030 PYTHONUTF8=0` pipe `x: 1` into `python3 source/python/cmd/shcl/main.py set - --set=a=a$(printf '\xe4\xb8\xad')9`, or `--set=a=a$(printf '\xe2\x82\xac')9`.
-	- Incorrect behavior: Python stops before main.py runs, at exit 1, with `Fatal Python error: memory allocation failed` under 3.11 to 3.14, or `_PyArgv_AsWstrList: cannot decode command line arguments` or `init_interp_main: can't finish initializing sys` under 3.9 to 3.11. Nothing is written. The Rust CLI takes the same arguments. It needs a 3-byte UTF-8 character, such as a CJK one or the euro sign, with an ASCII digit after it at the end of an argument, at an offset where GB18030 pairs the character's last byte with the digit as the start of a 4-byte sequence. `cli-unicode-difffuzz.py` found it at seed 19420038.
-	- Expected behavior: the CLI takes every UTF-8 argument whatever the locale, as 2026121619112986 set out, or says how to run it.
-	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.9.25, 3.10.22, 3.11.18, 3.12.16, 3.13.5 and 3.14.11, against the Rust CLI from the same tree. `python3 -X utf8 main.py` takes the same arguments.
-	- Possible cause: the interpreter decodes argv through the C library before any script runs, and fails on a trailing incomplete GB18030 sequence where other times it drops it. main.py can't reach it. A shebang with `-X utf8` would cover `./main.py` but not `python3 main.py`.
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
 	- Estimated effort: Low
-	- Decisions: me, 20261217: Avg, since it refuses at exit 1 with a message and writes nothing, the CLI isn't distributed, and `python3 -X utf8` gets around it.
+	- Progress log:
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
 	- ID: 2026121714072027
@@ -93,124 +72,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
 	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
 	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
-
-- A comment op or a setter on a field headed by an E028 array line writes the line as a plain comment, so its error is gone, and a setter's comment has no note
-	- ID: 2026121713441778
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261217-134417
-	- Opened by: me, in review pass 19 (2026121713100859)
-	- Related IDs: 2026121713100859, 2026112911231110
-	- Version and build: dec17 at fcf39464
-	- Steps to reproduce: `printf 'a: 1\nt: [1, 2]\n\tc: 1\n' > f.shcl`, then `printf 'comment\tt\thi\n' | shcl set --write f.shcl` and `shcl check f.shcl`. Or `shcl set --write --set=t=5` on the same file. `private/claude_simple/tools/cli-kept-edits-grid.py WORK CLI...` runs it with the other cells of design.md's Kept lines under edits table.
-	- Incorrect behavior: the comment op writes `# t: [1, 2]`, then `# hi`, then `t:` with `c: 1` under it, at exit 0, and a check of the file no longer reports `E028`. The table says SetComment leaves a kept line heading its target as it is. A setter writes `# t: [1, 2]` with no note, where an `E025` line heading the same field gets the setter's note naming the path, the time and the code. `empty t` leaves the `E028` line as it is, where it comments an `E025` heading line out with the note. The 4 CLIs write the same bytes. Values read the same.
-	- Expected behavior: SetComment, ClearComments and SetBanner leave the `E028` line kept, as for the other value faults. Every setter writes it as a comment with the note, as design.md's Kept lines under edits says for a field line refused for its value alone, which design.md's Load outcomes says `E028` is.
-	- Reproduced: Yes, 20261217, on dec17 at fcf39464, in all 4 CLIs.
-	- Possible cause: `opened_by_kept` (under `heads_block`) reads a field as headed by a kept line only when that line is the last of its leading lines. SetComment puts its comment after it, so `settle_arrays` writes the array line as a plain comment. After a setter the field has a value, so the same settle comments it out before the setter's note path sees it. Read in Rust only; the other 3 write the same bytes.
-	- Note: a merge reaches it too. With `a: 1`, `t: [1, 2]`, `\tc: 1` as the base and `# note`, `t:`, `\td: 2` as the layer, `shcl fmt --layer=BASE LAYER` prints `# t: [1, 2]` above `# note`, in all 4 CLIs. The table says a merge leaves the base's kept line heading its target as it is.
-	- Sweep: every edit that puts a comment line above a field headed by a kept `E028` line (`push_comment` and its callers, the merge's comment placement), and every setter that gives such a field a value.
-	- Estimated effort: Low
-
-- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
-	- ID: 2026121712580413
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v3.1.0
-	- Opened: 20261217-125804
-	- Opened by: me, in 2026121619112986
-	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
-	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
-	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
-	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
-	- Estimated effort: Low
-	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
-	- Priority: Low
-	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
-
-- install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
-	- ID: 2026121712392162
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-123921
-	- Opened by: me, whole-tree review pass 18 2026121617463229
-	- Related IDs: 2026121617463229, 2026121712371763
-	- Target OS: Windows
-	- Test environment: b29w (Windows NT 10.0.26300), pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
-	- Version and build: dec17 at c8d6ce71, install.ps1 1.4.3, the same as dev's
-	- Steps to reproduce: make `%LOCALAPPDATA%\Programs\Shcl` a junction to a folder, remove that folder, and run `install.ps1 -Uninstall -Yes`. `installer-fixture/win-drive.bash FIX 7:user 51:user` with `SHCL_FIX_RUNNER=win-junction.ps1` runs it as case `jdead`, under the host lock's `wrap`.
-	- Incorrect behavior: it prints "removing shcl: DEST (and the User PATH entry)", then stops at exit 1 on the raw error "Could not find a part of the path 'DEST'", which escapes the script. The junction stays, and every rerun stops the same way. By reading, an install's PATH entry stays too, since Remove-ShclFile runs first.
-	- Expected behavior: the uninstall says what it found and takes the PATH entry, as it does when DEST isn't there, or stops on one plain line.
-	- Reproduced: Yes, 20261217, on b29w under both shells. With the junction pointing at a real folder, a new install, a move to dev and the uninstall were whole under both, and the uninstall removed the junction and left its empty target.
-	- Possible cause: Test-Path is true for the junction itself, so the uninstall goes on to Remove-ShclFile, whose `Get-ChildItem -Force -LiteralPath $part.Dir` has no catch and throws on the missing target.
-	- Estimated effort: Low
-	- Decisions: me, 20261217: Low. It takes an install folder that's a junction to a folder that's gone, such as one on a drive that isn't there now. Nothing is lost and nothing wrong runs. Removing the junction by hand gets past it, though the error doesn't say so.
-	- Origin: Remove-ShclFile's Get-ChildItem, by reading. Not blamed further.
-	- Sweep: every Get-ChildItem and Test-Path on DEST in install.ps1: Remove-ShclFile, Remove-OldWrapper, the drop-in removal in the install, and Test-InstallTarget. install.bash's uninstall reads a dangling DEST as not there and says "nothing to remove".
-
-- install.bash downloads a release and then stops on mkdir's own error line when ~/.local/bin, man1 or the install folder is a dangling link, since the writable check walks past it
-	- ID: 2026121712371763
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-123717
-	- Opened by: me, whole-tree review pass 18 2026121617463229
-	- Related IDs: 2026121617463229, 2026120719150600
-	- Target OS: Linux, macOS, FreeBSD
-	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins
-	- Version and build: dec17 at c8d6ce71, install.bash 1.7.3, the same as dev's
-	- Steps to reproduce: make `~/.local/bin` a link to a folder that isn't there, as when it points at a drive that isn't mounted, then run `install.bash --yes`. `installer-dangling-hand.bash DIR install.bash` runs it for bin, man1 and the install folder, new and over 2.0.0.
-	- Incorrect behavior: the plan prints, both downloads run, then the run stops at exit 1 on "couldn't install into DEST, so nothing there was replaced: mkdir: cannot create directory '.../.local/bin': File exists". Over 2.0.0 the old install stays whole. A new install leaves empty `code`, `man` and `completions` folders, and the bin or man1 folder, behind. The line names the path but not that it's a dangling link.
-	- Expected behavior: the check before the downloads stops the run, with a line that says the path is a link to a folder that isn't there.
-	- Reproduced: Yes, 20261217, on b23, 5 of 5 install cases. The uninstall with a dangling bin or man1 folder ends on "removed" at exit 0, as it should.
-	- Possible cause: fNearestExisting walks up while `-e` is false, and `-e` is false for a dangling link, so it returns the parent, which is writable. The `mkdir -p` in fLayDown then fails on the link.
-	- Estimated effort: Low
-	- Decisions: me, 20261217: Low. It fails closed with nothing of the old install touched, and the line names the path. It takes a dangling link where install.bash makes a folder. The cost is 2 downloads and some empty folders.
-	- Origin: 320a2e0d (2026-09-03, old-format item 39, "check the destination before downloading"), by `git blame`. Confirmed.
-	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
-	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
-
-- The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
-	- ID: 2026121712270781
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-122707
-	- Opened by: me, in review pass 18 (2026121617463318)
-	- Related IDs: 2026121617463318, 2026120908123388, 2026120320331987
-	- Version and build: p18 on dec17 at 2096767f, whose source/c is 9d6c78fa's
-	- Steps to reproduce: read the comments above `format_version` and `read_format_version` in source/c/shcl.hpp, then call `shcl::read_format_version("##    Format   2")` and `shcl::format_version` on the same text. Compare the comments on the same call in shcl.h, lib.rs, shcl.go and shcl.py.
-	- Incorrect behavior: the C++ comments say NotFound and none come only when no line names a format, so `##    Format   2` reads as naming major 2. The call gives NotFound with 0, and none. The C, Rust, Go and Python comments add that only a stamp shcl has written, or one naming a newer format, counts.
-	- Expected behavior: the 2 C++ comments name the stamp rule as the other 4 do, so a program that asks before it migrates knows an older Format line reads as no stamp.
-	- Reproduced: Yes, 20261217, through the C++ interface (`private/claude_simple/tools/cxx-p18-libfuzz/claims.cpp`, case `read_format_version 2 is no stamp`, which expects the call's answer).
-	- Possible cause: the stamp rule's commit added the sentence to the 4 bindings' comments and left shcl.hpp's as they were.
-	- Estimated effort: Low
-	- Origin: 1d8e75a8 (stamp rule, 2026-12-09), which changed shcl.h, lib.rs, shcl.go and shcl.py and not shcl.hpp. Confirmed by reading and by the call.
-	- Note: Low: docs only. The call answers as spec.md's stamp rule says, in every binding.
-	- Sweep: the format_version and read_format_version comments in shcl.hpp. The other comments in shcl.hpp's public half that name a Format line (`unconverted_line`, `migrate`, `Upgrade`) were read in pass 18 and agree with the stamp rule.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -315,128 +176,94 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
-- Whole-tree review pass 18: installers
-	- ID: 2026121617463229
+- Whole-tree review pass 19: installers
+	- ID: 2026121713100688
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-174632
+	- Opened: 20261217-131006
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
-	- Related IDs: 2026121614235987, 2026121609325812
-	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463229, 2026121614235987
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Coverage: p18 on dec17 at c8d6ce71, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). Methods new to this area: the root shell without sudo on vmFreeBSD under an exported SHELLOPTS, run where pass 17 only read it. A dangling link, and a link to a real folder, at each folder the installers make: on b23 for install.bash (`installer-dangling-hand.bash`, new) and on b29w for install.ps1 under pwsh 7 and 5.1 (`installer-fixture/win-junction.ps1`, new). The tools are in the private tools folder.
-		- Root shell on vmFreeBSD into /usr/local/shcl, with no sudo in the plan (`BOX_TARGET=system BOX_ROOT=1 installer-callerenv-bsd.bash`): base, POSIXLY_CORRECT, SHELLOPTS=noclobber, SHELLOPTS=xtrace, BASH_ENV with noclobber, and umask 077. All 36 steps were whole at exit 0 or clean, and each uninstall left the system paths empty. sh there is FreeBSD's, which ignores SHELLOPTS, as pass 17 read.
-		- Root shell on vmKt6m into /opt/shcl: base, umask 077 and umask 027, 18 steps. install.bash ended every step whole at exit 0, and both uninstalls left nothing. Under 077 the links stay unreadable to other users, noted on 2026120117321263.
-		- Dangling link on b23: at `~/.local/bin`, man1 or the install folder, new and over 2.0.0, the run downloads and then stops on mkdir's line, with the old install whole (2026121712371763). The uninstall with a dangling bin or man1 ends on "removed". With the install folder a link to a real folder, the install and the move to dev are whole, and the uninstall's closing lines blame files it didn't put there, noted on 2026120221241943.
-		- Junction on b29w: DEST as a junction to a folder that's gone stops the install before any download, with a line that blames read-only or antivirus (noted on 2026121712371763), and the uninstall stops on a raw error (2026121712392162). DEST as a junction to a real folder: the install, the move to dev and the uninstall were whole under both shells, and the User PATH was back as found.
-		- Read line by line, which no earlier pass lists as read, and found clean apart from the above: install.bash's fApiFailure, fInstalledVersion, fIsOlder, fReadInstall and the plan lines, the prompt, fNearestExisting, fTopMissing, the target paths, fOnPath, fShadowedBy and the receipt. install.ps1's Update-ShclPath, both adding and removing, Get-HttpStatus, Test-InstallTarget, Get-ShclShadow, Remove-OldWrapper, Remove-SafeTree, the PATH broadcast and the receipt.
-		- Looked at and left alone: Update-ShclPath matches an entry by its exact text, ignoring case, so an entry written with a trailing backslash or as `%LOCALAPPDATA%\...` isn't matched, and a second one is added. That's harmless. install.bash's prompt reads Ctrl+D on a terminal as "no terminal to confirm on", which is cosmetic. The rerun hint's quoting is 2026113013212428.
-		- No High was fixed since pass 17, and the stamp rule doesn't reach this area. The installers run only `shcl --version`.
-		- Filed: 2026121712371763 (Low) and 2026121712392162 (Low). Notes on 2026120117321263, 2026120221241943 and 2026120719150600. No Critical or High.
-		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 17. The junction cases in the system target. A dangling link on macOS and FreeBSD, where `-e` and mkdir act the same, by reading.
-	- Actual effort: Medium
-	- Progress log: 20261217: filed 2 Lows and noted 3 open items. No Critical or High.
-	- Branch: dec17-2026121617463229
-	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its findings filed as Lows or noted on their open items.
-	- Closed: 20261217-124000
-	- Closed reason: Done
-	- Commit: 91d51b3c
 
-- Whole-tree review pass 18: C++ interface
-	- ID: 2026121617463318
+- Whole-tree review pass 19: C++ interface
+	- ID: 2026121713100733
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-174633
+	- Opened: 20261217-131007
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
-	- Related IDs: 2026121614240049, 2026121609325874
-	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463318, 2026121614240049
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Coverage: p18 on dec17 at 2096767f, whose `source/c` is 9d6c78fa's, as pass 17 read it. Since pass 17, `source/` changed only in a Rust test. clang 19.1 with libFuzzer, ASan and UBSan halting, g++ 14.2, and the release Rust CLI from the same tree. The tools named below are in the private tools folder.
-		- Methods no earlier pass used here: coverage-guided fuzzing of the C++ interface under libFuzzer (`cxx-p18-libfuzz/`, new), where every earlier pass here drew its inputs from a fixed generator. `fz.cpp` takes a flag byte, a base, a layer, a schema and edit bytes. It parses at one of 3 levels, plain or keeping lines, merges a layer that may have its own merged layer, sometimes merges onto itself, makes up to 7 of 20 edits, compacts, and moves the document out and back. Then it runs every read on every path and instance path plus 14 odd ones, `validate`, `generate`, `load_and_validate_with`, both suppress calls, `migrate`, `upgrade`, `find_format`, `tokenize` and `format_value`. On UTF-8 input it checks cxx-reload-fuzz's reload property on the canonical and kept-lines texts, and that a canonical save parsed again gives the same text. `fzc.cpp` checks the public half's comments on the free helpers: `format_value` and `format_array` are empty exactly when `set_string` and `set_string_array` refuse, and otherwise are the text they write. `parse_datetime` reads its own `str()`, a value set under `quote_segment(t)` reads back as the only path, and `get<T>` and `get_or<T>` agree with the `read_*` calls.
-		- `fz`: 449,323 runs in 21 minutes on 8 workers, from 600 seeds of corpus inputs and schemas (`seeds.py`), ending at 6,052 inputs and 10,855 edges. No sanitizer report, find, crash or timeout. 4 slow inputs of 11 s each are a chain of about 490 dotted names, where the harness's every read on every path is quadratic. Pass 15's cost property has that chain's cost per call. Replayed through a coverage build, the corpus reaches 85% of `shcl.h`'s lines and 60% of `shcl.hpp`'s. Most of what it misses in `shcl.hpp` is the file tier, `parse_limited` and the `to_string` helpers. Watched to fail: with `FAULT=1`, which cuts the first line before the reload, the first seeds fail.
-		- `fzc`: 8,349,606 runs in 15 minutes on 4 workers, 4,699 inputs, no find. Watched to fail: `FAULT=1`, which checks `format_value` against `set_literal`, fails within 2,000 runs.
-		- Both final corpora replayed through `-D_GLIBCXX_DEBUG` builds with ASan and UBSan, 6,052 and 4,065 inputs: no report. A bait that steps past a vector's end stops in the same build mode.
-		- New method, the fuzz corpus as the documents for the CLI differentials: `tocorpus.py` (new) made 1,532 texts from its UTF-8 bases and layers. Through `cxx-cli-shim` with ASan and UBSan beside the release Rust CLI: `cxx-read-diff.py`, 800 documents at 18100001 and 18110001; `cxx-read-diff2.py`, 400 at 18120001 with 36,910 calls; and `cxx-write-diff.py` with `OPTS=1 DTESC=1`, 600 at 18130001 with 1,800 set calls. The only splits are 14 `check` runs on documents with a Schema line, where the Rust CLI exits 8 for the missing schema file and the shim doesn't read the line. That is the shim's gap.
-		- Hand cases from the public half's comments (`cxx-p18-libfuzz/claims.cpp`, new), 77 of them: `read_format_version`'s 4 statuses, `known_format` on every `FORMAT_NAMES` row, the 3 majors and 9 names it refuses, `schema_ref`'s first line, `migrate`'s `bad_from`, and the unit spellings both ways with letter case read. Over the 225 corpus inputs and the 1,532 texts, `migrate` with no `from` changed no text whose `format_version` is 3 or more, and the 165 it left as they were below 3 are all `unfinished`, as pass 11 read that comment and left it. One case found the C++ comments behind the stamp rule, Low 2026121712270781.
-		- Read line by line: the public half of `shcl.hpp`, lines 1 to 495, for what the hand cases and `fzc` check. Apart from the comments in 2026121712270781, nothing looked wrong.
-		- Rerun on this tree and found clean: `cxx-filetier-hand.cpp`, spec.md's File tier claims, 67 PASS under ASan and UBSan.
-		- Pass 17's Not covered lines: MSVC is still open as 2026113012554159. Windows and aarch64 weren't run, since no platform code changed since pass 9.
-		- Found: no Critical or High. 1 Low, 2026121712270781.
-		- Not covered: the file tier under the fuzzer, and the 4 slow inputs' class of a long dotted chain beyond what pass 15 measured. MSVC, Windows and aarch64 as above.
-	- Progress log: 20261217: no Critical or High in this area, and 1 Low filed, 2026121712270781.
-	- Actual effort: Avg
-	- Branch: `dec17-2026121617463318`
-	- Test case: n/a, a review. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, its one Low filed.
-	- Closed: 20261217-122900
-	- Closed reason: Done
-	- Commit: 523541a3
 
-- Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
-	- ID: 2026121619112986
+- Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
+	- ID: 2026121714145632
 	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-191129
-	- Opened by: me, in review pass 18 (2026121617463455)
-	- Related IDs: 2026121617463455, 2026112812385527
-	- Version and build: dec16c at 5404c02b
-	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP`, then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP` run `python3 source/python/cmd/shcl/main.py set f.shcl --write --set "name=$(printf '\xe4\xb8\x80')"` on a file holding `name: x`. That is U+4E00 in UTF-8. Under `en_US.BIG5` use U+01A1, `$(printf '\xc6\xa1')`. Under `en_US.GB18030`, `set - --set=a=$(printf '\xe2\x80\x8d')1` on stdin. `private/claude_simple/tools/py-locale-argv/e2e.bash` runs all 3 beside the Rust CLI.
-	- Incorrect behavior: under EUC-JP the file gets U+7B5D and a marked U+0080 at exit 0, and under Big5 it gets U+F6B1. The Rust CLI writes U+4E00 and U+01A1. 13,950 characters hit under EUC-JP, common CJK ideographs among them, and 558 under Big5. A query or path argument with one of them misses the same way. Under GB18030 a valid UTF-8 argument whose end looks like the start of a 4-byte sequence is refused at exit 1 with `invalid argument encoding (expected UTF-8)`, where Rust takes it. Latin-1 is fine.
-	- Expected behavior: every argument is read as UTF-8 whatever the locale, as 2026112812385527 set out, and as the Rust CLI reads it.
-	- Reproduced: Yes, 20261216, against the Rust CLI from the same tree.
-	- Possible cause: `utf8_mode_or_reexec` gets argv's bytes back with `os.fsencode`, which uses Python's codec, while the interpreter decoded argv with the C library's. Under EUC-JP and Big5 the C library gives characters Python's codec can't encode, such as U+0080 for a lone 0x80 byte, so the rerun is skipped and the CLI goes on with the locale's reading, which passes `run()`'s check when no surrogate is left. Under GB18030 the decode drops a trailing incomplete sequence, so the rerun gets fewer bytes than were typed.
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261217-141456
+	- Opened by: me, in review pass 19 (2026121713100915)
+	- Related IDs: 2026121713100915, 2026121619112986
+	- Version and build: dec17 at 0beca008
+	- Steps to reproduce: build a locale with `localedef -i en_US -f GB18030 DIR/en_US.GB18030`, then with `LOCPATH=DIR LC_ALL=en_US.GB18030 PYTHONUTF8=0` pipe `x: 1` into `python3 source/python/cmd/shcl/main.py set - --set=a=a$(printf '\xe4\xb8\xad')9`, or `--set=a=a$(printf '\xe2\x82\xac')9`.
+	- Incorrect behavior: Python stops before main.py runs, at exit 1, with `Fatal Python error: memory allocation failed` under 3.11 to 3.14, or `_PyArgv_AsWstrList: cannot decode command line arguments` or `init_interp_main: can't finish initializing sys` under 3.9 to 3.11. Nothing is written. The Rust CLI takes the same arguments. It needs a 3-byte UTF-8 character, such as a CJK one or the euro sign, with an ASCII digit after it at the end of an argument, at an offset where GB18030 pairs the character's last byte with the digit as the start of a 4-byte sequence. `cli-unicode-difffuzz.py` found it at seed 19420038.
+	- Expected behavior: the CLI takes every UTF-8 argument whatever the locale, as 2026121619112986 set out, or says how to run it.
+	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.9.25, 3.10.22, 3.11.18, 3.12.16, 3.13.5 and 3.14.11, against the Rust CLI from the same tree. `python3 -X utf8 main.py` takes the same arguments.
+	- Possible cause: the interpreter decodes argv through the C library before any script runs, and fails on a trailing incomplete GB18030 sequence where other times it drops it. main.py can't reach it. A shebang with `-X utf8` would cover `./main.py` but not `python3 main.py`.
 	- Estimated effort: Low
-	- Decisions:
-		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
-		- me, 20261217: the rerun reads the kernel's copy of argv rather than undoing Python's decode. An inverse through the C library, such as wcstombs, can't bring back the bytes GB18030 dropped, and a -X utf8 shebang misses python3 main.py. Linux has /proc/self/cmdline. macOS always decodes argv as UTF-8, and windows doesn't rerun. Other systems take the fallback, which dgrhz runs by hiding the kernel's copy; it wasn't run on a real BSD box. If wrong there, a non-ASCII argument under a CJK locale is refused at exit 1 rather than saved as other text.
-		- me, 20261217: with no interpreter to rerun, the CLI still goes on in the locale's reading, as 2026112812385527's Decisions row chose. Refusing a non-ASCII argument there is Enhancement 2026121712580413, for a call.
-	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
-	- Actual cause [Bug]: the rerun got argv's bytes back with os.fsencode, through Python's codec, while the interpreter had decoded argv with the C library's. Under EUC-JP and Big5 the 2 tables differ, so fsencode failed and the CLI went on in the locale's reading, and under GB18030 the C library dropped a trailing partial sequence, so no inverse could get those bytes back.
-	- Actual effort: Low
-	- Actual fix [Bug]: main.py reruns under -X utf8 from the kernel's copy of argv, /proc/self/cmdline, when it has one with the count the interpreter saw. Without one it uses fsencode only for ASCII arguments or a Latin-1 locale, where both tables are the identity, and otherwise exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8".
-	- Swept: the Rust CLI reads args_os as bytes and refuses non-UTF-8 at exit 1. The Go CLI reads os.Args as bytes and checks utf8.ValidString. The C CLI reads argv as bytes on POSIX, checks UTF-8, and pins the C locale; on windows it takes argv from CommandLineToArgvW through CP_UTF8, and shcl.h widens paths with CP_UTF8, with no CP_ACP anywhere. Go and Rust take windows argv from UTF-16. No binding calls mbstowcs, wcstombs, iconv or nl_langinfo. The zone name from strftime or tm_zone is the only other OS text a save writes, and every binding keeps it only when it's ASCII letters (zone_label). No new defect; the C windows lone-surrogate case stays with 2026112914410986.
-	- Test case: check-locale dgrhw (EUC-JP, U+4E00), dgrhx (Big5, U+01A1), dgrhy (GB18030, a trailing partial-looking sequence) and dgrhz (no kernel copy: EUC-JP non-ASCII refused at exit 1, Latin-1 still read as UTF-8).
-	- Verified: all 4 fail on the unfixed main.py, which wrote U+7B5D and a marked U+0080, wrote U+F6B1, refused at exit 1, and took U+4E00 as other text at exit 0, and pass on the fixed one. Every BMP character but surrogates and line separators, plus 1,104 astral ones, as --set values under EUC-JP, Big5, GB18030 and Latin-1 give the same output as under C.UTF-8. check-locale, --backlog-run-quick python cli and shell-regress passed.
-	- Branch: dec17-2026121619112986
-	- Commit: 6ef7773f, e7ab3233
-	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
-	- Closed: 20261217-130100
-	- Closed reason: Done
-	- 20261217: Raised to High (JC), since it writes wrong data at exit 0. The Avg call on 2026112812385527 no longer applies to this class.
-	- 20261217: codeql-scan on 6ef7773f flagged py/mixed-returns on utf8_mode_or_reexec (de5aj). e7ab3233 adds the return after execv; check-locale and ruff passed after it.
+	- Decisions: me, 20261217: Avg, since it refuses at exit 1 with a message and writes nothing, the CLI isn't distributed, and `python3 -X utf8` gets around it.
+
+- A comment op or a setter on a field headed by an E028 array line writes the line as a plain comment, so its error is gone, and a setter's comment has no note
+	- ID: 2026121713441778
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261217-134417
+	- Opened by: me, in review pass 19 (2026121713100859)
+	- Related IDs: 2026121713100859, 2026112911231110
+	- Version and build: dec17 at fcf39464
+	- Steps to reproduce: `printf 'a: 1\nt: [1, 2]\n\tc: 1\n' > f.shcl`, then `printf 'comment\tt\thi\n' | shcl set --write f.shcl` and `shcl check f.shcl`. Or `shcl set --write --set=t=5` on the same file. `private/claude_simple/tools/cli-kept-edits-grid.py WORK CLI...` runs it with the other cells of design.md's Kept lines under edits table.
+	- Incorrect behavior: the comment op writes `# t: [1, 2]`, then `# hi`, then `t:` with `c: 1` under it, at exit 0, and a check of the file no longer reports `E028`. The table says SetComment leaves a kept line heading its target as it is. A setter writes `# t: [1, 2]` with no note, where an `E025` line heading the same field gets the setter's note naming the path, the time and the code. `empty t` leaves the `E028` line as it is, where it comments an `E025` heading line out with the note. The 4 CLIs write the same bytes. Values read the same.
+	- Expected behavior: SetComment, ClearComments and SetBanner leave the `E028` line kept, as for the other value faults. Every setter writes it as a comment with the note, as design.md's Kept lines under edits says for a field line refused for its value alone, which design.md's Load outcomes says `E028` is.
+	- Reproduced: Yes, 20261217, on dec17 at fcf39464, in all 4 CLIs.
+	- Possible cause: `opened_by_kept` (under `heads_block`) reads a field as headed by a kept line only when that line is the last of its leading lines. SetComment puts its comment after it, so `settle_arrays` writes the array line as a plain comment. After a setter the field has a value, so the same settle comments it out before the setter's note path sees it. Read in Rust only; the other 3 write the same bytes.
+	- Note: a merge reaches it too. With `a: 1`, `t: [1, 2]`, `\tc: 1` as the base and `# note`, `t:`, `\td: 2` as the layer, `shcl fmt --layer=BASE LAYER` prints `# t: [1, 2]` above `# note`, in all 4 CLIs. The table says a merge leaves the base's kept line heading its target as it is.
+	- Sweep: every edit that puts a comment line above a field headed by a kept `E028` line (`push_comment` and its callers, the merge's comment placement), and every setter that gives such a field a value.
+	- Estimated effort: Low
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
@@ -925,6 +752,92 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A save through a symlink replaces the link with a regular file at exit 0 when reading the link fails, in all 4 bindings
+	- ID: 2026121714543222
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-145432
+	- Opened by: me, in review pass 19 (2026121713100820)
+	- Related IDs: 2026121713100820
+	- Target OS: Linux, macOS, FreeBSD
+	- Version and build: dec17 at 57d5e94a
+	- Steps to reproduce: make `real/t.shcl` holding `port: 80` and a link `f.shcl` to it. Run `strace -f -qq -o /dev/null -e trace=readlink,readlinkat -e inject=readlink,readlinkat:error=EIO:when=1+ CLI set f.shcl --write --set port=81` with each of the 4 CLIs. Control: the same without strace keeps the link. `private/claude_simple/tools/c-syscall-fault.py` with `PERSIST=1` finds it as its `link` scenario.
+	- Incorrect behavior: every CLI exits 0 with no message. `f.shcl` is now a regular file with `port: 81`, and `real/t.shcl` still has `port: 80`.
+	- Expected behavior: a link that can't be read fails the save, as a link cycle does, and the link and its target stay as they were.
+	- Reproduced: Yes, 20261217, all 4 CLIs on Linux, with the control above.
+	- Possible cause: the resolve walk stops on any error from reading the link and treats the path as a plain file. Only EINVAL, not a link, and ENOENT, nothing there, mean that. C's `shcl_resolve_target` breaks on `got < 0`, Rust's `resolve_target` on any `read_link` error, Go's `resolveTarget` on any `Readlink` error, and Python's `_resolve_target` on any `OSError`, after a non-strict `realpath` that also skips the error. C's comment there says a regular file in place of the link is the replacement the walk exists to avoid.
+	- Estimated effort: Low
+	- Decisions: Low (me, 20261217): only a read error on the link itself reaches it, such as EIO from a failing disk, since any other path error also fails the write. Nothing is lost: the new bytes are at the path the caller named, and the target keeps the old ones. The link is gone with no message.
+	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
+	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
+
+- install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
+	- ID: 2026121712392162
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-123921
+	- Opened by: me, whole-tree review pass 18 2026121617463229
+	- Related IDs: 2026121617463229, 2026121712371763
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300), pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
+	- Version and build: dec17 at c8d6ce71, install.ps1 1.4.3, the same as dev's
+	- Steps to reproduce: make `%LOCALAPPDATA%\Programs\Shcl` a junction to a folder, remove that folder, and run `install.ps1 -Uninstall -Yes`. `installer-fixture/win-drive.bash FIX 7:user 51:user` with `SHCL_FIX_RUNNER=win-junction.ps1` runs it as case `jdead`, under the host lock's `wrap`.
+	- Incorrect behavior: it prints "removing shcl: DEST (and the User PATH entry)", then stops at exit 1 on the raw error "Could not find a part of the path 'DEST'", which escapes the script. The junction stays, and every rerun stops the same way. By reading, an install's PATH entry stays too, since Remove-ShclFile runs first.
+	- Expected behavior: the uninstall says what it found and takes the PATH entry, as it does when DEST isn't there, or stops on one plain line.
+	- Reproduced: Yes, 20261217, on b29w under both shells. With the junction pointing at a real folder, a new install, a move to dev and the uninstall were whole under both, and the uninstall removed the junction and left its empty target.
+	- Possible cause: Test-Path is true for the junction itself, so the uninstall goes on to Remove-ShclFile, whose `Get-ChildItem -Force -LiteralPath $part.Dir` has no catch and throws on the missing target.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. It takes an install folder that's a junction to a folder that's gone, such as one on a drive that isn't there now. Nothing is lost and nothing wrong runs. Removing the junction by hand gets past it, though the error doesn't say so.
+	- Origin: Remove-ShclFile's Get-ChildItem, by reading. Not blamed further.
+	- Sweep: every Get-ChildItem and Test-Path on DEST in install.ps1: Remove-ShclFile, Remove-OldWrapper, the drop-in removal in the install, and Test-InstallTarget. install.bash's uninstall reads a dangling DEST as not there and says "nothing to remove".
+
+- install.bash downloads a release and then stops on mkdir's own error line when ~/.local/bin, man1 or the install folder is a dangling link, since the writable check walks past it
+	- ID: 2026121712371763
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-123717
+	- Opened by: me, whole-tree review pass 18 2026121617463229
+	- Related IDs: 2026121617463229, 2026120719150600
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins
+	- Version and build: dec17 at c8d6ce71, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: make `~/.local/bin` a link to a folder that isn't there, as when it points at a drive that isn't mounted, then run `install.bash --yes`. `installer-dangling-hand.bash DIR install.bash` runs it for bin, man1 and the install folder, new and over 2.0.0.
+	- Incorrect behavior: the plan prints, both downloads run, then the run stops at exit 1 on "couldn't install into DEST, so nothing there was replaced: mkdir: cannot create directory '.../.local/bin': File exists". Over 2.0.0 the old install stays whole. A new install leaves empty `code`, `man` and `completions` folders, and the bin or man1 folder, behind. The line names the path but not that it's a dangling link.
+	- Expected behavior: the check before the downloads stops the run, with a line that says the path is a link to a folder that isn't there.
+	- Reproduced: Yes, 20261217, on b23, 5 of 5 install cases. The uninstall with a dangling bin or man1 folder ends on "removed" at exit 0, as it should.
+	- Possible cause: fNearestExisting walks up while `-e` is false, and `-e` is false for a dangling link, so it returns the parent, which is writable. The `mkdir -p` in fLayDown then fails on the link.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. It fails closed with nothing of the old install touched, and the line names the path. It takes a dangling link where install.bash makes a folder. The cost is 2 downloads and some empty folders.
+	- Origin: 320a2e0d (2026-09-03, old-format item 39, "check the destination before downloading"), by `git blame`. Confirmed.
+	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
+	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
+
+- The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
+	- ID: 2026121712270781
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-122707
+	- Opened by: me, in review pass 18 (2026121617463318)
+	- Related IDs: 2026121617463318, 2026120908123388, 2026120320331987
+	- Version and build: p18 on dec17 at 2096767f, whose source/c is 9d6c78fa's
+	- Steps to reproduce: read the comments above `format_version` and `read_format_version` in source/c/shcl.hpp, then call `shcl::read_format_version("##    Format   2")` and `shcl::format_version` on the same text. Compare the comments on the same call in shcl.h, lib.rs, shcl.go and shcl.py.
+	- Incorrect behavior: the C++ comments say NotFound and none come only when no line names a format, so `##    Format   2` reads as naming major 2. The call gives NotFound with 0, and none. The C, Rust, Go and Python comments add that only a stamp shcl has written, or one naming a newer format, counts.
+	- Expected behavior: the 2 C++ comments name the stamp rule as the other 4 do, so a program that asks before it migrates knows an older Format line reads as no stamp.
+	- Reproduced: Yes, 20261217, through the C++ interface (`private/claude_simple/tools/cxx-p18-libfuzz/claims.cpp`, case `read_format_version 2 is no stamp`, which expects the call's answer).
+	- Possible cause: the stamp rule's commit added the sentence to the 4 bindings' comments and left shcl.hpp's as they were.
+	- Estimated effort: Low
+	- Origin: 1d8e75a8 (stamp rule, 2026-12-09), which changed shcl.h, lib.rs, shcl.go and shcl.py and not shcl.hpp. Confirmed by reading and by the call.
+	- Note: Low: docs only. The call answers as spec.md's stamp rule says, in every binding.
+	- Sweep: the format_version and read_format_version comments in shcl.hpp. The other comments in shcl.hpp's public half that name a Format line (`unconverted_line`, `migrate`, `Upgrade`) were read in pass 18 and agree with the stamp rule.
 
 - The C runner's dfz1g fails where the filesystem refuses a name that isn't UTF-8
 	- ID: 2026121619540071
@@ -2659,6 +2572,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
+- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
+	- ID: 2026121712580413
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v3.1.0
+	- Opened: 20261217-125804
+	- Opened by: me, in 2026121619112986
+	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
+	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
+	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
+	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
+	- Estimated effort: Low
+	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
+	- Priority: Low
+	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
+
 - The escape table has no names for `*`, `?`, `[`, `]`, or `\`
 	- ID: 2026121316065863
 	- Type: Enhancement
@@ -3071,6 +3000,129 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 18: installers
+	- ID: 2026121617463229
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-174632
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
+	- Related IDs: 2026121614235987, 2026121609325812
+	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p18 on dec17 at c8d6ce71, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). Methods new to this area: the root shell without sudo on vmFreeBSD under an exported SHELLOPTS, run where pass 17 only read it. A dangling link, and a link to a real folder, at each folder the installers make: on b23 for install.bash (`installer-dangling-hand.bash`, new) and on b29w for install.ps1 under pwsh 7 and 5.1 (`installer-fixture/win-junction.ps1`, new). The tools are in the private tools folder.
+		- Root shell on vmFreeBSD into /usr/local/shcl, with no sudo in the plan (`BOX_TARGET=system BOX_ROOT=1 installer-callerenv-bsd.bash`): base, POSIXLY_CORRECT, SHELLOPTS=noclobber, SHELLOPTS=xtrace, BASH_ENV with noclobber, and umask 077. All 36 steps were whole at exit 0 or clean, and each uninstall left the system paths empty. sh there is FreeBSD's, which ignores SHELLOPTS, as pass 17 read.
+		- Root shell on vmKt6m into /opt/shcl: base, umask 077 and umask 027, 18 steps. install.bash ended every step whole at exit 0, and both uninstalls left nothing. Under 077 the links stay unreadable to other users, noted on 2026120117321263.
+		- Dangling link on b23: at `~/.local/bin`, man1 or the install folder, new and over 2.0.0, the run downloads and then stops on mkdir's line, with the old install whole (2026121712371763). The uninstall with a dangling bin or man1 ends on "removed". With the install folder a link to a real folder, the install and the move to dev are whole, and the uninstall's closing lines blame files it didn't put there, noted on 2026120221241943.
+		- Junction on b29w: DEST as a junction to a folder that's gone stops the install before any download, with a line that blames read-only or antivirus (noted on 2026121712371763), and the uninstall stops on a raw error (2026121712392162). DEST as a junction to a real folder: the install, the move to dev and the uninstall were whole under both shells, and the User PATH was back as found.
+		- Read line by line, which no earlier pass lists as read, and found clean apart from the above: install.bash's fApiFailure, fInstalledVersion, fIsOlder, fReadInstall and the plan lines, the prompt, fNearestExisting, fTopMissing, the target paths, fOnPath, fShadowedBy and the receipt. install.ps1's Update-ShclPath, both adding and removing, Get-HttpStatus, Test-InstallTarget, Get-ShclShadow, Remove-OldWrapper, Remove-SafeTree, the PATH broadcast and the receipt.
+		- Looked at and left alone: Update-ShclPath matches an entry by its exact text, ignoring case, so an entry written with a trailing backslash or as `%LOCALAPPDATA%\...` isn't matched, and a second one is added. That's harmless. install.bash's prompt reads Ctrl+D on a terminal as "no terminal to confirm on", which is cosmetic. The rerun hint's quoting is 2026113013212428.
+		- No High was fixed since pass 17, and the stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026121712371763 (Low) and 2026121712392162 (Low). Notes on 2026120117321263, 2026120221241943 and 2026120719150600. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 17. The junction cases in the system target. A dangling link on macOS and FreeBSD, where `-e` and mkdir act the same, by reading.
+	- Actual effort: Medium
+	- Progress log: 20261217: filed 2 Lows and noted 3 open items. No Critical or High.
+	- Branch: dec17-2026121617463229
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as Lows or noted on their open items.
+	- Closed: 20261217-124000
+	- Closed reason: Done
+	- Commit: 91d51b3c
+
+- Whole-tree review pass 18: C++ interface
+	- ID: 2026121617463318
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-174633
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
+	- Related IDs: 2026121614240049, 2026121609325874
+	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p18 on dec17 at 2096767f, whose `source/c` is 9d6c78fa's, as pass 17 read it. Since pass 17, `source/` changed only in a Rust test. clang 19.1 with libFuzzer, ASan and UBSan halting, g++ 14.2, and the release Rust CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: coverage-guided fuzzing of the C++ interface under libFuzzer (`cxx-p18-libfuzz/`, new), where every earlier pass here drew its inputs from a fixed generator. `fz.cpp` takes a flag byte, a base, a layer, a schema and edit bytes. It parses at one of 3 levels, plain or keeping lines, merges a layer that may have its own merged layer, sometimes merges onto itself, makes up to 7 of 20 edits, compacts, and moves the document out and back. Then it runs every read on every path and instance path plus 14 odd ones, `validate`, `generate`, `load_and_validate_with`, both suppress calls, `migrate`, `upgrade`, `find_format`, `tokenize` and `format_value`. On UTF-8 input it checks cxx-reload-fuzz's reload property on the canonical and kept-lines texts, and that a canonical save parsed again gives the same text. `fzc.cpp` checks the public half's comments on the free helpers: `format_value` and `format_array` are empty exactly when `set_string` and `set_string_array` refuse, and otherwise are the text they write. `parse_datetime` reads its own `str()`, a value set under `quote_segment(t)` reads back as the only path, and `get<T>` and `get_or<T>` agree with the `read_*` calls.
+		- `fz`: 449,323 runs in 21 minutes on 8 workers, from 600 seeds of corpus inputs and schemas (`seeds.py`), ending at 6,052 inputs and 10,855 edges. No sanitizer report, find, crash or timeout. 4 slow inputs of 11 s each are a chain of about 490 dotted names, where the harness's every read on every path is quadratic. Pass 15's cost property has that chain's cost per call. Replayed through a coverage build, the corpus reaches 85% of `shcl.h`'s lines and 60% of `shcl.hpp`'s. Most of what it misses in `shcl.hpp` is the file tier, `parse_limited` and the `to_string` helpers. Watched to fail: with `FAULT=1`, which cuts the first line before the reload, the first seeds fail.
+		- `fzc`: 8,349,606 runs in 15 minutes on 4 workers, 4,699 inputs, no find. Watched to fail: `FAULT=1`, which checks `format_value` against `set_literal`, fails within 2,000 runs.
+		- Both final corpora replayed through `-D_GLIBCXX_DEBUG` builds with ASan and UBSan, 6,052 and 4,065 inputs: no report. A bait that steps past a vector's end stops in the same build mode.
+		- New method, the fuzz corpus as the documents for the CLI differentials: `tocorpus.py` (new) made 1,532 texts from its UTF-8 bases and layers. Through `cxx-cli-shim` with ASan and UBSan beside the release Rust CLI: `cxx-read-diff.py`, 800 documents at 18100001 and 18110001; `cxx-read-diff2.py`, 400 at 18120001 with 36,910 calls; and `cxx-write-diff.py` with `OPTS=1 DTESC=1`, 600 at 18130001 with 1,800 set calls. The only splits are 14 `check` runs on documents with a Schema line, where the Rust CLI exits 8 for the missing schema file and the shim doesn't read the line. That is the shim's gap.
+		- Hand cases from the public half's comments (`cxx-p18-libfuzz/claims.cpp`, new), 77 of them: `read_format_version`'s 4 statuses, `known_format` on every `FORMAT_NAMES` row, the 3 majors and 9 names it refuses, `schema_ref`'s first line, `migrate`'s `bad_from`, and the unit spellings both ways with letter case read. Over the 225 corpus inputs and the 1,532 texts, `migrate` with no `from` changed no text whose `format_version` is 3 or more, and the 165 it left as they were below 3 are all `unfinished`, as pass 11 read that comment and left it. One case found the C++ comments behind the stamp rule, Low 2026121712270781.
+		- Read line by line: the public half of `shcl.hpp`, lines 1 to 495, for what the hand cases and `fzc` check. Apart from the comments in 2026121712270781, nothing looked wrong.
+		- Rerun on this tree and found clean: `cxx-filetier-hand.cpp`, spec.md's File tier claims, 67 PASS under ASan and UBSan.
+		- Pass 17's Not covered lines: MSVC is still open as 2026113012554159. Windows and aarch64 weren't run, since no platform code changed since pass 9.
+		- Found: no Critical or High. 1 Low, 2026121712270781.
+		- Not covered: the file tier under the fuzzer, and the 4 slow inputs' class of a long dotted chain beyond what pass 15 measured. MSVC, Windows and aarch64 as above.
+	- Progress log: 20261217: no Critical or High in this area, and 1 Low filed, 2026121712270781.
+	- Actual effort: Avg
+	- Branch: `dec17-2026121617463318`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its one Low filed.
+	- Closed: 20261217-122900
+	- Closed reason: Done
+	- Commit: 523541a3
+
+- Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
+	- ID: 2026121619112986
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-191129
+	- Opened by: me, in review pass 18 (2026121617463455)
+	- Related IDs: 2026121617463455, 2026112812385527
+	- Version and build: dec16c at 5404c02b
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP`, then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP` run `python3 source/python/cmd/shcl/main.py set f.shcl --write --set "name=$(printf '\xe4\xb8\x80')"` on a file holding `name: x`. That is U+4E00 in UTF-8. Under `en_US.BIG5` use U+01A1, `$(printf '\xc6\xa1')`. Under `en_US.GB18030`, `set - --set=a=$(printf '\xe2\x80\x8d')1` on stdin. `private/claude_simple/tools/py-locale-argv/e2e.bash` runs all 3 beside the Rust CLI.
+	- Incorrect behavior: under EUC-JP the file gets U+7B5D and a marked U+0080 at exit 0, and under Big5 it gets U+F6B1. The Rust CLI writes U+4E00 and U+01A1. 13,950 characters hit under EUC-JP, common CJK ideographs among them, and 558 under Big5. A query or path argument with one of them misses the same way. Under GB18030 a valid UTF-8 argument whose end looks like the start of a 4-byte sequence is refused at exit 1 with `invalid argument encoding (expected UTF-8)`, where Rust takes it. Latin-1 is fine.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as 2026112812385527 set out, and as the Rust CLI reads it.
+	- Reproduced: Yes, 20261216, against the Rust CLI from the same tree.
+	- Possible cause: `utf8_mode_or_reexec` gets argv's bytes back with `os.fsencode`, which uses Python's codec, while the interpreter decoded argv with the C library's. Under EUC-JP and Big5 the C library gives characters Python's codec can't encode, such as U+0080 for a lone 0x80 byte, so the rerun is skipped and the CLI goes on with the locale's reading, which passes `run()`'s check when no surrogate is left. Under GB18030 the decode drops a trailing incomplete sequence, so the rerun gets fewer bytes than were typed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
+		- me, 20261217: the rerun reads the kernel's copy of argv rather than undoing Python's decode. An inverse through the C library, such as wcstombs, can't bring back the bytes GB18030 dropped, and a -X utf8 shebang misses python3 main.py. Linux has /proc/self/cmdline. macOS always decodes argv as UTF-8, and windows doesn't rerun. Other systems take the fallback, which dgrhz runs by hiding the kernel's copy; it wasn't run on a real BSD box. If wrong there, a non-ASCII argument under a CJK locale is refused at exit 1 rather than saved as other text.
+		- me, 20261217: with no interpreter to rerun, the CLI still goes on in the locale's reading, as 2026112812385527's Decisions row chose. Refusing a non-ASCII argument there is Enhancement 2026121712580413, for a call.
+	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
+	- Actual cause [Bug]: the rerun got argv's bytes back with os.fsencode, through Python's codec, while the interpreter had decoded argv with the C library's. Under EUC-JP and Big5 the 2 tables differ, so fsencode failed and the CLI went on in the locale's reading, and under GB18030 the C library dropped a trailing partial sequence, so no inverse could get those bytes back.
+	- Actual effort: Low
+	- Actual fix [Bug]: main.py reruns under -X utf8 from the kernel's copy of argv, /proc/self/cmdline, when it has one with the count the interpreter saw. Without one it uses fsencode only for ASCII arguments or a Latin-1 locale, where both tables are the identity, and otherwise exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8".
+	- Swept: the Rust CLI reads args_os as bytes and refuses non-UTF-8 at exit 1. The Go CLI reads os.Args as bytes and checks utf8.ValidString. The C CLI reads argv as bytes on POSIX, checks UTF-8, and pins the C locale; on windows it takes argv from CommandLineToArgvW through CP_UTF8, and shcl.h widens paths with CP_UTF8, with no CP_ACP anywhere. Go and Rust take windows argv from UTF-16. No binding calls mbstowcs, wcstombs, iconv or nl_langinfo. The zone name from strftime or tm_zone is the only other OS text a save writes, and every binding keeps it only when it's ASCII letters (zone_label). No new defect; the C windows lone-surrogate case stays with 2026112914410986.
+	- Test case: check-locale dgrhw (EUC-JP, U+4E00), dgrhx (Big5, U+01A1), dgrhy (GB18030, a trailing partial-looking sequence) and dgrhz (no kernel copy: EUC-JP non-ASCII refused at exit 1, Latin-1 still read as UTF-8).
+	- Verified: all 4 fail on the unfixed main.py, which wrote U+7B5D and a marked U+0080, wrote U+F6B1, refused at exit 1, and took U+4E00 as other text at exit 0, and pass on the fixed one. Every BMP character but surrogates and line separators, plus 1,104 astral ones, as --set values under EUC-JP, Big5, GB18030 and Latin-1 give the same output as under C.UTF-8. check-locale, --backlog-run-quick python cli and shell-regress passed.
+	- Branch: dec17-2026121619112986
+	- Commit: 6ef7773f, e7ab3233
+	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
+	- Closed: 20261217-130100
+	- Closed reason: Done
+	- 20261217: Raised to High (JC), since it writes wrong data at exit 0. The Avg call on 2026112812385527 no longer applies to this class.
+	- 20261217: codeql-scan on 6ef7773f flagged py/mixed-returns on utf8_mode_or_reexec (de5aj). e7ab3233 adds the return after execv; check-locale and ruff passed after it.
 
 - Whole-tree review pass 17: installers
 	- ID: 2026121614235987
@@ -11211,58 +11263,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261216-181348
 	- Closed reason: Done
 	- Commit: c6f7f3a9
-
-- Whole-tree review pass 19: installers
-	- ID: 2026121713100688
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131006
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463229, 2026121614235987
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 19: C++ interface
-	- ID: 2026121713100733
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131007
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463318, 2026121614240049
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
 
 - Whole-tree review pass 19: Go binding and CLI
 	- ID: 2026121713100777
