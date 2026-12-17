@@ -159,7 +159,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: installers
 	- ID: 2026121614235987
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142359
@@ -180,6 +180,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 0bb560a7, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed after pass 16's 0800ab5e. Methods new to this area: install.bash's wget arm in the system target through sudo, on vmFreeBSD and vmKt6m, with each box's own GNU Wget 1.25 and no curl (`BOX_TARGET=system` in `installer-wgetrc-box.bash`, new). And the system target from a root shell on macOS, with no sudo in the plan, under the caller environments (`BOX_ROOT=1` in `installer-callerenv-bsd.bash`, new). Both were pass 16's Not covered lines.
+		- wget arm, system target: pass 16's 46 cases, each a new install of dev, a move to stable and the uninstall. vmFreeBSD into /usr/local/shcl and vmKt6m as collierjr into /opt/shcl, with MacPorts' tools first on PATH: all 138 steps on each box were whole at exit 0, or stopped with nothing of shcl in the system paths and nothing in TMPDIR or the working folder. The 14 stopping cases and their lines were the same on both boxes, and the same as pass 16's user target: the downloads run as the caller under the caller's wgetrc in both targets. With GITHUB_TOKEN the API requests had it, no download did, no wget command line had it, and nothing was left in TMPDIR.
+		- Root shell on macOS: vmKt6m as root through `sudo env`, so each case's variables reach the script. base, CDPATH, POSIXLY_CORRECT, and BASH_ENV with noclobber and with failglob, nullglob, extglob and globstar: all 30 steps passed, and each uninstall left the system paths empty. SHELLOPTS=noclobber and SHELLOPTS=xtrace: the install, rerun, move to dev and back passed, and both uninstalls stopped at exit 1 with an empty /opt/shcl left, the class of Low 2026121609285957, noted there. The empty folder was removed after each.
+		- Read line by line again and found clean, install.bash: the tag pick, the API fetch and its failure lines, the signature check before the sums are read, the anchored sums matches for the binary and the payload, the smoke run before any write, fLayDown's lock, plan recheck, staging, moves and removals by name, fWidenModes, the FreeBSD move from /opt/shcl, the uninstall's link checks and fRemoveLaidDown, and fRmTmp.
+		- Read line by line again and found clean, install.ps1: Save-ReleaseAsset, Test-ReleaseSignature, the anchored sums matches, Expand-ShclPayload through System32's tar, the smoke run, the lock and plan recheck, Install-ShclFile's staging and `$moved` count, the drop-in removal, Remove-ShclFile, the uninstall's setup.exe refusal, and the `finally` that removes the temp folder.
+		- Pass 16's 3 High fixes and the stamp rule don't reach this area. The installers run only `shcl --version`.
+		- Filed: none. A note on 2026121609285957. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, since no box here has them and a new account on b29w would change a shared box. The macOS root shell under umask 077, whose links are 2026120117321263. The FreeBSD root shell under SHELLOPTS, where sh is ash and ignores it, by reading only.
+	- Actual effort: Medium
+	- Progress log: 20261216: no Bug filed, and a note on 2026121609285957. No Critical or High.
+	- Branch: dec16c-2026121614235987
+	- Test case: n/a, a review. The run it noted names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one finding noted on its open item.
+	- Closed: 20261216-174406
+	- Closed reason: Done
 
 - Whole-tree review pass 17: Go binding and CLI
 	- ID: 2026121614240018
@@ -898,6 +913,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261216: Low. It takes an exported SHELLOPTS and a bash sh. Nothing wrong runs and nothing is lost: the binary and both links are gone, and only an empty folder stays, without a line saying so. `env -u SHELLOPTS` or a `rmdir` by hand gets past it.
 	- Sweep: every `sh -c` in install.bash. fRemoveLaidDown runs in the uninstall and in the FreeBSD move from /opt/shcl, where sh is ash. The lock's `kill -0` probe gives the probe's own status either way. A system install through sudo doesn't get SHELLOPTS, since sudo drops it. install.ps1 has no counterpart.
 	- 20261216: pass 16 (2026121609325812) ran SHELLOPTS=noclobber and SHELLOPTS=xtrace in the system target through sudo on vmKt6m and vmFreeBSD, and every step, both uninstalls included, ended clean at exit 0. So the Sweep's reading that sudo drops it is confirmed by run. A root shell that runs the script without sudo wasn't tried.
+	- 20261216: pass 17 (2026121614235987) ran the system target from a root shell on vmKt6m, with no sudo in the plan, under SHELLOPTS=noclobber and SHELLOPTS=xtrace. The install, rerun, move to dev and back passed. Both uninstalls stopped at exit 1 after "removing shcl:", with the binary and both links gone and an empty /opt/shcl left, as in the user target. So only sudo drops it, and a root shell on macOS gets the same stop. Still Low, since nothing else is left.
 
 - C's canonical emit keeps about 2.5 KB per kept malformed line until the emit ends, so a save or to_canonical of a 1 MB file of error lines peaks near 180 MB, where Rust takes 27 MB
 	- ID: 2026121522251375
