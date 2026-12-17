@@ -3094,6 +3094,7 @@ def utf8_mode_or_reexec():
 	except (OSError, ValueError, UnicodeError):
 		# No interpreter to rerun: carry on in the locale's reading rather than fail outright.
 		return True
+	return True  # execv doesn't come back
 
 
 def main():
