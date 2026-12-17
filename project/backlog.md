@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Comments in all 4 libraries say a backtick value always stays in backticks, and spec.md says so once without the exception
+	- ID: 2026121617565601
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-175656
+	- Opened by: me, in review pass 18 (2026121617463547)
+	- Related IDs: 2026121617463547
+	- Target OS: all
+	- Version and build: dec16c at 331ee5e0. The 4 CLIs built from that tree, Rust in release, C with cc -O2
+	- Steps to reproduce: a file with ``a: `x<U+00AD>y` ``, the soft hyphen as its 2 UTF-8 bytes, and ``b: `<ESC>[1m` `` with a real ESC byte, then `shcl fmt` on it.
+	- Incorrect behavior: all 4 CLIs write both values in double quotes, with the soft hyphen as a `U+00AD` escape and the ESC as an `ESC` escape, and their reads lose the `backtick` flag. The code does this on purpose: `emit_element` keeps backticks only when `backtick_holds`, which is false for a backtick, a line break, or a character the writer escapes. But the comment on `emit_element` says a backtick value stays in backticks whatever its text, and the one on `Mark` says it "stays in backticks", in Rust, Go, Python and C. spec.md's Canonical formatter bullet says to keep the quote kind "on every value, backticks included", with no exception, where its quoting bullet says "when the new text can be written that way".
+	- Expected behavior: the 8 comments and the Canonical formatter bullet say a backtick value falls back to the writer's quotes when its text has a character the writer escapes, and spec.md says its read then has no `backtick` flag.
+	- Reproduced: Yes, 20261216, the 4 CLIs agree, stdout and the bytes `fmt --write` writes included.
+	- Possible cause: the comments predate `backtick_holds` taking the hidden characters, which came with the escape rule for invisible characters.
+	- Estimated effort: Low
+	- Origin: 6355ba10 (2026-10-05) for `backtick_holds`. No earlier pass ran a backtick value with a hidden character. Confirmed.
+	- Note: Low, since the value text and every typed read stay the same after `fmt`, and spec.md's quoting bullet already allows the fallback. Only the `backtick` flag changes. Keeping the flag would be a format change for v4, not this item.
+	- Sweep: `emit_element` and `Mark` in `lib.rs`, their twins in `shcl.go` (lines 615 and 13173), `shcl.py` (689 and 13430) and `shcl.h` (1745 and 12405), and spec.md line 741.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -10784,7 +10805,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: Rust parse and read half
 	- ID: 2026121617463547
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174635
@@ -10805,6 +10826,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec16c at 331ee5e0, whose `source/` is dec16b's 9d6c78fa plus a whitespace `fmt` of a Rust test, so `lib.rs` is the tree pass 17 read. Release builds of the 4 CLIs and of 2 Rust library probes, 1 new, from that tree, and the 2 probes cross-built for linux-arm64. The tools named below are in the private tools folder.
+		- Pass 17's and 16's Not covered lines name Windows, the upgrade and save steps, Miri on `reads_match_expected`, and Miri over the slow write-side tests. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. Pass 17 ran `reads_match_expected` under Miri to the end, and pass 17's Rust write area ran the slow write-side tests under Miri.
+		- New method, spec.md's Escapes bullets on hidden characters as a property (`rust-invisible-probe`, new). Names and values built from controls, separators, default-ignorables, joiners, variation selectors, flag tags, quotes and escape marks go in through `set_string` under `quote_segment`, and string arrays through `set_string_array`. The canonical text has to read back to the same name and value, be a fixpoint, and have none of the hidden characters raw but the 3 kinds spec.md keeps, and each of those has to stay raw. Its oracle is spec.md's list, not the library's tables. A third arm types the same characters raw in a quoted or bare value: a line that loads with no diagnostic reads as typed, and its canonical text reads back the same, escaped. 3,000,000 cases at 18960001 and 18970001, with 2,074,353 typed lines that loaded clean, and 1,200,000 more at 18910001 to 18950001 while its arms were added: no finding. Watched to fail with `FAULT=1`, which drops one hidden character from the value it expects: 1,815 finds in 2,000.
+		- The same cases through the Python library (`rust-invisible-probe/py-invisible-replay.py`, new): 30,000 at 18990001 give the same canonical text as Rust. Watched to fail with `FAULT=1`.
+		- It led to 2026121617565601 (Low): the comments on `emit_element` and `Mark` in all 4 libraries say a backtick value stays in backticks whatever its text, and so does spec.md's Canonical formatter bullet, while the writer puts one with a hidden character in double quotes, without its `backtick` flag, as the quoting bullet allows. 8 hand cases through the 4 CLIs agree, the bytes `fmt --write` writes included.
+		- New method, a real box: `rust-read-probe` and `rust-invisible-probe` cross-built for linux-arm64 and run on vmDebARM64 (Debian 13, arm64) under the host lock, beside the same seeds on b23. `api` 200,000 at 18210001, then `api` 20,000 at 18210001, `slots` 2,000 at 18220001, `fieldpaths` 6,000 at 18230001, `meta` 6,000 at 18240001, `inline` 6,000 at 18250001, `caps` 4,000 at 18260001, `validate` 2,000 at 18270001, and the hidden-character probe 30,000 at 18280001. No finding on either box, and every summary line, the counts of documents with schema findings and of typed lines that loaded clean included, is the same on both.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 2,000,000 at 18540001, 1,000,000 Strict at 18570001 and 1,000,000 Loose with 8 mutations at 18580001, `fieldpaths` 600,000 at 18110001 and 200,000 Loose with 8 mutations at 18120001, `slots` 150,000 at 18170001, 60,000 Strict at 18180001 and 60,000 Loose with 8 mutations at 18190001, `meta` 600,000 at 18520001 and 200,000 Strict with 8 mutations at 18730001, `inline` 600,000 at 18530001, `caps` 400,000 at 18550001, and `validate` 200,000 at 18140001. No finding.
+		- Older 4-CLI checks at new seeds: `cli-read-difffuzz.py` (400 at 18600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 18610001), `cli-schema-difffuzz.py` (300 at 18620001) and `cli-number-difffuzz.py` (300 at 18630001): no disagreement. `cli-datetime-difffuzz.py` (3,000 at 18640001): 35 values with a Unicode blank before the meridiem or the zone, which Go alone reads as BadType, the class of open Low 2026120110590058. `cli-selmerge-fuzz.py` (300 at 18650001): 35 documents flagged for an `E018` line gone after `fmt`, which spec.md's `E018` row drops by design, and none with `SKIPCODES` taking `E018` too.
+		- Read line by line, which no earlier pass here lists as read: `thousands_number`, `loose_number_text`, `round_decimal_text`, `needs_quotes`, `new_element`, `writer_mark`, `new_scalar`, `picks_single`, `emit_name`, `selector_of`, `path_of`, `scan_lookup`, `resolve_parent`, `hold_open`, `open_lazy`, `read_int`, `read_bool`, `read_size`, `read_int_array`, `read_datetime_array`, `gen_default_text`, `build_schema`'s field and fragment loop, and `parse_field` up to its `reopen` key. Around them again: `emit_element`, `emit_scalar`, `backtick_holds`, `quote_with`, `invisible_at`, `selector_base`, `flag_tag`, `push_escape`, `escape_name` and `read_duration`. Only the backtick comments were wrong, as filed. `round_decimal_text` counts the digits before the point after it drops leading zeros, which gives 0 for `0.05`, 13 for `00012.5` and 1 for `50%`, half away from zero. `read_duration` can't wrap a negative, since the parse refuses a sign. `rust-unnamed-fns.bash` (new) lists each `fn` in `lib.rs` and `main.rs` that no backlog or details text names, 56 on this tree, most of them tests and write-side setters.
+		- Looked at and left alone: `a(+1)` is an index, since `index_shape` takes a leading `+`, and the 4 CLIs agree. A schema `default` with a `#`, a colon and a blank, a hidden character or a leading blank comes out of `init` quoted in all 4. `local_clock`, `test_clock` and `zone_label` are the setters' note, on the write side, and read clean.
+		- Found: 2026121617565601 (Low). No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above. The arm64 box ran small counts only, since it runs the probes about 30 times slower than b23.
+	- Actual effort: Medium
+	- Progress log: 20261216: filed Low 2026121617565601. No Critical or High in this area, so pass 18's Rust read area is clean.
+	- Branch: dec16c-2026121617463547
+	- Test case: n/a, a review. Its probes are in the private tools folder, and its Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261216-181348
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
