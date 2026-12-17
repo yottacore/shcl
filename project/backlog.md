@@ -11385,7 +11385,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: format detection, migrate and upgrade
 	- ID: 2026121713100963
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131009
@@ -11407,6 +11407,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p19 on dec17 at 6dcdd93c, whose `source/` is pass 18's but for 2026121619112986's fix in main.py (6ef7773f, e7ab3233). Release builds of the Rust CLI at v1.0.0, v1.1.0, v1.2.0 and v2.0.0, and the 4 current CLIs from that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5, plus 3.12.14 on FreeBSD. The tools named below are in the private tools folder.
+		- Pass 18's Not covered line: v1.2.0 as its own oracle is below. FreeBSD ran for the Python CLI's fallback, below. Windows, b29w and macOS stay as pass 14 left them, since no path, file or mtime code changed, the rerun skips Windows, and macOS decodes argv as UTF-8. Merged layers and the library loads: `source/` outside main.py is pass 17's, which ran them.
+		- Methods new to this area: v1.2.0's CLI as the oracle for format 1.1, the 4 CLIs under 4 locales that aren't UTF-8 through upgrade, migrate and get, the Python CLI's fallback on a real FreeBSD box, and the hand files of passes 13 to 15 under those locales.
+		- Read line by line where it reaches this area, and found clean: `argv_as_typed` and `utf8_mode_or_reexec` in main.py. The rerun keeps the interpreter's own options after `-X utf8`. On 3.13.5 the first `-X utf8` wins over a later `-X utf8=0`, so a caller's `-X utf8=0` doesn't loop. stdin isn't read before the exec, so `upgrade -` and `migrate -` get the whole text. The mtime, `SHCL_TEST_CLOCK` and the working folder pass through the exec.
+		- Probed and found clean, a new method: `format-v12-oracle.py` (new), 36,000 generated, shaped and mutated corpus documents dated in 1.1's era, at seeds 19100003 and 19100004. 4,815 of them v1.2.0 checks clean and `find_format` reads as 1.1. On those, v1.1.0 reads every path as v1.2.0 does, which backs the format versions doc's "there isn't a format 1.2". The 4 CLIs print the same bytes for `upgrade`, `upgrade --from=1.1` and `migrate --from=1.1`, and each print at exit 0 with nothing said lost reads as v1.2.0 read the file. The 2 documents flagged hold a value with a newline, which the old and new `get` print 2 ways; `get --array --string` showed the same value. Watched to fail with `FAULT=1`, which reads the file before the upgrade: 3,504 rows.
+		- Probed and found clean, a new method: `format-locale-diff.py` (new), 280 files at seeds 19001001 to 19004001, dated in 1.0's to 3.0's era, with non-ASCII names, keys and values, comma lists, escapes, items and stamp lines. Through `upgrade` and `migrate` with and without `--from` and `--write`, `migrate --check`, `get`, and both from stdin, each of the 4 CLIs under Latin-1, EUC-JP, Big5 and GB18030 gives what the Rust CLI gives under C.UTF-8: exit code, stdout, stderr and every file left in the folder, backups included. 52,360 runs. Watched to fail with `FAULT=1`, which calls the Python CLI's `run()` from the locale's reading: 98 rows on 3 files, all Python.
+		- Probed and found clean on a real box, a new method: `bsd-py-locale/` (new) on vmFreeBSD, FreeBSD 15.1 with no `/proc/self/cmdline`. 1,008 runs of upgrade, migrate and get under en_US.ISO8859-1, ja_JP.eucJP, zh_TW.Big5, zh_CN.GB18030, ko_KR.eucKR and ja_JP.SJIS against C.UTF-8. Latin-1 and every ASCII argument match, and each of the 510 non-ASCII runs under a CJK locale exits 1 with nothing written, as 2026121619112986 decided. None exits 0 apart. Watched to fail here with `FAULT=1`, a copy with no kernel copy and no refusal: 143 of 720.
+		- Rerun under those locales: `cli-p15-format-rule-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt`, `cli-p13-format-hand.txt` and `cli-p13-pin-hand.txt` through `cli-hand-batch.py` with `BYTES=1`, Rust under C.UTF-8 against Python under all 4, Go under EUC-JP and C under GB18030. 464 commands, and no CLI apart.
+		- Examined and left alone: under GB18030 the interpreter stops before main.py runs on some arguments, which is open Avg 2026121714145632 from the Python area. None of this pass's arguments had a 3-byte character with a digit after it at the end, which that item needs.
+		- Not covered: Python 3.9's handling of a later `-X utf8=0`, which the rerun's loop guard leans on. Windows, b29w and macOS, as above.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area, so pass 19's format area is clean.
+	- Branch: dec17-2026121713100963
+	- Test case: n/a, a review. Its probes are `format-v12-oracle.py`, `format-locale-diff.py` and `bsd-py-locale/` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Actual effort: Medium
+	- Closed: 20261217-144011
+	- Closed reason: Done
 
 - Whole-tree review pass 19: Rust parse and read half
 	- ID: 2026121713101003
