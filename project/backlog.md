@@ -234,7 +234,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 17: C core and C CLI
 	- ID: 2026121614240080
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-142400
@@ -255,6 +255,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 3ae75a65, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. The C CLI built with clang 19's ASan and UBSan at -O1, UBSan halting, beside the Rust CLI (debug), the Go CLI and the Python CLI from the same tree. The library harnesses built with ASan, UBSan and `SHCL_ARENA_MALLOC`. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: an allocation-failure sweep over a merge of an older-format layer (`c-oom-merge-layer.c`, new), and `cli-mutdiff.py` through all 4 CLIs, the Python CLI included, where pass 15 ran 3.
+		- Read line by line, dec16b's C changes: `utf8_back` and `v_diag_path`'s tail walk (493b9347), `s_kept_2_ways`'s merge and its 2 calls in `s_load_file_any` (53c0020d), and `layer_old`, `s_layer_old_line`, `shcl_old_format_line`, the new line in `shcl_merge` and `shcl_compact`'s copy (9d6c78fa). Nothing looked wrong.
+			- `utf8_back` stops where `utf8_len` splits: every byte that isn't a continuation byte starts a character in the forward walk, and a lead takes at most 3 continuation bytes, so 4 in a row end in a stray.
+			- C's E031 merge runs from the back, where Rust, Go and Python run forward. The 2 agree on a list in line order. Rust sorts the parse's list by line, and Python's parse gave none out of order over 695 corpus files and 6,000 mutated documents. `s_load_file_any` reads `apart[0]` before the sort, and `kept` comes sorted, so the save gate's line is as before.
+			- `s_layer_old_line` matches Rust's `Seen::unconverted`: the document's own line first, then the first layer that has one. `main.c` parses its layers, so the C CLI never reaches it.
+		- Read line by line, the rest of `c-unnamed-functions.txt`: the trim, digit, name and lead helpers, `tok_clear`, `tok_fault`, `mark_of`, `ascii_ieq`, `flag_spec`, the unit spellings and `name_ends` with its 2 callers, `fault_set`, `fnv_str`, `cmap_hash`, `value_eq`, `s_has`, `low_a`, `scalar_at`, `shcl_read_fields`, `w_dupz`, `shcl_read_exists`, `shcl_clear_comments`, `shcl_get_duration_or`, the float, bool and datetime array reads and their `_to` forms, the diagnostic and validation accessors, `v_msg3`, `v_msg_key`, `v_not_allowed_shown`, `shcl_error_count` and the 2 status names. Nothing looked wrong. `c-unnamed-fns.bash` on this tree adds only `s_layer_old_line`, read above.
+		- 4 CLIs: `cli-mutdiff.py`, 2,400 documents, at seeds 17100001, 17150001 and 17200001 with `STAMPS=1` and at 17300001, 17350001 and 17400001 without, each through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory `set`, 3 kinds of `set --write` and `fmt --write`. No disagreement in exit code, stdout or the bytes written. `cli-layer-difffuzz.py`, 400 documents at 17700001: no disagreement.
+		- Reload property: `cli-save-reload.py` on that C CLI with `STAMPS=1`, 3,000 documents at 17600001, and all 2,682 writes at exit 0 read back.
+		- The C library against Python's: `c-load-migrate-diff.py` with `STAMP3=1 SAVEGATE=1`, 1,500 documents at 17400001, 194 with E031, and with `SAVEGATE=1`, 1,500 at 17450001, 67 with E031. No disagreement, so C's E031 order and save gate line match Python's.
+		- Allocation failure: `c-oom-merge-layer.c` on 6 cases: a 2.0-era layer merged into a 3.0 file, plain and with `migrate`, a layer stamped 3.0 with from 2.0 and 5 E031 lines, a layer with 3 two-way lines, a clean layer, and an older base. Each is merged, merged again into a parsed document, compacted and saved. 4,304 failure points in each mode, and 1,365 more with `NOASK=1`, where the merge works out the layer's answer: none crashed, and none gave an answer apart from the clean run's. Watched to fail: on 9d6c78fa's parent, the clean run of `old20-layer` saves the merged document where the tree refuses it with OldFormat. With LeakSanitizer: the note on 2026113009070085.
+		- Not covered: MSan over the new merge field, a libFuzzer run over merge chains with older-format layers, and a box other than this one. MSVC's C++ build is still 2026113012554159.
+		- Found: no Critical or High, and no new Bug. One new site of Low 2026113009070085's class, noted there.
+	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `s_layer_old_line` is a new site of Low 2026113009070085, noted there.
+	- Branch: `dec16c-2026121614240080`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
+	- Closed: 20261216-170424
+	- Closed reason: Done
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
@@ -1895,6 +1914,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261204: dec4's `s_kept_by_stamp` is a new site of the first kind. It runs inside the same window of `s_load_file_any`, and its `SHCL_OOM` calls, and those of the parse and `migrate_text` it calls, leave the document and the read buffer behind. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on case `stamp30-from20` (`p: a, b` above `## SHCL format 3.0`, a load with `migrate` and from 2.0): 187 of 873 failure points run the hook inside `s_kept_by_stamp`, and every one leaks the document, 184 the read buffer too. With leaks off, nothing crashed on the 3 new stamp cases (review pass 7, 2026120323063078).
 	- 20261204: dec4b's `s_told_and_left` arm in `s_convert` is a new site of the first kind. It runs inside the same window of `s_load_file_any`, before the document exists, and its `stamp_of` and the copy `migration_as_is` makes end in `SHCL_OOM` while the load holds its read buffer. By reading, so does the `arena_panic(NULL)` after its parse. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on the new cases `told-left-a37` and `told-left-1f8-crlf`, clean files stamped `3.0` loaded with `migrate` and a pin's `from`: 3 of 456 and 13 of 530 failure points run the hook inside the arm, and each leaks the 64 KB read buffer. With leaks off, nothing crashed (review pass 8, 2026120414001647).
 	- 20261205: dec5's `s_lines_apart` is a new site of the first kind. It now calls `stamp_of` on both texts, whose own recovery point ends in `SHCL_OOM`, where the `s_stamp_line` it replaced allocated nothing. `shcl_unconverted_line` holds the converted text there, and `s_kept_by_stamp` holds it inside the load's window, with the document and the read buffer. `c-oom-loadsave.c` with `SWEEP_TRACE=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on the new cases `rawstamp20` (a plain load and the save gate) and `rawstamp30-from20` (a load with `migrate` and from 2.0): 7 of 12 hook runs inside `s_lines_apart` leak `migrate_text`'s buffer through `s_convert`, and all 13 in `s_kept_by_stamp` leak the document. With leaks off, and with `SWEEP_ALL=1`, nothing crashed on the 5 new cases (review pass 9, 2026120516053966).
+	- 20261216: dec16b's `s_layer_old_line` in `shcl_merge` is a new site of the first kind. It works out a layer's answer with `shcl_unconverted_line` when the layer wasn't asked first, and an `SHCL_OOM` inside the upgrade there leaks `shcl_upgrade_dated`'s struct and the converted text, as at the save gate. `c-oom-merge-layer.c` with `STOPMERGE=1 NOASK=1 SWEEP_LEAKS=1 ASAN_OPTIONS=detect_leaks=1` on case `old20-layer` (`a: x, y` dated 2026-08-30, merged into a 3.0 file), which stops after the merge: 52 of 593 failure points leak. Without `NOASK`, the layer is asked first and the same 52 leak in that call instead. With leaks off, nothing crashed (review pass 17, 2026121614240080).
 
 - upgrade says a refused line "would still have an error once converted from 2.x" where the line has no error, or the format is a pin
 	- ID: 2026113008411127
