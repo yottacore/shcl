@@ -35,6 +35,51 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
+	- ID: 2026121712392162
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-123921
+	- Opened by: me, whole-tree review pass 18 2026121617463229
+	- Related IDs: 2026121617463229, 2026121712371763
+	- Target OS: Windows
+	- Test environment: b29w (Windows NT 10.0.26300), pwsh 7 and Windows PowerShell 5.1, user target, an `installer-fixture/build.bash` tree
+	- Version and build: dec17 at c8d6ce71, install.ps1 1.4.3, the same as dev's
+	- Steps to reproduce: make `%LOCALAPPDATA%\Programs\Shcl` a junction to a folder, remove that folder, and run `install.ps1 -Uninstall -Yes`. `installer-fixture/win-drive.bash FIX 7:user 51:user` with `SHCL_FIX_RUNNER=win-junction.ps1` runs it as case `jdead`, under the host lock's `wrap`.
+	- Incorrect behavior: it prints "removing shcl: DEST (and the User PATH entry)", then stops at exit 1 on the raw error "Could not find a part of the path 'DEST'", which escapes the script. The junction stays, and every rerun stops the same way. By reading, an install's PATH entry stays too, since Remove-ShclFile runs first.
+	- Expected behavior: the uninstall says what it found and takes the PATH entry, as it does when DEST isn't there, or stops on one plain line.
+	- Reproduced: Yes, 20261217, on b29w under both shells. With the junction pointing at a real folder, a new install, a move to dev and the uninstall were whole under both, and the uninstall removed the junction and left its empty target.
+	- Possible cause: Test-Path is true for the junction itself, so the uninstall goes on to Remove-ShclFile, whose `Get-ChildItem -Force -LiteralPath $part.Dir` has no catch and throws on the missing target.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. It takes an install folder that's a junction to a folder that's gone, such as one on a drive that isn't there now. Nothing is lost and nothing wrong runs. Removing the junction by hand gets past it, though the error doesn't say so.
+	- Origin: Remove-ShclFile's Get-ChildItem, by reading. Not blamed further.
+	- Sweep: every Get-ChildItem and Test-Path on DEST in install.ps1: Remove-ShclFile, Remove-OldWrapper, the drop-in removal in the install, and Test-InstallTarget. install.bash's uninstall reads a dangling DEST as not there and says "nothing to remove".
+
+- install.bash downloads a release and then stops on mkdir's own error line when ~/.local/bin, man1 or the install folder is a dangling link, since the writable check walks past it
+	- ID: 2026121712371763
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-123717
+	- Opened by: me, whole-tree review pass 18 2026121617463229
+	- Related IDs: 2026121617463229, 2026120719150600
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, `installer-probe.bash` stand-ins
+	- Version and build: dec17 at c8d6ce71, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: make `~/.local/bin` a link to a folder that isn't there, as when it points at a drive that isn't mounted, then run `install.bash --yes`. `installer-dangling-hand.bash DIR install.bash` runs it for bin, man1 and the install folder, new and over 2.0.0.
+	- Incorrect behavior: the plan prints, both downloads run, then the run stops at exit 1 on "couldn't install into DEST, so nothing there was replaced: mkdir: cannot create directory '.../.local/bin': File exists". Over 2.0.0 the old install stays whole. A new install leaves empty `code`, `man` and `completions` folders, and the bin or man1 folder, behind. The line names the path but not that it's a dangling link.
+	- Expected behavior: the check before the downloads stops the run, with a line that says the path is a link to a folder that isn't there.
+	- Reproduced: Yes, 20261217, on b23, 5 of 5 install cases. The uninstall with a dangling bin or man1 folder ends on "removed" at exit 0, as it should.
+	- Possible cause: fNearestExisting walks up while `-e` is false, and `-e` is false for a dangling link, so it returns the parent, which is writable. The `mkdir -p` in fLayDown then fails on the link.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. It fails closed with nothing of the old install touched, and the line names the path. It takes a dangling link where install.bash makes a folder. The cost is 2 downloads and some empty folders.
+	- Origin: 320a2e0d (2026-09-03, old-format item 39, "check the destination before downloading"), by `git blame`. Confirmed.
+	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
+	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
+
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
 	- Type: Bug
@@ -179,7 +224,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: installers
 	- ID: 2026121617463229
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174632
@@ -200,6 +245,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec17 at c8d6ce71, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). Methods new to this area: the root shell without sudo on vmFreeBSD under an exported SHELLOPTS, run where pass 17 only read it. A dangling link, and a link to a real folder, at each folder the installers make: on b23 for install.bash (`installer-dangling-hand.bash`, new) and on b29w for install.ps1 under pwsh 7 and 5.1 (`installer-fixture/win-junction.ps1`, new). The tools are in the private tools folder.
+		- Root shell on vmFreeBSD into /usr/local/shcl, with no sudo in the plan (`BOX_TARGET=system BOX_ROOT=1 installer-callerenv-bsd.bash`): base, POSIXLY_CORRECT, SHELLOPTS=noclobber, SHELLOPTS=xtrace, BASH_ENV with noclobber, and umask 077. All 36 steps were whole at exit 0 or clean, and each uninstall left the system paths empty. sh there is FreeBSD's, which ignores SHELLOPTS, as pass 17 read.
+		- Root shell on vmKt6m into /opt/shcl: base, umask 077 and umask 027, 18 steps. install.bash ended every step whole at exit 0, and both uninstalls left nothing. Under 077 the links stay unreadable to other users, noted on 2026120117321263.
+		- Dangling link on b23: at `~/.local/bin`, man1 or the install folder, new and over 2.0.0, the run downloads and then stops on mkdir's line, with the old install whole (2026121712371763). The uninstall with a dangling bin or man1 ends on "removed". With the install folder a link to a real folder, the install and the move to dev are whole, and the uninstall's closing lines blame files it didn't put there, noted on 2026120221241943.
+		- Junction on b29w: DEST as a junction to a folder that's gone stops the install before any download, with a line that blames read-only or antivirus (noted on 2026121712371763), and the uninstall stops on a raw error (2026121712392162). DEST as a junction to a real folder: the install, the move to dev and the uninstall were whole under both shells, and the User PATH was back as found.
+		- Read line by line, which no earlier pass lists as read, and found clean apart from the above: install.bash's fApiFailure, fInstalledVersion, fIsOlder, fReadInstall and the plan lines, the prompt, fNearestExisting, fTopMissing, the target paths, fOnPath, fShadowedBy and the receipt. install.ps1's Update-ShclPath, both adding and removing, Get-HttpStatus, Test-InstallTarget, Get-ShclShadow, Remove-OldWrapper, Remove-SafeTree, the PATH broadcast and the receipt.
+		- Looked at and left alone: Update-ShclPath matches an entry by its exact text, ignoring case, so an entry written with a trailing backslash or as `%LOCALAPPDATA%\...` isn't matched, and a second one is added. That's harmless. install.bash's prompt reads Ctrl+D on a terminal as "no terminal to confirm on", which is cosmetic. The rerun hint's quoting is 2026113013212428.
+		- No High was fixed since pass 17, and the stamp rule doesn't reach this area. The installers run only `shcl --version`.
+		- Filed: 2026121712371763 (Low) and 2026121712392162 (Low). Notes on 2026120117321263, 2026120221241943 and 2026120719150600. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 17. The junction cases in the system target. A dangling link on macOS and FreeBSD, where `-e` and mkdir act the same, by reading.
+	- Actual effort: Medium
+	- Progress log: 20261217: filed 2 Lows and noted 3 open items. No Critical or High.
+	- Branch: dec17-2026121617463229
+	- Test case: n/a, a review. Each Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as Lows or noted on their open items.
+	- Closed: 20261217-124000
+	- Closed reason: Done
+	- Commit: 86d8a8e1
 
 - Whole-tree review pass 18: C++ interface
 	- ID: 2026121617463318
@@ -478,6 +541,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 12 (2026120809423209) on b26 (macOS 15.8), install.bash 1.7.3, `HOST=b26 UMASK=077 installer-faults-mac.bash DIR install.bash new fail kill int`, 120 runs: 14 reruns stop on "/usr/local/bin/shcl is a symlink to  - move it aside first", each after the link was made. Since 2026120709562818's fix this is the only class those runs flag.
 	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
 	- 20261216: pass 16 (2026121609325812) hit it again on vmKt6m as collierjr, in the system target under umask 077 with `installer-callerenv-bsd.bash`'s `BOX_TARGET=system`: the new install ended at exit 0 with both links `lrwx------` root's, the rerun, the move to dev and back each stopped on this item's line, and the uninstall said "removed" and left both links. The same case on vmFreeBSD was clean.
+	- 20261217: pass 18 (2026121617463229) ran the system target from a root shell on vmKt6m, with no sudo in the plan, under umask 077 and 027 (`BOX_TARGET=system BOX_ROOT=1 installer-callerenv-bsd.bash`, cases `umask077` and `umask027`). Under 077 every step, the rerun and both moves included, ended whole at exit 0, and both uninstalls took the links and left nothing, since root reads its own links. collierjr still couldn't read either link after each install, so a later run through sudo from such an install would stop on this item's line. Under 027 every step was clean.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -1124,6 +1188,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261207: Low. Nothing is lost, nothing wrong runs, and the next run reads the empty folder as a new install. It takes an uninstall that runs while an install downloads.
 	- Origin: 3dc2f96c (dec7, 2026120709560170), the stop after the second read, by `git blame`. The mkdir before the lock is 197b7b6e, but until dec7 no stop followed it while the folder was new. Confirmed.
 	- Sweep: fLayDown's other stops between its first mkdir and the first copy, and install.ps1's stops between its `New-Item` and `Install-ShclFile`.
+	- 20261217: pass 18 (2026121617463229) found one more stop of this class: a dangling link at the bin, man1 or install folder gets past the check before the downloads, and fLayDown's second `mkdir -p` fails on it after making the other folders. A new install leaves empty `code`, `man` and `completions` folders. Filed as 2026121712371763.
 
 - The Go CLI built with go 1.20 or 1.21, the floor its go.mod names, exits 8 on a closed stdout, where cli-regress dbzbh expects 0
 	- ID: 2026120718122828
@@ -1731,6 +1796,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261203: Low. Nothing the user made is touched, the binary and links go, and a second run after fixing the folder finishes. Only the message is wrong. install.ps1 already reports this case, as its comment over Remove-ShclFile says a locked file used to be reported as someone else's.
 	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
+	- 20261217: pass 18 (2026121617463229) got the same 2 lines on b23 with nothing stuck. With `~/.local/share/shcl` a link to a real folder elsewhere, the install and the move to dev went in whole, and the uninstall emptied that folder and kept the link. Then it said it left the folder "since it has files this installer didn't put there", and every rerun says the same rather than "nothing to remove". `rmdir` refuses a link, and `-d` follows it. `installer-dangling-hand.bash`, case `dlive`, runs it. A fix here covers this case too.
 
 - After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
 	- ID: 2026120221233589
