@@ -10730,7 +10730,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: Rust write half and CLI
 	- ID: 2026121617463412
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174634
@@ -10751,6 +10751,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec16c at afdb215a. Since pass 17's a6e35348, `source/` changed only by a whitespace format of one Rust test in `conformance.rs`, so `lib.rs` and `main.rs` are as pass 17 read them. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 17's Not covered line names Windows and Miri on the 3 slow write-side tests. Neither file changed, and Rust's save path is as pass 9 ran it on b29w, so this pass left Windows. Miri is below.
+		- New method, Miri on the 3 tests pass 17 couldn't split by case (`rust-miri-salt/run.bash`, new). It runs a copy of `fuzz_smoke.rs` whose round count has no floor and whose seeds are XORed with a salt, so each process runs a short stream of its own. Salt 0 is the real test's first rounds. 50 rounds each at salts 0 and 18001, with isolation off and `--include-ignored`: `kept_lines_survive_edits` passed in 1,046 s and 1,039 s, and `keeping_lines_reloads_as_the_document` in 1,622 s and 1,495 s. `upgrade_leaves_its_own_output_alone` passed at salt 0 in 2,020 s, and at salt 18001 it reached the 2,400 s limit before its end. Nothing reported.
+		- New method, design.md's Default forms table as hand cases through the 4 CLIs (`cli-default-forms-grid.py`, new). Each of its 7 rows against 15 default ops and options: the 4 scalar forms, the 5 array forms, `raw-default`, `string-default`, `literal-default`, `--set-default`, and `--set-literal-default` with a scalar and with an array. That's 94 cells, plus 23 from the bullets under the table: Loose `$5`, NaN and inf, a wildcard alone and with NaN, a stacked list with an item comment, an empty value with a comment, `""`, `yes`, a bad array, 2 instances and `p(1)`, a path under an array, a comment above, a raw default over a list, and CRLF. Each answer is classed and held to the table. The reload reads `p`, and `p.c` where lines are under it, `set --write` writes what `set` prints, a second call writes nothing, and the 4 agree on exit code, output, stderr and bytes. At Standard, Loose and Strict: 351 cells and no finding. The 2 bullets that depend on the level give that level's answer: `$5` stays at Loose, and `yes` is replaced at Strict. Watched to fail: `FAULT=1` flips one cell and gives 5 finds.
+		- New method, design.md's Write outcomes table as hand cases through the 4 CLIs (`cli-write-outcomes-grid.py`, new), where earlier passes ran it through the Go and Python libraries. 39 cases: each status a CLI can reach, and 15 pairs of a path reason with a value reason. Each refusal leaves the file as it was with a message naming its status, and the 4 agree on exit code, stderr and bytes. Watched to fail: `FAULT=1` swaps 2 expected words and gives 2 finds.
+		- `set_default` and `replace_default` read again for the statuses they branch on. Only `BadType` goes to the note and the `RawBlock` check, so a value that reads `Empty` while holding something would be written over with no note. An empty raw block, with or without an info string, with a blank body line, and in the same-line form, reads `BadType` to the scalar and array reads. So those defaults refuse it with `RawBlock` in all 4, and a string or raw default leaves it. A file with a BOM, LF or CRLF, and comments keeps all of them through a replace, with the same bytes in all 4.
+		- Found: nothing, and also no Critical or High.
+		- Looked at and left alone: the CLIs' op decoder refuses `nan`, `inf` and a bad datetime as "bad float" or "bad datetime" before the setter judges the path, so `float p(*) nan` names the value where Write outcomes puts the path first. main.rs's `pflt` comment gives the reason, the 4 CLIs agree, and the library's order holds for every value the decoder passes on, as the comment, raw and literal pairs show. A CR at the end of an ops script line is the script's CRLF, as main.rs says, and a CR inside raw content is `BadRawBody` in all 4. A raw body holding a fence line is written with a longer fence or the other fence character, and reads back whole.
+		- Not covered: Windows. Miri on the 3 tests ran 50 rounds at 2 salts each, not the full 300-round stream, and `upgrade_leaves_its_own_output_alone` at salt 18001 didn't finish.
+	- Actual effort: Medium
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Branch: dec16c-2026121617463412
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/rust-miri-salt/`, `cli-default-forms-grid.py` and `cli-write-outcomes-grid.py`.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261216-185800
+	- Closed reason: Done
 
 - Whole-tree review pass 18: Python binding and CLI
 	- ID: 2026121617463455
