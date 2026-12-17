@@ -244,6 +244,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its one Low filed.
 	- Closed: 20261217-122900
 	- Closed reason: Done
+	- Commit: 523541a3
 
 - Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
 	- ID: 2026121619112986
