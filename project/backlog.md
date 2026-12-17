@@ -35,84 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- The C runner's dfz1g fails where the filesystem refuses a name that isn't UTF-8
-	- ID: 2026121619540071
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-195400
-	- Opened by: me
-	- Related IDs: 2026121617463366, 2026121619535150
-	- Target OS: macOS, Linux
-	- Test environment: vmKt6m (APFS), and b23 with TMPDIR on a ZFS dataset with utf8only on
-	- Steps to reproduce: build the C runner, then run it with TMPDIR on a ZFS dataset with `utf8only=on`, such as a folder under the data tree here: `TMPDIR=<zfs folder> ./conf project/conformance`.
-	- Incorrect behavior: `dfz1g` fails 8 times, "a save to a name with a byte that isn't UTF-8" and "remove" for each of the 4 save forms, and the run ends `conformance: 8 failure(s)`. On macOS it fails the same way with the temp on APFS. The library's answer is right: the filesystem refuses the name (EILSEQ), so the save fails and writes nothing.
-	- Expected behavior: the case checks the save where the filesystem takes the name and is skipped where it doesn't, as Python's `dct3s` does: it probes with an open of the name first.
-	- Reproduced [Bug]: 20261216, at dec16c 846b9b83: on b23 with TMPDIR on ZFS, and on vmKt6m with the barrier stand-in from 2026121619535150. Every other C case passed on both. With TMPDIR on ext4 here, all 225 cases pass.
-	- Possible cause [Bug]: the non-Windows arm of `dfz1g` assumes the bytes are always the name. ZFS with `utf8only` and APFS refuse such a name.
-	- Decisions: me, 20261216: Low and v3.0.0. Test code only. The pipeline's temp root is ext4 here, so no gate is red.
-	- Sweep: the other runners' saves to a name that isn't UTF-8. Python's `dct3s` probes first. Rust's and Go's \xff cases are file contents and set values, not names.
-
-- The C runner doesn't build on macOS, since it uses pthread barriers
-	- ID: 2026121619535150
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-195351
-	- Opened by: me
-	- Related IDs: 2026121617463366
-	- Target OS: macOS
-	- Test environment: vmKt6m, macOS 15 on x86_64, Apple clang 17
-	- Steps to reproduce: on a Mac, from the repo root, build the runner with the pipeline's line: `cc -std=c11 -O2 -Wall -Wextra -Wshadow -Wvla -Wconversion -Wsign-conversion -Werror -Isource/c source/c/tests/conformance.c -o conf -lm -lpthread`.
-	- Incorrect behavior: 4 errors: unknown type `pthread_barrier_t`, and `pthread_barrier_init`, `_wait` and `_destroy` undeclared. Barriers are an optional POSIX part that macOS leaves out. The create-only race fixture (conformance.c, `create_gate`) uses them. So the C suite can't run on a Mac, and the hosted macos job runs only the Rust tests and the crosscheck.
-	- Expected behavior: the runner builds and runs on macOS, as it does on Linux, FreeBSD and Windows.
-	- Reproduced [Bug]: 20261216, on vmKt6m at dec16c 846b9b83. With a stand-in barrier made of a mutex and a condition variable, passed in by `-include`, the runner builds at the pipeline's flags and under ASan and UBSan, and passes all but `dfz1g`, which is 2026121619540071.
-	- Possible cause [Bug]: the fixture needs 8 threads to start their saves together, and macOS has no barrier. A mutex and a condition variable give the same gate on every POSIX box.
-	- Decisions: me, 20261216: Low and v3.0.0. It's test code only. No released code changes, and no gate is red, since no gate builds the C runner on a Mac.
-
-- Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
-	- ID: 2026121619112986
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261216-191129
-	- Opened by: me, in review pass 18 (2026121617463455)
-	- Related IDs: 2026121617463455, 2026112812385527
-	- Version and build: dec16c at 5404c02b
-	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP`, then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP` run `python3 source/python/cmd/shcl/main.py set f.shcl --write --set "name=$(printf '\xe4\xb8\x80')"` on a file holding `name: x`. That is U+4E00 in UTF-8. Under `en_US.BIG5` use U+01A1, `$(printf '\xc6\xa1')`. Under `en_US.GB18030`, `set - --set=a=$(printf '\xe2\x80\x8d')1` on stdin. `private/claude_simple/tools/py-locale-argv/e2e.bash` runs all 3 beside the Rust CLI.
-	- Incorrect behavior: under EUC-JP the file gets U+7B5D and a marked U+0080 at exit 0, and under Big5 it gets U+F6B1. The Rust CLI writes U+4E00 and U+01A1. 13,950 characters hit under EUC-JP, common CJK ideographs among them, and 558 under Big5. A query or path argument with one of them misses the same way. Under GB18030 a valid UTF-8 argument whose end looks like the start of a 4-byte sequence is refused at exit 1 with `invalid argument encoding (expected UTF-8)`, where Rust takes it. Latin-1 is fine.
-	- Expected behavior: every argument is read as UTF-8 whatever the locale, as 2026112812385527 set out, and as the Rust CLI reads it.
-	- Reproduced: Yes, 20261216, against the Rust CLI from the same tree.
-	- Possible cause: `utf8_mode_or_reexec` gets argv's bytes back with `os.fsencode`, which uses Python's codec, while the interpreter decoded argv with the C library's. Under EUC-JP and Big5 the C library gives characters Python's codec can't encode, such as U+0080 for a lone 0x80 byte, so the rerun is skipped and the CLI goes on with the locale's reading, which passes `run()`'s check when no surrogate is left. Under GB18030 the decode drops a trailing incomplete sequence, so the rerun gets fewer bytes than were typed.
-	- Estimated effort: Low
-	- Decisions:
-		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
-	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
-
-- Comments in all 4 libraries say a backtick value always stays in backticks, and spec.md says so once without the exception
-	- ID: 2026121617565601
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261216-175656
-	- Opened by: me, in review pass 18 (2026121617463547)
-	- Related IDs: 2026121617463547
-	- Target OS: all
-	- Version and build: dec16c at 331ee5e0. The 4 CLIs built from that tree, Rust in release, C with cc -O2
-	- Steps to reproduce: a file with ``a: `x<U+00AD>y` ``, the soft hyphen as its 2 UTF-8 bytes, and ``b: `<ESC>[1m` `` with a real ESC byte, then `shcl fmt` on it.
-	- Incorrect behavior: all 4 CLIs write both values in double quotes, with the soft hyphen as a `U+00AD` escape and the ESC as an `ESC` escape, and their reads lose the `backtick` flag. The code does this on purpose: `emit_element` keeps backticks only when `backtick_holds`, which is false for a backtick, a line break, or a character the writer escapes. But the comment on `emit_element` says a backtick value stays in backticks whatever its text, and the one on `Mark` says it "stays in backticks", in Rust, Go, Python and C. spec.md's Canonical formatter bullet says to keep the quote kind "on every value, backticks included", with no exception, where its quoting bullet says "when the new text can be written that way".
-	- Expected behavior: the 8 comments and the Canonical formatter bullet say a backtick value falls back to the writer's quotes when its text has a character the writer escapes, and spec.md says its read then has no `backtick` flag.
-	- Reproduced: Yes, 20261216, the 4 CLIs agree, stdout and the bytes `fmt --write` writes included.
-	- Possible cause: the comments predate `backtick_holds` taking the hidden characters, which came with the escape rule for invisible characters.
-	- Estimated effort: Low
-	- Origin: 6355ba10 (2026-10-05) for `backtick_holds`. No earlier pass ran a backtick value with a hidden character. Confirmed.
-	- Note: Low, since the value text and every typed read stay the same after `fmt`, and spec.md's quoting bullet already allows the fallback. Only the `backtick` flag changes. Keeping the flag would be a format change for v4, not this item.
-	- Sweep: `emit_element` and `Mark` in `lib.rs`, their twins in `shcl.go` (lines 615 and 13173), `shcl.py` (689 and 13430) and `shcl.h` (1745 and 12405), and spec.md line 741.
-
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -234,174 +156,75 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 
-- Whole-tree review pass 17: installers
-	- ID: 2026121614235987
+- Whole-tree review pass 18: installers
+	- ID: 2026121617463229
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142359
+	- Opened: 20261216-174632
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325812, 2026120918562429
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
+	- Related IDs: 2026121614235987, 2026121609325812
+	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Coverage: p17 on dec16c at 0bb560a7, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed after pass 16's 0800ab5e. Methods new to this area: install.bash's wget arm in the system target through sudo, on vmFreeBSD and vmKt6m, with each box's own GNU Wget 1.25 and no curl (`BOX_TARGET=system` in `installer-wgetrc-box.bash`, new). And the system target from a root shell on macOS, with no sudo in the plan, under the caller environments (`BOX_ROOT=1` in `installer-callerenv-bsd.bash`, new). Both were pass 16's Not covered lines.
-		- wget arm, system target: pass 16's 46 cases, each a new install of dev, a move to stable and the uninstall. vmFreeBSD into /usr/local/shcl and vmKt6m as collierjr into /opt/shcl, with MacPorts' tools first on PATH: all 138 steps on each box were whole at exit 0, or stopped with nothing of shcl in the system paths and nothing in TMPDIR or the working folder. The 14 stopping cases and their lines were the same on both boxes, and the same as pass 16's user target: the downloads run as the caller under the caller's wgetrc in both targets. With GITHUB_TOKEN the API requests had it, no download did, no wget command line had it, and nothing was left in TMPDIR.
-		- Root shell on macOS: vmKt6m as root through `sudo env`, so each case's variables reach the script. base, CDPATH, POSIXLY_CORRECT, and BASH_ENV with noclobber and with failglob, nullglob, extglob and globstar: all 30 steps passed, and each uninstall left the system paths empty. SHELLOPTS=noclobber and SHELLOPTS=xtrace: the install, rerun, move to dev and back passed, and both uninstalls stopped at exit 1 with an empty /opt/shcl left, the class of Low 2026121609285957, noted there. The empty folder was removed after each.
-		- Read line by line again and found clean, install.bash: the tag pick, the API fetch and its failure lines, the signature check before the sums are read, the anchored sums matches for the binary and the payload, the smoke run before any write, fLayDown's lock, plan recheck, staging, moves and removals by name, fWidenModes, the FreeBSD move from /opt/shcl, the uninstall's link checks and fRemoveLaidDown, and fRmTmp.
-		- Read line by line again and found clean, install.ps1: Save-ReleaseAsset, Test-ReleaseSignature, the anchored sums matches, Expand-ShclPayload through System32's tar, the smoke run, the lock and plan recheck, Install-ShclFile's staging and `$moved` count, the drop-in removal, Remove-ShclFile, the uninstall's setup.exe refusal, and the `finally` that removes the temp folder.
-		- Pass 16's 3 High fixes and the stamp rule don't reach this area. The installers run only `shcl --version`.
-		- Filed: none. A note on 2026121609285957. No Critical or High.
-		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, since no box here has them and a new account on b29w would change a shared box. The macOS root shell under umask 077, whose links are 2026120117321263. The FreeBSD root shell under SHELLOPTS, where sh is ash and ignores it, by reading only.
-	- Actual effort: Medium
-	- Progress log: 20261216: no Bug filed, and a note on 2026121609285957. No Critical or High.
-	- Branch: dec16c-2026121614235987
-	- Test case: n/a, a review. The run it noted names its own reproduction.
-	- Acceptance signoff: Self-closed: review done, its one finding noted on its open item.
-	- Closed: 20261216-174406
-	- Closed reason: Done
-	- Commit: 83b9cac8
 
-- Whole-tree review pass 17: Go binding and CLI
-	- ID: 2026121614240018
+- Whole-tree review pass 18: C++ interface
+	- ID: 2026121617463318
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
+	- Opened: 20261216-174633
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325843, 2026120918562372
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Coverage: p17 on dec16c at 20aa5a60, whose `source/go` is 9d6c78fa's. Since pass 16, `shcl.go` changed only in 53c0020d (`kept2Ways`) and 9d6c78fa (merged layer). Built from `git archive` of that tree with go 1.26.2. The tools named below are in the private tools folder.
-		- Pass 16's Not covered lines: macOS and FreeBSD are run below. A box with LongPathsEnabled off is still not run, since neither fix changes path code.
-		- Pass 16's fixes in Go, read line by line: `kept2Ways` merges in one pass and puts each `E031` after the diagnostics on its line, as the old insert did, duplicates included. It sorts its caller's slice in place, and both callers pass a fresh one. `Merge` takes `over.file.unconverted()` once, only while `d.file.layer` is 0, and the nil and self guards come first. A parsed base gets an empty `seenBytes` at the merge, which the save makes anyway, so `holds` reads the same. `unconverted` gives the document's own line first, then the layer's, and both callers, `SaveFileWith` and `ToTextKeepLines`, ask after the `newer` check. The CLI parses its layers, so its merges have no file record and nothing changes there.
-		- New method, real boxes: the whole Go suite cross-built on vmFreeBSD (FreeBSD 15.1) and vmKt6m (macOS 15.8), with `dgq6d` and `dgq7b`, all pass. `cli-save-reload.py` on the Go CLI there, 600 documents (17810001) and 450 (17820001), and `cli-mutdiff.py` Go against Python, 200 (17810002) and 150 (17820002): no finding (`go-box-review/drive.bash`).
-		- New method, every exported `*Document` method by reflection, 111 of them, on a zero Document and 2 parsed ones, with 13 sets of empty, odd and huge arguments, saves included (`go-zero-sweep`, new). The only panic is `Validate(nil)`. Left alone: a nil schema is a caller error, C's `shcl_validate` doesn't take NULL either, and Rust and Python can't pass one.
-		- New method, the merged-layer answer under `-race`: 8 goroutines merge one layer at a 2.0-era mtime, loaded plain or with migrate, into their own bases at once, 200 rounds (`go-merge-layer-race`, new). No race, and every goroutine names the same line.
-		- At new seeds: `merge-chain-diff` `mdiff.py` with `GEN=40`, 6,200 merge chains through the 4 bindings against the merged-layer model (17840001), with no split. `go-api-fuzz` in reload mode after a merge with error lines kept and comments left out, 20,000 documents at each level (17880001, 17850001, 17860001), no finding. With comments read, about 2,000 findings at 17830001, all comment ownership after a kept line, noted on 2026112818362981.
-		- Read line by line and found clean, from `go-unnamed-fns.bash`'s list: `settleTail`, `settleHead`, `settleInside`, `settlePairs`, `refilePair`, `foldNodeInto`, `nameKey`, `srcMatchesDisplay`, `plainLead`, `isKeptLine`, `trivMut`, `newFault`, `looseColon`, `bareTrouble`, `pieceFault`, `arrayFault`, `valueFault`, `itemFault`, `pathFault`, `lineFault`, `nameFault`, `wildcardFault`, `valueSideFault`, `diagList`, `diagMore`, `h001Head`, `h002Head`, `SuppressDeclaredReopens`, `schemaLoadFault`, `ReadInstances`, `newChildUnder`, `StrictnessFromArg`, `ElementCount`, `DurationUnitFromSpelling`, `SizeUnitFromSpelling` and the `Get*Or` family, which falls back unless the read is Good, as spec.md says. 136 names are left on the list.
-		- Not covered: a box with LongPathsEnabled off, and the rest of the unnamed list.
-	- Progress log: 20261216: nothing filed. No Critical or High in this area.
-	- Branch: `dec16c-2026121614240018`
-	- Test case: n/a, a review. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, nothing to file.
-	- Closed: 20261216-172500
-	- Closed reason: Done
-	- Commit: 5846a5a4
-
-- Whole-tree review pass 17: C++ interface
-	- ID: 2026121614240049
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325874, 2026120918562401
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
+	- Related IDs: 2026121614240049, 2026121609325874
+	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Coverage: p17 on dec16c at 9399d3e5, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. `shcl.hpp` changed since pass 16 only for one comment line on `old_format_line()` (9d6c78fa). g++ 14.2 with ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, or TSan, and the Python library under 3.13.5, from the same tree. The tools named below are in the private tools folder.
-		- Methods no earlier pass used here: a merge-chain differential of the C++ interface against the C and Python libraries, checked against a model of spec.md's old-format bullet (`cxx-p17-merge-diff/`, new). Shared older-format layers merged from several threads under TSan (`cxx-p17-layer-threads.cpp`, new). `c-v001-nonutf8.c`'s names through `validate` (`cxx-p17-v001-nonutf8.cpp`, new).
-		- Read line by line: the wrappers pass 16's 3 fixes reach. `merge` takes the layer's lock through `held(over)` for the whole C call, so `s_layer_old_line` reads the layer's lazy `older` under the same lock as `old_format_line()`, which writes it. A merge onto itself returns in C before the new line. `compact` keeps `layer_old` through `shcl_compact`. `load_file_opts` reaches the `E031` merge, and `validate` reaches `utf8_back`, with no code of their own. The public half's comments on the old-format refusal: `old_format_line()` names merged layers, and `SaveResult::OldFormat` doesn't, noted on 2026120320331987.
-		- `cxx-p17-merge-diff`: 36,000 chains at seeds 17900011 to 17900013 and 17900021 to 17900024, over 60 or 120 drawn files at 5 mtimes, each loaded plain, keeping lines, with `migrate` and `from` none, `2.0` or `3.0-a37`, or parsed. Chains of 2 to 5 merged into the first, some through a middle layer (7,359 of the last 24,000), with `compact`, a move out and back, or a merge onto itself at random. Each chain's `old_format_line()`, `save_file`, `to_text_keep_lines`, `save_file_keep_lines`, canonical hash, lost count and diagnostics are the same in C++, C and Python, and the 3 refusals match the model: TooNew when any part is, else the base's own line, else the first layer's answer in merge order. 20,164 saves refused as OldFormat, and 1,009 of the last 24,000 bases had `E031`. No ASan or UBSan report. Watched to fail: on `shcl.h` from before 9d6c78fa, 390 of 1,000 chains differ from Python and 351 from the model, and `FAULT=1` gave 74 of 300.
-		- `cxx-p17-layer-threads`: 200 rounds, each with a fresh layer whose answer is still lazy, merged by 4 threads into documents of their own, half parsed, while 4 more ask the layer's line, its keep-lines text and a read. 10,400 answers, all right, and no TSan report. Watched to fail: with `merge` not taking the layer's lock, TSan reports the race on `older` in `shcl_old_format_line`.
-		- `cxx-p17-v001-nonutf8`: 6 names of 300 bytes, quoted and bare, in strings of their own size. The cut message is 231 bytes for 300 lone `0x80` and for 150 `z` then 150 `0x80`, as `dgq5z` gives, with every high byte from the name, and no sanitizer report. Watched to fail: on `shcl.h` from before 493b9347 they're 531 and 381 bytes.
-		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at the pipeline's -Werror flags, 31 PASS with `dgq7e`. The reload property with `MIGRATE`, `GATE=1` and `FROM=1` under ASan and UBSan, 2,500 documents at 17800000 and 15,000 with `PINS=1 STAMP2=1` at 17810000, 8,836 saves read back, no find. `GATEFAULT=1` went red on 14 of 300.
-		- Not covered: MSVC, still 2026113012554159. Windows and aarch64, since no platform code changed since pass 9. The reload property's layers are parsed, so it never reaches a layer with a file of its own, which `cxx-p17-merge-diff` covers instead.
-		- Found: no Critical or High, and no new Bug. One more comment in the class of Low 2026120320331987, noted there.
-	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `SaveResult::OldFormat`'s comment is a new site of Low 2026120320331987, noted there.
-	- Actual effort: Avg
-	- Branch: `dec16c-2026121614240049`
-	- Test case: n/a, a review. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
-	- Closed: 20261216-173414
-	- Closed reason: Done
-	- Commit: e77413bc
 
-- Whole-tree review pass 17: C core and C CLI
-	- ID: 2026121614240080
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325904, 2026120918562456
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Coverage: p17 on dec16c at 3ae75a65, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. The C CLI built with clang 19's ASan and UBSan at -O1, UBSan halting, beside the Rust CLI (debug), the Go CLI and the Python CLI from the same tree. The library harnesses built with ASan, UBSan and `SHCL_ARENA_MALLOC`. The tools named below are in the private tools folder.
-		- Methods no earlier pass used here: an allocation-failure sweep over a merge of an older-format layer (`c-oom-merge-layer.c`, new), and `cli-mutdiff.py` through all 4 CLIs, the Python CLI included, where pass 15 ran 3.
-		- Read line by line, dec16b's C changes: `utf8_back` and `v_diag_path`'s tail walk (493b9347), `s_kept_2_ways`'s merge and its 2 calls in `s_load_file_any` (53c0020d), and `layer_old`, `s_layer_old_line`, `shcl_old_format_line`, the new line in `shcl_merge` and `shcl_compact`'s copy (9d6c78fa). Nothing looked wrong.
-			- `utf8_back` stops where `utf8_len` splits: every byte that isn't a continuation byte starts a character in the forward walk, and a lead takes at most 3 continuation bytes, so 4 in a row end in a stray.
-			- C's E031 merge runs from the back, where Rust, Go and Python run forward. The 2 agree on a list in line order. Rust sorts the parse's list by line, and Python's parse gave none out of order over 695 corpus files and 6,000 mutated documents. `s_load_file_any` reads `apart[0]` before the sort, and `kept` comes sorted, so the save gate's line is as before.
-			- `s_layer_old_line` matches Rust's `Seen::unconverted`: the document's own line first, then the first layer that has one. `main.c` parses its layers, so the C CLI never reaches it.
-		- Read line by line, the rest of `c-unnamed-functions.txt`: the trim, digit, name and lead helpers, `tok_clear`, `tok_fault`, `mark_of`, `ascii_ieq`, `flag_spec`, the unit spellings and `name_ends` with its 2 callers, `fault_set`, `fnv_str`, `cmap_hash`, `value_eq`, `s_has`, `low_a`, `scalar_at`, `shcl_read_fields`, `w_dupz`, `shcl_read_exists`, `shcl_clear_comments`, `shcl_get_duration_or`, the float, bool and datetime array reads and their `_to` forms, the diagnostic and validation accessors, `v_msg3`, `v_msg_key`, `v_not_allowed_shown`, `shcl_error_count` and the 2 status names. Nothing looked wrong. `c-unnamed-fns.bash` on this tree adds only `s_layer_old_line`, read above.
-		- 4 CLIs: `cli-mutdiff.py`, 2,400 documents, at seeds 17100001, 17150001 and 17200001 with `STAMPS=1` and at 17300001, 17350001 and 17400001 without, each through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory `set`, 3 kinds of `set --write` and `fmt --write`. No disagreement in exit code, stdout or the bytes written. `cli-layer-difffuzz.py`, 400 documents at 17700001: no disagreement.
-		- Reload property: `cli-save-reload.py` on that C CLI with `STAMPS=1`, 3,000 documents at 17600001, and all 2,682 writes at exit 0 read back.
-		- The C library against Python's: `c-load-migrate-diff.py` with `STAMP3=1 SAVEGATE=1`, 1,500 documents at 17400001, 194 with E031, and with `SAVEGATE=1`, 1,500 at 17450001, 67 with E031. No disagreement, so C's E031 order and save gate line match Python's.
-		- Allocation failure: `c-oom-merge-layer.c` on 6 cases: a 2.0-era layer merged into a 3.0 file, plain and with `migrate`, a layer stamped 3.0 with from 2.0 and 5 E031 lines, a layer with 3 two-way lines, a clean layer, and an older base. Each is merged, merged again into a parsed document, compacted and saved. 4,304 failure points in each mode, and 1,365 more with `NOASK=1`, where the merge works out the layer's answer: none crashed, and none gave an answer apart from the clean run's. Watched to fail: on 9d6c78fa's parent, the clean run of `old20-layer` saves the merged document where the tree refuses it with OldFormat. With LeakSanitizer: the note on 2026113009070085.
-		- Not covered: MSan over the new merge field, a libFuzzer run over merge chains with older-format layers, and a box other than this one. MSVC's C++ build is still 2026113012554159.
-		- Found: no Critical or High, and no new Bug. One new site of Low 2026113009070085's class, noted there.
-	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `s_layer_old_line` is a new site of Low 2026113009070085, noted there.
-	- Branch: `dec16c-2026121614240080`
-	- Test case: n/a, a review. Its probes are in the private tools folder.
-	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
-	- Closed: 20261216-170424
-	- Closed reason: Done
-	- Commit: 43ee6c4c
+- Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
+	- ID: 2026121619112986
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261216-191129
+	- Opened by: me, in review pass 18 (2026121617463455)
+	- Related IDs: 2026121617463455, 2026112812385527
+	- Version and build: dec16c at 5404c02b
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP`, then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP` run `python3 source/python/cmd/shcl/main.py set f.shcl --write --set "name=$(printf '\xe4\xb8\x80')"` on a file holding `name: x`. That is U+4E00 in UTF-8. Under `en_US.BIG5` use U+01A1, `$(printf '\xc6\xa1')`. Under `en_US.GB18030`, `set - --set=a=$(printf '\xe2\x80\x8d')1` on stdin. `private/claude_simple/tools/py-locale-argv/e2e.bash` runs all 3 beside the Rust CLI.
+	- Incorrect behavior: under EUC-JP the file gets U+7B5D and a marked U+0080 at exit 0, and under Big5 it gets U+F6B1. The Rust CLI writes U+4E00 and U+01A1. 13,950 characters hit under EUC-JP, common CJK ideographs among them, and 558 under Big5. A query or path argument with one of them misses the same way. Under GB18030 a valid UTF-8 argument whose end looks like the start of a 4-byte sequence is refused at exit 1 with `invalid argument encoding (expected UTF-8)`, where Rust takes it. Latin-1 is fine.
+	- Expected behavior: every argument is read as UTF-8 whatever the locale, as 2026112812385527 set out, and as the Rust CLI reads it.
+	- Reproduced: Yes, 20261216, against the Rust CLI from the same tree.
+	- Possible cause: `utf8_mode_or_reexec` gets argv's bytes back with `os.fsencode`, which uses Python's codec, while the interpreter decoded argv with the C library's. Under EUC-JP and Big5 the C library gives characters Python's codec can't encode, such as U+0080 for a lone 0x80 byte, so the rerun is skipped and the CLI goes on with the locale's reading, which passes `run()`'s check when no surrogate is left. Under GB18030 the decode drops a trailing incomplete sequence, so the rerun gets fewer bytes than were typed.
+	- Estimated effort: Low
+	- Decisions:
+		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
+	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
@@ -889,6 +712,64 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- The C runner's dfz1g fails where the filesystem refuses a name that isn't UTF-8
+	- ID: 2026121619540071
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-195400
+	- Opened by: me
+	- Related IDs: 2026121617463366, 2026121619535150
+	- Target OS: macOS, Linux
+	- Test environment: vmKt6m (APFS), and b23 with TMPDIR on a ZFS dataset with utf8only on
+	- Steps to reproduce: build the C runner, then run it with TMPDIR on a ZFS dataset with `utf8only=on`, such as a folder under the data tree here: `TMPDIR=<zfs folder> ./conf project/conformance`.
+	- Incorrect behavior: `dfz1g` fails 8 times, "a save to a name with a byte that isn't UTF-8" and "remove" for each of the 4 save forms, and the run ends `conformance: 8 failure(s)`. On macOS it fails the same way with the temp on APFS. The library's answer is right: the filesystem refuses the name (EILSEQ), so the save fails and writes nothing.
+	- Expected behavior: the case checks the save where the filesystem takes the name and is skipped where it doesn't, as Python's `dct3s` does: it probes with an open of the name first.
+	- Reproduced [Bug]: 20261216, at dec16c 846b9b83: on b23 with TMPDIR on ZFS, and on vmKt6m with the barrier stand-in from 2026121619535150. Every other C case passed on both. With TMPDIR on ext4 here, all 225 cases pass.
+	- Possible cause [Bug]: the non-Windows arm of `dfz1g` assumes the bytes are always the name. ZFS with `utf8only` and APFS refuse such a name.
+	- Decisions: me, 20261216: Low and v3.0.0. Test code only. The pipeline's temp root is ext4 here, so no gate is red.
+	- Sweep: the other runners' saves to a name that isn't UTF-8. Python's `dct3s` probes first. Rust's and Go's \xff cases are file contents and set values, not names.
+
+- The C runner doesn't build on macOS, since it uses pthread barriers
+	- ID: 2026121619535150
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-195351
+	- Opened by: me
+	- Related IDs: 2026121617463366
+	- Target OS: macOS
+	- Test environment: vmKt6m, macOS 15 on x86_64, Apple clang 17
+	- Steps to reproduce: on a Mac, from the repo root, build the runner with the pipeline's line: `cc -std=c11 -O2 -Wall -Wextra -Wshadow -Wvla -Wconversion -Wsign-conversion -Werror -Isource/c source/c/tests/conformance.c -o conf -lm -lpthread`.
+	- Incorrect behavior: 4 errors: unknown type `pthread_barrier_t`, and `pthread_barrier_init`, `_wait` and `_destroy` undeclared. Barriers are an optional POSIX part that macOS leaves out. The create-only race fixture (conformance.c, `create_gate`) uses them. So the C suite can't run on a Mac, and the hosted macos job runs only the Rust tests and the crosscheck.
+	- Expected behavior: the runner builds and runs on macOS, as it does on Linux, FreeBSD and Windows.
+	- Reproduced [Bug]: 20261216, on vmKt6m at dec16c 846b9b83. With a stand-in barrier made of a mutex and a condition variable, passed in by `-include`, the runner builds at the pipeline's flags and under ASan and UBSan, and passes all but `dfz1g`, which is 2026121619540071.
+	- Possible cause [Bug]: the fixture needs 8 threads to start their saves together, and macOS has no barrier. A mutex and a condition variable give the same gate on every POSIX box.
+	- Decisions: me, 20261216: Low and v3.0.0. It's test code only. No released code changes, and no gate is red, since no gate builds the C runner on a Mac.
+
+- Comments in all 4 libraries say a backtick value always stays in backticks, and spec.md says so once without the exception
+	- ID: 2026121617565601
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-175656
+	- Opened by: me, in review pass 18 (2026121617463547)
+	- Related IDs: 2026121617463547
+	- Target OS: all
+	- Version and build: dec16c at 331ee5e0. The 4 CLIs built from that tree, Rust in release, C with cc -O2
+	- Steps to reproduce: a file with ``a: `x<U+00AD>y` ``, the soft hyphen as its 2 UTF-8 bytes, and ``b: `<ESC>[1m` `` with a real ESC byte, then `shcl fmt` on it.
+	- Incorrect behavior: all 4 CLIs write both values in double quotes, with the soft hyphen as a `U+00AD` escape and the ESC as an `ESC` escape, and their reads lose the `backtick` flag. The code does this on purpose: `emit_element` keeps backticks only when `backtick_holds`, which is false for a backtick, a line break, or a character the writer escapes. But the comment on `emit_element` says a backtick value stays in backticks whatever its text, and the one on `Mark` says it "stays in backticks", in Rust, Go, Python and C. spec.md's Canonical formatter bullet says to keep the quote kind "on every value, backticks included", with no exception, where its quoting bullet says "when the new text can be written that way".
+	- Expected behavior: the 8 comments and the Canonical formatter bullet say a backtick value falls back to the writer's quotes when its text has a character the writer escapes, and spec.md says its read then has no `backtick` flag.
+	- Reproduced: Yes, 20261216, the 4 CLIs agree, stdout and the bytes `fmt --write` writes included.
+	- Possible cause: the comments predate `backtick_holds` taking the hidden characters, which came with the escape rule for invisible characters.
+	- Estimated effort: Low
+	- Origin: 6355ba10 (2026-10-05) for `backtick_holds`. No earlier pass ran a backtick value with a hidden character. Confirmed.
+	- Note: Low, since the value text and every typed read stay the same after `fmt`, and spec.md's quoting bullet already allows the fallback. Only the `backtick` flag changes. Keeping the flag would be a format change for v4, not this item.
+	- Sweep: `emit_element` and `Mark` in `lib.rs`, their twins in `shcl.go` (lines 615 and 13173), `shcl.py` (689 and 13430) and `shcl.h` (1745 and 12405), and spec.md line 741.
 
 - Under SHCL_NO_FILE_IO, a setter's note and backup_file_name read the clock through gmtime and localtime's shared buffer, so 2 threads on separate documents can stamp UTC as local time
 	- ID: 2026121612363506
@@ -2975,6 +2856,175 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 17: installers
+	- ID: 2026121614235987
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142359
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325812, 2026120918562429
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 0bb560a7, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since pass 14's 2b03c87e, and neither `source/man` nor `source/completions` changed after pass 16's 0800ab5e. Methods new to this area: install.bash's wget arm in the system target through sudo, on vmFreeBSD and vmKt6m, with each box's own GNU Wget 1.25 and no curl (`BOX_TARGET=system` in `installer-wgetrc-box.bash`, new). And the system target from a root shell on macOS, with no sudo in the plan, under the caller environments (`BOX_ROOT=1` in `installer-callerenv-bsd.bash`, new). Both were pass 16's Not covered lines.
+		- wget arm, system target: pass 16's 46 cases, each a new install of dev, a move to stable and the uninstall. vmFreeBSD into /usr/local/shcl and vmKt6m as collierjr into /opt/shcl, with MacPorts' tools first on PATH: all 138 steps on each box were whole at exit 0, or stopped with nothing of shcl in the system paths and nothing in TMPDIR or the working folder. The 14 stopping cases and their lines were the same on both boxes, and the same as pass 16's user target: the downloads run as the caller under the caller's wgetrc in both targets. With GITHUB_TOKEN the API requests had it, no download did, no wget command line had it, and nothing was left in TMPDIR.
+		- Root shell on macOS: vmKt6m as root through `sudo env`, so each case's variables reach the script. base, CDPATH, POSIXLY_CORRECT, and BASH_ENV with noclobber and with failglob, nullglob, extglob and globstar: all 30 steps passed, and each uninstall left the system paths empty. SHELLOPTS=noclobber and SHELLOPTS=xtrace: the install, rerun, move to dev and back passed, and both uninstalls stopped at exit 1 with an empty /opt/shcl left, the class of Low 2026121609285957, noted there. The empty folder was removed after each.
+		- Read line by line again and found clean, install.bash: the tag pick, the API fetch and its failure lines, the signature check before the sums are read, the anchored sums matches for the binary and the payload, the smoke run before any write, fLayDown's lock, plan recheck, staging, moves and removals by name, fWidenModes, the FreeBSD move from /opt/shcl, the uninstall's link checks and fRemoveLaidDown, and fRmTmp.
+		- Read line by line again and found clean, install.ps1: Save-ReleaseAsset, Test-ReleaseSignature, the anchored sums matches, Expand-ShclPayload through System32's tar, the smoke run, the lock and plan recheck, Install-ShclFile's staging and `$moved` count, the drop-in removal, Remove-ShclFile, the uninstall's setup.exe refusal, and the `finally` that removes the temp folder.
+		- Pass 16's 3 High fixes and the stamp rule don't reach this area. The installers run only `shcl --version`.
+		- Filed: none. A note on 2026121609285957. No Critical or High.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, since no box here has them and a new account on b29w would change a shared box. The macOS root shell under umask 077, whose links are 2026120117321263. The FreeBSD root shell under SHELLOPTS, where sh is ash and ignores it, by reading only.
+	- Actual effort: Medium
+	- Progress log: 20261216: no Bug filed, and a note on 2026121609285957. No Critical or High.
+	- Branch: dec16c-2026121614235987
+	- Test case: n/a, a review. The run it noted names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one finding noted on its open item.
+	- Closed: 20261216-174406
+	- Closed reason: Done
+	- Commit: 83b9cac8
+
+- Whole-tree review pass 17: Go binding and CLI
+	- ID: 2026121614240018
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325843, 2026120918562372
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 20aa5a60, whose `source/go` is 9d6c78fa's. Since pass 16, `shcl.go` changed only in 53c0020d (`kept2Ways`) and 9d6c78fa (merged layer). Built from `git archive` of that tree with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 16's Not covered lines: macOS and FreeBSD are run below. A box with LongPathsEnabled off is still not run, since neither fix changes path code.
+		- Pass 16's fixes in Go, read line by line: `kept2Ways` merges in one pass and puts each `E031` after the diagnostics on its line, as the old insert did, duplicates included. It sorts its caller's slice in place, and both callers pass a fresh one. `Merge` takes `over.file.unconverted()` once, only while `d.file.layer` is 0, and the nil and self guards come first. A parsed base gets an empty `seenBytes` at the merge, which the save makes anyway, so `holds` reads the same. `unconverted` gives the document's own line first, then the layer's, and both callers, `SaveFileWith` and `ToTextKeepLines`, ask after the `newer` check. The CLI parses its layers, so its merges have no file record and nothing changes there.
+		- New method, real boxes: the whole Go suite cross-built on vmFreeBSD (FreeBSD 15.1) and vmKt6m (macOS 15.8), with `dgq6d` and `dgq7b`, all pass. `cli-save-reload.py` on the Go CLI there, 600 documents (17810001) and 450 (17820001), and `cli-mutdiff.py` Go against Python, 200 (17810002) and 150 (17820002): no finding (`go-box-review/drive.bash`).
+		- New method, every exported `*Document` method by reflection, 111 of them, on a zero Document and 2 parsed ones, with 13 sets of empty, odd and huge arguments, saves included (`go-zero-sweep`, new). The only panic is `Validate(nil)`. Left alone: a nil schema is a caller error, C's `shcl_validate` doesn't take NULL either, and Rust and Python can't pass one.
+		- New method, the merged-layer answer under `-race`: 8 goroutines merge one layer at a 2.0-era mtime, loaded plain or with migrate, into their own bases at once, 200 rounds (`go-merge-layer-race`, new). No race, and every goroutine names the same line.
+		- At new seeds: `merge-chain-diff` `mdiff.py` with `GEN=40`, 6,200 merge chains through the 4 bindings against the merged-layer model (17840001), with no split. `go-api-fuzz` in reload mode after a merge with error lines kept and comments left out, 20,000 documents at each level (17880001, 17850001, 17860001), no finding. With comments read, about 2,000 findings at 17830001, all comment ownership after a kept line, noted on 2026112818362981.
+		- Read line by line and found clean, from `go-unnamed-fns.bash`'s list: `settleTail`, `settleHead`, `settleInside`, `settlePairs`, `refilePair`, `foldNodeInto`, `nameKey`, `srcMatchesDisplay`, `plainLead`, `isKeptLine`, `trivMut`, `newFault`, `looseColon`, `bareTrouble`, `pieceFault`, `arrayFault`, `valueFault`, `itemFault`, `pathFault`, `lineFault`, `nameFault`, `wildcardFault`, `valueSideFault`, `diagList`, `diagMore`, `h001Head`, `h002Head`, `SuppressDeclaredReopens`, `schemaLoadFault`, `ReadInstances`, `newChildUnder`, `StrictnessFromArg`, `ElementCount`, `DurationUnitFromSpelling`, `SizeUnitFromSpelling` and the `Get*Or` family, which falls back unless the read is Good, as spec.md says. 136 names are left on the list.
+		- Not covered: a box with LongPathsEnabled off, and the rest of the unnamed list.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Branch: `dec16c-2026121614240018`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261216-172500
+	- Closed reason: Done
+	- Commit: 5846a5a4
+
+- Whole-tree review pass 17: C++ interface
+	- ID: 2026121614240049
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325874, 2026120918562401
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 9399d3e5, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. `shcl.hpp` changed since pass 16 only for one comment line on `old_format_line()` (9d6c78fa). g++ 14.2 with ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, or TSan, and the Python library under 3.13.5, from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: a merge-chain differential of the C++ interface against the C and Python libraries, checked against a model of spec.md's old-format bullet (`cxx-p17-merge-diff/`, new). Shared older-format layers merged from several threads under TSan (`cxx-p17-layer-threads.cpp`, new). `c-v001-nonutf8.c`'s names through `validate` (`cxx-p17-v001-nonutf8.cpp`, new).
+		- Read line by line: the wrappers pass 16's 3 fixes reach. `merge` takes the layer's lock through `held(over)` for the whole C call, so `s_layer_old_line` reads the layer's lazy `older` under the same lock as `old_format_line()`, which writes it. A merge onto itself returns in C before the new line. `compact` keeps `layer_old` through `shcl_compact`. `load_file_opts` reaches the `E031` merge, and `validate` reaches `utf8_back`, with no code of their own. The public half's comments on the old-format refusal: `old_format_line()` names merged layers, and `SaveResult::OldFormat` doesn't, noted on 2026120320331987.
+		- `cxx-p17-merge-diff`: 36,000 chains at seeds 17900011 to 17900013 and 17900021 to 17900024, over 60 or 120 drawn files at 5 mtimes, each loaded plain, keeping lines, with `migrate` and `from` none, `2.0` or `3.0-a37`, or parsed. Chains of 2 to 5 merged into the first, some through a middle layer (7,359 of the last 24,000), with `compact`, a move out and back, or a merge onto itself at random. Each chain's `old_format_line()`, `save_file`, `to_text_keep_lines`, `save_file_keep_lines`, canonical hash, lost count and diagnostics are the same in C++, C and Python, and the 3 refusals match the model: TooNew when any part is, else the base's own line, else the first layer's answer in merge order. 20,164 saves refused as OldFormat, and 1,009 of the last 24,000 bases had `E031`. No ASan or UBSan report. Watched to fail: on `shcl.h` from before 9d6c78fa, 390 of 1,000 chains differ from Python and 351 from the model, and `FAULT=1` gave 74 of 300.
+		- `cxx-p17-layer-threads`: 200 rounds, each with a fresh layer whose answer is still lazy, merged by 4 threads into documents of their own, half parsed, while 4 more ask the layer's line, its keep-lines text and a read. 10,400 answers, all right, and no TSan report. Watched to fail: with `merge` not taking the layer's lock, TSan reports the race on `older` in `shcl_old_format_line`.
+		- `cxx-p17-v001-nonutf8`: 6 names of 300 bytes, quoted and bare, in strings of their own size. The cut message is 231 bytes for 300 lone `0x80` and for 150 `z` then 150 `0x80`, as `dgq5z` gives, with every high byte from the name, and no sanitizer report. Watched to fail: on `shcl.h` from before 493b9347 they're 531 and 381 bytes.
+		- Rerun on this tree and found clean: the veneer smoke under ASan, UBSan and `-D_GLIBCXX_ASSERTIONS` at the pipeline's -Werror flags, 31 PASS with `dgq7e`. The reload property with `MIGRATE`, `GATE=1` and `FROM=1` under ASan and UBSan, 2,500 documents at 17800000 and 15,000 with `PINS=1 STAMP2=1` at 17810000, 8,836 saves read back, no find. `GATEFAULT=1` went red on 14 of 300.
+		- Not covered: MSVC, still 2026113012554159. Windows and aarch64, since no platform code changed since pass 9. The reload property's layers are parsed, so it never reaches a layer with a file of its own, which `cxx-p17-merge-diff` covers instead.
+		- Found: no Critical or High, and no new Bug. One more comment in the class of Low 2026120320331987, noted there.
+	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `SaveResult::OldFormat`'s comment is a new site of Low 2026120320331987, noted there.
+	- Actual effort: Avg
+	- Branch: `dec16c-2026121614240049`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
+	- Closed: 20261216-173414
+	- Closed reason: Done
+	- Commit: e77413bc
+
+- Whole-tree review pass 17: C core and C CLI
+	- ID: 2026121614240080
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325904, 2026120918562456
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p17 on dec16c at 3ae75a65, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. The C CLI built with clang 19's ASan and UBSan at -O1, UBSan halting, beside the Rust CLI (debug), the Go CLI and the Python CLI from the same tree. The library harnesses built with ASan, UBSan and `SHCL_ARENA_MALLOC`. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: an allocation-failure sweep over a merge of an older-format layer (`c-oom-merge-layer.c`, new), and `cli-mutdiff.py` through all 4 CLIs, the Python CLI included, where pass 15 ran 3.
+		- Read line by line, dec16b's C changes: `utf8_back` and `v_diag_path`'s tail walk (493b9347), `s_kept_2_ways`'s merge and its 2 calls in `s_load_file_any` (53c0020d), and `layer_old`, `s_layer_old_line`, `shcl_old_format_line`, the new line in `shcl_merge` and `shcl_compact`'s copy (9d6c78fa). Nothing looked wrong.
+			- `utf8_back` stops where `utf8_len` splits: every byte that isn't a continuation byte starts a character in the forward walk, and a lead takes at most 3 continuation bytes, so 4 in a row end in a stray.
+			- C's E031 merge runs from the back, where Rust, Go and Python run forward. The 2 agree on a list in line order. Rust sorts the parse's list by line, and Python's parse gave none out of order over 695 corpus files and 6,000 mutated documents. `s_load_file_any` reads `apart[0]` before the sort, and `kept` comes sorted, so the save gate's line is as before.
+			- `s_layer_old_line` matches Rust's `Seen::unconverted`: the document's own line first, then the first layer that has one. `main.c` parses its layers, so the C CLI never reaches it.
+		- Read line by line, the rest of `c-unnamed-functions.txt`: the trim, digit, name and lead helpers, `tok_clear`, `tok_fault`, `mark_of`, `ascii_ieq`, `flag_spec`, the unit spellings and `name_ends` with its 2 callers, `fault_set`, `fnv_str`, `cmap_hash`, `value_eq`, `s_has`, `low_a`, `scalar_at`, `shcl_read_fields`, `w_dupz`, `shcl_read_exists`, `shcl_clear_comments`, `shcl_get_duration_or`, the float, bool and datetime array reads and their `_to` forms, the diagnostic and validation accessors, `v_msg3`, `v_msg_key`, `v_not_allowed_shown`, `shcl_error_count` and the 2 status names. Nothing looked wrong. `c-unnamed-fns.bash` on this tree adds only `s_layer_old_line`, read above.
+		- 4 CLIs: `cli-mutdiff.py`, 2,400 documents, at seeds 17100001, 17150001 and 17200001 with `STAMPS=1` and at 17300001, 17350001 and 17400001 without, each through `fmt`, `paths --json`, `check`, `count`, `get`, an in-memory `set`, 3 kinds of `set --write` and `fmt --write`. No disagreement in exit code, stdout or the bytes written. `cli-layer-difffuzz.py`, 400 documents at 17700001: no disagreement.
+		- Reload property: `cli-save-reload.py` on that C CLI with `STAMPS=1`, 3,000 documents at 17600001, and all 2,682 writes at exit 0 read back.
+		- The C library against Python's: `c-load-migrate-diff.py` with `STAMP3=1 SAVEGATE=1`, 1,500 documents at 17400001, 194 with E031, and with `SAVEGATE=1`, 1,500 at 17450001, 67 with E031. No disagreement, so C's E031 order and save gate line match Python's.
+		- Allocation failure: `c-oom-merge-layer.c` on 6 cases: a 2.0-era layer merged into a 3.0 file, plain and with `migrate`, a layer stamped 3.0 with from 2.0 and 5 E031 lines, a layer with 3 two-way lines, a clean layer, and an older base. Each is merged, merged again into a parsed document, compacted and saved. 4,304 failure points in each mode, and 1,365 more with `NOASK=1`, where the merge works out the layer's answer: none crashed, and none gave an answer apart from the clean run's. Watched to fail: on 9d6c78fa's parent, the clean run of `old20-layer` saves the merged document where the tree refuses it with OldFormat. With LeakSanitizer: the note on 2026113009070085.
+		- Not covered: MSan over the new merge field, a libFuzzer run over merge chains with older-format layers, and a box other than this one. MSVC's C++ build is still 2026113012554159.
+		- Found: no Critical or High, and no new Bug. One new site of Low 2026113009070085's class, noted there.
+	- Progress log: 20261216: no Critical or High, and no new Bug, in this area. `s_layer_old_line` is a new site of Low 2026113009070085, noted there.
+	- Branch: `dec16c-2026121614240080`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file but a note on an open item.
+	- Closed: 20261216-170424
+	- Closed reason: Done
+	- Commit: 43ee6c4c
 
 - C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
 	- ID: 2026121611571429
@@ -10684,31 +10734,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261216-145440
 	- Closed reason: Done
 
-- Whole-tree review pass 18: installers
-	- ID: 2026121617463229
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-174632
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
-	- Related IDs: 2026121614235987, 2026121609325812
-	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
 - Whole-tree review pass 18: Go binding and CLI
 	- ID: 2026121617463274
 	- Type: Task
@@ -10752,31 +10777,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261216-204426
 	- Closed reason: Done
 	- Commit: d66e99c3
-
-- Whole-tree review pass 18: C++ interface
-	- ID: 2026121617463318
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-174633
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121614235987, 2026121614240018, 2026121614240049, 2026121614240080, 2026121614240110, 2026121614240141, 2026121614240173, 2026121614240204
-	- Related IDs: 2026121614240049, 2026121609325874
-	- Problem description: one area of the eighteenth whole-tree review 2026112509394527. Pass 17 filed no Critical or High, so this is the second pass of the pair. If this pass also files no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec16c's branch after pass 17, or on dev after dec16c's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- No High was fixed since pass 17, so there's no new fix to read here. The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
 
 - Whole-tree review pass 18: C core and C CLI
 	- ID: 2026121617463366
