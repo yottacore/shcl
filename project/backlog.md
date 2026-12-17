@@ -10830,6 +10830,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Medium
 	- Closed: 20261216-191530
 	- Closed reason: Done
+	- Commit: 3e43bccf
 
 - Whole-tree review pass 18: format detection, migrate and upgrade
 	- ID: 2026121617463500
