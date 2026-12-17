@@ -210,8 +210,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026121619112986
 	- Type: Bug
 	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
+	- Severity: High
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-191129
 	- Opened by: me, in review pass 18 (2026121617463455)
 	- Related IDs: 2026121617463455, 2026112812385527
@@ -225,6 +225,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
 	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
+	- 20261217: Raised to High (JC), since it writes wrong data at exit 0. The Avg call on 2026112812385527 no longer applies to this class.
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
