@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A comment op or a setter on a field headed by an E028 array line writes the line as a plain comment, so its error is gone, and a setter's comment has no note
+	- ID: 2026121713441778
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261217-134417
+	- Opened by: me, in review pass 19 (2026121713100859)
+	- Related IDs: 2026121713100859, 2026112911231110
+	- Version and build: dec17 at fcf39464
+	- Steps to reproduce: `printf 'a: 1\nt: [1, 2]\n\tc: 1\n' > f.shcl`, then `printf 'comment\tt\thi\n' | shcl set --write f.shcl` and `shcl check f.shcl`. Or `shcl set --write --set=t=5` on the same file. `private/claude_simple/tools/cli-kept-edits-grid.py WORK CLI...` runs it with the other cells of design.md's Kept lines under edits table.
+	- Incorrect behavior: the comment op writes `# t: [1, 2]`, then `# hi`, then `t:` with `c: 1` under it, at exit 0, and a check of the file no longer reports `E028`. The table says SetComment leaves a kept line heading its target as it is. A setter writes `# t: [1, 2]` with no note, where an `E025` line heading the same field gets the setter's note naming the path, the time and the code. `empty t` leaves the `E028` line as it is, where it comments an `E025` heading line out with the note. The 4 CLIs write the same bytes. Values read the same.
+	- Expected behavior: SetComment, ClearComments and SetBanner leave the `E028` line kept, as for the other value faults. Every setter writes it as a comment with the note, as design.md's Kept lines under edits says for a field line refused for its value alone, which design.md's Load outcomes says `E028` is.
+	- Reproduced: Yes, 20261217, on dec17 at fcf39464, in all 4 CLIs.
+	- Possible cause: `opened_by_kept` (under `heads_block`) reads a field as headed by a kept line only when that line is the last of its leading lines. SetComment puts its comment after it, so `settle_arrays` writes the array line as a plain comment. After a setter the field has a value, so the same settle comments it out before the setter's note path sees it. Read in Rust only; the other 3 write the same bytes.
+	- Note: a merge reaches it too. With `a: 1`, `t: [1, 2]`, `\tc: 1` as the base and `# note`, `t:`, `\td: 2` as the layer, `shcl fmt --layer=BASE LAYER` prints `# t: [1, 2]` above `# note`, in all 4 CLIs. The table says a merge leaves the base's kept line heading its target as it is.
+	- Sweep: every edit that puts a comment line above a field headed by a kept `E028` line (`push_comment` and its callers, the merge's comment placement), and every setter that gives such a field a value.
+	- Estimated effort: Low
+
 - Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
 	- ID: 2026121712580413
 	- Type: Enhancement
@@ -11240,7 +11259,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: Rust write half and CLI
 	- ID: 2026121713100859
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131008
@@ -11262,6 +11281,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p19 on dec17 at fcf39464. Since pass 18, `source/` changed only in the Python CLI's argv rerun (6ef7773f, e7ab3233), so `lib.rs` and `main.rs` are the tree passes 17 and 18 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 18's Not covered line names Windows and Miri on the 3 slow write-side tests at more salts. Neither file changed since pass 18 ran those at 2 salts, and Rust's save path is as pass 9 ran it on b29w, so this pass left both. A third salt is a run of over 1,000 s per test.
+		- New method, design.md's Kept lines under edits table as hand cases through the 4 CLIs (`cli-kept-edits-grid.py`, new). 11 kept-line kinds (`E003`, `E004`, `E012`, `E013`, `E014`, `E017`, `E019`, `E023`, `E025`, `E026`, `E028`) beside the target, beside it naming the target with and without a valid one, heading it, under it, one level down and on the way to it, against 12 edits: 4 scalar setters, an array setter, 2 default forms, remove, the comment op, clear-comments, banner and empty. The table's cell is the oracle: the line stays as written, becomes a comment with the setter's note, or goes. The 4 CLIs agree on exit code, stdout, stderr and bytes, a second run of the op leaves the bytes, except the comment op, which adds a line by spec.md, and check of the written file reads no loss. 588 cells, LF and CRLF. `MERGE=1` (new mode) runs the 2 Merge rows through `fmt --layer`, 88 cells, and holds the merged print to reload as the in-memory merge by `paths --json`. Watched to fail: `FAULT=1` gives 192 finds in the edit grid and 44 in the merge mode.
+		- Found: Avg 2026121713441778. A setter on a field headed by a kept `E028` line writes the line as a comment with no note, and the comment op and a merge that brings a comment above the field write it as a comment too, where the table says it stays, so check no longer reports `E028`. Values read the same. Read line by line for the cause: `opened_by_kept`, `heads_block`, `settle_arrays` and `settle_arrays_once`, `set_comment` and `push_comment`. The other 10 kinds give each cell the table's answer in all 4.
+		- Looked at and left alone: a layer's misplaced line that the merge puts at the top of the file comes out as a comment, since written as it was it would bind there, as design.md's Load outcomes says. `empty` on a field headed by an `E025` line comments it out with the note, and on an `E028` one leaves it, which is on 2026121713441778.
+		- Older 4-CLI checks at new seeds: `cli-save-reload.py` on the Rust CLI (4,000 at 19260001, 3,541 writes) and on the Go CLI with `STAMPS=1` (2,000 at 19270001, 1,750 writes), `cli-write-difffuzz-allops.py` (600 at 19280001), `cli-selwrite-fuzz.py` (400 at 19290001, 286 writes), `cli-layer-difffuzz.py` (500 at 19310001) and `cli-fmt-reload-fuzz.py` on the Rust CLI (20,000 at 19320001, 1,463 tested). No finding.
+		- Not covered: Windows, and Miri on the 3 slow write-side tests past pass 18's 2 salts.
+	- Progress log: 20261217: filed Avg 2026121713441778. No Critical or High in this area.
+	- Branch: dec17-2026121713100859
+	- Commit: ad62fb7f
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-kept-edits-grid.py`.
+	- Acceptance signoff: Self-closed: review done, one Avg filed, no Critical or High.
+	- Closed: 20261217-135508
+	- Closed reason: Done
 
 - Whole-tree review pass 19: Python binding and CLI
 	- ID: 2026121713100915
