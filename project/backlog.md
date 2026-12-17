@@ -352,11 +352,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: check-locale dgrhw (EUC-JP, U+4E00), dgrhx (Big5, U+01A1), dgrhy (GB18030, a trailing partial-looking sequence) and dgrhz (no kernel copy: EUC-JP non-ASCII refused at exit 1, Latin-1 still read as UTF-8).
 	- Verified: all 4 fail on the unfixed main.py, which wrote U+7B5D and a marked U+0080, wrote U+F6B1, refused at exit 1, and took U+4E00 as other text at exit 0, and pass on the fixed one. Every BMP character but surrogates and line separators, plus 1,104 astral ones, as --set values under EUC-JP, Big5, GB18030 and Latin-1 give the same output as under C.UTF-8. check-locale, --backlog-run-quick python cli and shell-regress passed.
 	- Branch: dec17-2026121619112986
-	- Commit: 6ef7773f
+	- Commit: 6ef7773f, e7ab3233
 	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
 	- Closed: 20261217-130100
 	- Closed reason: Done
 	- 20261217: Raised to High (JC), since it writes wrong data at exit 0. The Avg call on 2026112812385527 no longer applies to this class.
+	- 20261217: codeql-scan on 6ef7773f flagged py/mixed-returns on utf8_mode_or_reexec (de5aj). e7ab3233 adds the return after execv; check-locale and ruff passed after it.
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
