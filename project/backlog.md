@@ -53,113 +53,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
-	- ID: 2026121611571429
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-115714
-	- Opened by: me, in review pass 16 (2026121609325904)
-	- Related IDs: 2026121609325904, 2026121521425694
-	- Target OS: all
-	- Version and build: dec16 at 18a29514, whose source/c is 43879339's
-	- Steps to reproduce: build `private/claude_simple/tools/c-v001-nonutf8.c` as its header says and run it with 11. It parses `"<300 bytes of 0x80>": 1` with `shcl_parse` and validates it against the schema `field: known`. Control: 10, the same with 300 `a`s.
-	- Incorrect behavior: UBSan reports a pointer overflow at `v_diag_path`'s tail walk and in `s_slice`. The `V001` message's tail then starts 98 bytes before the shown name, so it has whatever the arena had there. ASan doesn't see it, since those bytes are inside the arena's block. The control prints the cut path at 231 bytes.
-	- Expected behavior: the cut stays inside the name, as it does for UTF-8.
-	- Reproduced: Yes, 20261216, clang 19 with ASan and UBSan at -O1. The CLIs refuse such a file at exit 8, so only the library and the C++ interface reach it.
-	- Possible cause: `v_diag_path` counts a name's characters forward with `utf8_len`, and walks the tail back by skipping continuation bytes. On bytes that aren't UTF-8 the back walk finds fewer characters than the count, so `at` goes past 0 and wraps.
-	- Actual cause: as above. `utf8_len` reads a stray continuation byte as one character, and a lead byte with too few continuation bytes as one character with what it has. The back walk folded every run of continuation bytes into the lead before it, or into the name's first byte, so it counted fewer characters than the forward count. Its next step then went below 0.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
-	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
-	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
-	- Swept: `0xC0) == 0x80` in `shcl.h`, `main.c` and `shcl.hpp`: `utf8_last` and `in_word` stop at 0, `utf8_len` walks forward, and the C CLI's `quoted` cuts forward with `utf8_len`. `shcl.hpp` has no walk of its own and wraps `shcl_validate`. Go's `diagPath` steps back with `DecodeLastRuneInString`, which gives width 0 only at 0, and pass 16 ran it on these bytes. Rust's `diag_path` uses `char_indices` and Python's `_diag_path` slices by index, and neither string type can hold these bytes. Each binding's other cut (`one_line_in`, `cutEnds`, `_cut_ends`) walks forward.
-	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
-		- JC kept it High (2026-12-16).
-		- me, 20261216: the walk back takes its step from `utf8_len` itself, through the new `utf8_back`, rather than a guard at 0. A guard would stop the read but leave the tail's count apart from the total in the message. For UTF-8 text the step is the same as before.
-		- me, 20261216: the test is in the C runner only. Rust and Python strings can't hold these bytes. Go can, but counts a short sequence such as `E2 80` as 2 characters where C counts 1, by reading Go's `utf8` package, so the 2 bindings' messages differ on such text. That's outside spec.md's UTF-8 rule and left alone.
-	- Actual fix: `utf8_back` in `shcl.h` finds where the character before a point starts, as `utf8_len` splits the text, and `v_diag_path`'s tail walk uses it.
-	- Verified: before the fix, `dgq5z` failed on all 3 names, with messages of 531, 381 and 693 bytes where 231, 231 and 363 were right. After, it passes, also under clang 19's ASan and UBSan, and `c-v001-nonutf8.c` cases 10 to 13 give no sanitizer report and cut inside the name. A walk back with `utf8_back` over 200,000 random strings of lead, continuation, invalid and ASCII bytes landed on every boundary of the forward walk. `--backlog-run-quick c` passed and lint-report reads it CLEAN.
-	- Branch: `dec16b-2026121611571429`
-	- Commit: 493b9347
-	- Test case: `dgq5z` (mem_bounds), `unknown_field_cut_of_a_name_that_isnt_utf8_stays_in_the_name`: 3 quoted names of 302 characters that aren't UTF-8, each in a block of its own size, with the exact cut message.
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the Sweep has its Swept answer.
-	- Closed: 20261216-132702
-	- Closed reason: Done
-
-- A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
-	- ID: 2026121611320932
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-113209
-	- Opened by: me, in review pass 16 (2026121609325996)
-	- Related IDs: 2026120215010501, 2026121609325996
-	- Target OS: all
-	- Version and build: dec16 at 5695612c, whose source/ is 43879339's
-	- Steps to reproduce: `printf 'z: 1\n## SHCL format 3.0\n' > base.shcl; printf 'a: x, y\nq: 2\n' > over.shcl; touch -d '2026-08-30 12:00' over.shcl`. Load both, save over, merge over into base, then save base. `private/claude_simple/tools/merge-oldformat-probe/run.bash REPO WORK` does it in all 4 bindings.
-	- Incorrect behavior: the save of over is refused as an older format, naming line 1, in all 4. The save of the merged base writes at Ok in all 4: `a: x, y` goes out under `## SHCL format 3.0`. From then on `check` gives `E026` on that line and `upgrade` says nothing to upgrade, so 2.0's reading of it, the list `[x, y]`, can't be got back from base. This is the harm 2026120215010501 fixed for a document's own file.
-	- Expected behavior: a merged document has the layer's lines, so its save is refused as the layer's would be, naming the line, the way `newer` and `lost` already pass across a merge.
-	- Reproduced: Yes, 20261216, the Rust, Go, C and Python libraries at that tree. The C++ interface wraps C's merge and save. The CLIs refuse `--write` with `--layer`, so they don't reach it.
-	- Possible cause: the save asks only the document's own file for its unconverted line (Python `self._file.unconverted()`, and its twins). `merge` adds over's `newer`, `lost` and `kept_owed` to base, but not its file's unconverted line.
-	- Estimated effort: Low
-	- Origin: c832f429 (2026-12-03), the old-format save refusal of 2026120215010501, which checks the document's own file only. `merge` got its `newer` line in 7f2aa27c (2026-10-29). Pass 15's format area left layers and merges uncovered. Confirmed.
-	- Sweep: `merge` in the 4 bindings and the C++ interface's; the save and `to_text_keep_lines` after a merge; a layer loaded with `migrate` that still has a line its upgrade names; a merge of a merged document.
-	- Note: High by the severity rule, as the twin of High 2026120215010501: a save stamps lines it never converted, and the file can't be upgraded after. The other reading is Avg: the saved file reads as the merged document did, the layer's own file is left as it was and still upgrades, and it takes a library caller that merges an old layer and saves the merged document.
-	- 20261216: in Python, `to_text_keep_lines` of the merged document gives the same text, with no refusal, and a `parse` merged with the same layer saves it to a new path. A layer loaded with `migrate` converts that line, so its own save and a merge of it have nothing to refuse.
-	- Actual cause: as above. The save gate's answer came from the document's own file only, and `merge` passed nothing about the layer's file.
-	- Actual fix: `merge` keeps the first layer's old-format line beside the document's file record (Rust `Seen::layer`, Go `seenBytes.layer`, Python `_Seen.layer`, C `layer_old`), and the save gate gives the document's own line first, else that one. A layer's answer takes in its own layers, so a merge of a merged document refuses too. C's `compact` keeps it, and `shcl_old_format_line` and C++ `old_format_line()` give it. spec.md's old-format bullet says so.
-	- Decisions:
-		- me, 20261216: the refusal names the layer's line, a line of the layer's file, since that's the line `upgrade` would convert there. The save's path is still the merged document's.
-		- me, 20261216: the layer's answer is worked out at the merge, not lazily at the save, since C's merge takes its layer as const and keeping the layer's text for later would copy it. A layer whose stamp or mtime allows this format, the common case, answers without an upgrade, so most merges pay nothing new.
-		- me, 20261216: no new ranking or stamp rule. The refusal is the one 2026120215010501 added, per the stamp rule in memory.
-	- Swept: `merge` in the 4 bindings (Rust `merge`, Go `Merge`, Python `merge`, C `shcl_merge`), each the only merge entry, and the C++ interface's `merge`, which wraps C's. The save gate's 2 callers in each binding, the save and `to_text_keep_lines`, read the one answer. C `compact` copies the field. The CLIs parse their layers, so neither side has a file record and nothing changes there. A layer loaded with `migrate` whose upgrade still names a line refuses (row 6). A merge of a merged document refuses (each test's `twice`).
-	- Test case: `dgq7a` (Rust), `dgq7b` (Go), `dgq7c` (Python), `dgq7d` (C), `dgq7e` (C++), the same 6 rows in each. Each failed with the merge line taken out: Rust and Go saved the merged text, Python's `to_text_keep_lines` gave text, and C and C++ wrote the file.
-	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, `check-migrate.bash` passed (646 documents), and `sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'` reported nothing.
-	- Branch: dec16b-2026121611320932
-	- Commit: 9d6c78fa
-	- Acceptance signoff: Self-closed: reproduced, each test failed before the fix and passes after, and the Sweep has its Swept answer.
-	- Closed: 20261216-141900
-	- Closed reason: Done
-
-- A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
-	- ID: 2026121611225671
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-112256
-	- Opened by: me, in review pass 16 (2026121609325965)
-	- Related IDs: 2026121609325965, 2026120219214186, 2026120116172612, 2026121520180462
-	- Target OS: all
-	- Version and build: dec16 at 8d3793db, whose source/ is 43879339's
-	- Steps to reproduce: `private/claude_simple/tools/py-kept2ways-scale.py SHCL_PY_DIR WORKDIR stamp 4000 8000 16000` writes a file stamped `## SHCL format 3.0` with N lines `kI: a, b` and loads it with `load_file_opts(path, Standard, LoadOptions(migrate=True, from_="2.0"))`, beside a plain load. `twoway` in place of `stamp` writes N lines `pI: a,b` and a `*` list at a 1.1-era mtime and loads with `migrate=True` and no `from_`. For Rust, `private/claude_simple/tools/rust-kept2ways-scale` (`N DIR`, `NOFROM=1` for no from) does the `stamp` load through `Document::load_file_opts`.
-	- Incorrect behavior: Python, `stamp`: 0.8, 2.1, 6.4, 22 and 107 s at 4,000 to 64,000 lines, against 0.09 to 1.4 s for the plain load. 64,000 lines is 0.8 MB. `twoway`: 2.8, 6.6, 16.7 and 47 s at 8,000 to 64,000 lines. Rust, `stamp`: 0.19, 2.2 and 34 s at 16,000, 64,000 and 256,000 lines (3.3 MB), against 0.19 s at 256,000 with no `from`. Each 4 times the lines costs about 16 times the time, so a 13 MB file would take about 9 minutes in Rust.
-	- Expected behavior: a load with `migrate` costs about what the conversion and the parse do, near linear in the file's size, as a plain load does.
-	- Reproduced: Yes, 20261216, the Python library under 3.13 and a release Rust build of the same tree, at a load of 6 to 9 on 32 cores. Control: the plain load of the same file, and the Rust load with no `from`.
-	- Possible cause: `_kept_2_ways` adds one `E031` at a time, each placed in line order: Python builds a list of every diagnostic's line for each `bisect_right` and inserts into the list, Rust and Go do a binary search and an insert that moves the tail, and C scans from the start and moves the tail. So N kept lines cost about N times the diagnostic count. A cProfile of the Python `stamp` load at 16,000 lines puts 4.1 of its 6.5 s in `_kept_2_ways`. Merging the sorted lines into the list once would make it linear. The `twoway` load also parses the text about 11 times, which is linear and not this bug.
-	- Estimated effort: Low
-	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
-	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
-	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
-	- Actual cause: as above. Each `E031` went in by its own insert, so a load that keeps N lines as typed beside about N diagnostics moved or read about N times N entries. Go's and C's were the same, shown by their new tests on the old code.
-	- Actual fix: `kept_2_ways` and its 3 twins sort the lines and merge them into the diagnostics in one pass, each `E031` after the diagnostics on its line, as before. C sorts the caller's list in place and merges from the back, with no new allocation.
-	- Decisions:
-		- me, 20261216: the merge keeps the old order exactly, ties included, so no diagnostic list changes. Both callers in each load still call it, since each call is now linear.
-		- me, 20261216: the Python test counts reads of each diagnostic's line, so load can't flake it. Rust, Go and C have no such hook, so their tests time the merge at a size the old insert took 45 s to minutes on, against a 5 s bound, where the merge takes milliseconds.
-	- Swept: the 4 functions and their 2 callers each (`load_file_any`, Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`). The C++ interface wraps C's load and has no diagnostic insert of its own. Grep for a diagnostic insert in `lib.rs`, `main.rs`, `shcl.go`, `cmd/shcl`, `shcl.py`, `main.py`, `shcl.h`, `main.c` and `shcl.hpp` finds only the one `E030` put first per load, once.
-	- Verified: after the fix, `py-kept2ways-scale.py` `stamp` gives 0.58, 2.35 and 9.77 s at 4,000, 16,000 and 64,000 lines (107 s before at 64,000), and `twoway` 5.06 and 22.4 s at 16,000 and 64,000, about 4 times per 4 times the lines. `rust-kept2ways-scale` gives 0.08, 0.38 and 1.65 s at 16,000, 64,000 and 256,000 (34 s before at 256,000). The 4 conformance suites pass.
-	- Test case: `dgq6c` (Rust), `dgq6d` (Go), `dgq6e` (Python), `dgq6f` (C), each with the same order row and a scale case. Each failed on the old function: Python read 9,000,000 lines against a bound of 18,000, Go took 45 s, C passed 5 s of CPU, and Rust failed the bound at 60,000 and ran past 3 minutes at 200,000.
-	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, and `check-migrate.bash` passed (646 documents).
-	- Branch: dec16b-2026121611225671
-	- Commit: 53c0020d
-	- Acceptance signoff: Self-closed: reproduced, each test failed on the old function and passes on the fix, and the Sweep has its Swept answer.
-	- Closed: 20261216-140030
-	- Closed reason: Done
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -262,6 +155,106 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
+
+- Whole-tree review pass 17: installers
+	- ID: 2026121614235987
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142359
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325812, 2026120918562429
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: Go binding and CLI
+	- ID: 2026121614240018
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325843, 2026120918562372
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: C++ interface
+	- ID: 2026121614240049
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325874, 2026120918562401
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 17: C core and C CLI
+	- ID: 2026121614240080
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-142400
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
+	- Related IDs: 2026121609325904, 2026120918562456
+	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths
 	- ID: 2026121609524069
@@ -2831,6 +2824,113 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- C: a V001 message for a quoted name that isn't UTF-8 copies up to about 100 bytes from before the name, when the path is cut
+	- ID: 2026121611571429
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-115714
+	- Opened by: me, in review pass 16 (2026121609325904)
+	- Related IDs: 2026121609325904, 2026121521425694
+	- Target OS: all
+	- Version and build: dec16 at 18a29514, whose source/c is 43879339's
+	- Steps to reproduce: build `private/claude_simple/tools/c-v001-nonutf8.c` as its header says and run it with 11. It parses `"<300 bytes of 0x80>": 1` with `shcl_parse` and validates it against the schema `field: known`. Control: 10, the same with 300 `a`s.
+	- Incorrect behavior: UBSan reports a pointer overflow at `v_diag_path`'s tail walk and in `s_slice`. The `V001` message's tail then starts 98 bytes before the shown name, so it has whatever the arena had there. ASan doesn't see it, since those bytes are inside the arena's block. The control prints the cut path at 231 bytes.
+	- Expected behavior: the cut stays inside the name, as it does for UTF-8.
+	- Reproduced: Yes, 20261216, clang 19 with ASan and UBSan at -O1. The CLIs refuse such a file at exit 8, so only the library and the C++ interface reach it.
+	- Possible cause: `v_diag_path` counts a name's characters forward with `utf8_len`, and walks the tail back by skipping continuation bytes. On bytes that aren't UTF-8 the back walk finds fewer characters than the count, so `at` goes past 0 and wraps.
+	- Actual cause: as above. `utf8_len` reads a stray continuation byte as one character, and a lead byte with too few continuation bytes as one character with what it has. The back walk folded every run of continuation bytes into the lead before it, or into the name's first byte, so it counted fewer characters than the forward count. Its next step then went below 0.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Origin: 2fe39df2 (dec15), the fix for 2026121521425694. Caused by: 2026121521425694. Confirmed.
+	- Note: Avg by the severity rule: only text that breaks spec.md's 'Files are UTF-8' reaches it, through the library. It reads past the name and doesn't write. The other reading is High, as an out-of-bounds read that puts heap bytes in a message.
+	- Sweep: every backward UTF-8 walk in shcl.h and main.c. `utf8_last` and `in_word` stop at 0. `v_cut_ends`, `v_one_line_in`'s cut, walks forward only, so its count and its cut agree. Read only.
+	- Swept: `0xC0) == 0x80` in `shcl.h`, `main.c` and `shcl.hpp`: `utf8_last` and `in_word` stop at 0, `utf8_len` walks forward, and the C CLI's `quoted` cuts forward with `utf8_len`. `shcl.hpp` has no walk of its own and wraps `shcl_validate`. Go's `diagPath` steps back with `DecodeLastRuneInString`, which gives width 0 only at 0, and pass 16 ran it on these bytes. Rust's `diag_path` uses `char_indices` and Python's `_diag_path` slices by index, and neither string type can hold these bytes. Each binding's other cut (`one_line_in`, `cutEnds`, `_cut_ends`) walks forward.
+	- Decisions: High (me, 2026-12-16): the pointer walk is undefined behavior on text the C library takes from a caller, and a block at a different heap spot could read outside it and crash. A crash or a heap read on hostile input in a binding is High by the severity rule.
+		- JC kept it High (2026-12-16).
+		- me, 20261216: the walk back takes its step from `utf8_len` itself, through the new `utf8_back`, rather than a guard at 0. A guard would stop the read but leave the tail's count apart from the total in the message. For UTF-8 text the step is the same as before.
+		- me, 20261216: the test is in the C runner only. Rust and Python strings can't hold these bytes. Go can, but counts a short sequence such as `E2 80` as 2 characters where C counts 1, by reading Go's `utf8` package, so the 2 bindings' messages differ on such text. That's outside spec.md's UTF-8 rule and left alone.
+	- Actual fix: `utf8_back` in `shcl.h` finds where the character before a point starts, as `utf8_len` splits the text, and `v_diag_path`'s tail walk uses it.
+	- Verified: before the fix, `dgq5z` failed on all 3 names, with messages of 531, 381 and 693 bytes where 231, 231 and 363 were right. After, it passes, also under clang 19's ASan and UBSan, and `c-v001-nonutf8.c` cases 10 to 13 give no sanitizer report and cut inside the name. A walk back with `utf8_back` over 200,000 random strings of lead, continuation, invalid and ASCII bytes landed on every boundary of the forward walk. `--backlog-run-quick c` passed and lint-report reads it CLEAN.
+	- Branch: `dec16b-2026121611571429`
+	- Commit: 493b9347
+	- Test case: `dgq5z` (mem_bounds), `unknown_field_cut_of_a_name_that_isnt_utf8_stays_in_the_name`: 3 quoted names of 302 characters that aren't UTF-8, each in a block of its own size, with the exact cut message.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261216-132702
+	- Closed reason: Done
+
+- A merged document saves an older-format layer's unconverted lines under the 3.0 stamp, where the layer's own save is refused
+	- ID: 2026121611320932
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-113209
+	- Opened by: me, in review pass 16 (2026121609325996)
+	- Related IDs: 2026120215010501, 2026121609325996
+	- Target OS: all
+	- Version and build: dec16 at 5695612c, whose source/ is 43879339's
+	- Steps to reproduce: `printf 'z: 1\n## SHCL format 3.0\n' > base.shcl; printf 'a: x, y\nq: 2\n' > over.shcl; touch -d '2026-08-30 12:00' over.shcl`. Load both, save over, merge over into base, then save base. `private/claude_simple/tools/merge-oldformat-probe/run.bash REPO WORK` does it in all 4 bindings.
+	- Incorrect behavior: the save of over is refused as an older format, naming line 1, in all 4. The save of the merged base writes at Ok in all 4: `a: x, y` goes out under `## SHCL format 3.0`. From then on `check` gives `E026` on that line and `upgrade` says nothing to upgrade, so 2.0's reading of it, the list `[x, y]`, can't be got back from base. This is the harm 2026120215010501 fixed for a document's own file.
+	- Expected behavior: a merged document has the layer's lines, so its save is refused as the layer's would be, naming the line, the way `newer` and `lost` already pass across a merge.
+	- Reproduced: Yes, 20261216, the Rust, Go, C and Python libraries at that tree. The C++ interface wraps C's merge and save. The CLIs refuse `--write` with `--layer`, so they don't reach it.
+	- Possible cause: the save asks only the document's own file for its unconverted line (Python `self._file.unconverted()`, and its twins). `merge` adds over's `newer`, `lost` and `kept_owed` to base, but not its file's unconverted line.
+	- Estimated effort: Low
+	- Origin: c832f429 (2026-12-03), the old-format save refusal of 2026120215010501, which checks the document's own file only. `merge` got its `newer` line in 7f2aa27c (2026-10-29). Pass 15's format area left layers and merges uncovered. Confirmed.
+	- Sweep: `merge` in the 4 bindings and the C++ interface's; the save and `to_text_keep_lines` after a merge; a layer loaded with `migrate` that still has a line its upgrade names; a merge of a merged document.
+	- Note: High by the severity rule, as the twin of High 2026120215010501: a save stamps lines it never converted, and the file can't be upgraded after. The other reading is Avg: the saved file reads as the merged document did, the layer's own file is left as it was and still upgrades, and it takes a library caller that merges an old layer and saves the merged document.
+	- 20261216: in Python, `to_text_keep_lines` of the merged document gives the same text, with no refusal, and a `parse` merged with the same layer saves it to a new path. A layer loaded with `migrate` converts that line, so its own save and a merge of it have nothing to refuse.
+	- Actual cause: as above. The save gate's answer came from the document's own file only, and `merge` passed nothing about the layer's file.
+	- Actual fix: `merge` keeps the first layer's old-format line beside the document's file record (Rust `Seen::layer`, Go `seenBytes.layer`, Python `_Seen.layer`, C `layer_old`), and the save gate gives the document's own line first, else that one. A layer's answer takes in its own layers, so a merge of a merged document refuses too. C's `compact` keeps it, and `shcl_old_format_line` and C++ `old_format_line()` give it. spec.md's old-format bullet says so.
+	- Decisions:
+		- me, 20261216: the refusal names the layer's line, a line of the layer's file, since that's the line `upgrade` would convert there. The save's path is still the merged document's.
+		- me, 20261216: the layer's answer is worked out at the merge, not lazily at the save, since C's merge takes its layer as const and keeping the layer's text for later would copy it. A layer whose stamp or mtime allows this format, the common case, answers without an upgrade, so most merges pay nothing new.
+		- me, 20261216: no new ranking or stamp rule. The refusal is the one 2026120215010501 added, per the stamp rule in memory.
+	- Swept: `merge` in the 4 bindings (Rust `merge`, Go `Merge`, Python `merge`, C `shcl_merge`), each the only merge entry, and the C++ interface's `merge`, which wraps C's. The save gate's 2 callers in each binding, the save and `to_text_keep_lines`, read the one answer. C `compact` copies the field. The CLIs parse their layers, so neither side has a file record and nothing changes there. A layer loaded with `migrate` whose upgrade still names a line refuses (row 6). A merge of a merged document refuses (each test's `twice`).
+	- Test case: `dgq7a` (Rust), `dgq7b` (Go), `dgq7c` (Python), `dgq7d` (C), `dgq7e` (C++), the same 6 rows in each. Each failed with the merge line taken out: Rust and Go saved the merged text, Python's `to_text_keep_lines` gave text, and C and C++ wrote the file.
+	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, `check-migrate.bash` passed (646 documents), and `sanitize-rust.bash --miri --only='^format_version_caps_at_32_bits$'` reported nothing.
+	- Branch: dec16b-2026121611320932
+	- Commit: 9d6c78fa
+	- Acceptance signoff: Self-closed: reproduced, each test failed before the fix and passes after, and the Sweep has its Swept answer.
+	- Closed: 20261216-141900
+	- Closed reason: Done
+
+- A load with migrate that keeps many lines as typed (E031) takes quadratic time, so a crafted 0.8 MB file takes 107 s to load in Python and a 3.3 MB one 34 s in Rust
+	- ID: 2026121611225671
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261216-112256
+	- Opened by: me, in review pass 16 (2026121609325965)
+	- Related IDs: 2026121609325965, 2026120219214186, 2026120116172612, 2026121520180462
+	- Target OS: all
+	- Version and build: dec16 at 8d3793db, whose source/ is 43879339's
+	- Steps to reproduce: `private/claude_simple/tools/py-kept2ways-scale.py SHCL_PY_DIR WORKDIR stamp 4000 8000 16000` writes a file stamped `## SHCL format 3.0` with N lines `kI: a, b` and loads it with `load_file_opts(path, Standard, LoadOptions(migrate=True, from_="2.0"))`, beside a plain load. `twoway` in place of `stamp` writes N lines `pI: a,b` and a `*` list at a 1.1-era mtime and loads with `migrate=True` and no `from_`. For Rust, `private/claude_simple/tools/rust-kept2ways-scale` (`N DIR`, `NOFROM=1` for no from) does the `stamp` load through `Document::load_file_opts`.
+	- Incorrect behavior: Python, `stamp`: 0.8, 2.1, 6.4, 22 and 107 s at 4,000 to 64,000 lines, against 0.09 to 1.4 s for the plain load. 64,000 lines is 0.8 MB. `twoway`: 2.8, 6.6, 16.7 and 47 s at 8,000 to 64,000 lines. Rust, `stamp`: 0.19, 2.2 and 34 s at 16,000, 64,000 and 256,000 lines (3.3 MB), against 0.19 s at 256,000 with no `from`. Each 4 times the lines costs about 16 times the time, so a 13 MB file would take about 9 minutes in Rust.
+	- Expected behavior: a load with `migrate` costs about what the conversion and the parse do, near linear in the file's size, as a plain load does.
+	- Reproduced: Yes, 20261216, the Python library under 3.13 and a release Rust build of the same tree, at a load of 6 to 9 on 32 cores. Control: the plain load of the same file, and the Rust load with no `from`.
+	- Possible cause: `_kept_2_ways` adds one `E031` at a time, each placed in line order: Python builds a list of every diagnostic's line for each `bisect_right` and inserts into the list, Rust and Go do a binary search and an insert that moves the tail, and C scans from the start and moves the tail. So N kept lines cost about N times the diagnostic count. A cProfile of the Python `stamp` load at 16,000 lines puts 4.1 of its 6.5 s in `_kept_2_ways`. Merging the sorted lines into the list once would make it linear. The `twoway` load also parses the text about 11 times, which is linear and not this bug.
+	- Estimated effort: Low
+	- Origin: b6d627ce (2026-12-03, 2026120219214186), which added `_kept_2_ways` and its twins. No earlier pass ran a load with `migrate` on a large file. Confirmed in Python and Rust. Go and C read only (Plausible): Go's `kept2Ways` is Rust's shape, and C's `s_kept_2_ways` scans from the start for each line.
+	- Note: High by the reading of 2026121520180462: a hang in a binding on a crafted file, growing without bound, through the `LoadOptions` load its docs give a program whose files may be older. The other reading is Avg, since only a load with `migrate` pays it, no CLI makes that load, and the file needs a stamp and an older `from`, or an old mtime.
+	- Sweep: `_kept_2_ways` (Python), `kept_2_ways` (Rust), `kept2Ways` (Go), `s_kept_2_ways` (C), both of their callers in each load, and the C++ interface's load with options. Any other place that inserts one diagnostic at a time into a sorted list.
+	- Actual cause: as above. Each `E031` went in by its own insert, so a load that keeps N lines as typed beside about N diagnostics moved or read about N times N entries. Go's and C's were the same, shown by their new tests on the old code.
+	- Actual fix: `kept_2_ways` and its 3 twins sort the lines and merge them into the diagnostics in one pass, each `E031` after the diagnostics on its line, as before. C sorts the caller's list in place and merges from the back, with no new allocation.
+	- Decisions:
+		- me, 20261216: the merge keeps the old order exactly, ties included, so no diagnostic list changes. Both callers in each load still call it, since each call is now linear.
+		- me, 20261216: the Python test counts reads of each diagnostic's line, so load can't flake it. Rust, Go and C have no such hook, so their tests time the merge at a size the old insert took 45 s to minutes on, against a 5 s bound, where the merge takes milliseconds.
+	- Swept: the 4 functions and their 2 callers each (`load_file_any`, Go `loadFileAny`, Python `_load_file_any`, C `s_load_file_any`). The C++ interface wraps C's load and has no diagnostic insert of its own. Grep for a diagnostic insert in `lib.rs`, `main.rs`, `shcl.go`, `cmd/shcl`, `shcl.py`, `main.py`, `shcl.h`, `main.c` and `shcl.hpp` finds only the one `E030` put first per load, once.
+	- Verified: after the fix, `py-kept2ways-scale.py` `stamp` gives 0.58, 2.35 and 9.77 s at 4,000, 16,000 and 64,000 lines (107 s before at 64,000), and `twoway` 5.06 and 22.4 s at 16,000 and 64,000, about 4 times per 4 times the lines. `rust-kept2ways-scale` gives 0.08, 0.38 and 1.65 s at 16,000, 64,000 and 256,000 (34 s before at 256,000). The 4 conformance suites pass.
+	- Test case: `dgq6c` (Rust), `dgq6d` (Go), `dgq6e` (Python), `dgq6f` (C), each with the same order row and a scale case. Each failed on the old function: Python read 9,000,000 lines against a bound of 18,000, Go took 45 s, C passed 5 s of CPU, and Rust failed the bound at 60,000 and ran past 3 minutes at 200,000.
+	- Verified: `--backlog-run-quick rust go python c` passed all 5 steps, and `check-migrate.bash` passed (646 documents).
+	- Branch: dec16b-2026121611225671
+	- Commit: 53c0020d
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old function and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261216-140030
+	- Closed reason: Done
 
 - Whole-tree review pass 15: installers
 	- ID: 2026120918562429
@@ -10265,106 +10365,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261216-095708
 	- Closed reason: Done
 	- Commit: a832e805
-
-- Whole-tree review pass 17: installers
-	- ID: 2026121614235987
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142359
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325812, 2026120918562429
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 17: Go binding and CLI
-	- ID: 2026121614240018
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325843, 2026120918562372
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 17: C++ interface
-	- ID: 2026121614240049
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325874, 2026120918562401
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 17: C core and C CLI
-	- ID: 2026121614240080
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261216-142400
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121611571429, 2026121611225671, 2026121611320932
-	- Related IDs: 2026121609325904, 2026120918562456
-	- Problem description: one area of the seventeenth whole-tree review 2026112509394527. Pass 16 filed 3 Highs, all fixed, so this is the first pass of a new pair. If this pass and the next both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on round dec16b's branch after pass 16's 3 High fixes, or on dev after dec16b's merge. The 2M release fuzz runs on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- Read pass 16's 3 High fixes where they reach this area: C's `v_diag_path` steps back with `utf8_back`, so a `V001` cut of a name that isn't UTF-8 stays inside the name (2026121611571429), a `migrate` load merges its `E031` diagnostics in one sorted pass, in all 4 bindings (2026121611225671), and a merged document refuses a save when a merged layer would refuse its own save as an older format, naming the layer's line, in all 4 libraries and the C++ interface (2026121611320932). The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
 
 - Whole-tree review pass 17: Rust write half and CLI
 	- ID: 2026121614240110
