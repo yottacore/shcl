@@ -10712,7 +10712,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: Go binding and CLI
 	- ID: 2026121617463274
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174632
@@ -10733,6 +10733,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec16c at db74600e, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built from `git archive` of that tree with go 1.26.2, for linux/amd64 and linux/arm64. The tools named below are in the private tools folder.
+		- Pass 17's Not covered lines: a box with LongPathsEnabled off is still not run, since no path code changed and that setting on b29w is shared. Part of the rest of the unnamed list is read below.
+		- New method, a real arm64 box: the whole Go suite cross-built for linux/arm64 and run on vmDebARM64, where pass 5 left Go on arm64 to the full run's box step. 435 test IDs pass and 2 skip, the same 2 as on amd64 (`TestSaveRewritesAReadOnlyFile`, and the `\\?\` case, which is Windows only). `df38c` failed at first only because the copy on the box had no `shcl.go`, which that test reads, and it passes with it. `dgp80`, `dgp91`, `dgq6d` and `dgq7b` are among the passes.
+		- New method, the Go CLI built for amd64 against the same CLI built for arm64 (`go-arm64-clidiff`, new). 600 number-heavy documents at 18310001: decimals of up to 25 digits with exponents out to 330, hex, octal and binary integers past 2^64, percents, quoted thousands, the float edge values, durations and sizes, at all 3 levels, through `fmt`, `check` and `get` as float, int, duration and size, some as arrays with `--slots`. Then `fmt`, `check`, `paths --json` and a wildcard `get` on each of the 225 corpus inputs. 4,500 calls ran on the box, the first 3,600 number calls and all 900 corpus ones, and the rest were left for time. Exit code, stdout and stderr agree on every one. So the fused multiply-add that arm64 may use doesn't change a read, as pass 5 found by reading `parseIntTextWide`. Watched to fail: one digit changed in one document on the amd64 side gives a split.
+		- At new seeds: `go-api-fuzz` in reload mode at Strict after a merge, error lines kept and comments left out, 30,000 documents and 88,631 edits (18210001). Its default mode, 30,000 (18220001), and alias mode, 10,000 merges (18230001). No finding.
+		- Read line by line against Rust and found the same, from `go-unnamed-fns.bash`'s list: `ownUnconverted`, `holdOpen`, `openLazy`, `bindBlock`, `listFull`, `refuseCapped`, `arrayUnder`, `lineFence`, `childFence`, `fenceOpen`, `emitFenceLine`, `noteIndent`, `setIndent`, `besideKept`, `foldedFrom`, `flagTag`, `indexRefuses` and `BackupFileName`'s `fileNameStart`. Go's `fileNameStart` takes a drive only when no separator is found, and Rust takes the larger, which gives the same start, since a separator after a drive is always past it.
+		- Read line by line for panics, bounds and aliasing, and found clean: both `Unwrap`s, `disavowedNames`, `skipUnderDead`, `newScalar`, `picksSingle`, `emitArray`, `emitArrayInto`, `emitValueText`, `emitValueInline`, `boolText`, `elementsOf`, `newPathTrie` and `newNode`, `emitMarked`, `emitAll`, `settleArrays`, `refileAll`, `settleArraysOnce`, `newEmit`, `openedByKept`, `commentedBody`, `arrayKept`, `noteText`, `keptNaming`, `noteLead`, `runUnder`, `pushLeads`, `pushKept`, `unitsOf`, `writeRun`, `authoredHead`, `writeTrailing`, `opensAsWritten`, `opensLater`, `keptForPlace`, `indexedPath`, `isItem`, `isFieldText`, `indexShape`, `newRawLines`, `keepBody`, `givePending`, `giveSetOff`, `indexNotValue`, `keptLines`, `keptIn`, `keptAmong`, `keptInLists`, `settleFenceTrailing`, `trailingToLeading`, `commentAt`, `resolveMarks`, `pushEscape`, `firstMatch`, `newParser`, `hintGlued`, `starFlush`, `hintFold`, `attachTrivia`, `locateIn`, `isField`, `isEmpty`, `isWspByte`, `isBareNameByte`, `allBareNameBytes`, `pieceText`, `pieceIs`, `elementOf`, `isASCIIAlpha`, `isASCIIDigit`, `containsString`, `containsInt`, `containsFloat`, `containsBool`, `containsDate`, `hasNode`, `minInt`, `maxInt`, `SetBool`, `SetIntArray`, `SetFloatArray`, `SetBoolArray`, `SetIntDefault`, `SetFloatDefault`, `SetBoolDefault`, `SetStringDefault`, `SetDateTimeDefault`, `SetRawDefault`, `SetIntArrayDefault`, `SetFloatArrayDefault`, `SetBoolArrayDefault`, `SetStringArrayDefault`, `SetDateTimeArrayDefault`, `ReadFloat`, `ReadBool`, `ReadDateTime`, `ReadIntArray`, `ReadFloatArray`, `ReadBoolArray`, `ReadDateTimeArray`, `ReadStringArray`, `GetBool`, `GetRawInfo`, `GetDuration`, `GetSize`, `GetFloatArray`, `GetBoolArray`, `GetStringArray`, `GetFloatOr`, `GetBoolOr`, `GetRawOr`, `GetRawInfoOr`, `GetDateTimeOr`, `GetDurationOr`, `GetSizeOr`, `GetIntArrayOr`, `GetFloatArrayOr`, `GetBoolArrayOr`, `GetStringArrayOr` and `GetDateTimeArrayOr`.
+		- Looked at and left alone: `indexRefuses` cuts `segs` one short, which needs at least one segment, and its one caller passes `indexedPath`'s answer, which has an indexed segment. `noteIndent`'s `indents[:1]` needs one entry, and its caller starts the list with one. `newPathTrie` numbers the fragment roots in map order, which changes only node numbers, never the order of a suggestion or a match.
+		- Found: nothing. No Critical or High.
+		- `go-unnamed-fns.bash` now lists nothing, so a later line-by-line read goes by area.
+		- Not covered: a box with LongPathsEnabled off, and the last 9,352 number calls of the arm64 differential.
+	- Progress log: 20261216: nothing filed. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec16c-2026121617463274`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261216-204426
+	- Closed reason: Done
+	- Commit: a261961a
 
 - Whole-tree review pass 18: C++ interface
 	- ID: 2026121617463318
