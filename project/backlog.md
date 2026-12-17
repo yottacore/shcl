@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A save through a symlink replaces the link with a regular file at exit 0 when reading the link fails, in all 4 bindings
+	- ID: 2026121714543222
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-145432
+	- Opened by: me, in review pass 19 (2026121713100820)
+	- Related IDs: 2026121713100820
+	- Target OS: Linux, macOS, FreeBSD
+	- Version and build: dec17 at 57d5e94a
+	- Steps to reproduce: make `real/t.shcl` holding `port: 80` and a link `f.shcl` to it. Run `strace -f -qq -o /dev/null -e trace=readlink,readlinkat -e inject=readlink,readlinkat:error=EIO:when=1+ CLI set f.shcl --write --set port=81` with each of the 4 CLIs. Control: the same without strace keeps the link. `private/claude_simple/tools/c-syscall-fault.py` with `PERSIST=1` finds it as its `link` scenario.
+	- Incorrect behavior: every CLI exits 0 with no message. `f.shcl` is now a regular file with `port: 81`, and `real/t.shcl` still has `port: 80`.
+	- Expected behavior: a link that can't be read fails the save, as a link cycle does, and the link and its target stay as they were.
+	- Reproduced: Yes, 20261217, all 4 CLIs on Linux, with the control above.
+	- Possible cause: the resolve walk stops on any error from reading the link and treats the path as a plain file. Only EINVAL, not a link, and ENOENT, nothing there, mean that. C's `shcl_resolve_target` breaks on `got < 0`, Rust's `resolve_target` on any `read_link` error, Go's `resolveTarget` on any `Readlink` error, and Python's `_resolve_target` on any `OSError`, after a non-strict `realpath` that also skips the error. C's comment there says a regular file in place of the link is the replacement the walk exists to avoid.
+	- Estimated effort: Low
+	- Decisions: Low (me, 20261217): only a read error on the link itself reaches it, such as EIO from a failing disk, since any other path error also fails the write. Nothing is lost: the new bytes are at the path the caller named, and the target keeps the old ones. The link is gone with no message.
+	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
+	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
+
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
 	- Type: Bug
@@ -11272,7 +11293,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 19: C core and C CLI
 	- ID: 2026121713100820
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131008
@@ -11294,6 +11315,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p19 on dec17 at 57d5e94a, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. The C CLI and library harnesses built with clang 19's ASan and UBSan at -O1, UBSan halting, and with gcc 14 at -O2, static, beside the Rust CLI (debug), the Go CLI and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Pass 18's Not covered lines: the 4-CLI differential at new seeds and a merge-chain libFuzzer run past 15 minutes both ran, below. MSVC's C++ build stays with 2026113012554159.
+		- New method, syscall fault injection (`c-syscall-fault.py` and `c-syscall-fault-lib.c`, new). A clean run under strace counts each file syscall. Then each Nth call of each syscall fails on its own, with EIO, and with ENOSPC, EACCES, EMFILE or EXDEV where those are real. Exit 0 has to leave the clean run's bytes, stdout and folder. Any other exit has to leave the old bytes or the new ones, say why on stderr, and leave no temp file. A link stays a link, and an upgrade that replaced the file leaves a copy of the old bytes. `PERSIST=1` fails every call from the Nth on, so the cleanup fails too, and `STEER=1` uses the errnos that steer a branch: ENOENT, ENOTDIR, EINVAL and EEXIST.
+			- C CLI, 10 cases: `set --write`, `fmt --write`, `set --write` making a file, `set` and `fmt` to stdout, `set --write` through a symlink, `upgrade --write`, `migrate --write`, `check --schema` and `get --layer`. 500 single failures on the static build and 1,081 on the ASan build, 500 persistent ones, and 472 steering ones.
+			- Library calls the CLI never makes: `shcl_save_file` without force, a keep-lines save, a save of a parse to a new path, a create-only save, a lossy save of a `migrate` load, and `shcl_upgrade_file`. 293 single failures on the static build and 1,109 on the ASan build, 293 persistent ones, and 312 steering ones.
+			- MSan with origins: the C CLI's 10 cases and the 6 library calls with single failures, 2,645 library runs and 1,803 in the CLI's last 4 cases. No report.
+			- Found: with every readlink failing, a save through a symlink replaces the link with a regular file at exit 0, in all 4 CLIs, filed as Low 2026121714543222. Nothing else. A create-only save leaves its temp name when the unlink after the link fails, as `shcl_publish_new_file`'s comment says. No sanitizer report on any error path.
+			- Watched to fail: a C CLI whose `read_stream` ignores `ferror` prints a cut document at exit 0 on 3 read failures, and a library whose `shcl_upgrade_file` skips the backup is caught replacing the file with no copy. With the CLI plant, `set --write` still refuses, since the save's re-read finds bytes the load didn't read.
+		- 4 CLIs: `cli-mutdiff.py`, 700 documents at 19100001 with `STAMPS=1` and 700 at 19150001 without, `cli-layer-difffuzz.py`, 400 at 19700001, and `cli-write-difffuzz-allops.py` with C and Rust, 1,500 at 19270001. No disagreement. Reload property: `cli-save-reload.py` with `STAMPS=1` on the ASan C CLI, 2,500 documents at 19600001, and all 2,220 writes at exit 0 read back. No sanitizer report.
+		- Merge chains past 15 minutes: `c-merge-chain-fuzz.c` under ASan and UBSan with `SHCL_ARENA_MALLOC`, 4 workers for 22 minutes, seeded with 1,500 chains from `c-merge-chain-seeds.py` at 19100001. 675,060 chains, 235,678 writes, 144,481 TooNew and 256,827 OldFormat, 188,339 of them on a layer's line, and 182,823 nested. No finding.
+		- Pass 18's High fix, 2026121619112986, has no C twin: under EUC-JP, Big5 and GB18030 the C CLI's `set --write` stores U+4E00, U+01A1, U+200D with a 1, and U+FFFD as the same bytes as the Rust CLI, at the same exit.
+		- Read line by line in `main.c`: `write_target_ok`, `read_input`, `read_stream`, `holds_bytes`, `unchanged_since_read` and `main`'s stdout check. Nothing looked wrong. `main` leaves quietly at exit 0 on EPIPE, by its comment. In `shcl.h`, `shcl_resolve_target`'s walk and `s_write_file_atomic`'s checks after the write, where only the Low above turned up.
+		- Not covered: MSVC's C++ build (2026113012554159), Windows file calls under fault injection, and the merge chains under MSan in this pass. Fault injection on the Rust, Go and Python CLIs ran only for the symlink case.
+		- Found: no Critical or High, and 1 Low, 2026121714543222, shared by all 4 bindings.
+	- Progress log: 20261217: filed Low 2026121714543222, a save through a symlink whose read fails replaces the link, in all 4 bindings. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17-2026121713100820`
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the filed Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one finding filed.
+	- Closed: 20261217-151501
+	- Closed reason: Done
 
 - Whole-tree review pass 19: Rust write half and CLI
 	- ID: 2026121713100859
