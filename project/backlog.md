@@ -35,6 +35,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C runner's dfz1g fails where the filesystem refuses a name that isn't UTF-8
+	- ID: 2026121619540071
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-195400
+	- Opened by: me
+	- Related IDs: 2026121617463366, 2026121619535150
+	- Target OS: macOS, Linux
+	- Test environment: vmKt6m (APFS), and b23 with TMPDIR on a ZFS dataset with utf8only on
+	- Steps to reproduce: build the C runner, then run it with TMPDIR on a ZFS dataset with `utf8only=on`, such as a folder under the data tree here: `TMPDIR=<zfs folder> ./conf project/conformance`.
+	- Incorrect behavior: `dfz1g` fails 8 times, "a save to a name with a byte that isn't UTF-8" and "remove" for each of the 4 save forms, and the run ends `conformance: 8 failure(s)`. On macOS it fails the same way with the temp on APFS. The library's answer is right: the filesystem refuses the name (EILSEQ), so the save fails and writes nothing.
+	- Expected behavior: the case checks the save where the filesystem takes the name and is skipped where it doesn't, as Python's `dct3s` does: it probes with an open of the name first.
+	- Reproduced [Bug]: 20261216, at dec16c 846b9b83: on b23 with TMPDIR on ZFS, and on vmKt6m with the barrier stand-in from 2026121619535150. Every other C case passed on both. With TMPDIR on ext4 here, all 225 cases pass.
+	- Possible cause [Bug]: the non-Windows arm of `dfz1g` assumes the bytes are always the name. ZFS with `utf8only` and APFS refuse such a name.
+	- Decisions: me, 20261216: Low and v3.0.0. Test code only. The pipeline's temp root is ext4 here, so no gate is red.
+	- Sweep: the other runners' saves to a name that isn't UTF-8. Python's `dct3s` probes first. Rust's and Go's \xff cases are file contents and set values, not names.
+
+- The C runner doesn't build on macOS, since it uses pthread barriers
+	- ID: 2026121619535150
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261216-195351
+	- Opened by: me
+	- Related IDs: 2026121617463366
+	- Target OS: macOS
+	- Test environment: vmKt6m, macOS 15 on x86_64, Apple clang 17
+	- Steps to reproduce: on a Mac, from the repo root, build the runner with the pipeline's line: `cc -std=c11 -O2 -Wall -Wextra -Wshadow -Wvla -Wconversion -Wsign-conversion -Werror -Isource/c source/c/tests/conformance.c -o conf -lm -lpthread`.
+	- Incorrect behavior: 4 errors: unknown type `pthread_barrier_t`, and `pthread_barrier_init`, `_wait` and `_destroy` undeclared. Barriers are an optional POSIX part that macOS leaves out. The create-only race fixture (conformance.c, `create_gate`) uses them. So the C suite can't run on a Mac, and the hosted macos job runs only the Rust tests and the crosscheck.
+	- Expected behavior: the runner builds and runs on macOS, as it does on Linux, FreeBSD and Windows.
+	- Reproduced [Bug]: 20261216, on vmKt6m at dec16c 846b9b83. With a stand-in barrier made of a mutex and a condition variable, passed in by `-include`, the runner builds at the pipeline's flags and under ASan and UBSan, and passes all but `dfz1g`, which is 2026121619540071.
+	- Possible cause [Bug]: the fixture needs 8 threads to start their saves together, and macOS has no barrier. A mutex and a condition variable give the same gate on every POSIX box.
+	- Decisions: me, 20261216: Low and v3.0.0. It's test code only. No released code changes, and no gate is red, since no gate builds the C runner on a Mac.
+
 - Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
 	- ID: 2026121619112986
 	- Type: Bug
@@ -10725,7 +10762,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: C core and C CLI
 	- ID: 2026121617463366
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174633
@@ -10746,6 +10783,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec16c at 846b9b83, whose `source/c` is 9d6c78fa's, the last `shcl.h` change. The harnesses built with clang 19, with ASan and UBSan, UBSan halting, or with MSan with origins, and `SHCL_ARENA_MALLOC`. The tools named below are in the private tools folder.
+		- Pass 17's Not covered lines: MSan over the new merge field, a libFuzzer run over merge chains with older-format layers, and a box other than this one. All 3 ran, below.
+		- New method, a libFuzzer property over merge chains (`c-merge-chain-fuzz.c` and its seeds from `c-merge-chain-seeds.py`, new). 2 to 4 parts, each a file at a mtime in one of 13 eras or none, loaded plain, keeping lines, or with `migrate` and one of 16 froms, or parsed. They merge into the first in order, or the third into the second first, with each part's answer asked before the merge or left to it. A twin of each part gives its own answer. The merged `shcl_old_format_line` has to be the base's own line, else the first layer's answer in merge order. `shcl_to_text_keep_lines` and a lossy save to a new path refuse TooNew when any part is newer, else OldFormat when that line is nonzero, else write. A refused save leaves no file, a written one reloads with no older line, and `shcl_compact` and a merge into a parse keep the answer. Seeded with 1,500 chains of corpus inputs with old tells and stamps (seed 18100001).
+			- ASan and UBSan, 4 workers for 15 minutes (18100001): 372,709 chains, 137,424 writes, 68,542 TooNew and 144,382 OldFormat, 112,529 of them on a layer's line, and 91,360 nested. No finding.
+			- MSan, 3 workers for 14 minutes (18100002): 312,338 chains, 117,811 writes, 55,114 TooNew and 121,899 OldFormat, 88,528 on a layer's line. No report.
+			- Watched to fail: with `PLANT=1`, which takes the layer's answer out of the model, it stops on the first seed. MSan watched to fire: on a copy of `shcl.h` whose new documents get junk in `layer_old`, it reports the read in `shcl_to_text_keep_lines` on the first seeds.
+		- New method, the allocation-failure sweep over the merged layer under MSan: `c-oom-merge-layer.c` with `SHCL_ARENA_MALLOC`, 4,304 failure points in each of plain, `SWEEP_ALL=1` and `NOASK=1`. None crashed, no answer was apart from the clean run's, and no MSan report.
+		- New method, real boxes (`c-box-review/drive.bash`, new): the conformance runner at the pipeline's warning flags, the C CLI at -O2, `c-oom-merge-layer.c` and the merge-chain property over 400 of the seeds (`mcf-replay.c`) under ASan and UBSan, `cli-save-reload.py` on the C CLI, and `cli-mutdiff.py` with the C and Python CLIs.
+			- vmFreeBSD, FreeBSD 15.1 with clang 19: the runner passed all 225 cases. The sweep had no bad point in 902. The 400 chains held (74 writes, 108 TooNew, 82 OldFormat). 600 documents at 18200001, 526 writes read back, and 200 at 18200002 with no disagreement.
+			- vmKt6m, macOS 15 with Apple clang 17: the runner doesn't build, filed as Low 2026121619535150. With a stand-in barrier (`c-box-review/mac-runner.bash`, new) it builds at the pipeline's flags and under ASan and UBSan, and passes all but `dfz1g`, filed as Low 2026121619540071. The same check with TMPDIR on ZFS here fails the same way. The sweep, the 400 chains, 450 documents at 18210001 with 388 writes read back, and 150 at 18210002 with no disagreement: all clean.
+			- vmDebARM64, Debian 13 on arm64 under emulation with gcc 14, where `char` is unsigned: the runner built at the pipeline's -Werror flags and passed all 225 cases. The sweep had no bad point in 902, the 400 chains held, 150 documents at 18220001 gave 127 writes that read back, and 50 at 18220002 had no disagreement.
+		- Read line by line, the file tier's write half, which earlier passes probed: `shcl_names_a_directory`, `s_link_at`, `s_tmp_base`, `s_write_file_atomic`, `s_write_status_of`, `s_something_at`, `s_same_bytes`, `s_file_holds` and `shcl_compact`'s copy against every field of `shcl_doc`. Nothing looked wrong. The temp name fits `tmpcap`, every failure path frees what it took and removes the temp unless a replace failed, and `s_tmp_base` backs off a split character. `compact` leaves out only fields it rebuilds or a reparse fills.
+		- Read line by line in `main.c`, which no earlier pass names: `op_text`, `g_i64`, `g_ci_eq`, `g_f64`, `g_bool`, `layered_push_text`, `layered_push_doc`, `layered_free`, `say_layered_diagnostics`, `path_absent`, `opt_seen` and `utf8_argv`. Nothing looked wrong. `op_text`'s buffer takes each byte grown to the 18-byte mark, plus 8. `--write` with `--layer` is refused, so the CLI never saves a merged document.
+		- Not covered: the 4-CLI differential at new seeds (the boxes ran C against Python only), a libFuzzer run of the merge chains past 15 minutes, and MSVC's C++ build, still 2026113012554159.
+		- Found: no Critical or High. 2 Lows in the C runner, 2026121619535150 and 2026121619540071, both test code.
+	- Progress log: 20261216: filed 2 Lows in the C runner, 2026121619535150 and 2026121619540071. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec16c-2026121617463366`
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each filed Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its 2 findings filed.
+	- Closed: 20261216-201851
+	- Closed reason: Done
 
 - Whole-tree review pass 18: Rust write half and CLI
 	- ID: 2026121617463412
