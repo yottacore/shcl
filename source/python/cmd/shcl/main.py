@@ -6,6 +6,7 @@
 # mirror the Rust reference exactly; the cicd cross-binding check compares them
 # byte for byte, so any drift here fails the pipeline.
 
+import codecs
 import errno
 import math
 import os
@@ -3054,25 +3055,50 @@ def run(argv):
 	return 1
 
 
-def utf8_mode_or_reexec():
-	# Under a locale that isn't UTF-8, Python decodes argv and encodes paths by that locale, so a UTF-8 "ü" arrives as 2 chars, is saved as 4 bytes, and a path or query with it misses. The reference reads every argument as UTF-8 whatever the locale, so rerun once in UTF-8 mode, from argv's own bytes. Windows hands argv over as UTF-16 and names files in it, so it never needs this.
-	if os.name == "nt" or sys.flags.utf8_mode or sys.getfilesystemencoding().lower().replace("-", "").replace("_", "") == "utf8":
-		return
-	if not sys.executable:
-		return
-	# orig_argv (3.10+) keeps the interpreter's own options; 3.9 gets the script and its arguments.
-	argv = list(getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])
+def argv_as_typed():
+	# The kernel's own copy of argv. Python decoded argv through the C library's tables and fsencode goes back through Python's, and under EUC-JP, Big5 or GB18030 those differ or drop bytes, so fsencode can hand the rerun other text (2026121619112986).
 	try:
-		# fsencode undoes the locale decode, surrogate escapes included, so the bytes are what was typed.
-		args = [os.fsencode(a) for a in [sys.executable, "-X", "utf8", *argv[1:]]]
-		os.execv(args[0], args)
+		with open("/proc/self/cmdline", "rb") as f:
+			raw = f.read()
+	except OSError:
+		return None
+	words = raw.split(b"\0")
+	if len(words) < 2 or words.pop() != b"":
+		return None
+	# Same count as the interpreter saw, or this isn't the argv Python decoded.
+	orig = getattr(sys, "orig_argv", None)
+	if (orig and len(words) != len(orig)) or len(words) <= len(sys.argv):
+		return None
+	return words
+
+
+def utf8_mode_or_reexec():
+	# Under a locale that isn't UTF-8, Python decodes argv and encodes paths by that locale, so a UTF-8 "ü" arrives as 2 chars, is saved as 4 bytes, and a path or query with it misses. The reference reads every argument as UTF-8 whatever the locale, so rerun once in UTF-8 mode, from argv's own bytes. Windows hands argv over as UTF-16 and names files in it, so it never needs this. Returns False when the arguments can't be read as typed.
+	if os.name == "nt" or sys.flags.utf8_mode or sys.getfilesystemencoding().lower().replace("-", "").replace("_", "") == "utf8":
+		return True
+	ascii_only = all(a.isascii() for a in sys.argv)
+	words = argv_as_typed()
+	if words is None:
+		# No kernel copy: fsencode is only exact where Python's table and the C library's agree, which is ASCII anywhere, and Latin-1 since both are the identity.
+		if not ascii_only and codecs.lookup(sys.getfilesystemencoding()).name != "iso8859-1":
+			return False
+		# orig_argv (3.10+) keeps the interpreter's own options; 3.9 gets the script and its arguments.
+		try:
+			words = [os.fsencode(a) for a in (getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])]
+		except (ValueError, UnicodeError):
+			return ascii_only
+	if not sys.executable:
+		return True
+	try:
+		os.execv(sys.executable, [os.fsencode(sys.executable), b"-X", b"utf8", *words[1:]])
 	except (OSError, ValueError, UnicodeError):
 		# No interpreter to rerun: carry on in the locale's reading rather than fail outright.
-		return
+		return True
+	return True  # execv doesn't come back
 
 
 def main():
-	utf8_mode_or_reexec()
+	args_ok = utf8_mode_or_reexec()
 	# Restore the default SIGPIPE disposition: Python installs SIG_IGN, which turns
 	# a closed stdout into a BrokenPipeError instead of the conventional signal
 	# death (exit 141). With SIG_DFL a broken pipe kills us like head/cat, matching
@@ -3104,6 +3130,9 @@ def main():
 				# A stream that can't be reconfigured keeps its own settings.
 				pass
 	sys.stderr = _BestEffort(sys.stderr)
+	if not args_ok:
+		sys.stderr.write("can't read the arguments as UTF-8 under this locale; run with python3 -X utf8\n")
+		return 1
 	try:
 		code = run(sys.argv[1:])
 		# A tail still sitting in the buffer when the work is done fails the
