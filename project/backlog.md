@@ -10805,6 +10805,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its 2 findings filed.
 	- Closed: 20261216-201851
 	- Closed reason: Done
+	- Commit: cd511532
 
 - Whole-tree review pass 18: Rust write half and CLI
 	- ID: 2026121617463412
