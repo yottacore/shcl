@@ -35,6 +35,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
+	- ID: 2026121712580413
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v3.1.0
+	- Opened: 20261217-125804
+	- Opened by: me, in 2026121619112986
+	- Related IDs: 2026121619112986, 2026112812385527
+	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
+	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
+	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
+	- Estimated effort: Low
+	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
+	- Priority: Low
+
 - install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
 	- ID: 2026121712392162
 	- Type: Bug
@@ -312,7 +327,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
 	- ID: 2026121619112986
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-191129
@@ -327,7 +342,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Decisions:
 		- me, 20261216: Avg, as 2026112812385527 recorded for the same effect: wrong data at exit 0 from a CLI that isn't distributed, under a rare locale. The effect is no worse than that item's.
+		- me, 20261217: the rerun reads the kernel's copy of argv rather than undoing Python's decode. An inverse through the C library, such as wcstombs, can't bring back the bytes GB18030 dropped, and a -X utf8 shebang misses python3 main.py. Linux has /proc/self/cmdline. macOS always decodes argv as UTF-8, and windows doesn't rerun. Other systems take the fallback, which dgrhz runs by hiding the kernel's copy; it wasn't run on a real BSD box. If wrong there, a non-ASCII argument under a CJK locale is refused at exit 1 rather than saved as other text.
+		- me, 20261217: with no interpreter to rerun, the CLI still goes on in the locale's reading, as 2026112812385527's Decisions row chose. Refusing a non-ASCII argument there is Enhancement 2026121712580413, for a call.
 	- Origin: 6bf5c7ac (nov28b), the fallback that goes on in the locale's reading when the rerun can't be made. The class is 2026112812385527's. Confirmed.
+	- Actual cause [Bug]: the rerun got argv's bytes back with os.fsencode, through Python's codec, while the interpreter had decoded argv with the C library's. Under EUC-JP and Big5 the 2 tables differ, so fsencode failed and the CLI went on in the locale's reading, and under GB18030 the C library dropped a trailing partial sequence, so no inverse could get those bytes back.
+	- Actual effort: Low
+	- Actual fix [Bug]: main.py reruns under -X utf8 from the kernel's copy of argv, /proc/self/cmdline, when it has one with the count the interpreter saw. Without one it uses fsencode only for ASCII arguments or a Latin-1 locale, where both tables are the identity, and otherwise exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8".
+	- Swept: the Rust CLI reads args_os as bytes and refuses non-UTF-8 at exit 1. The Go CLI reads os.Args as bytes and checks utf8.ValidString. The C CLI reads argv as bytes on POSIX, checks UTF-8, and pins the C locale; on windows it takes argv from CommandLineToArgvW through CP_UTF8, and shcl.h widens paths with CP_UTF8, with no CP_ACP anywhere. Go and Rust take windows argv from UTF-16. No binding calls mbstowcs, wcstombs, iconv or nl_langinfo. The zone name from strftime or tm_zone is the only other OS text a save writes, and every binding keeps it only when it's ASCII letters (zone_label). No new defect; the C windows lone-surrogate case stays with 2026112914410986.
+	- Test case: check-locale dgrhw (EUC-JP, U+4E00), dgrhx (Big5, U+01A1), dgrhy (GB18030, a trailing partial-looking sequence) and dgrhz (no kernel copy: EUC-JP non-ASCII refused at exit 1, Latin-1 still read as UTF-8).
+	- Verified: all 4 fail on the unfixed main.py, which wrote U+7B5D and a marked U+0080, wrote U+F6B1, refused at exit 1, and took U+4E00 as other text at exit 0, and pass on the fixed one. Every BMP character but surrogates and line separators, plus 1,104 astral ones, as --set values under EUC-JP, Big5, GB18030 and Latin-1 give the same output as under C.UTF-8. check-locale, --backlog-run-quick python cli and shell-regress passed.
+	- Branch: dec17-2026121619112986
+	- Commit: 7030d310
+	- Acceptance signoff: Self-closed: reproduced, its tests watched to fail before the fix.
+	- Closed: 20261217-130100
+	- Closed reason: Done
 	- 20261217: Raised to High (JC), since it writes wrong data at exit 0. The Avg call on 2026112812385527 no longer applies to this class.
 
 - shcl paths in Rust and C keeps a copy of a long name for each field under it, so a 1 MB file with a repeated field takes 1 GB to list 2 paths

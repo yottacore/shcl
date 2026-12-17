@@ -12,8 +12,8 @@
 ##		privileges) and runs the whole C corpus under it, then the CLI end to
 ##		end on the same document.
 ##
-##		Then the Python CLI under a Latin-1 locale, which must still read
-##		every argument as UTF-8 and refuse one that isn't.
+##		Then the Python CLI under Latin-1, EUC-JP, Big5 and GB18030 locales,
+##		which must still read every argument as UTF-8 and refuse one that isn't.
 ##	Syntax:
 ##		check-locale.bash [ROOT]
 ##	Exit: 0 = clean or skipped, 1 = a check failed, 2 = usage or missing input.
@@ -148,13 +148,39 @@ got="$(LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" get "${work}/key.shcl" "\"Z${u
 fTest dfyar the Python CLI refuses an argument that is not UTF-8 under a Latin-1 locale
 rc=0; got="$(LC_ALL=latin.ISO-8859-1 python3 "${pyCli}" get "${work}/key.shcl" "Z$(printf '\xff')" 2>&1)" || rc=$?
 [[ "${rc}" == 1 && "${got}" == "invalid argument encoding (expected UTF-8)" ]] || fBad "python took a non-UTF-8 argument under a Latin-1 locale (exit ${rc}: ${got})"
+
+##	The rerun took argv's bytes back through Python's codec, which isn't the C library's under EUC-JP, Big5 or GB18030, so U+4E00 was saved as other text at exit 0, and GB18030 lost a trailing partial sequence (2026121619112986).
+for cs in EUC-JP BIG5 GB18030; do
+	localedef -c -i POSIX -f "${cs}" "${work}/loc/cjk.${cs}" >"${work}/localedef-${cs}.log" 2>&1 || true
+	charmap="$(LC_ALL="cjk.${cs}" locale charmap 2>/dev/null || true)"
+	[[ "${charmap}" == "${cs}" ]] || { echo "check-locale: the built ${cs} locale reads as '${charmap}'" >&2; exit 2 ;}
+done
+fsEnc="$(LC_ALL=cjk.EUC-JP PYTHONUTF8=0 python3 -c 'import sys; print(sys.getfilesystemencoding())')"
+[[ "${fsEnc}" == euc_jp ]] || { echo "check-locale: python reads the EUC-JP locale as '${fsEnc}'" >&2; exit 2 ;}
+fPySetHex(){ local loc="$1" val="$2"; shift 2; printf 'name: x\n' > "${work}/cjk.shcl"; LC_ALL="${loc}" PYTHONUTF8=0 python3 "$@" set --write --set "name=${val}" "${work}/cjk.shcl" >/dev/null 2>&1 || echo "exit $?"; head -n 1 "${work}/cjk.shcl" | od -An -tx1 | tr -d ' \n' ;}
+fTest dgrhw the Python CLI writes a CJK ideograph as UTF-8 under an EUC-JP locale
+got="$(fPySetHex cjk.EUC-JP "$(printf '\xe4\xb8\x80')" "${pyCli}")"
+[[ "${got}" == "6e616d653a20e4b8800a" ]] || fBad "python wrote 'name: U+4E00' as ${got} under an EUC-JP locale"
+fTest dgrhx the Python CLI writes U+01A1 as UTF-8 under a Big5 locale
+got="$(fPySetHex cjk.BIG5 "$(printf '\xc6\xa1')" "${pyCli}")"
+[[ "${got}" == "6e616d653a20c6a10a" ]] || fBad "python wrote 'name: U+01A1' as ${got} under a Big5 locale"
+fTest dgrhy the Python CLI takes a UTF-8 argument whose tail looks like a partial sequence under a GB18030 locale
+rc=0; got="$(printf 'x: 1\n' | LC_ALL=cjk.GB18030 PYTHONUTF8=0 python3 "${pyCli}" set - "--set=a=$(printf '\xe2\x80\x8d')1" 2>&1 | od -An -tx1 | tr -d ' \n')" || rc=$?
+[[ "${rc}" == 0 && "${got}" == *"613a20e2808d310a"* ]] || fBad "python under a GB18030 locale gave exit ${rc} and bytes ${got}"
+##	Where the kernel's copy of argv can't be read, only ASCII, or Latin-1's identity table, can be trusted back through Python's codec. Anything else is refused rather than saved as other text.
+fTest dgrhz the Python CLI without a kernel copy of argv refuses non-ASCII under EUC-JP and still reads Latin-1
+printf 'import importlib.util, sys\nspec = importlib.util.spec_from_file_location("shcl_cli", sys.argv[1])\nm = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\nm.argv_as_typed = lambda: None\nsys.argv = sys.argv[1:]\nsys.exit(m.main())\n' > "${work}/nokernel.py"
+rc=0; got="$(printf 'name: x\n' | LC_ALL=cjk.EUC-JP PYTHONUTF8=0 python3 "${work}/nokernel.py" "${pyCli}" set - --set "name=$(printf '\xe4\xb8\x80')" 2>&1)" || rc=$?
+[[ "${rc}" == 1 && "${got}" == "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8" ]] || fBad "python without the kernel's argv took U+4E00 under an EUC-JP locale (exit ${rc}: ${got})"
+got="$(fPySetHex latin.ISO-8859-1 "${uml}" "${work}/nokernel.py" "${pyCli}")"
+[[ "${got}" == "6e616d653a20c3bc0a" ]] || fBad "python without the kernel's argv wrote 'name: u umlaut' as ${got} under a Latin-1 locale"
 fTestEnd
 
 if ((nBad)); then
 	echo "check-locale: ${nBad} check(s) failed" >&2
 	exit 1
 fi
-echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale, Python CLI arguments UTF-8 under Latin-1"
+echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale, Python CLI arguments UTF-8 under Latin-1 and CJK locales"
 
 ##	History:
 ##		2026-08-31  Created. The locale fix from the 20260817 round went in with
@@ -164,3 +190,5 @@ echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale, P
 ##		            A probe proves the locale is adopted, and an unpinned CLI copy
 ##		            gives the CLI half something that can fail.
 ##		2026-11-28  The Python CLI's arguments under a Latin-1 locale.
+##		2026-12-17  And under EUC-JP, Big5 and GB18030, with and without the
+##		            kernel's copy of argv.
