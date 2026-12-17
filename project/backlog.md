@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
+	- ID: 2026121712270781
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-122707
+	- Opened by: me, in review pass 18 (2026121617463318)
+	- Related IDs: 2026121617463318, 2026120908123388, 2026120320331987
+	- Version and build: p18 on dec17 at 2096767f, whose source/c is 9d6c78fa's
+	- Steps to reproduce: read the comments above `format_version` and `read_format_version` in source/c/shcl.hpp, then call `shcl::read_format_version("##    Format   2")` and `shcl::format_version` on the same text. Compare the comments on the same call in shcl.h, lib.rs, shcl.go and shcl.py.
+	- Incorrect behavior: the C++ comments say NotFound and none come only when no line names a format, so `##    Format   2` reads as naming major 2. The call gives NotFound with 0, and none. The C, Rust, Go and Python comments add that only a stamp shcl has written, or one naming a newer format, counts.
+	- Expected behavior: the 2 C++ comments name the stamp rule as the other 4 do, so a program that asks before it migrates knows an older Format line reads as no stamp.
+	- Reproduced: Yes, 20261217, through the C++ interface (`private/claude_simple/tools/cxx-p18-libfuzz/claims.cpp`, case `read_format_version 2 is no stamp`, which expects the call's answer).
+	- Possible cause: the stamp rule's commit added the sentence to the 4 bindings' comments and left shcl.hpp's as they were.
+	- Estimated effort: Low
+	- Origin: 1d8e75a8 (stamp rule, 2026-12-09), which changed shcl.h, lib.rs, shcl.go and shcl.py and not shcl.hpp. Confirmed by reading and by the call.
+	- Note: Low: docs only. The call answers as spec.md's stamp rule says, in every binding.
+	- Sweep: the format_version and read_format_version comments in shcl.hpp. The other comments in shcl.hpp's public half that name a Format line (`unconverted_line`, `migrate`, `Upgrade`) were read in pass 18 and agree with the stamp rule.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -184,7 +204,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 18: C++ interface
 	- ID: 2026121617463318
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261216-174633
@@ -205,6 +225,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p18 on dec17 at 2096767f, whose `source/c` is 9d6c78fa's, as pass 17 read it. Since pass 17, `source/` changed only in a Rust test. clang 19.1 with libFuzzer, ASan and UBSan halting, g++ 14.2, and the release Rust CLI from the same tree. The tools named below are in the private tools folder.
+		- Methods no earlier pass used here: coverage-guided fuzzing of the C++ interface under libFuzzer (`cxx-p18-libfuzz/`, new), where every earlier pass here drew its inputs from a fixed generator. `fz.cpp` takes a flag byte, a base, a layer, a schema and edit bytes. It parses at one of 3 levels, plain or keeping lines, merges a layer that may have its own merged layer, sometimes merges onto itself, makes up to 7 of 20 edits, compacts, and moves the document out and back. Then it runs every read on every path and instance path plus 14 odd ones, `validate`, `generate`, `load_and_validate_with`, both suppress calls, `migrate`, `upgrade`, `find_format`, `tokenize` and `format_value`. On UTF-8 input it checks cxx-reload-fuzz's reload property on the canonical and kept-lines texts, and that a canonical save parsed again gives the same text. `fzc.cpp` checks the public half's comments on the free helpers: `format_value` and `format_array` are empty exactly when `set_string` and `set_string_array` refuse, and otherwise are the text they write. `parse_datetime` reads its own `str()`, a value set under `quote_segment(t)` reads back as the only path, and `get<T>` and `get_or<T>` agree with the `read_*` calls.
+		- `fz`: 449,323 runs in 21 minutes on 8 workers, from 600 seeds of corpus inputs and schemas (`seeds.py`), ending at 6,052 inputs and 10,855 edges. No sanitizer report, find, crash or timeout. 4 slow inputs of 11 s each are a chain of about 490 dotted names, where the harness's every read on every path is quadratic. Pass 15's cost property has that chain's cost per call. Replayed through a coverage build, the corpus reaches 85% of `shcl.h`'s lines and 60% of `shcl.hpp`'s. Most of what it misses in `shcl.hpp` is the file tier, `parse_limited` and the `to_string` helpers. Watched to fail: with `FAULT=1`, which cuts the first line before the reload, the first seeds fail.
+		- `fzc`: 8,349,606 runs in 15 minutes on 4 workers, 4,699 inputs, no find. Watched to fail: `FAULT=1`, which checks `format_value` against `set_literal`, fails within 2,000 runs.
+		- Both final corpora replayed through `-D_GLIBCXX_DEBUG` builds with ASan and UBSan, 6,052 and 4,065 inputs: no report. A bait that steps past a vector's end stops in the same build mode.
+		- New method, the fuzz corpus as the documents for the CLI differentials: `tocorpus.py` (new) made 1,532 texts from its UTF-8 bases and layers. Through `cxx-cli-shim` with ASan and UBSan beside the release Rust CLI: `cxx-read-diff.py`, 800 documents at 18100001 and 18110001; `cxx-read-diff2.py`, 400 at 18120001 with 36,910 calls; and `cxx-write-diff.py` with `OPTS=1 DTESC=1`, 600 at 18130001 with 1,800 set calls. The only splits are 14 `check` runs on documents with a Schema line, where the Rust CLI exits 8 for the missing schema file and the shim doesn't read the line. That is the shim's gap.
+		- Hand cases from the public half's comments (`cxx-p18-libfuzz/claims.cpp`, new), 77 of them: `read_format_version`'s 4 statuses, `known_format` on every `FORMAT_NAMES` row, the 3 majors and 9 names it refuses, `schema_ref`'s first line, `migrate`'s `bad_from`, and the unit spellings both ways with letter case read. Over the 225 corpus inputs and the 1,532 texts, `migrate` with no `from` changed no text whose `format_version` is 3 or more, and the 165 it left as they were below 3 are all `unfinished`, as pass 11 read that comment and left it. One case found the C++ comments behind the stamp rule, Low 2026121712270781.
+		- Read line by line: the public half of `shcl.hpp`, lines 1 to 495, for what the hand cases and `fzc` check. Apart from the comments in 2026121712270781, nothing looked wrong.
+		- Rerun on this tree and found clean: `cxx-filetier-hand.cpp`, spec.md's File tier claims, 67 PASS under ASan and UBSan.
+		- Pass 17's Not covered lines: MSVC is still open as 2026113012554159. Windows and aarch64 weren't run, since no platform code changed since pass 9.
+		- Found: no Critical or High. 1 Low, 2026121712270781.
+		- Not covered: the file tier under the fuzzer, and the 4 slow inputs' class of a long dotted chain beyond what pass 15 measured. MSVC, Windows and aarch64 as above.
+	- Progress log: 20261217: no Critical or High in this area, and 1 Low filed, 2026121712270781.
+	- Actual effort: Avg
+	- Branch: `dec17-2026121617463318`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its one Low filed.
+	- Closed: 20261217-122900
+	- Closed reason: Done
 
 - Python CLI: under an EUC-JP or Big5 locale, set --set writes some UTF-8 values as other characters at exit 0, and under GB18030 refuses some at exit 1
 	- ID: 2026121619112986
