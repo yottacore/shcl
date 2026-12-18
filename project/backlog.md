@@ -189,11 +189,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
+	- 20261217: pass 19 isn't clean. Its Python area filed High 2026121714072027, fixed with Enhancement 2026121712580413 in round dec17b. Its C++ and installers areas closed unworked as Superseded. Pass 20, the first of a new pair, is filed as 2026121717451719 to 2026121717452075.
 
 - Whole-tree review pass 19: installers
 	- ID: 2026121713100688
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131006
@@ -215,11 +216,16 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451719
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's installers item 2026121717451719 takes this area (me).
 
 - Whole-tree review pass 19: C++ interface
 	- ID: 2026121713100733
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-131007
@@ -241,6 +247,11 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451767
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's C++ item 2026121717451767 takes this area (me).
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
@@ -11563,6 +11574,214 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing found.
 	- Closed: 20261217-133100
 	- Closed reason: Done
+
+- Whole-tree review pass 20: installers
+	- ID: 2026121717451719
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174517
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100688, 2026121617463229
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: C++ interface
+	- ID: 2026121717451767
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174517
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100733, 2026121617463318
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: Go binding and CLI
+	- ID: 2026121717451814
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174518
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100777, 2026121617463274
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: C core and C CLI
+	- ID: 2026121717451868
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174518
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100820, 2026121617463366
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: Rust write half and CLI
+	- ID: 2026121717451922
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174519
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100859, 2026121617463412
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: Python binding and CLI
+	- ID: 2026121717451979
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174519
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100915, 2026121617463455
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: format detection, migrate and upgrade
+	- ID: 2026121717452030
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174520
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100963, 2026121617463500
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 20: Rust parse and read half
+	- ID: 2026121717452075
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174520
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713101003, 2026121617463547
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
