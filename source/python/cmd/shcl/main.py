@@ -3076,24 +3076,31 @@ def utf8_mode_or_reexec():
 	# Under a locale that isn't UTF-8, Python decodes argv and encodes paths by that locale, so a UTF-8 "ü" arrives as 2 chars, is saved as 4 bytes, and a path or query with it misses. The reference reads every argument as UTF-8 whatever the locale, so rerun once in UTF-8 mode, from argv's own bytes. Windows hands argv over as UTF-16 and names files in it, so it never needs this. Returns False when the arguments can't be read as typed.
 	if os.name == "nt" or sys.flags.utf8_mode or sys.getfilesystemencoding().lower().replace("-", "").replace("_", "") == "utf8":
 		return True
+	# With no rerun, an ASCII argument reads the same either way, and anything else would be saved as other text, so it's refused (2026121712580413).
 	ascii_only = all(a.isascii() for a in sys.argv)
+	if not sys.executable:
+		return ascii_only
 	words = argv_as_typed()
-	if words is None:
+	if words is not None:
+		# The kernel's copy of the interpreter too, since sys.executable went through the same decode as argv (2026121714072027). argv[0] as typed gives the rerun the same sys.executable, venv included.
+		exe = b"/proc/self/exe"
+	else:
 		# No kernel copy: fsencode is only exact where Python's table and the C library's agree, which is ASCII anywhere, and Latin-1 since both are the identity.
-		if not ascii_only and codecs.lookup(sys.getfilesystemencoding()).name != "iso8859-1":
-			return False
 		# orig_argv (3.10+) keeps the interpreter's own options; 3.9 gets the script and its arguments.
+		orig = getattr(sys, "orig_argv", None)
+		typed = [sys.executable, *(orig[1:] if orig else sys.argv)]
+		if codecs.lookup(sys.getfilesystemencoding()).name != "iso8859-1" and not all(a.isascii() for a in typed):
+			return ascii_only
 		try:
-			words = [os.fsencode(a) for a in (getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])]
+			words = [os.fsencode(a) for a in typed]
 		except (ValueError, UnicodeError):
 			return ascii_only
-	if not sys.executable:
-		return True
+		exe = words[0]
 	try:
-		os.execv(sys.executable, [os.fsencode(sys.executable), b"-X", b"utf8", *words[1:]])
-	except (OSError, ValueError, UnicodeError):
-		# No interpreter to rerun: carry on in the locale's reading rather than fail outright.
-		return True
+		os.execv(exe, [words[0], b"-X", b"utf8", *words[1:]])
+	except (OSError, ValueError):
+		# ValueError: an empty argv[0] as typed.
+		return ascii_only
 	return True  # execv doesn't come back
 
 

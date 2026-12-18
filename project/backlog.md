@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
 	- ID: 2026121714072027
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-140720
@@ -72,6 +72,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
 	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
 	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
+	- Actual cause [Bug]: the rerun got the interpreter's path back with os.fsencode, through Python's codec, while the interpreter had decoded it with the C library's. Under EUC-JP and Big5 fsencode failed, and under GB18030 it gave other bytes, so the exec failed and the CLI went on in the locale's reading.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: the rerun execs /proc/self/exe, the kernel's copy of the running interpreter, with argv[0] as typed from /proc/self/cmdline. Python works out sys.executable from argv[0], so the rerun gets the same one, and a venv's link keeps its venv. Rebuilding the path's bytes by a PATH search would copy Python's own rule, which can drift. If wrong, an embedded host that isn't python would get the rerun, which the old code did too through sys.executable.
+		- me, 20261217: without the kernel's copy, the rerun uses fsencode only when the interpreter's path and options are ASCII, or the locale is Latin-1, as 2026121619112986 does for the arguments. Otherwise there's no rerun, which 2026121712580413 now handles.
+	- Actual fix [Bug]: main.py reruns /proc/self/exe when it has the kernel's copy of argv. Without one, it reruns sys.executable only where fsencode is exact, and otherwise takes the no-rerun path, which refuses a non-ASCII argument at exit 1.
+	- Swept: in main.py, sys.executable and the fallback's words were the only fsencode calls, both in utf8_mode_or_reexec. shcl.py's fsencode at the temp name's cut and its readlink walk go through Python's codec both ways, so they agree. The Rust, Go and C CLIs read argv, readlink results and SHCL_TEST_CLOCK as bytes. Rust's to_string_lossy on the temp name's base and in resolve_target's directory test doesn't feed the target path. No new defect.
+	- Test case: check-locale dgrtv (an interpreter in a folder named U+4E00 under EUC-JP, Big5 bytes a2 46 under Big5, GB18030 bytes 81 35 f4 37 under GB18030).
+	- Verified: dgrtv fails on the unfixed main.py, which wrote U+7B5D and a marked U+0080, U+929D and a marked U+0080, and U+7709, and passes on the fixed one. `exe-path.bash` matches C.UTF-8 under all 3 locales on Python 3.9, 3.13 and 3.14. A venv in a folder named U+4E00 keeps its sys.executable and sys.prefix after the rerun with an absolute, relative and PATH argv[0], on 3.9, 3.13 and 3.14. With no /proc, ASCII goes on, non-ASCII exits 1 under the 3 CJK locales, and Latin-1 writes U+4E00. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
+	- Branch: dec17b-2026121714072027
+	- Commit: 4c663632
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-174048
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -2575,7 +2589,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
 	- ID: 2026121712580413
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-125804
 	- Opened by: me, in 2026121619112986
@@ -2589,6 +2603,17 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
 	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
 	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
+	- Actual effort: Low
+	- Decisions:
+		- JC, 20261217: with no interpreter to rerun, a non-ASCII argument exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8", and an ASCII one goes on. Wrong data at exit 0 is the High class from 2026121619112986, and ASCII reads the same in any of these locales. This replaces 2026112812385527's call to go on in the locale's reading.
+		- me, 20261217: the cases are an empty sys.executable, an exec that fails, and no kernel copy of argv with an interpreter path or option fsencode can't give back exactly. They share one return, so a new way in gets the same answer.
+	- Test case: check-locale dgrtw (an empty sys.executable, and an exec that fails, each with U+4E00 refused and ASCII taken under EUC-JP).
+	- Verified: dgrtw fails on the unfixed main.py, which saved U+4E00 as other text at exit 0 both ways, and passes on the fixed one. With no /proc, a real interpreter in a folder named U+4E00 under EUC-JP, Big5 and GB18030 refuses a non-ASCII value at exit 1 and takes an ASCII one.
+	- Branch: dec17b-2026121714072027
+	- Commit: 4c663632
+	- Acceptance signoff: Self-closed: JC's call on the approach, its test watched to fail before the change.
+	- Closed: 20261217-174049
+	- Closed reason: Done
 
 - The escape table has no names for `*`, `?`, `[`, `]`, or `\`
 	- ID: 2026121316065863
