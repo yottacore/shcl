@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A blank line at the end of a file, or above the stamp line, goes to a different place when a save comes between 2 set ops, and banner on leaves a blank after the info block
+	- ID: 2026121718322371
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-183223
+	- Opened by: me, in review pass 20 (2026121717451922)
+	- Related IDs: 2026121717451922, 2026120414585083
+	- Version and build: dec17b at 81840983
+	- Steps to reproduce: `printf 'a: 1\n\n' > f.shcl`, then `printf 'banner\ton\n' | shcl set --write f.shcl` and `shcl fmt --check f.shcl`. For the second case, `printf '# t\n\nb: 1, 2\na: 1, 2\n## SHCL format 3.0\n' > g.shcl`, then the ops `banner off`, `comment b note` and `remove b` once in one `set --write`, and once with one `set --write` per op on a copy. `private/claude_simple/tools/cli-adopt-compose.py WORK COUNT SEED CLI...` counts them as `compose-stampblank`.
+	- Incorrect behavior: the first file ends in the info block, then a blank line, at exit 0, so `fmt --check` exits 6. The same edit after any other save of the file writes no blank after the block. In the second case the one-call write has no blank above `## SHCL format 3.0`, and the write per op has one. The 4 CLIs write the same bytes. Every value, comment and kept line reads the same.
+	- Expected behavior: design.md's "Lines an edit takes from their node" files the lines at the end of the top level as a reload does, so the same ops give the same bytes with or without a save between them, and the info block isn't followed by a blank line the file didn't have after its last line.
+	- Reproduced: Yes, 20261217, on dec17b at 81840983, in all 4 CLIs.
+	- Possible cause: a save adds the stamp line, which a reload reads as a footer line. A document that was loaded without one, or that `banner off` took it from, has no footer line, so `adopt` drops a blank handed to the end of the top level (`Heir::Last(ROOT)` with no orphans), and `banner on` puts the block above the file's last blank rather than after it. Read in Rust only.
+	- Estimated effort: Low
+	- Sweep: every edit that hands a blank to the end of the top level (`adopt` with `Heir::Last(ROOT)`, `settle_first_blank`), and `SetBanner` on a file whose last line is blank, in all 4 bindings.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -11682,7 +11700,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: Rust write half and CLI
 	- ID: 2026121717451922
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174519
@@ -11704,6 +11722,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at 81840983. Since pass 19, `source/` changed only in the Python CLI's rerun (d2504e90), so `lib.rs` and `main.rs` are the tree passes 17 to 19 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line names Windows and Miri on the 3 slow write-side tests past 2 salts. Neither file changed since pass 18 ran those, and Rust's save path is as pass 9 ran it on b29w, so this pass left both.
+		- New method, design.md's "Lines an edit takes from their node" as a composition property through the 4 CLIs (`cli-adopt-compose.py`, new). Each case is a small file of fields, comment runs, blanks, a list with comments among its items, 2-level blocks, kept `E025`, `E026` and `E013` lines, misplaced lines and folded duplicates, with 2 or 3 ops from remove, the scalar and array setters, a fold of 2 instances, the comment op, clear-comments and banner. The ops run in one `set --write`, and as one `set --write` per op, so a reload comes between them. The section files every moved line as a reload does, so both ways write the same bytes. The 4 CLIs agree on exit code, stdout, stderr and bytes, and `set`'s print is what `--write` writes. 7,550 cases in 18 runs as the tool grew, seeds 20010001 to 20210001, LF and CRLF, with and without a stamp in the input, 6,143 writes at exit 0. The final version ran 1,650 at 20190001 to 20210001 with no find outside the classes below.
+		- Found: Low 2026121718322371. A blank at the end of the file or above the stamp line goes to another place when a save comes between ops, since a save adds the stamp as a footer line, and `banner on` leaves a blank after the info block on a file whose last line is blank. Values, comments and kept lines read the same.
+		- Looked at and left alone, each reading the same paths and values: a write that can't keep the lines writes the canonical form with LF, as spec.md's line-endings bullet says. A new line takes the indent of the lines around it, so the one-call document can indent a new line with 2 spaces, or 2 spaces and a tab, where the reload's uses a tab, which spec.md's indentation bullet allows. A blank at the top of the file, which the load clears where output starts. A remove of the last field under a flat dotted line `p.x` writes `p:` alone.
+		- 22 hand cases from the section's own examples (`HAND=1`) and 4 more by hand, read against its text and spec.md's comment-attachment bullet: the file's comment above `b` stays when `b` goes, `a`'s goes with `a`, a run between 2 blanks stays on a remove, a kept line beside a removed field goes to the next sibling above its comments, a replaced list's item comments and a kept item go right above the field, a run deeper than the next line goes with the block it's in, and a remove of the last child of a field opened only by a kept line keeps that line and its blank. The 4 CLIs agree on each, and each gives the section's answer.
+		- Read line by line: `adopt`, `adopt_heir`, and `try_remove` with its pass for a field opened only by the lines under it. Clean.
+		- Watched to fail: `FAULT=1` drops the last op from the one-call run, and gives 18 finds in 40 cases and 32 in 60.
+		- Not covered: Windows, Miri on the 3 slow write-side tests past 2 salts, and merges, which pass 19's `MERGE=1` mode ran through `fmt --layer`.
+	- Progress log:
+		- 20261217: filed Low 2026121718322371. No Critical or High in this area.
+	- Branch: dec17b-2026121717451922
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-adopt-compose.py`.
+	- Acceptance signoff: Self-closed: review done, one Low filed, no Critical or High.
+	- Closed: 20261217-183307
+	- Closed reason: Done
+	- Commit: 4bb79d79
 
 - Whole-tree review pass 20: Python binding and CLI
 	- ID: 2026121717451979
