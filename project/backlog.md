@@ -11760,7 +11760,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: Rust parse and read half
 	- ID: 2026121717452075
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174520
@@ -11782,6 +11782,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at eab4c835. Since pass 19, `source/` changed only in d2504e90, the Python CLI's rerun, so `lib.rs` and `main.rs` are the tree passes 17 to 19 read. Release builds of the 4 CLIs, of `rust-read-probe` and of 1 new probe from that tree. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line names Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. d2504e90 is the Python area's.
+		- New method, spec.md's Indentation bullets as a property (`rust-dedent-probe`, new). A clean corpus document with no fences gets groups of lines at a column that matches no open level, inside its blocks: a field, item or fence line, a bare fence with a body, lines written deeper, and another line at the same bad column. The probe picks the column by its own walk of the spec's rule, not the library's. Every path and instance path has to read the same, line numbers mapped, and the document's diagnostics stay on its lines. Each added line is `E012` or `E018` and binds nothing. The lost count moves only for a group whose indent has no space or that opens a fence. The canonical and kept-lines texts read back the same values, each kept line comes back as typed or as a comment, every comment the document writes comes back, and canonical is a fixpoint. 2,000,000 seeds at 27100001 to 28600001 gave 497,469 documents and 706,803 groups, and 1,000,000 with bare fences at 29200001 and 29700001 gave 248,006 documents. No finding but comment owners, below. Watched to fail with `FAULT=1`, which puts the first line at a real level: 485 finds in 485 documents.
+		- Those documents through the 4 CLIs with `cli-files-diff.py` (`DUMP=`, 1,200 at 25100001 and 986 with bare fences at 29900001): no disagreement, stderr included.
+		- 10 hand cases from the same bullets through the 4 CLIs, with `check`, `paths`, `get`, `fmt --write` and the written bytes. The 4 agree. A kept line with a space in its indent is written as typed at exit 0. A tab-only one, a fence at a bad column, or a line under either refuses the save at exit 7.
+		- Read line by line, which no pass named: the Get tier, `get_datetime`, `get_int_array` to `get_datetime_array`, `get_float_or` to `get_datetime_array_or`, and `PickKey`'s `build_hasher`. Each `get_*` is Ok only on Good, so `Empty` comes back as `Err(Empty)` as its comment says, and each `_or` takes its fallback on any other status. Read again against the Indentation bullets: `locate_in` and `misplaced`.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 1,500,000 at 21540001, 500,000 Strict at 21570001 and 500,000 Loose with 8 mutations at 21580001, `slots` 150,000 at 21170001, `fieldpaths` 500,000 at 21110001, `meta` 500,000 at 21520001, `inline` 500,000 at 21530001, `caps` 400,000 at 21550001, and `validate` 200,000 at 21140001. No finding. `meta` flagged seed 21738527, where its name-case flip changed an item's value on a line led by a CR, which spec.md reads as a blank. The probe now trims a CR there too, and the seed is clean.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 25600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 25610001) and `cli-schema-difffuzz.py` (300 at 25620001). No disagreement.
+		- Looked at and left alone: in about 7.6% of the probe's documents a deeper comment after a kept `E012` line goes with the next binding rather than trailing its block, as `\t# q` in `h:`, `\ti: 1`, `zq: 1` at 4 spaces, `\t# q`, `m: 1`. spec.md's Comments bullets say a kept malformed line keeps its place in a run of comments, and once one in the run goes with the next binding, every later one does too. Every value stays, the comment is written, and the 4 CLIs agree. A line at a level open before the bad line but written deeper than it, as `\t\tc: 2` after `\tzq: 1` under `\t\tb: 1`, is `E018` and goes with it, as corpus `075-e012-holds-level` pins for `a.h`.
+		- Found: nothing. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log: 20261217: no finding in this area, so pass 20's Rust read area is clean.
+	- Branch: dec17b-2026121717452075
+	- Commit: 776fc7a0
+	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-180459
+	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
