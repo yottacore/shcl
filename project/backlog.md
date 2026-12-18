@@ -912,6 +912,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261217: Low. It takes an install folder that's a junction to a folder that's gone, such as one on a drive that isn't there now. Nothing is lost and nothing wrong runs. Removing the junction by hand gets past it, though the error doesn't say so.
 	- Origin: Remove-ShclFile's Get-ChildItem, by reading. Not blamed further.
 	- Sweep: every Get-ChildItem and Test-Path on DEST in install.ps1: Remove-ShclFile, Remove-OldWrapper, the drop-in removal in the install, and Test-InstallTarget. install.bash's uninstall reads a dangling DEST as not there and says "nothing to remove".
+	- 20261217: pass 20 (2026121717451719) got the same stop in the system target on b29w, from an elevated shell under pwsh 7 and 5.1, with `C:\Program Files\Shcl` a junction to a folder that's gone. The Machine PATH had no entry, since the install had stopped before writing.
 
 - install.bash downloads a release and then stops on mkdir's own error line when ~/.local/bin, man1 or the install folder is a dangling link, since the writable check walks past it
 	- ID: 2026121712371763
@@ -935,6 +936,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 320a2e0d (2026-09-03, old-format item 39, "check the destination before downloading"), by `git blame`. Confirmed.
 	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
 	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
+	- 20261217: pass 20 (2026121717451719) got the same stop on vmFreeBSD and vmKt6m, for bin, man1 and the install folder, new and over 2.0.0, with the old install whole. Both boxes' mkdir says "No such file or directory" there, which points even further from the link than GNU's "File exists". With the install folder a dangling link and the install's own links in place, the uninstall removed the links, kept the dangling link, and said "removed" at exit 0. `installer-dangling-bsd.bash DIR install.bash` runs it under the host lock's `wrap`.
 
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
@@ -1935,6 +1937,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: Low. Nothing the user made is touched, the binary and links go, and a second run after fixing the folder finishes. Only the message is wrong. install.ps1 already reports this case, as its comment over Remove-ShclFile says a locked file used to be reported as someone else's.
 	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
 	- 20261217: pass 18 (2026121617463229) got the same 2 lines on b23 with nothing stuck. With `~/.local/share/shcl` a link to a real folder elsewhere, the install and the move to dev went in whole, and the uninstall emptied that folder and kept the link. Then it said it left the folder "since it has files this installer didn't put there", and every rerun says the same rather than "nothing to remove". `rmdir` refuses a link, and `-d` follows it. `installer-dangling-hand.bash`, case `dlive`, runs it. A fix here covers this case too.
+	- 20261217: pass 20 (2026121717451719) got the same on vmFreeBSD and vmKt6m, with the install folder a link to a real folder: both uninstalls said they left the folder for files they didn't put there, with the real folder empty after the first.
 
 - After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
 	- ID: 2026120221233589
@@ -11670,7 +11673,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: installers
 	- ID: 2026121717451719
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174517
@@ -11692,6 +11695,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 37cfc230, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). `source/man`, `source/completions` and the signing key didn't change after pass 18's 91d51b3c. Round dec17b's fix is in the Python CLI's `main.py`, which the payload doesn't include, so it doesn't reach this area. Methods new to this area: 2 of pass 18's Not covered lines, run on real boxes. The junction cases in the system target on b29w, and a dangling link on vmFreeBSD and vmKt6m with each box's own mkdir and find (`installer-dangling-bsd.bash`, new, in the private tools folder).
+		- Junction on b29w, system target, from an elevated shell, under pwsh 7 and 5.1 (`win-drive.bash FIX 7:system 51:system` with `SHCL_FIX_RUNNER=win-junction.ps1`). With `C:\Program Files\Shcl` a junction to a folder that's gone, the install stops before any download on the read-only or antivirus line, and the uninstall stops on the raw error, as in the user target (2026121712371763, 2026121712392162). With it a junction to a real folder, the install, the move to dev and the uninstall were whole, and the Machine PATH was back as found. No temp folder was left.
+		- Dangling link on vmFreeBSD (15.1) and vmKt6m (macOS 15), user target, `installer-probe.bash` stand-ins: bin, man1 and the install folder, new and over 2.0.0, 3 uninstalls, and the install folder as a link to a real folder. Every install case downloads, then stops on mkdir's line with the old install whole, as on b23. Both boxes' mkdir says "No such file or directory" there, where GNU's says "File exists" (noted on 2026121712371763). The link to a real folder acts as on b23 (noted on 2026120221241943).
+		- Read line by line, which no earlier pass lists as read, and found clean: install.bash's option parsing, the OS and arch pick, the curl and wget setup and the token's route, the openssl check, the target paths, fLinkOwner and the uninstall's ours test. install.ps1's param block and the entry scriptblock's arguments, Exit-Install, the version gate, Invoke-ShclSmoke's encoding restore, Get-InstalledVersion, Get-ShclTar, and both Proceed prompts, which compare with `-notin`, so a missing answer aborts.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 18. A dangling link in the system target on macOS and FreeBSD.
+		- Filed: none. Notes on 2026121712371763, 2026121712392162 and 2026120221241943. No Critical or High.
+	- Actual effort: Low
+	- Progress log: 20261217: filed no Bug and noted 3 open items. No Critical or High.
+	- Branch: dec17b-2026121717451719
+	- Commit: 887f2a4f
+	- Test case: n/a, a review. The open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, no Critical or High, its findings noted on their open items.
+	- Closed: 20261217-211031
+	- Closed reason: Done
 
 - Whole-tree review pass 20: C++ interface
 	- ID: 2026121717451767
