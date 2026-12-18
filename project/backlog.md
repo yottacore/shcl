@@ -35,97 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Windows: a save over a read-only file leaves it writable at exit 0 when reading or setting its attributes after the replace fails, in all 4 bindings
-	- ID: 2026121720020605
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-200200
-	- Opened by: me, in review pass 20 (2026121717451868)
-	- Related IDs: 2026121717451868, 2026121714543222
-	- Target OS: Windows
-	- Test environment: b29w
-	- Version and build: dec17b at 4fca627d
-	- Steps to reproduce: build `private/claude_simple/tools/winbox-c-fault/c-winfault.c` with mingw and run it on b29w through `winbox-c-review/drive.bash` with its `run.ps1`. Its `save-ro-hidden` case saves over a file marked read-only and hidden, with force, and fails one call at a time. Control: the clean run leaves the file read-only and hidden (attributes 0x23).
-	- Incorrect behavior: when the GetFileAttributesW or the SetFileAttributesW after the replace fails, the save returns OK with the new bytes, and the file is no longer read-only (attributes 0x22). Nothing says so.
-	- Expected behavior: spec.md's file tier says the new file comes back read-only. A save that can't put the attribute back says so, or the file keeps it.
-	- Reproduced: Yes, 20261217, C library on b29w, 12 of 12 single failures of those 2 calls under 6 error codes.
-	- Possible cause: the restore is best effort in all 4. C's `s_write_file_atomic` skips it when GetFileAttributesW fails and ignores SetFileAttributesW's answer. Go's `windowsRestoreAttrs`, Rust's `set_read_only` and Python's `_set_read_only` and `_restore_attrs` drop their errors the same way. On POSIX the mode's best effort fails safe, since the temp file is born 0600. Here it fails open.
-	- Estimated effort: Low
-	- Decisions: Low (me, 20261217): only a failed attribute call right after a replace that worked reaches it. No bytes are lost, and the read-only mark guards against edits by mistake, not against other users, which the DACL does.
-	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
-	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
-
-- Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
-	- ID: 2026121718513989
-	- Type: Bug
-	- Status: Closed
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-185139
-	- Opened by: me, in review pass 20 (2026121717451979)
-	- Related IDs: 2026121717451979, 2026121714072027, 2026121619112986
-	- Version and build: dec17b at c8d12182
-	- Steps to reproduce: in python:3.9-slim, with an en_US.ISO-8859-1 or EUC-JP locale under LOCPATH and `PYTHONUTF8=0 PYTHONCOERCECLOCALE=0`, run `/lib64/ld-linux-x86-64.so.2 /usr/local/bin/python3 cmd/shcl/main.py get f.shcl k` in `source/python`, with `f.shcl` holding `k: x`. `launch-shapes.bash`'s `ldso` row under 3.9 shows it.
-	- Incorrect behavior: the loader prints `-X: error while loading shared libraries` and the CLI exits 127, for an ASCII argument too. Under C.UTF-8 it prints `x`. On 3.10 and up the same launch reruns under Latin-1 and refuses a non-ASCII argument under EUC-JP, Big5 and GB18030 at exit 1.
-	- Expected behavior: what 3.10 does.
-	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25.
-	- Possible cause: 3.9 has no `sys.orig_argv`, so `argv_as_typed` only checks that the kernel's copy is longer than `sys.argv`, which the loader's extra word passes. The rerun then execs `/proc/self/exe`, the loader, with `-X utf8` before the interpreter's path, and the loader takes `-X` as the program.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Decisions:
-		- me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
-		- me, 20261218: 3.9 takes the count from the C API's Py_GetArgcArgv through ctypes, the list orig_argv exposes on 3.10 and up, so 3.9 makes the same count check. 3.10 and up still read orig_argv and run the code they ran before. If ctypes or the symbol is missing, there's no kernel copy, so the fallback runs: ASCII goes on and non-ASCII under a CJK locale is refused at exit 1. Comparing /proc/self/exe with sys.executable was turned down, since sys.executable went through the same decode and fsencode gets some CJK paths wrong (2026121714072027).
-	- Origin: d2504e90 (dec17b) for this form. 6ef7773f (dec17) first took the kernel's copy on 3.9 with no count to check it against, and by reading it reran the interpreter with its own path as the script. Confirmed on d2504e90; the 6ef7773f form is from reading only.
-	- Actual cause [Bug]: on 3.9, argv_as_typed had no count of the interpreter's own argv to check the kernel's copy against, so it took a copy with the dynamic loader's word in it. The rerun then exec'd the loader with -X as its program.
-	- Actual fix [Bug]: argv_as_typed checks the kernel's copy against the interpreter's argc on 3.9 too, read from Py_GetArgcArgv, so a loader launch has no kernel copy and takes the fallback, as on 3.10.
-	- Swept: argv_as_typed is the only reader of orig_argv and /proc/self/cmdline in the tree. The fallback's 3.9 arm, which reruns with sys.argv and drops interpreter options, is older and left as it is. The Rust, Go and C CLIs don't rerun.
-	- Test case: check-locale dgrxt (orig_argv hidden, through the loader: Latin-1 writes U+00FC, EUC-JP takes ASCII and refuses U+4E00 at exit 1; without the loader, EUC-JP writes U+4E00 from the kernel's copy).
-	- Verified: dgrxt fails on d2504e90's main.py with exit 127 on all 3 loader rows and passes on the fix. Its no-loader row fails when the 3.9 count returns nothing. `launch-shapes.bash` on 3.9.25 and 3.13.16 gives the same 12 rows under EUC-JP and Latin-1, `ldso` included, where unfixed 3.9 gave 127. The `stdin` row differs on both versions, which is Low 2026121718513080. check-locale, `--backlog-run-quick python cli`, shell-regress and check-push-gate passed.
-	- Branch: dec17b-2026121718513989
-	- Commit: 89b43d80
-	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
-	- Closed: 20261217-190900
-	- Closed reason: Done
-
-- Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
-	- ID: 2026121718513080
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-185130
-	- Opened by: me, in review pass 20 (2026121717451979)
-	- Related IDs: 2026121717451979, 2026121714072027, 2026112812385527
-	- Version and build: dec17b at c8d12182
-	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 - get f.shcl k < cmd/shcl/main.py`, or the same under a Latin-1, EUC-JP, Big5 or GB18030 locale. `set --write f.shcl --set=k=1` the same way. `private/claude_simple/tools/py-locale-argv/launch-shapes.bash MAIN_PY WORK` runs it as its `stdin` row and exits 1.
-	- Incorrect behavior: `get` prints nothing and `set --write` leaves the file as it was, both at exit 0. Under C.UTF-8 `get` prints `x` and `set` writes the value.
-	- Expected behavior: what C.UTF-8 does, or the exit 1 refusal the CLI gives when it can't rerun.
-	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25, 3.10, 3.11, 3.12, 3.13.5 and 3.14 with a non-ASCII value, and on 3.13.5 with ASCII arguments too.
-	- Possible cause: the UTF-8 rerun passes `-` on, so the new interpreter reads its script from a stdin the first one already read to the end, and runs an empty program.
-	- Estimated effort: Low
-	- Decisions: me, 20261217: Low. The Python CLI isn't distributed, no doc starts it from stdin, and it's the same for ASCII arguments, so no text is read wrong.
-	- Origin: 6bf5c7ac (nov28b), the first rerun. Confirmed on the current tree.
-
-- A blank line at the end of a file, or above the stamp line, goes to a different place when a save comes between 2 set ops, and banner on leaves a blank after the info block
-	- ID: 2026121718322371
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261217-183223
-	- Opened by: me, in review pass 20 (2026121717451922)
-	- Related IDs: 2026121717451922, 2026120414585083
-	- Version and build: dec17b at 81840983
-	- Steps to reproduce: `printf 'a: 1\n\n' > f.shcl`, then `printf 'banner\ton\n' | shcl set --write f.shcl` and `shcl fmt --check f.shcl`. For the second case, `printf '# t\n\nb: 1, 2\na: 1, 2\n## SHCL format 3.0\n' > g.shcl`, then the ops `banner off`, `comment b note` and `remove b` once in one `set --write`, and once with one `set --write` per op on a copy. `private/claude_simple/tools/cli-adopt-compose.py WORK COUNT SEED CLI...` counts them as `compose-stampblank`.
-	- Incorrect behavior: the first file ends in the info block, then a blank line, at exit 0, so `fmt --check` exits 6. The same edit after any other save of the file writes no blank after the block. In the second case the one-call write has no blank above `## SHCL format 3.0`, and the write per op has one. The 4 CLIs write the same bytes. Every value, comment and kept line reads the same.
-	- Expected behavior: design.md's "Lines an edit takes from their node" files the lines at the end of the top level as a reload does, so the same ops give the same bytes with or without a save between them, and the info block isn't followed by a blank line the file didn't have after its last line.
-	- Reproduced: Yes, 20261217, on dec17b at 81840983, in all 4 CLIs.
-	- Possible cause: a save adds the stamp line, which a reload reads as a footer line. A document that was loaded without one, or that `banner off` took it from, has no footer line, so `adopt` drops a blank handed to the end of the top level (`Heir::Last(ROOT)` with no orphans), and `banner on` puts the block above the file's last blank rather than after it. Read in Rust only.
-	- Estimated effort: Low
-	- Sweep: every edit that hands a blank to the end of the top level (`adopt` with `Heir::Last(ROOT)`, `settle_first_blank`), and `SetBanner` on a file whose last line is blank, in all 4 bindings.
-
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -143,40 +52,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Held for the beta.2 cut's push to main, whose hosted run closes it.
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
-
-- Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
-	- ID: 2026121714072027
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-140720
-	- Opened by: me, in review pass 19 (2026121713100915)
-	- Related IDs: 2026121713100915, 2026121619112986, 2026121712580413, 2026112812385527
-	- Version and build: dec17 at 0beca008
-	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP` and link python3 into a folder whose UTF-8 name has U+4E00, as `W/py$(printf '\xe4\xb8\x80')/bin/python3`. Then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP PYTHONUTF8=0` run that python3 on `source/python/cmd/shcl/main.py set --write f.shcl --set=k=$(printf '\xe4\xb8\x80')`, with `f.shcl` holding `k: x`. Under `en_US.BIG5` the same, or a folder name with the Big5 bytes `a2 46`. Under `en_US.GB18030`, a folder name with the GB18030 bytes `81 35 f4 37` and the value `$(printf '\xc3\xbc')`. `private/claude_simple/tools/py-locale-argv/exe-path.bash MAIN_PY WORK` runs the first case under each locale beside C.UTF-8 and exits 1 on a difference.
-	- Incorrect behavior: the file gets `k` set to U+7B5D and a marked U+0080 under EUC-JP, and U+929D and a marked U+0080 under Big5, at exit 0, where C.UTF-8 and the Rust CLI write U+4E00. Under GB18030 it gets U+7709 for U+00FC at exit 0. It's the effect of 2026121619112986, through another site.
-	- Expected behavior: the rerun runs the interpreter that started the CLI, whatever its path, so every argument is read as UTF-8, as 2026121619112986 set out. Where it still can't rerun, a non-ASCII argument isn't saved as other text at exit 0.
-	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.13.5, all 3 cases, against the Rust CLI from the same tree. The EUC-JP and Big5 cases also under 3.9.25 (python:3.9-slim).
-	- Possible cause: `utf8_mode_or_reexec` passes `os.fsencode(sys.executable)` to execv. Python decoded the interpreter's path with the C library's tables, and fsencode goes back through Python's codec, the same mismatch 2026121619112986 fixed for the arguments. A lone 0x80 byte decodes to U+0080, which fsencode can't encode, so the UnicodeError is caught and the CLI goes on in the locale's reading. Native bytes reach it too: 260 Big5 characters fail fsencode, and 38 GB18030 ones come back as other bytes, so execv gets a path that isn't there.
-	- Estimated effort: Low
-	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
-	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
-	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
-	- Actual cause [Bug]: the rerun got the interpreter's path back with os.fsencode, through Python's codec, while the interpreter had decoded it with the C library's. Under EUC-JP and Big5 fsencode failed, and under GB18030 it gave other bytes, so the exec failed and the CLI went on in the locale's reading.
-	- Actual effort: Low
-	- Decisions:
-		- me, 20261217: the rerun execs /proc/self/exe, the kernel's copy of the running interpreter, with argv[0] as typed from /proc/self/cmdline. Python works out sys.executable from argv[0], so the rerun gets the same one, and a venv's link keeps its venv. Rebuilding the path's bytes by a PATH search would copy Python's own rule, which can drift. If wrong, an embedded host that isn't python would get the rerun, which the old code did too through sys.executable.
-		- me, 20261217: without the kernel's copy, the rerun uses fsencode only when the interpreter's path and options are ASCII, or the locale is Latin-1, as 2026121619112986 does for the arguments. Otherwise there's no rerun, which 2026121712580413 now handles.
-	- Actual fix [Bug]: main.py reruns /proc/self/exe when it has the kernel's copy of argv. Without one, it reruns sys.executable only where fsencode is exact, and otherwise takes the no-rerun path, which refuses a non-ASCII argument at exit 1.
-	- Swept: in main.py, sys.executable and the fallback's words were the only fsencode calls, both in utf8_mode_or_reexec. shcl.py's fsencode at the temp name's cut and its readlink walk go through Python's codec both ways, so they agree. The Rust, Go and C CLIs read argv, readlink results and SHCL_TEST_CLOCK as bytes. Rust's to_string_lossy on the temp name's base and in resolve_target's directory test doesn't feed the target path. No new defect.
-	- Test case: check-locale dgrtv (an interpreter in a folder named U+4E00 under EUC-JP, Big5 bytes a2 46 under Big5, GB18030 bytes 81 35 f4 37 under GB18030).
-	- Verified: dgrtv fails on the unfixed main.py, which wrote U+7B5D and a marked U+0080, U+929D and a marked U+0080, and U+7709, and passes on the fixed one. `exe-path.bash` matches C.UTF-8 under all 3 locales on Python 3.9, 3.13 and 3.14. A venv in a folder named U+4E00 keeps its sys.executable and sys.prefix after the rerun with an absolute, relative and PATH argv[0], on 3.9, 3.13 and 3.14. With no /proc, ASCII goes on, non-ASCII exits 1 under the 3 CJK locales, and Latin-1 writes U+4E00. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
-	- Branch: dec17b-2026121714072027
-	- Commit: d2504e90
-	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
-	- Closed: 20261217-174048
-	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -281,68 +156,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 	- 20261217: pass 19 isn't clean. Its Python area filed High 2026121714072027, fixed with Enhancement 2026121712580413 in round dec17b. Its C++ and installers areas closed unworked as Superseded. Pass 20, the first of a new pair, is filed as 2026121717451719 to 2026121717452075.
-
-- Whole-tree review pass 19: installers
-	- ID: 2026121713100688
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131006
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463229, 2026121614235987
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026121717451719
-	- Closed: 20261217-174544
-	- Test case: none, closed unworked as Superseded
-	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's installers item 2026121717451719 takes this area (me).
-
-- Whole-tree review pass 19: C++ interface
-	- ID: 2026121713100733
-	- Type: Task
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131007
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463318, 2026121614240049
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026121717451767
-	- Closed: 20261217-174544
-	- Test case: none, closed unworked as Superseded
-	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's C++ item 2026121717451767 takes this area (me).
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
@@ -868,6 +681,65 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Windows: a save over a read-only file leaves it writable at exit 0 when reading or setting its attributes after the replace fails, in all 4 bindings
+	- ID: 2026121720020605
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-200200
+	- Opened by: me, in review pass 20 (2026121717451868)
+	- Related IDs: 2026121717451868, 2026121714543222
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: dec17b at 4fca627d
+	- Steps to reproduce: build `private/claude_simple/tools/winbox-c-fault/c-winfault.c` with mingw and run it on b29w through `winbox-c-review/drive.bash` with its `run.ps1`. Its `save-ro-hidden` case saves over a file marked read-only and hidden, with force, and fails one call at a time. Control: the clean run leaves the file read-only and hidden (attributes 0x23).
+	- Incorrect behavior: when the GetFileAttributesW or the SetFileAttributesW after the replace fails, the save returns OK with the new bytes, and the file is no longer read-only (attributes 0x22). Nothing says so.
+	- Expected behavior: spec.md's file tier says the new file comes back read-only. A save that can't put the attribute back says so, or the file keeps it.
+	- Reproduced: Yes, 20261217, C library on b29w, 12 of 12 single failures of those 2 calls under 6 error codes.
+	- Possible cause: the restore is best effort in all 4. C's `s_write_file_atomic` skips it when GetFileAttributesW fails and ignores SetFileAttributesW's answer. Go's `windowsRestoreAttrs`, Rust's `set_read_only` and Python's `_set_read_only` and `_restore_attrs` drop their errors the same way. On POSIX the mode's best effort fails safe, since the temp file is born 0600. Here it fails open.
+	- Estimated effort: Low
+	- Decisions: Low (me, 20261217): only a failed attribute call right after a replace that worked reaches it. No bytes are lost, and the read-only mark guards against edits by mistake, not against other users, which the DACL does.
+	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
+	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
+
+- Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
+	- ID: 2026121718513080
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185130
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026112812385527
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 - get f.shcl k < cmd/shcl/main.py`, or the same under a Latin-1, EUC-JP, Big5 or GB18030 locale. `set --write f.shcl --set=k=1` the same way. `private/claude_simple/tools/py-locale-argv/launch-shapes.bash MAIN_PY WORK` runs it as its `stdin` row and exits 1.
+	- Incorrect behavior: `get` prints nothing and `set --write` leaves the file as it was, both at exit 0. Under C.UTF-8 `get` prints `x` and `set` writes the value.
+	- Expected behavior: what C.UTF-8 does, or the exit 1 refusal the CLI gives when it can't rerun.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25, 3.10, 3.11, 3.12, 3.13.5 and 3.14 with a non-ASCII value, and on 3.13.5 with ASCII arguments too.
+	- Possible cause: the UTF-8 rerun passes `-` on, so the new interpreter reads its script from a stdin the first one already read to the end, and runs an empty program.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. The Python CLI isn't distributed, no doc starts it from stdin, and it's the same for ASCII arguments, so no text is read wrong.
+	- Origin: 6bf5c7ac (nov28b), the first rerun. Confirmed on the current tree.
+
+- A blank line at the end of a file, or above the stamp line, goes to a different place when a save comes between 2 set ops, and banner on leaves a blank after the info block
+	- ID: 2026121718322371
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-183223
+	- Opened by: me, in review pass 20 (2026121717451922)
+	- Related IDs: 2026121717451922, 2026120414585083
+	- Version and build: dec17b at 81840983
+	- Steps to reproduce: `printf 'a: 1\n\n' > f.shcl`, then `printf 'banner\ton\n' | shcl set --write f.shcl` and `shcl fmt --check f.shcl`. For the second case, `printf '# t\n\nb: 1, 2\na: 1, 2\n## SHCL format 3.0\n' > g.shcl`, then the ops `banner off`, `comment b note` and `remove b` once in one `set --write`, and once with one `set --write` per op on a copy. `private/claude_simple/tools/cli-adopt-compose.py WORK COUNT SEED CLI...` counts them as `compose-stampblank`.
+	- Incorrect behavior: the first file ends in the info block, then a blank line, at exit 0, so `fmt --check` exits 6. The same edit after any other save of the file writes no blank after the block. In the second case the one-call write has no blank above `## SHCL format 3.0`, and the write per op has one. The 4 CLIs write the same bytes. Every value, comment and kept line reads the same.
+	- Expected behavior: design.md's "Lines an edit takes from their node" files the lines at the end of the top level as a reload does, so the same ops give the same bytes with or without a save between them, and the info block isn't followed by a blank line the file didn't have after its last line.
+	- Reproduced: Yes, 20261217, on dec17b at 81840983, in all 4 CLIs.
+	- Possible cause: a save adds the stamp line, which a reload reads as a footer line. A document that was loaded without one, or that `banner off` took it from, has no footer line, so `adopt` drops a blank handed to the end of the top level (`Heir::Last(ROOT)` with no orphans), and `banner on` puts the block above the file's last blank rather than after it. Read in Rust only.
+	- Estimated effort: Low
+	- Sweep: every edit that hands a blank to the end of the top level (`adopt` with `Heir::Last(ROOT)`, `settle_first_blank`), and `SetBanner` on a file whose last line is blank, in all 4 bindings.
 
 - A save through a symlink replaces the link with a regular file at exit 0 when reading the link fails, in all 4 bindings
 	- ID: 2026121714543222
@@ -2692,35 +2564,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
-- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
-	- ID: 2026121712580413
-	- Type: Enhancement
-	- Status: Closed
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-125804
-	- Opened by: me, in 2026121619112986
-	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
-	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
-	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
-	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
-	- Estimated effort: Low
-	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
-	- Priority: Low
-	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
-	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
-	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
-	- Actual effort: Low
-	- Decisions:
-		- JC, 20261217: with no interpreter to rerun, a non-ASCII argument exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8", and an ASCII one goes on. Wrong data at exit 0 is the High class from 2026121619112986, and ASCII reads the same in any of these locales. This replaces 2026112812385527's call to go on in the locale's reading.
-		- me, 20261217: the cases are an empty sys.executable, an exec that fails, and no kernel copy of argv with an interpreter path or option fsencode can't give back exactly. They share one return, so a new way in gets the same answer.
-	- Test case: check-locale dgrtw (an empty sys.executable, and an exec that fails, each with U+4E00 refused and ASCII taken under EUC-JP).
-	- Verified: dgrtw fails on the unfixed main.py, which saved U+4E00 as other text at exit 0 both ways, and passes on the fixed one. With no /proc, a real interpreter in a folder named U+4E00 under EUC-JP, Big5 and GB18030 refuses a non-ASCII value at exit 1 and takes an ASCII one.
-	- Branch: dec17b-2026121714072027
-	- Commit: d2504e90
-	- Acceptance signoff: Self-closed: JC's call on the approach, its test watched to fail before the change.
-	- Closed: 20261217-174049
-	- Closed reason: Done
-
 - The escape table has no names for `*`, `?`, `[`, `]`, or `\`
 	- ID: 2026121316065863
 	- Type: Enhancement
@@ -3133,6 +2976,163 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
+	- ID: 2026121718513989
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185139
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026121619112986
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in python:3.9-slim, with an en_US.ISO-8859-1 or EUC-JP locale under LOCPATH and `PYTHONUTF8=0 PYTHONCOERCECLOCALE=0`, run `/lib64/ld-linux-x86-64.so.2 /usr/local/bin/python3 cmd/shcl/main.py get f.shcl k` in `source/python`, with `f.shcl` holding `k: x`. `launch-shapes.bash`'s `ldso` row under 3.9 shows it.
+	- Incorrect behavior: the loader prints `-X: error while loading shared libraries` and the CLI exits 127, for an ASCII argument too. Under C.UTF-8 it prints `x`. On 3.10 and up the same launch reruns under Latin-1 and refuses a non-ASCII argument under EUC-JP, Big5 and GB18030 at exit 1.
+	- Expected behavior: what 3.10 does.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25.
+	- Possible cause: 3.9 has no `sys.orig_argv`, so `argv_as_typed` only checks that the kernel's copy is longer than `sys.argv`, which the loader's extra word passes. The rerun then execs `/proc/self/exe`, the loader, with `-X utf8` before the interpreter's path, and the loader takes `-X` as the program.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
+		- me, 20261218: 3.9 takes the count from the C API's Py_GetArgcArgv through ctypes, the list orig_argv exposes on 3.10 and up, so 3.9 makes the same count check. 3.10 and up still read orig_argv and run the code they ran before. If ctypes or the symbol is missing, there's no kernel copy, so the fallback runs: ASCII goes on and non-ASCII under a CJK locale is refused at exit 1. Comparing /proc/self/exe with sys.executable was turned down, since sys.executable went through the same decode and fsencode gets some CJK paths wrong (2026121714072027).
+	- Origin: d2504e90 (dec17b) for this form. 6ef7773f (dec17) first took the kernel's copy on 3.9 with no count to check it against, and by reading it reran the interpreter with its own path as the script. Confirmed on d2504e90; the 6ef7773f form is from reading only.
+	- Actual cause [Bug]: on 3.9, argv_as_typed had no count of the interpreter's own argv to check the kernel's copy against, so it took a copy with the dynamic loader's word in it. The rerun then exec'd the loader with -X as its program.
+	- Actual fix [Bug]: argv_as_typed checks the kernel's copy against the interpreter's argc on 3.9 too, read from Py_GetArgcArgv, so a loader launch has no kernel copy and takes the fallback, as on 3.10.
+	- Swept: argv_as_typed is the only reader of orig_argv and /proc/self/cmdline in the tree. The fallback's 3.9 arm, which reruns with sys.argv and drops interpreter options, is older and left as it is. The Rust, Go and C CLIs don't rerun.
+	- Test case: check-locale dgrxt (orig_argv hidden, through the loader: Latin-1 writes U+00FC, EUC-JP takes ASCII and refuses U+4E00 at exit 1; without the loader, EUC-JP writes U+4E00 from the kernel's copy).
+	- Verified: dgrxt fails on d2504e90's main.py with exit 127 on all 3 loader rows and passes on the fix. Its no-loader row fails when the 3.9 count returns nothing. `launch-shapes.bash` on 3.9.25 and 3.13.16 gives the same 12 rows under EUC-JP and Latin-1, `ldso` included, where unfixed 3.9 gave 127. The `stdin` row differs on both versions, which is Low 2026121718513080. check-locale, `--backlog-run-quick python cli`, shell-regress and check-push-gate passed.
+	- Branch: dec17b-2026121718513989
+	- Commit: 89b43d80
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-190900
+	- Closed reason: Done
+
+- Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
+	- ID: 2026121714072027
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-140720
+	- Opened by: me, in review pass 19 (2026121713100915)
+	- Related IDs: 2026121713100915, 2026121619112986, 2026121712580413, 2026112812385527
+	- Version and build: dec17 at 0beca008
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP` and link python3 into a folder whose UTF-8 name has U+4E00, as `W/py$(printf '\xe4\xb8\x80')/bin/python3`. Then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP PYTHONUTF8=0` run that python3 on `source/python/cmd/shcl/main.py set --write f.shcl --set=k=$(printf '\xe4\xb8\x80')`, with `f.shcl` holding `k: x`. Under `en_US.BIG5` the same, or a folder name with the Big5 bytes `a2 46`. Under `en_US.GB18030`, a folder name with the GB18030 bytes `81 35 f4 37` and the value `$(printf '\xc3\xbc')`. `private/claude_simple/tools/py-locale-argv/exe-path.bash MAIN_PY WORK` runs the first case under each locale beside C.UTF-8 and exits 1 on a difference.
+	- Incorrect behavior: the file gets `k` set to U+7B5D and a marked U+0080 under EUC-JP, and U+929D and a marked U+0080 under Big5, at exit 0, where C.UTF-8 and the Rust CLI write U+4E00. Under GB18030 it gets U+7709 for U+00FC at exit 0. It's the effect of 2026121619112986, through another site.
+	- Expected behavior: the rerun runs the interpreter that started the CLI, whatever its path, so every argument is read as UTF-8, as 2026121619112986 set out. Where it still can't rerun, a non-ASCII argument isn't saved as other text at exit 0.
+	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.13.5, all 3 cases, against the Rust CLI from the same tree. The EUC-JP and Big5 cases also under 3.9.25 (python:3.9-slim).
+	- Possible cause: `utf8_mode_or_reexec` passes `os.fsencode(sys.executable)` to execv. Python decoded the interpreter's path with the C library's tables, and fsencode goes back through Python's codec, the same mismatch 2026121619112986 fixed for the arguments. A lone 0x80 byte decodes to U+0080, which fsencode can't encode, so the UnicodeError is caught and the CLI goes on in the locale's reading. Native bytes reach it too: 260 Big5 characters fail fsencode, and 38 GB18030 ones come back as other bytes, so execv gets a path that isn't there.
+	- Estimated effort: Low
+	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
+	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
+	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
+	- Actual cause [Bug]: the rerun got the interpreter's path back with os.fsencode, through Python's codec, while the interpreter had decoded it with the C library's. Under EUC-JP and Big5 fsencode failed, and under GB18030 it gave other bytes, so the exec failed and the CLI went on in the locale's reading.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: the rerun execs /proc/self/exe, the kernel's copy of the running interpreter, with argv[0] as typed from /proc/self/cmdline. Python works out sys.executable from argv[0], so the rerun gets the same one, and a venv's link keeps its venv. Rebuilding the path's bytes by a PATH search would copy Python's own rule, which can drift. If wrong, an embedded host that isn't python would get the rerun, which the old code did too through sys.executable.
+		- me, 20261217: without the kernel's copy, the rerun uses fsencode only when the interpreter's path and options are ASCII, or the locale is Latin-1, as 2026121619112986 does for the arguments. Otherwise there's no rerun, which 2026121712580413 now handles.
+	- Actual fix [Bug]: main.py reruns /proc/self/exe when it has the kernel's copy of argv. Without one, it reruns sys.executable only where fsencode is exact, and otherwise takes the no-rerun path, which refuses a non-ASCII argument at exit 1.
+	- Swept: in main.py, sys.executable and the fallback's words were the only fsencode calls, both in utf8_mode_or_reexec. shcl.py's fsencode at the temp name's cut and its readlink walk go through Python's codec both ways, so they agree. The Rust, Go and C CLIs read argv, readlink results and SHCL_TEST_CLOCK as bytes. Rust's to_string_lossy on the temp name's base and in resolve_target's directory test doesn't feed the target path. No new defect.
+	- Test case: check-locale dgrtv (an interpreter in a folder named U+4E00 under EUC-JP, Big5 bytes a2 46 under Big5, GB18030 bytes 81 35 f4 37 under GB18030).
+	- Verified: dgrtv fails on the unfixed main.py, which wrote U+7B5D and a marked U+0080, U+929D and a marked U+0080, and U+7709, and passes on the fixed one. `exe-path.bash` matches C.UTF-8 under all 3 locales on Python 3.9, 3.13 and 3.14. A venv in a folder named U+4E00 keeps its sys.executable and sys.prefix after the rerun with an absolute, relative and PATH argv[0], on 3.9, 3.13 and 3.14. With no /proc, ASCII goes on, non-ASCII exits 1 under the 3 CJK locales, and Latin-1 writes U+4E00. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
+	- Branch: dec17b-2026121714072027
+	- Commit: d2504e90
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-174048
+	- Closed reason: Done
+
+- Whole-tree review pass 19: installers
+	- ID: 2026121713100688
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-131006
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463229, 2026121614235987
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451719
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's installers item 2026121717451719 takes this area (me).
+
+- Whole-tree review pass 19: C++ interface
+	- ID: 2026121713100733
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-131007
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463318, 2026121614240049
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451767
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's C++ item 2026121717451767 takes this area (me).
+
+- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
+	- ID: 2026121712580413
+	- Type: Enhancement
+	- Status: Closed
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-125804
+	- Opened by: me, in 2026121619112986
+	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
+	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
+	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
+	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
+	- Estimated effort: Low
+	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
+	- Priority: Low
+	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
+	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
+	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
+	- Actual effort: Low
+	- Decisions:
+		- JC, 20261217: with no interpreter to rerun, a non-ASCII argument exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8", and an ASCII one goes on. Wrong data at exit 0 is the High class from 2026121619112986, and ASCII reads the same in any of these locales. This replaces 2026112812385527's call to go on in the locale's reading.
+		- me, 20261217: the cases are an empty sys.executable, an exec that fails, and no kernel copy of argv with an interpreter path or option fsencode can't give back exactly. They share one return, so a new way in gets the same answer.
+	- Test case: check-locale dgrtw (an empty sys.executable, and an exec that fails, each with U+4E00 refused and ASCII taken under EUC-JP).
+	- Verified: dgrtw fails on the unfixed main.py, which saved U+4E00 as other text at exit 0 both ways, and passes on the fixed one. With no /proc, a real interpreter in a folder named U+4E00 under EUC-JP, Big5 and GB18030 refuses a non-ASCII value at exit 1 and takes an ASCII one.
+	- Branch: dec17b-2026121714072027
+	- Commit: d2504e90
+	- Acceptance signoff: Self-closed: JC's call on the approach, its test watched to fail before the change.
+	- Closed: 20261217-174049
+	- Closed reason: Done
 
 - Whole-tree review pass 18: installers
 	- ID: 2026121617463229
