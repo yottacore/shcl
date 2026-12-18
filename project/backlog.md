@@ -11696,7 +11696,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: C++ interface
 	- ID: 2026121717451767
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174517
@@ -11718,6 +11718,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at eb360a4a, whose `source/c` is 9d6c78fa's, as passes 17 and 18 read it. Since pass 18's tree, `source/` changed only in the Python CLI's `main.py`. clang 19.1 with libFuzzer, ASan and UBSan halting, and g++ 14.2. The tools named below are in the private tools folder, under `cxx-p20-filefuzz/`.
+		- Methods no earlier pass used here: coverage-guided fuzzing of the file tier under libFuzzer (`ff.cpp`, new), the first of pass 18's Not covered lines. Each input is 4 flag bytes, a file's bytes and edit bytes. It writes the file dated in the 2.0, 3.0-a37 or 3.0 era, or now, or doesn't write it. It loads by `load_file`, `load_file_with`, `load_file_keep_lines` or `load_file_opts` with keep_lines, migrate and one of 8 `from`s, makes up to 3 edits, and may change, remove or make the file behind the document's back. Then it saves through `save_file_with` with drawn lossy, keep_lines, force, create, banner and mode, or through `save_file`, `save_file_lossy` or `save_file_keep_lines`. Then it may run `upgrade_file`, `write_backup`, `write_file_atomic`, `read_file` with a cap, `read_named_schema`, and the 4 saves, `load_file`, `read_file`, `write_file_atomic`, `upgrade_file` and `write_backup` on a path holding a NUL.
+		- Its properties: a plain or keep-lines load gives the canonical text, diagnostics and status a parse of the same bytes gives, and the same keep-lines text, unless the file's date makes it an older format, where `to_text_keep_lines` answers OldFormat. A save that isn't Ok leaves the file and its folder as they were. An Ok save leaves exactly the document's text, canonical or kept, and no temp file, and the same save again is Ok and leaves the same bytes. `create` over a file isn't Ok. A file changed after the load, or made after a load that found none, isn't written over without `force`. A file a save makes gets exactly its mode. `upgrade_file` leaves the bytes on an error, and on Ok the file is the text and the backup the old bytes. `write_backup` never touches the file and its copy is the bytes. `read_file` gives the bytes, or Unreadable past the cap or on bad UTF-8. Each of those on a NUL path is Failed, Other or Unreadable.
+		- 2 property gaps were fixed on the way, neither a defect. A keep-lines load dated in an older format's era answers OldFormat where a parse can't know the date, as `SaveResult`'s comment says. `read_file` gives Unreadable for bad UTF-8, as `shcl_read_file`'s comment says.
+		- The long dotted chain, pass 18's other Not covered line (`chain-cost.cpp`, new). Pass 18's harness read every path of a chain, which is quadratic in all, so this times one call on the deepest path at depth 64, 128, 256 and 511. It does 15 calls (the reads, `set_string`, `tokenize` and `quote_segment`) and the parse, over 4 shapes: one dotted line, nested blocks, a selector on every name, and names of 200 bytes. At 8 times the depth every call costs 6 to 11 times as much, so each call is linear. The nested parse is 23.7 times, where its text grows about 64 times from the indents. Watched to fail: `FAULT=1` adds an `exists` on every prefix per call, and 60 rows go superlinear, `read_string` at 64 times.
+		- Read line by line: `shcl.hpp` lines 880 to 1711, the implementation half that earlier passes had probed but not read. The asserts tie 12 enums to their C values, the 2 unit enums at their ends only. The out values a call leaves unset before it (`t` in `to_text_keep_lines`, `a` in `paths`, `instance_paths`, `fields`, `comments`, `instances`, `children` and `lines`) are set by C on every return. `backup_file_name`'s NUL walk stops inside `named`, since `safe` has no NUL. `held` against `fresh` is the split pass 16 measured. `generate`'s fault copy is Low 2026112918244223. `merge`, `suppress_declared_*` and `validate` lock the side they only read, as pass 17 read. Nothing else looked wrong.
+		- `ff`: 882,900 runs in 15 minutes on 8 workers, from 500 seeds of corpus inputs at 20000001 (`seeds.py`), ending at 5,204 inputs. Then 100,779 runs in 4 minutes with the plain saves, `write_backup`, `write_file_atomic` and the NUL paths added, ending at 5,395. No sanitizer report, find, crash or timeout. Replayed through a coverage build, the corpus reaches 124 of the 142 lines of the file tier's wrappers in `shcl.hpp`. It misses 2 `to_string` lines and `read_named_schema`'s branch for a NUL in the folder. Watched to fail: `FAULT=1`, which expects canonical text where a save kept lines, fails on the first kept save, and `FAULT=2`, which expects a byte more in `write_backup`'s copy, fails on the seeds.
+		- Not covered: a folder the save can't write, a full disk, a link at the path, and another process racing the save, which the fuzzer's own folder can't reach. MSVC is still open as 2026113012554159. Windows and aarch64 weren't run, since no platform code changed since pass 9. Nor were the CLI differentials, since no CLI the C++ interface stands in for changed since pass 18.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261217: no Critical or High, and no new Bug, in this area.
+	- Actual effort: Avg
+	- Branch: `dec17b-2026121717451767`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261217-210503
+	- Closed reason: Done
+	- Commit: e13424c2
 
 - Whole-tree review pass 20: Go binding and CLI
 	- ID: 2026121717451814
