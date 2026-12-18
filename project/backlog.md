@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Windows: a save over a read-only file leaves it writable at exit 0 when reading or setting its attributes after the replace fails, in all 4 bindings
+	- ID: 2026121720020605
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-200200
+	- Opened by: me, in review pass 20 (2026121717451868)
+	- Related IDs: 2026121717451868, 2026121714543222
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: dec17b at 4fca627d
+	- Steps to reproduce: build `private/claude_simple/tools/winbox-c-fault/c-winfault.c` with mingw and run it on b29w through `winbox-c-review/drive.bash` with its `run.ps1`. Its `save-ro-hidden` case saves over a file marked read-only and hidden, with force, and fails one call at a time. Control: the clean run leaves the file read-only and hidden (attributes 0x23).
+	- Incorrect behavior: when the GetFileAttributesW or the SetFileAttributesW after the replace fails, the save returns OK with the new bytes, and the file is no longer read-only (attributes 0x22). Nothing says so.
+	- Expected behavior: spec.md's file tier says the new file comes back read-only. A save that can't put the attribute back says so, or the file keeps it.
+	- Reproduced: Yes, 20261217, C library on b29w, 12 of 12 single failures of those 2 calls under 6 error codes.
+	- Possible cause: the restore is best effort in all 4. C's `s_write_file_atomic` skips it when GetFileAttributesW fails and ignores SetFileAttributesW's answer. Go's `windowsRestoreAttrs`, Rust's `set_read_only` and Python's `_set_read_only` and `_restore_attrs` drop their errors the same way. On POSIX the mode's best effort fails safe, since the temp file is born 0600. Here it fails open.
+	- Estimated effort: Low
+	- Decisions: Low (me, 20261217): only a failed attribute call right after a replace that worked reaches it. No bytes are lost, and the read-only mark guards against edits by mistake, not against other users, which the DACL does.
+	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
+	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
+
 - Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
 	- ID: 2026121718513989
 	- Type: Bug
@@ -867,6 +889,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: Low (me, 20261217): only a read error on the link itself reaches it, such as EIO from a failing disk, since any other path error also fails the write. Nothing is lost: the new bytes are at the path the caller named, and the target keeps the old ones. The link is gone with no message.
 	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
 	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
+	- 20261217, review pass 20 (2026121717451868): a Windows site in C. Through a link whose path is past MAX_PATH, given without the `\\?\` prefix, one failed GetFullPathNameW in `s_win_long` hands back the plain long name. `shcl_resolve_path` can't open it or find it as a link, so it falls back to the link's own full path, and a forced save replaces the link with a regular file at exit 0, the target keeping the old bytes. Reproduced on b29w, 12 of 12 single failures of either of its 2 GetFullPathNameW calls (`winbox-c-fault/c-winfault.c`, case `long-save-link`). A link at a short path held. Rust, Go and Python weren't run on Windows under faults.
 
 - install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
 	- ID: 2026121712392162
@@ -11725,7 +11748,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: C core and C CLI
 	- ID: 2026121717451868
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174518
@@ -11747,6 +11770,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 4fca627d, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what pass 19 read. The tools named below are in the private tools folder.
+		- Pass 19's Not covered lines: Windows file calls under fault injection and the merge chains under MSan both ran, below. MSVC's C++ build stays with 2026113012554159.
+		- New method, Win32 and CRT fault injection on b29w (`winbox-c-fault/c-winfault.c` and its `run.ps1`, new). The library built with mingw, every one of 19 file calls `shcl.h` makes on Windows counted, then each Nth call failed alone, and every call from the Nth on, under 6 kinds: access denied, disk full, a sharing violation, not found, already exists, and a ReplaceFileW that moves the old file to its backup name and then fails with 1177. 12 cases: a forced, a plain and a keep-lines save, a save of a parse to a new path, a create-only save, a save over a read-only hidden file, `shcl_upgrade_file`, a load, a save through a link, and the forced, create-only and link saves again at a 334-character path given without `\\?\`. 4,092 runs.
+			- Single failures: every failed save left the old bytes and no other file, every failed upgrade left the old file and no backup, and no load gave other text. The upgrade, the load, the create-only saves and the link at a short path had no break.
+			- Found: one failed GetFullPathNameW in `s_win_long` on the long link path replaces the link at exit 0, put on Low 2026121714543222 as its Windows site. A failed attribute call after the replace leaves a read-only file writable at exit 0, Low 2026121720020605.
+			- Left by design: a backup whose removal fails after ReplaceFileW worked stays beside the file at exit 0, as `shcl_publish_file`'s comment says. With every call failing from the Nth on, the temp file stays, and after a 1177 nothing is at the path and both files stay, as spec.md's file tier says.
+			- Watched to fail: with `PLANT=1`, `_wremove` answers success and removes nothing, and the bad count goes from 689 to 1,138, all leftovers.
+		- Merge chains under MSan: `c-merge-chain-fuzz.c` with origins and `SHCL_ARENA_MALLOC`, 3 workers for 15 minutes at seeds 20100001 to 20100003, from 1,500 chains of `c-merge-chain-seeds.py` at 20100001. 441,373 chains, 160,791 writes, 84,131 TooNew and 171,841 OldFormat, 116,233 of them on a layer's line, and 119,773 nested. No report.
+		- Read line by line, the Windows file tier: `shcl_widen`, `s_win_long`, `shcl_errno_from_win32`, `shcl_win_stat`, `shcl_backup_name`, `shcl_create_like`, `shcl_publish_file` and its retries, `shcl_publish_new_file`, `shcl_fopen_rb`, `shcl_not_a_disk_file`, `s_win_final_parent`, `shcl_resolve_path`, the Windows arm of `s_write_file_atomic` and `shcl_upgrade_file`. Nothing beyond the 2 findings above.
+		- Not covered: MSVC's C++ build (2026113012554159), the C CLI on Windows under faults, the Rust, Go and Python file tiers on Windows under faults, and the merge chains on another box.
+		- Found: no Critical or High. 1 Low, 2026121720020605, and a Windows site on Low 2026121714543222.
+	- Progress log: 20261217: filed Low 2026121720020605 and put a Windows site on Low 2026121714543222. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17b-2026121717451868`
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the filed Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261217-200500
+	- Closed reason: Done
+	- Commit: 97486a80
 
 - Whole-tree review pass 20: Rust write half and CLI
 	- ID: 2026121717451922
