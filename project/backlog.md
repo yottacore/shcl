@@ -11838,7 +11838,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: format detection, migrate and upgrade
 	- ID: 2026121717452030
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174520
@@ -11860,6 +11860,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 490a4054, whose `source/` is pass 19's but for main.py's rerun (d2504e90, 89b43d80). The 4 CLIs from that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5 and 3.9.25 (the python:3.9-slim build). Locales built with `localedef` under `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line: on 3.9.25 the first `-X utf8` wins over a later `-X utf8=0`, as on 3.13.5, so a caller's `-X utf8=0` after the rerun's `-X utf8` doesn't loop. `upgrade --write` on a 2.0-era file named U+4E00 under `-X utf8=0 -X dev` writes what the Rust CLI writes under C.UTF-8, under all 4 locales. Windows, b29w and macOS stay as pass 14 left them, since no path, file or mtime code changed, the rerun skips Windows, and macOS's filesystem encoding is always UTF-8, so it never reruns.
+		- Methods new to this area: the 4-CLI locale differential with the Python CLI under 3.9, which takes 89b43d80's `Py_GetArgcArgv` count; the C CLI under ASan and UBSan through the same differential; and the hand files of passes 12 to 15 through Python 3.9 under the 4 locales.
+		- Read line by line where it reaches this area, and found clean: `interpreter_argc`, the count check in `argv_as_typed`, and the `/proc/self/exe` exec in `utf8_mode_or_reexec`. On 3.9.25 `Py_GetArgcArgv` gives the interpreter's whole argv, options included, the same count as /proc/self/cmdline, so a plain start takes the kernel's copy. shcl.py classifies text with ASCII-only tests and bytes regexes, so 3.9's older Unicode tables read it as 3.13's do.
+		- Read line by line against Rust and found the same, which no pass named: Go `valueEdits` and `v2EdgeEdits`, Python `_value_edits` and `_v2_edge_edits`, C `value_edits` and `v2_edge_edits`, and Go `swapBanner`. Go checks a node's trivia once before the mark loop where Rust checks it per mark, but `take_banners` never clears it, so they agree.
+		- Probed and found clean, a new method: `format-locale-diff.py` with its new `PY=` option on 3.9.25, 480 files at seeds 20201001 to 20208001, 89,760 runs, no diff. Watched to fail with `FAULT=1` on 3.9: 121 rows on 4 files.
+		- Probed and found clean: the same on 3.13.5 at 20301001 to 20308001, 89,760 runs, no diff. It's the first run of this differential on d2504e90's rerun. `FAULT=1`: 147 rows on 4 files.
+		- Probed and found clean, a new method: the same differential with the C CLI built with `-fsanitize=address,undefined -fno-sanitize-recover=all`, leak checks on, 320 files at 20401001 to 20408001, 59,840 runs, no diff and no report. Watched to fail with a 1-byte heap overread put in `value_edits`: 40 C rows on 3 files, each an ASan exit.
+		- Rerun through Python 3.9: `cli-p12-format-hand.txt`, `cli-p12-stamp-hand.txt`, `cli-p13-format-hand.txt`, `cli-p13-pin-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-format-rule-hand.txt`, `cli-p15-override-hand.txt` and `cli-p15-stamp-edge-hand.txt` through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`, Rust under C.UTF-8 against Python 3.9 under all 4 locales. 596 commands, and no CLI apart.
+		- Examined and left alone: `upgrade` on `k: a,b` dated in 2.0's era says nothing to upgrade, so a plain load after it reads one string where 2.0 read 2. That's open Avg 2026112914090753's class.
+		- Not covered: the no-/proc fallback under 3.9 through the format commands, which pass 20's Python area ran under 3.12 on FreeBSD and under bwrap. Windows, b29w and macOS, as above.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area, so pass 20's format area is clean.
+	- Branch: dec17b-2026121717452030
+	- Test case: n/a, a review. Its probes are `format-locale-diff.py` (with `PY=`) and `cli-hand-batch.py` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Actual effort: Medium
+	- Closed: 20261217-194509
+	- Closed reason: Done
+	- Commit: 77d21502
 
 - Whole-tree review pass 20: Rust parse and read half
 	- ID: 2026121717452075
