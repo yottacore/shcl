@@ -35,6 +35,44 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
+	- ID: 2026121718513989
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185139
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026121619112986
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in python:3.9-slim, with an en_US.ISO-8859-1 or EUC-JP locale under LOCPATH and `PYTHONUTF8=0 PYTHONCOERCECLOCALE=0`, run `/lib64/ld-linux-x86-64.so.2 /usr/local/bin/python3 cmd/shcl/main.py get f.shcl k` in `source/python`, with `f.shcl` holding `k: x`. `launch-shapes.bash`'s `ldso` row under 3.9 shows it.
+	- Incorrect behavior: the loader prints `-X: error while loading shared libraries` and the CLI exits 127, for an ASCII argument too. Under C.UTF-8 it prints `x`. On 3.10 and up the same launch reruns under Latin-1 and refuses a non-ASCII argument under EUC-JP, Big5 and GB18030 at exit 1.
+	- Expected behavior: what 3.10 does.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25.
+	- Possible cause: 3.9 has no `sys.orig_argv`, so `argv_as_typed` only checks that the kernel's copy is longer than `sys.argv`, which the loader's extra word passes. The rerun then execs `/proc/self/exe`, the loader, with `-X utf8` before the interpreter's path, and the loader takes `-X` as the program.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
+	- Origin: d2504e90 (dec17b) for this form. 6ef7773f (dec17) first took the kernel's copy on 3.9 with no count to check it against, and by reading it reran the interpreter with its own path as the script. Confirmed on d2504e90; the 6ef7773f form is from reading only.
+
+- Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
+	- ID: 2026121718513080
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185130
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026112812385527
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 - get f.shcl k < cmd/shcl/main.py`, or the same under a Latin-1, EUC-JP, Big5 or GB18030 locale. `set --write f.shcl --set=k=1` the same way. `private/claude_simple/tools/py-locale-argv/launch-shapes.bash MAIN_PY WORK` runs it as its `stdin` row and exits 1.
+	- Incorrect behavior: `get` prints nothing and `set --write` leaves the file as it was, both at exit 0. Under C.UTF-8 `get` prints `x` and `set` writes the value.
+	- Expected behavior: what C.UTF-8 does, or the exit 1 refusal the CLI gives when it can't rerun.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25, 3.10, 3.11, 3.12, 3.13.5 and 3.14 with a non-ASCII value, and on 3.13.5 with ASCII arguments too.
+	- Possible cause: the UTF-8 rerun passes `-` on, so the new interpreter reads its script from a stdin the first one already read to the end, and runs an empty program.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. The Python CLI isn't distributed, no doc starts it from stdin, and it's the same for ASCII arguments, so no text is read wrong.
+	- Origin: 6bf5c7ac (nov28b), the first rerun. Confirmed on the current tree.
+
 - A blank line at the end of a file, or above the stamp line, goes to a different place when a save comes between 2 set ops, and banner on leaves a blank after the info block
 	- ID: 2026121718322371
 	- Type: Bug
@@ -11744,7 +11782,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: Python binding and CLI
 	- ID: 2026121717451979
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174519
@@ -11766,6 +11804,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at c8d12182. Since pass 19, `source/python` changed only in `main.py`'s rerun (d2504e90), so `shcl.py` is the tree passes 17 to 19 read. The Python library and CLI from `git archive` of that tree, beside the Rust, Go and C CLIs from the same tree. Locales built with `localedef` under `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line, a real BSD box for the no-`/proc` fallback: `bsd-py-locale/drive.bash` on vmFreeBSD (FreeBSD 15.1, Python 3.12.14) under its own Latin-1, EUC-JP, Big5, GB18030, EUC-KR and SJIS locales, 1,008 runs, no diff, 510 refused as decided. The same tool on Linux under `bwrap --tmpfs /proc`, 720 runs, no diff. Its `FAULT=1` no longer matched d2504e90's refusal and now matches both forms and stops when neither is there. Watched to fail: 143 diffs. Windows stays as pass 10 left it, since no path or save code changed.
+		- Read line by line, dec17b's fix: `argv_as_typed` and `utf8_mode_or_reexec`'s new order. An empty `sys.executable` returns before the kernel's copy is read. `/proc/self/exe` with argv[0] as typed. The fallback's ASCII and Latin-1 test now covers the interpreter's path and options. The exec's ValueError for an empty argv[0]. Each way out without a rerun returns `ascii_only`.
+		- New method, the interpreter started 12 ways under the 4 locales against C.UTF-8 (`py-locale-argv/launch-shapes.bash`, new), on 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14: plain, a bare name through PATH, `exec -a` with a name not on PATH and an empty one, through the dynamic loader, the script's shebang, `-m`, `-c`, a script on stdin, `-X utf8=0 -E -s -B -X dev`, `-I`, and an interpreter copy deleted while it runs. Found: Low 2026121718513080, a script on stdin reruns with stdin used up and exits 0 having done nothing, and Low 2026121718513989, the loader launch on 3.9 exits 127. The other rows write U+4E00 as C.UTF-8 does or refuse at exit 1. `-X utf8=0` doesn't loop on any of the 6.
+		- New method, the UTF-8 stress test's byte classes through the 4 CLIs (`cli-utf8-stress-diff.py`, new). 38 classes: valid edges, U+FFFE and U+FFFF, a BOM, U+2028 and NEL mid-line, overlongs, encoded surrogates and a CESU pair, past U+10FFFF, 5- and 6-byte forms, lone, truncated and bad continuations, NUL and other control bytes. Each in 10 places: bare, double- and single-quoted values, a name, a comment, a list item, a raw body, a nested value, the first bytes and the last with no newline. Each through `check`, `get` twice, `fmt`, `paths --json`, `instances`, `set --write` and `fmt --write`. Rust against Go and C (6,080 runs), and against Python under C.UTF-8 and EUC-JP with UTF-8 mode off (3,040 each): exit code, stdout, stderr and the bytes left agree. Watched to fail: `FAULT=1`, the Python CLI's file read taking encoded surrogates, gives 160 diffs in 240 runs.
+		- New method, the Python conformance suite under EUC-JP, Big5, GB18030 and Latin-1 with UTF-8 mode off, beside C.UTF-8: 433 pass and the same skip (`dgbyd`, Windows only) in each.
+		- At new seeds and a new locale: `py-merge-reload-fuzz.py` 20,000 documents at 20520001, 18,788 saves read back, and `py-api-exc-fuzz.py` under Big5, which earlier passes didn't run, 3,000 at 20510001 and 40,000 at 20530001. No find.
+		- Looked at and left alone: an argv[0] not on PATH, or an empty one, leaves `sys.executable` empty, so a non-ASCII argument is refused at exit 1 under Latin-1 too, where a rerun of `/proc/self/exe` would work. That's the empty-interpreter case 2026121712580413's Decisions row names, and it refuses rather than writes other text. Through the loader on 3.10 and up, the count check against `orig_argv` turns the kernel's copy down, so the fallback runs as designed.
+		- Not covered: Windows and the other boxes, and macOS's no-`/proc` fallback.
+	- Progress log: 20261217: filed Low 2026121718513080 and Low 2026121718513989. No Critical or High in this area, so pass 20's Python area is clean.
+	- Branch: dec17b-2026121717451979
+	- Test case: n/a, a review. Its probes are `py-locale-argv/launch-shapes.bash` and `cli-utf8-stress-diff.py` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
+	- Closed: 20261217-185602
+	- Closed reason: Done
 
 - Whole-tree review pass 20: format detection, migrate and upgrade
 	- ID: 2026121717452030
