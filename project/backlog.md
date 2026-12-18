@@ -62,7 +62,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: check-locale dgrxt (orig_argv hidden, through the loader: Latin-1 writes U+00FC, EUC-JP takes ASCII and refuses U+4E00 at exit 1; without the loader, EUC-JP writes U+4E00 from the kernel's copy).
 	- Verified: dgrxt fails on d2504e90's main.py with exit 127 on all 3 loader rows and passes on the fix. Its no-loader row fails when the 3.9 count returns nothing. `launch-shapes.bash` on 3.9.25 and 3.13.16 gives the same 12 rows under EUC-JP and Latin-1, `ldso` included, where unfixed 3.9 gave 127. The `stdin` row differs on both versions, which is Low 2026121718513080. check-locale, `--backlog-run-quick python cli`, shell-regress and check-push-gate passed.
 	- Branch: dec17b-2026121718513989
-	- Commit: e7c1a849
+	- Commit: 89b43d80
 	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
 	- Closed: 20261217-190900
 	- Closed reason: Done
