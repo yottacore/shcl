@@ -11722,7 +11722,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 20: Go binding and CLI
 	- ID: 2026121717451814
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-174518
@@ -11744,6 +11744,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 24e1f9fc, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2, beside the Rust debug CLI, the C CLI and the Python CLI from the same tree. The tools named below are in the private tools folder, most under `go-p20-probes/` (new, `run-all.bash REPO WORK` runs them all).
+		- Pass 19's Not covered lines: the arm64 differential ran, below. A box with LongPathsEnabled off and Windows file calls under fault injection weren't run, since b29w's setting is shared and no path code changed. Part of the statements no test reaches is worked below.
+		- Real box: `go-arm64-clidiff` at 20310001 on vmDebARM64, 250 number-heavy documents and the 225 corpus inputs, 6,332 calls through the amd64 and arm64 Go CLIs. Exit code, stdout and stderr agree on every call.
+		- New method, static scanners no pass used here: gosec with its default rules, and golangci-lint 2.12.2 with errcheck, every govet analyzer but fieldalignment and shadow, nilerr, nilnesserr, makezero, ineffassign, gocritic's diagnostic checks, errorlint, forcetypeassert and gosec (`go-p20-probes/golangci.yml`). Every hit outside the tests was read, and none is a defect. The int conversions in `pinCodepoint`, the escape code loop, `fnv.dec` and `statGID` can't overflow, since the digit counts are capped and a bad digit stops the loop. `against[best]` is read only once `best` is set. The unchecked `Close` calls are on files only read. `osReason` opens only the outer error on purpose, as its comment says. The 6 `append` results stored in another slice either copy first, use a full slice expression, or replace the slice they came from. The path and file-inclusion hits are the CLI's own arguments.
+		- New method, the CLI's coverage. The Go CLI built with `-cover` over the library ran cli-regress (718 rows pass) and the probes below. Of about 600 library statements the Go suite never reaches, the probes reach 105, in `closest`, `deletionSpellings`, `parseTimePart`, `parseDatePart`, `Generate`, `genAnnotation`, `allowedJoin`, `parseField`, `v007Sanctioned`, `resolveFrom`'s nested wildcard, `attachPath`'s `H010`, `replaceDefault`'s fold and others. All 4 CLIs agree on every probe:
+			- Nested name wildcards, as `*.*`, `a.*.*`, `*.b(*).c` and `z.*(*).c`, through get in 4 forms, count, instances, get --json, and set's remove, set and default (200 cases). The flattening branch spec.md's name wildcard bullet gives ran.
+			- Datetime text with am and pm in any case, 12-hour edges, fractions, zones, named months and every delimiter, read as a datetime array (9,000 lines at 20410001 to 20410003, about 7,200 of them read as values). 12 am reads as hour 0 and 12 pm as 12.
+			- Binding lines with selectors (1,100 documents at 20420001 to 20420003, plus 22 hand cases): `E003`, `E004`, `E013`, `E014`, `E018` and `H010`, through check, fmt, paths and set.
+			- The did-you-mean index past 16 queries on a chain (200 schemas at 20430003, 3,589 suggestions), and against a plain Levenshtein oracle in Go and Rust (23,012 queries, 13,402 with a suggestion). The index finds the same name as a full scan. Watched to fail: the oracle capped at distance 1 gives 590 mismatches in 2,154.
+			- `init` over 2,600 random schemas at 20440005 to 20440007, with 590 starters printed and 101 `V097` refusals.
+			- 31 hand cases of the save rules and refusals at 3 mtimes, including `/dev/null` as a write target, a migrate that leaves a line at no open level, upgrade's backups, ops that refuse, stdin that isn't UTF-8, and `--lossy`. Exit code, stdout, stderr and the files left agree.
+			- 36 default-setter cases under one test clock, including a default whose value folds into an earlier instance, so the note goes above that one.
+		- At new seeds: `go-api-fuzz` default mode, 20,000 at 20450003. Reload mode, 20,000 at 20450001 and 40,000 at 20450002. Reload with error lines kept and comments left out, 30,000 at 20450005 and 30,000 Loose at 20450007. Reload after a merge, Strict, comments left out, 30,000 at 20450006. Alias mode, 5,000 at 20450004. No finding. With comments compared, the merge run at 20450006 gives 73, each a layer's kept error line written as a comment, which reloads as one, as the tool's note says.
+		- Not covered: a box with LongPathsEnabled off, Windows file calls under fault injection, and the rest of the library statements no test reaches. cli-regress and the probes leave 265 of main.go's 1,838 statements unreached, 94 of them in `applyOp`'s typed ops.
+		- Found: nothing. No Critical or High.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17b-2026121717451814`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-203519
+	- Closed reason: Done
 
 - Whole-tree review pass 20: C core and C CLI
 	- ID: 2026121717451868
