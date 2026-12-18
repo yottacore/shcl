@@ -11704,7 +11704,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Low
 	- Progress log: 20261217: filed no Bug and noted 3 open items. No Critical or High.
 	- Branch: dec17b-2026121717451719
-	- Commit: 887f2a4f
+	- Commit: 147e09dc
 	- Test case: n/a, a review. The open items it noted name their own reproduction.
 	- Acceptance signoff: Self-closed: review done, no Critical or High, its findings noted on their open items.
 	- Closed: 20261217-211031
