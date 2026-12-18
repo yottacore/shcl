@@ -82,7 +82,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: check-locale dgrtv (an interpreter in a folder named U+4E00 under EUC-JP, Big5 bytes a2 46 under Big5, GB18030 bytes 81 35 f4 37 under GB18030).
 	- Verified: dgrtv fails on the unfixed main.py, which wrote U+7B5D and a marked U+0080, U+929D and a marked U+0080, and U+7709, and passes on the fixed one. `exe-path.bash` matches C.UTF-8 under all 3 locales on Python 3.9, 3.13 and 3.14. A venv in a folder named U+4E00 keeps its sys.executable and sys.prefix after the rerun with an absolute, relative and PATH argv[0], on 3.9, 3.13 and 3.14. With no /proc, ASCII goes on, non-ASCII exits 1 under the 3 CJK locales, and Latin-1 writes U+4E00. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
 	- Branch: dec17b-2026121714072027
-	- Commit: 4c663632
+	- Commit: d2504e90
 	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
 	- Closed: 20261217-174048
 	- Closed reason: Done
@@ -2610,7 +2610,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: check-locale dgrtw (an empty sys.executable, and an exec that fails, each with U+4E00 refused and ASCII taken under EUC-JP).
 	- Verified: dgrtw fails on the unfixed main.py, which saved U+4E00 as other text at exit 0 both ways, and passes on the fixed one. With no /proc, a real interpreter in a folder named U+4E00 under EUC-JP, Big5 and GB18030 refuses a non-ASCII value at exit 1 and takes an ASCII one.
 	- Branch: dec17b-2026121714072027
-	- Commit: 4c663632
+	- Commit: d2504e90
 	- Acceptance signoff: Self-closed: JC's call on the approach, its test watched to fail before the change.
 	- Closed: 20261217-174049
 	- Closed reason: Done
