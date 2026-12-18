@@ -2576,7 +2576,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026121712580413
 	- Type: Enhancement
 	- Status: Queued
-	- Target version: v3.1.0
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261217-125804
 	- Opened by: me, in 2026121619112986
 	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
@@ -2587,6 +2587,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
 	- Priority: Low
 	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
+	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
+	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
 
 - The escape table has no names for `*`, `?`, `[`, `]`, or `\`
 	- ID: 2026121316065863
