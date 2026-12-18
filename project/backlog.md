@@ -53,26 +53,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
-	- ID: 2026121714072027
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-140720
-	- Opened by: me, in review pass 19 (2026121713100915)
-	- Related IDs: 2026121713100915, 2026121619112986, 2026121712580413, 2026112812385527
-	- Version and build: dec17 at 0beca008
-	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP` and link python3 into a folder whose UTF-8 name has U+4E00, as `W/py$(printf '\xe4\xb8\x80')/bin/python3`. Then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP PYTHONUTF8=0` run that python3 on `source/python/cmd/shcl/main.py set --write f.shcl --set=k=$(printf '\xe4\xb8\x80')`, with `f.shcl` holding `k: x`. Under `en_US.BIG5` the same, or a folder name with the Big5 bytes `a2 46`. Under `en_US.GB18030`, a folder name with the GB18030 bytes `81 35 f4 37` and the value `$(printf '\xc3\xbc')`. `private/claude_simple/tools/py-locale-argv/exe-path.bash MAIN_PY WORK` runs the first case under each locale beside C.UTF-8 and exits 1 on a difference.
-	- Incorrect behavior: the file gets `k` set to U+7B5D and a marked U+0080 under EUC-JP, and U+929D and a marked U+0080 under Big5, at exit 0, where C.UTF-8 and the Rust CLI write U+4E00. Under GB18030 it gets U+7709 for U+00FC at exit 0. It's the effect of 2026121619112986, through another site.
-	- Expected behavior: the rerun runs the interpreter that started the CLI, whatever its path, so every argument is read as UTF-8, as 2026121619112986 set out. Where it still can't rerun, a non-ASCII argument isn't saved as other text at exit 0.
-	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.13.5, all 3 cases, against the Rust CLI from the same tree. The EUC-JP and Big5 cases also under 3.9.25 (python:3.9-slim).
-	- Possible cause: `utf8_mode_or_reexec` passes `os.fsencode(sys.executable)` to execv. Python decoded the interpreter's path with the C library's tables, and fsencode goes back through Python's codec, the same mismatch 2026121619112986 fixed for the arguments. A lone 0x80 byte decodes to U+0080, which fsencode can't encode, so the UnicodeError is caught and the CLI goes on in the locale's reading. Native bytes reach it too: 260 Big5 characters fail fsencode, and 38 GB18030 ones come back as other bytes, so execv gets a path that isn't there.
-	- Estimated effort: Low
-	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
-	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
-	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -175,58 +155,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's C area filed High 2026121520180462 (C map hash flooding), a second High after Python's 2026120920324282, fixed in dec15 before pass 16.
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
-
-- Whole-tree review pass 19: installers
-	- ID: 2026121713100688
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131006
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463229, 2026121614235987
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 19: C++ interface
-	- ID: 2026121713100733
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-131007
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Prereq IDs: 2026121619112986
-	- Related IDs: 2026121617463318, 2026121614240049
-	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
+	- 20261217: pass 19 isn't clean. Its Python area filed High 2026121714072027, fixed with Enhancement 2026121712580413 in round dec17b. Its C++ and installers areas closed unworked as Superseded. Pass 20, the first of a new pair, is filed as 2026121717451719 to 2026121717452075.
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
@@ -753,6 +682,65 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- Windows: a save over a read-only file leaves it writable at exit 0 when reading or setting its attributes after the replace fails, in all 4 bindings
+	- ID: 2026121720020605
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-200200
+	- Opened by: me, in review pass 20 (2026121717451868)
+	- Related IDs: 2026121717451868, 2026121714543222
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: dec17b at 4fca627d
+	- Steps to reproduce: build `private/claude_simple/tools/winbox-c-fault/c-winfault.c` with mingw and run it on b29w through `winbox-c-review/drive.bash` with its `run.ps1`. Its `save-ro-hidden` case saves over a file marked read-only and hidden, with force, and fails one call at a time. Control: the clean run leaves the file read-only and hidden (attributes 0x23).
+	- Incorrect behavior: when the GetFileAttributesW or the SetFileAttributesW after the replace fails, the save returns OK with the new bytes, and the file is no longer read-only (attributes 0x22). Nothing says so.
+	- Expected behavior: spec.md's file tier says the new file comes back read-only. A save that can't put the attribute back says so, or the file keeps it.
+	- Reproduced: Yes, 20261217, C library on b29w, 12 of 12 single failures of those 2 calls under 6 error codes.
+	- Possible cause: the restore is best effort in all 4. C's `s_write_file_atomic` skips it when GetFileAttributesW fails and ignores SetFileAttributesW's answer. Go's `windowsRestoreAttrs`, Rust's `set_read_only` and Python's `_set_read_only` and `_restore_attrs` drop their errors the same way. On POSIX the mode's best effort fails safe, since the temp file is born 0600. Here it fails open.
+	- Estimated effort: Low
+	- Decisions: Low (me, 20261217): only a failed attribute call right after a replace that worked reaches it. No bytes are lost, and the read-only mark guards against edits by mistake, not against other users, which the DACL does.
+	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
+	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
+
+- Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
+	- ID: 2026121718513080
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185130
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026112812385527
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `LC_ALL=C PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 python3 - get f.shcl k < cmd/shcl/main.py`, or the same under a Latin-1, EUC-JP, Big5 or GB18030 locale. `set --write f.shcl --set=k=1` the same way. `private/claude_simple/tools/py-locale-argv/launch-shapes.bash MAIN_PY WORK` runs it as its `stdin` row and exits 1.
+	- Incorrect behavior: `get` prints nothing and `set --write` leaves the file as it was, both at exit 0. Under C.UTF-8 `get` prints `x` and `set` writes the value.
+	- Expected behavior: what C.UTF-8 does, or the exit 1 refusal the CLI gives when it can't rerun.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25, 3.10, 3.11, 3.12, 3.13.5 and 3.14 with a non-ASCII value, and on 3.13.5 with ASCII arguments too.
+	- Possible cause: the UTF-8 rerun passes `-` on, so the new interpreter reads its script from a stdin the first one already read to the end, and runs an empty program.
+	- Estimated effort: Low
+	- Decisions: me, 20261217: Low. The Python CLI isn't distributed, no doc starts it from stdin, and it's the same for ASCII arguments, so no text is read wrong.
+	- Origin: 6bf5c7ac (nov28b), the first rerun. Confirmed on the current tree.
+
+- A blank line at the end of a file, or above the stamp line, goes to a different place when a save comes between 2 set ops, and banner on leaves a blank after the info block
+	- ID: 2026121718322371
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-183223
+	- Opened by: me, in review pass 20 (2026121717451922)
+	- Related IDs: 2026121717451922, 2026120414585083
+	- Version and build: dec17b at 81840983
+	- Steps to reproduce: `printf 'a: 1\n\n' > f.shcl`, then `printf 'banner\ton\n' | shcl set --write f.shcl` and `shcl fmt --check f.shcl`. For the second case, `printf '# t\n\nb: 1, 2\na: 1, 2\n## SHCL format 3.0\n' > g.shcl`, then the ops `banner off`, `comment b note` and `remove b` once in one `set --write`, and once with one `set --write` per op on a copy. `private/claude_simple/tools/cli-adopt-compose.py WORK COUNT SEED CLI...` counts them as `compose-stampblank`.
+	- Incorrect behavior: the first file ends in the info block, then a blank line, at exit 0, so `fmt --check` exits 6. The same edit after any other save of the file writes no blank after the block. In the second case the one-call write has no blank above `## SHCL format 3.0`, and the write per op has one. The 4 CLIs write the same bytes. Every value, comment and kept line reads the same.
+	- Expected behavior: design.md's "Lines an edit takes from their node" files the lines at the end of the top level as a reload does, so the same ops give the same bytes with or without a save between them, and the info block isn't followed by a blank line the file didn't have after its last line.
+	- Reproduced: Yes, 20261217, on dec17b at 81840983, in all 4 CLIs.
+	- Possible cause: a save adds the stamp line, which a reload reads as a footer line. A document that was loaded without one, or that `banner off` took it from, has no footer line, so `adopt` drops a blank handed to the end of the top level (`Heir::Last(ROOT)` with no orphans), and `banner on` puts the block above the file's last blank rather than after it. Read in Rust only.
+	- Estimated effort: Low
+	- Sweep: every edit that hands a blank to the end of the top level (`adopt` with `Heir::Last(ROOT)`, `settle_first_blank`), and `SetBanner` on a file whose last line is blank, in all 4 bindings.
+
 - A save through a symlink replaces the link with a regular file at exit 0 when reading the link fails, in all 4 bindings
 	- ID: 2026121714543222
 	- Type: Bug
@@ -773,6 +761,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: Low (me, 20261217): only a read error on the link itself reaches it, such as EIO from a failing disk, since any other path error also fails the write. Nothing is lost: the new bytes are at the path the caller named, and the target keeps the old ones. The link is gone with no message.
 	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
 	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
+	- 20261217, review pass 20 (2026121717451868): a Windows site in C. Through a link whose path is past MAX_PATH, given without the `\\?\` prefix, one failed GetFullPathNameW in `s_win_long` hands back the plain long name. `shcl_resolve_path` can't open it or find it as a link, so it falls back to the link's own full path, and a forced save replaces the link with a regular file at exit 0, the target keeping the old bytes. Reproduced on b29w, 12 of 12 single failures of either of its 2 GetFullPathNameW calls (`winbox-c-fault/c-winfault.c`, case `long-save-link`). A link at a short path held. Rust, Go and Python weren't run on Windows under faults.
 
 - install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
 	- ID: 2026121712392162
@@ -795,6 +784,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261217: Low. It takes an install folder that's a junction to a folder that's gone, such as one on a drive that isn't there now. Nothing is lost and nothing wrong runs. Removing the junction by hand gets past it, though the error doesn't say so.
 	- Origin: Remove-ShclFile's Get-ChildItem, by reading. Not blamed further.
 	- Sweep: every Get-ChildItem and Test-Path on DEST in install.ps1: Remove-ShclFile, Remove-OldWrapper, the drop-in removal in the install, and Test-InstallTarget. install.bash's uninstall reads a dangling DEST as not there and says "nothing to remove".
+	- 20261217: pass 20 (2026121717451719) got the same stop in the system target on b29w, from an elevated shell under pwsh 7 and 5.1, with `C:\Program Files\Shcl` a junction to a folder that's gone. The Machine PATH had no entry, since the install had stopped before writing.
 
 - install.bash downloads a release and then stops on mkdir's own error line when ~/.local/bin, man1 or the install folder is a dangling link, since the writable check walks past it
 	- ID: 2026121712371763
@@ -818,6 +808,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 320a2e0d (2026-09-03, old-format item 39, "check the destination before downloading"), by `git blame`. Confirmed.
 	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
 	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
+	- 20261217: pass 20 (2026121717451719) got the same stop on vmFreeBSD and vmKt6m, for bin, man1 and the install folder, new and over 2.0.0, with the old install whole. Both boxes' mkdir says "No such file or directory" there, which points even further from the link than GNU's "File exists". With the install folder a dangling link and the install's own links in place, the uninstall removed the links, kept the dangling link, and said "removed" at exit 0. `installer-dangling-bsd.bash DIR install.bash` runs it under the host lock's `wrap`.
 
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
@@ -1818,6 +1809,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: Low. Nothing the user made is touched, the binary and links go, and a second run after fixing the folder finishes. Only the message is wrong. install.ps1 already reports this case, as its comment over Remove-ShclFile says a locked file used to be reported as someone else's.
 	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
 	- 20261217: pass 18 (2026121617463229) got the same 2 lines on b23 with nothing stuck. With `~/.local/share/shcl` a link to a real folder elsewhere, the install and the move to dev went in whole, and the uninstall emptied that folder and kept the link. Then it said it left the folder "since it has files this installer didn't put there", and every rerun says the same rather than "nothing to remove". `rmdir` refuses a link, and `-d` follows it. `installer-dangling-hand.bash`, case `dlive`, runs it. A fix here covers this case too.
+	- 20261217: pass 20 (2026121717451719) got the same on vmFreeBSD and vmKt6m, with the install folder a link to a real folder: both uninstalls said they left the folder for files they didn't put there, with the real folder empty after the first.
 
 - After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
 	- ID: 2026120221233589
@@ -2572,24 +2564,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): parser speed work waits until 3.0.0 is out, since it is the riskiest churn and the item is Low.
 	- 20261130, review 2026112908555120: kept lines other than an index line do it too, at 6512a9a5. A file of 16,000 `kN: N` lines with one `zz "bad` line (`E014`) at the top, and 16,000 `int<TAB>kN<TAB>M` ops through `shcl set -w`, takes 1.8 s CPU in Rust, against 0.04 s without that line, and 4,000 and 8,000 take 0.10 and 0.41 s. With a kept line every 10 fields, `E014` or a same-named `E025`, 16,000 edits take 3.3 to 3.8 s in Rust, 4.1 in C and 6.9 in Go. A single edit stays at 0.02 s, so it is the bulk-edit case only, and stays Low.
 
-- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
-	- ID: 2026121712580413
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261217-125804
-	- Opened by: me, in 2026121619112986
-	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
-	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
-	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
-	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
-	- Estimated effort: Low
-	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
-	- Priority: Low
-	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
-	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
-	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
-
 - The escape table has no names for `*`, `?`, `[`, `]`, or `\`
 	- ID: 2026121316065863
 	- Type: Enhancement
@@ -3002,6 +2976,163 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
+	- ID: 2026121718513989
+	- Type: Bug
+	- Status: Closed
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261217-185139
+	- Opened by: me, in review pass 20 (2026121717451979)
+	- Related IDs: 2026121717451979, 2026121714072027, 2026121619112986
+	- Version and build: dec17b at c8d12182
+	- Steps to reproduce: in python:3.9-slim, with an en_US.ISO-8859-1 or EUC-JP locale under LOCPATH and `PYTHONUTF8=0 PYTHONCOERCECLOCALE=0`, run `/lib64/ld-linux-x86-64.so.2 /usr/local/bin/python3 cmd/shcl/main.py get f.shcl k` in `source/python`, with `f.shcl` holding `k: x`. `launch-shapes.bash`'s `ldso` row under 3.9 shows it.
+	- Incorrect behavior: the loader prints `-X: error while loading shared libraries` and the CLI exits 127, for an ASCII argument too. Under C.UTF-8 it prints `x`. On 3.10 and up the same launch reruns under Latin-1 and refuses a non-ASCII argument under EUC-JP, Big5 and GB18030 at exit 1.
+	- Expected behavior: what 3.10 does.
+	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25.
+	- Possible cause: 3.9 has no `sys.orig_argv`, so `argv_as_typed` only checks that the kernel's copy is longer than `sys.argv`, which the loader's extra word passes. The rerun then execs `/proc/self/exe`, the loader, with `-X utf8` before the interpreter's path, and the loader takes `-X` as the program.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
+		- me, 20261218: 3.9 takes the count from the C API's Py_GetArgcArgv through ctypes, the list orig_argv exposes on 3.10 and up, so 3.9 makes the same count check. 3.10 and up still read orig_argv and run the code they ran before. If ctypes or the symbol is missing, there's no kernel copy, so the fallback runs: ASCII goes on and non-ASCII under a CJK locale is refused at exit 1. Comparing /proc/self/exe with sys.executable was turned down, since sys.executable went through the same decode and fsencode gets some CJK paths wrong (2026121714072027).
+	- Origin: d2504e90 (dec17b) for this form. 6ef7773f (dec17) first took the kernel's copy on 3.9 with no count to check it against, and by reading it reran the interpreter with its own path as the script. Confirmed on d2504e90; the 6ef7773f form is from reading only.
+	- Actual cause [Bug]: on 3.9, argv_as_typed had no count of the interpreter's own argv to check the kernel's copy against, so it took a copy with the dynamic loader's word in it. The rerun then exec'd the loader with -X as its program.
+	- Actual fix [Bug]: argv_as_typed checks the kernel's copy against the interpreter's argc on 3.9 too, read from Py_GetArgcArgv, so a loader launch has no kernel copy and takes the fallback, as on 3.10.
+	- Swept: argv_as_typed is the only reader of orig_argv and /proc/self/cmdline in the tree. The fallback's 3.9 arm, which reruns with sys.argv and drops interpreter options, is older and left as it is. The Rust, Go and C CLIs don't rerun.
+	- Test case: check-locale dgrxt (orig_argv hidden, through the loader: Latin-1 writes U+00FC, EUC-JP takes ASCII and refuses U+4E00 at exit 1; without the loader, EUC-JP writes U+4E00 from the kernel's copy).
+	- Verified: dgrxt fails on d2504e90's main.py with exit 127 on all 3 loader rows and passes on the fix. Its no-loader row fails when the 3.9 count returns nothing. `launch-shapes.bash` on 3.9.25 and 3.13.16 gives the same 12 rows under EUC-JP and Latin-1, `ldso` included, where unfixed 3.9 gave 127. The `stdin` row differs on both versions, which is Low 2026121718513080. check-locale, `--backlog-run-quick python cli`, shell-regress and check-push-gate passed.
+	- Branch: dec17b-2026121718513989
+	- Commit: 89b43d80
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-190900
+	- Closed reason: Done
+
+- Python CLI: under an EUC-JP, Big5 or GB18030 locale, an interpreter in a folder with some characters in its name can't rerun in UTF-8 mode, so set writes UTF-8 values as other characters at exit 0
+	- ID: 2026121714072027
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-140720
+	- Opened by: me, in review pass 19 (2026121713100915)
+	- Related IDs: 2026121713100915, 2026121619112986, 2026121712580413, 2026112812385527
+	- Version and build: dec17 at 0beca008
+	- Steps to reproduce: build a locale with `localedef -i en_US -f EUC-JP DIR/en_US.EUC-JP` and link python3 into a folder whose UTF-8 name has U+4E00, as `W/py$(printf '\xe4\xb8\x80')/bin/python3`. Then with `LOCPATH=DIR LC_ALL=en_US.EUC-JP PYTHONUTF8=0` run that python3 on `source/python/cmd/shcl/main.py set --write f.shcl --set=k=$(printf '\xe4\xb8\x80')`, with `f.shcl` holding `k: x`. Under `en_US.BIG5` the same, or a folder name with the Big5 bytes `a2 46`. Under `en_US.GB18030`, a folder name with the GB18030 bytes `81 35 f4 37` and the value `$(printf '\xc3\xbc')`. `private/claude_simple/tools/py-locale-argv/exe-path.bash MAIN_PY WORK` runs the first case under each locale beside C.UTF-8 and exits 1 on a difference.
+	- Incorrect behavior: the file gets `k` set to U+7B5D and a marked U+0080 under EUC-JP, and U+929D and a marked U+0080 under Big5, at exit 0, where C.UTF-8 and the Rust CLI write U+4E00. Under GB18030 it gets U+7709 for U+00FC at exit 0. It's the effect of 2026121619112986, through another site.
+	- Expected behavior: the rerun runs the interpreter that started the CLI, whatever its path, so every argument is read as UTF-8, as 2026121619112986 set out. Where it still can't rerun, a non-ASCII argument isn't saved as other text at exit 0.
+	- Reproduced: Yes, 20261217, on dec17 at 0beca008, under Python 3.13.5, all 3 cases, against the Rust CLI from the same tree. The EUC-JP and Big5 cases also under 3.9.25 (python:3.9-slim).
+	- Possible cause: `utf8_mode_or_reexec` passes `os.fsencode(sys.executable)` to execv. Python decoded the interpreter's path with the C library's tables, and fsencode goes back through Python's codec, the same mismatch 2026121619112986 fixed for the arguments. A lone 0x80 byte decodes to U+0080, which fsencode can't encode, so the UnicodeError is caught and the CLI goes on in the locale's reading. Native bytes reach it too: 260 Big5 characters fail fsencode, and 38 GB18030 ones come back as other bytes, so execv gets a path that isn't there.
+	- Estimated effort: Low
+	- Note: Enhancement 2026121712580413 says the case with no rerun is reachable only from an embedded interpreter or one removed mid-run. This is a third way in.
+	- Origin: 6bf5c7ac (nov28b), kept by 6ef7773f, which moved the arguments to the kernel's copy and left the interpreter's path on fsencode. Confirmed.
+	- Sweep: every value from the OS that the rerun encodes with fsencode, which is sys.executable and the fallback's words.
+	- Actual cause [Bug]: the rerun got the interpreter's path back with os.fsencode, through Python's codec, while the interpreter had decoded it with the C library's. Under EUC-JP and Big5 fsencode failed, and under GB18030 it gave other bytes, so the exec failed and the CLI went on in the locale's reading.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: the rerun execs /proc/self/exe, the kernel's copy of the running interpreter, with argv[0] as typed from /proc/self/cmdline. Python works out sys.executable from argv[0], so the rerun gets the same one, and a venv's link keeps its venv. Rebuilding the path's bytes by a PATH search would copy Python's own rule, which can drift. If wrong, an embedded host that isn't python would get the rerun, which the old code did too through sys.executable.
+		- me, 20261217: without the kernel's copy, the rerun uses fsencode only when the interpreter's path and options are ASCII, or the locale is Latin-1, as 2026121619112986 does for the arguments. Otherwise there's no rerun, which 2026121712580413 now handles.
+	- Actual fix [Bug]: main.py reruns /proc/self/exe when it has the kernel's copy of argv. Without one, it reruns sys.executable only where fsencode is exact, and otherwise takes the no-rerun path, which refuses a non-ASCII argument at exit 1.
+	- Swept: in main.py, sys.executable and the fallback's words were the only fsencode calls, both in utf8_mode_or_reexec. shcl.py's fsencode at the temp name's cut and its readlink walk go through Python's codec both ways, so they agree. The Rust, Go and C CLIs read argv, readlink results and SHCL_TEST_CLOCK as bytes. Rust's to_string_lossy on the temp name's base and in resolve_target's directory test doesn't feed the target path. No new defect.
+	- Test case: check-locale dgrtv (an interpreter in a folder named U+4E00 under EUC-JP, Big5 bytes a2 46 under Big5, GB18030 bytes 81 35 f4 37 under GB18030).
+	- Verified: dgrtv fails on the unfixed main.py, which wrote U+7B5D and a marked U+0080, U+929D and a marked U+0080, and U+7709, and passes on the fixed one. `exe-path.bash` matches C.UTF-8 under all 3 locales on Python 3.9, 3.13 and 3.14. A venv in a folder named U+4E00 keeps its sys.executable and sys.prefix after the rerun with an absolute, relative and PATH argv[0], on 3.9, 3.13 and 3.14. With no /proc, ASCII goes on, non-ASCII exits 1 under the 3 CJK locales, and Latin-1 writes U+4E00. check-locale, `--backlog-run-quick python cli` and shell-regress passed.
+	- Branch: dec17b-2026121714072027
+	- Commit: d2504e90
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-174048
+	- Closed reason: Done
+
+- Whole-tree review pass 19: installers
+	- ID: 2026121713100688
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-131006
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463229, 2026121614235987
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451719
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's installers item 2026121717451719 takes this area (me).
+
+- Whole-tree review pass 19: C++ interface
+	- ID: 2026121713100733
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-131007
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121619112986
+	- Related IDs: 2026121617463318, 2026121614240049
+	- Problem description: one area of the nineteenth whole-tree review 2026112509394527. Pass 18 filed a High, 2026121619112986, so this is the first pass of a new pair. If this pass and pass 20 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec17's branch after pass 18 and its High fix, or on dev after dec17's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- One High was fixed since pass 18: 2026121619112986, in round dec17. The Python CLI's UTF-8 rerun now reads argv's bytes from /proc/self/cmdline, and without /proc it reruns only for ASCII arguments or a Latin-1 locale, else exits 1 (source/python/cmd/shcl/main.py, tests dgrhw to dgrhz in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs and the bindings were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026121717451767
+	- Closed: 20261217-174544
+	- Test case: none, closed unworked as Superseded
+	- 20261217: closed unworked. Pass 19's Python area filed High 2026121714072027, so pass 19 can't be clean, and pass 20's C++ item 2026121717451767 takes this area (me).
+
+- Python CLI: refuse a non-ASCII argument at exit 1 when there's no interpreter to rerun in UTF-8 mode, rather than read it in the locale's reading
+	- ID: 2026121712580413
+	- Type: Enhancement
+	- Status: Closed
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-125804
+	- Opened by: me, in 2026121619112986
+	- Related IDs: 2026121619112986, 2026112812385527, 2026121714072027
+	- Problem description: under a locale that isn't UTF-8, the Python CLI reruns itself under -X utf8. When it can't, because sys.executable is empty or the exec fails, it goes on in the locale's reading, so a non-ASCII argument can be saved or matched as other text at exit 0. An ASCII argument reads the same either way.
+	- Requirements: with no interpreter to rerun, a non-ASCII argument exits 1 with the message the CLI gives when it can't read argv back, and an ASCII one goes on as now.
+	- Reason: wrong data at exit 0 is the class JC raised to High on 2026121619112986. It's left for a call, since 2026112812385527's Decisions row chose to go on in the locale's reading here. It's reachable only from an embedded interpreter or one removed mid-run.
+	- Estimated effort: Low
+	- Against: 2026112812385527's Decisions row on the case with no interpreter to rerun.
+	- Priority: Low
+	- 20261217: High 2026121714072027 found another way into this case, an interpreter path that fsencode can't turn back into its bytes, so it isn't only an embedded or removed interpreter. Its fix may settle this one too.
+	- 20261217: JC picked the title's approach: with no interpreter to rerun, a non-ASCII argument exits 1. That replaces 2026112812385527's Decisions row on this case, so the Against row is answered.
+	- 20261217: moved to beta.2 and worked with High 2026121714072027, since both fix the same rerun path (me).
+	- Actual effort: Low
+	- Decisions:
+		- JC, 20261217: with no interpreter to rerun, a non-ASCII argument exits 1 with "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8", and an ASCII one goes on. Wrong data at exit 0 is the High class from 2026121619112986, and ASCII reads the same in any of these locales. This replaces 2026112812385527's call to go on in the locale's reading.
+		- me, 20261217: the cases are an empty sys.executable, an exec that fails, and no kernel copy of argv with an interpreter path or option fsencode can't give back exactly. They share one return, so a new way in gets the same answer.
+	- Test case: check-locale dgrtw (an empty sys.executable, and an exec that fails, each with U+4E00 refused and ASCII taken under EUC-JP).
+	- Verified: dgrtw fails on the unfixed main.py, which saved U+4E00 as other text at exit 0 both ways, and passes on the fixed one. With no /proc, a real interpreter in a folder named U+4E00 under EUC-JP, Big5 and GB18030 refuses a non-ASCII value at exit 1 and takes an ASCII one.
+	- Branch: dec17b-2026121714072027
+	- Commit: d2504e90
+	- Acceptance signoff: Self-closed: JC's call on the approach, its test watched to fail before the change.
+	- Closed: 20261217-174049
+	- Closed reason: Done
 
 - Whole-tree review pass 18: installers
 	- ID: 2026121617463229
@@ -11537,6 +11668,361 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
 	- Acceptance signoff: Self-closed: review done, nothing found.
 	- Closed: 20261217-133100
+	- Closed reason: Done
+
+- Whole-tree review pass 20: installers
+	- ID: 2026121717451719
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174517
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100688, 2026121617463229
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 37cfc230, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). `source/man`, `source/completions` and the signing key didn't change after pass 18's 91d51b3c. Round dec17b's fix is in the Python CLI's `main.py`, which the payload doesn't include, so it doesn't reach this area. Methods new to this area: 2 of pass 18's Not covered lines, run on real boxes. The junction cases in the system target on b29w, and a dangling link on vmFreeBSD and vmKt6m with each box's own mkdir and find (`installer-dangling-bsd.bash`, new, in the private tools folder).
+		- Junction on b29w, system target, from an elevated shell, under pwsh 7 and 5.1 (`win-drive.bash FIX 7:system 51:system` with `SHCL_FIX_RUNNER=win-junction.ps1`). With `C:\Program Files\Shcl` a junction to a folder that's gone, the install stops before any download on the read-only or antivirus line, and the uninstall stops on the raw error, as in the user target (2026121712371763, 2026121712392162). With it a junction to a real folder, the install, the move to dev and the uninstall were whole, and the Machine PATH was back as found. No temp folder was left.
+		- Dangling link on vmFreeBSD (15.1) and vmKt6m (macOS 15), user target, `installer-probe.bash` stand-ins: bin, man1 and the install folder, new and over 2.0.0, 3 uninstalls, and the install folder as a link to a real folder. Every install case downloads, then stops on mkdir's line with the old install whole, as on b23. Both boxes' mkdir says "No such file or directory" there, where GNU's says "File exists" (noted on 2026121712371763). The link to a real folder acts as on b23 (noted on 2026120221241943).
+		- Read line by line, which no earlier pass lists as read, and found clean: install.bash's option parsing, the OS and arch pick, the curl and wget setup and the token's route, the openssl check, the target paths, fLinkOwner and the uninstall's ours test. install.ps1's param block and the entry scriptblock's arguments, Exit-Install, the version gate, Invoke-ShclSmoke's encoding restore, Get-InstalledVersion, Get-ShclTar, and both Proceed prompts, which compare with `-notin`, so a missing answer aborts.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 18. A dangling link in the system target on macOS and FreeBSD.
+		- Filed: none. Notes on 2026121712371763, 2026121712392162 and 2026120221241943. No Critical or High.
+	- Actual effort: Low
+	- Progress log: 20261217: filed no Bug and noted 3 open items. No Critical or High.
+	- Branch: dec17b-2026121717451719
+	- Commit: 147e09dc
+	- Test case: n/a, a review. The open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, no Critical or High, its findings noted on their open items.
+	- Closed: 20261217-211031
+	- Closed reason: Done
+
+- Whole-tree review pass 20: C++ interface
+	- ID: 2026121717451767
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174517
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100733, 2026121617463318
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at eb360a4a, whose `source/c` is 9d6c78fa's, as passes 17 and 18 read it. Since pass 18's tree, `source/` changed only in the Python CLI's `main.py`. clang 19.1 with libFuzzer, ASan and UBSan halting, and g++ 14.2. The tools named below are in the private tools folder, under `cxx-p20-filefuzz/`.
+		- Methods no earlier pass used here: coverage-guided fuzzing of the file tier under libFuzzer (`ff.cpp`, new), the first of pass 18's Not covered lines. Each input is 4 flag bytes, a file's bytes and edit bytes. It writes the file dated in the 2.0, 3.0-a37 or 3.0 era, or now, or doesn't write it. It loads by `load_file`, `load_file_with`, `load_file_keep_lines` or `load_file_opts` with keep_lines, migrate and one of 8 `from`s, makes up to 3 edits, and may change, remove or make the file behind the document's back. Then it saves through `save_file_with` with drawn lossy, keep_lines, force, create, banner and mode, or through `save_file`, `save_file_lossy` or `save_file_keep_lines`. Then it may run `upgrade_file`, `write_backup`, `write_file_atomic`, `read_file` with a cap, `read_named_schema`, and the 4 saves, `load_file`, `read_file`, `write_file_atomic`, `upgrade_file` and `write_backup` on a path holding a NUL.
+		- Its properties: a plain or keep-lines load gives the canonical text, diagnostics and status a parse of the same bytes gives, and the same keep-lines text, unless the file's date makes it an older format, where `to_text_keep_lines` answers OldFormat. A save that isn't Ok leaves the file and its folder as they were. An Ok save leaves exactly the document's text, canonical or kept, and no temp file, and the same save again is Ok and leaves the same bytes. `create` over a file isn't Ok. A file changed after the load, or made after a load that found none, isn't written over without `force`. A file a save makes gets exactly its mode. `upgrade_file` leaves the bytes on an error, and on Ok the file is the text and the backup the old bytes. `write_backup` never touches the file and its copy is the bytes. `read_file` gives the bytes, or Unreadable past the cap or on bad UTF-8. Each of those on a NUL path is Failed, Other or Unreadable.
+		- 2 property gaps were fixed on the way, neither a defect. A keep-lines load dated in an older format's era answers OldFormat where a parse can't know the date, as `SaveResult`'s comment says. `read_file` gives Unreadable for bad UTF-8, as `shcl_read_file`'s comment says.
+		- The long dotted chain, pass 18's other Not covered line (`chain-cost.cpp`, new). Pass 18's harness read every path of a chain, which is quadratic in all, so this times one call on the deepest path at depth 64, 128, 256 and 511. It does 15 calls (the reads, `set_string`, `tokenize` and `quote_segment`) and the parse, over 4 shapes: one dotted line, nested blocks, a selector on every name, and names of 200 bytes. At 8 times the depth every call costs 6 to 11 times as much, so each call is linear. The nested parse is 23.7 times, where its text grows about 64 times from the indents. Watched to fail: `FAULT=1` adds an `exists` on every prefix per call, and 60 rows go superlinear, `read_string` at 64 times.
+		- Read line by line: `shcl.hpp` lines 880 to 1711, the implementation half that earlier passes had probed but not read. The asserts tie 12 enums to their C values, the 2 unit enums at their ends only. The out values a call leaves unset before it (`t` in `to_text_keep_lines`, `a` in `paths`, `instance_paths`, `fields`, `comments`, `instances`, `children` and `lines`) are set by C on every return. `backup_file_name`'s NUL walk stops inside `named`, since `safe` has no NUL. `held` against `fresh` is the split pass 16 measured. `generate`'s fault copy is Low 2026112918244223. `merge`, `suppress_declared_*` and `validate` lock the side they only read, as pass 17 read. Nothing else looked wrong.
+		- `ff`: 882,900 runs in 15 minutes on 8 workers, from 500 seeds of corpus inputs at 20000001 (`seeds.py`), ending at 5,204 inputs. Then 100,779 runs in 4 minutes with the plain saves, `write_backup`, `write_file_atomic` and the NUL paths added, ending at 5,395. No sanitizer report, find, crash or timeout. Replayed through a coverage build, the corpus reaches 124 of the 142 lines of the file tier's wrappers in `shcl.hpp`. It misses 2 `to_string` lines and `read_named_schema`'s branch for a NUL in the folder. Watched to fail: `FAULT=1`, which expects canonical text where a save kept lines, fails on the first kept save, and `FAULT=2`, which expects a byte more in `write_backup`'s copy, fails on the seeds.
+		- Not covered: a folder the save can't write, a full disk, a link at the path, and another process racing the save, which the fuzzer's own folder can't reach. MSVC is still open as 2026113012554159. Windows and aarch64 weren't run, since no platform code changed since pass 9. Nor were the CLI differentials, since no CLI the C++ interface stands in for changed since pass 18.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261217: no Critical or High, and no new Bug, in this area.
+	- Actual effort: Avg
+	- Branch: `dec17b-2026121717451767`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261217-210503
+	- Closed reason: Done
+	- Commit: 0e32717a
+
+- Whole-tree review pass 20: Go binding and CLI
+	- ID: 2026121717451814
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174518
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100777, 2026121617463274
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 24e1f9fc, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2, beside the Rust debug CLI, the C CLI and the Python CLI from the same tree. The tools named below are in the private tools folder, most under `go-p20-probes/` (new, `run-all.bash REPO WORK` runs them all).
+		- Pass 19's Not covered lines: the arm64 differential ran, below. A box with LongPathsEnabled off and Windows file calls under fault injection weren't run, since b29w's setting is shared and no path code changed. Part of the statements no test reaches is worked below.
+		- Real box: `go-arm64-clidiff` at 20310001 on vmDebARM64, 250 number-heavy documents and the 225 corpus inputs, 6,332 calls through the amd64 and arm64 Go CLIs. Exit code, stdout and stderr agree on every call.
+		- New method, static scanners no pass used here: gosec with its default rules, and golangci-lint 2.12.2 with errcheck, every govet analyzer but fieldalignment and shadow, nilerr, nilnesserr, makezero, ineffassign, gocritic's diagnostic checks, errorlint, forcetypeassert and gosec (`go-p20-probes/golangci.yml`). Every hit outside the tests was read, and none is a defect. The int conversions in `pinCodepoint`, the escape code loop, `fnv.dec` and `statGID` can't overflow, since the digit counts are capped and a bad digit stops the loop. `against[best]` is read only once `best` is set. The unchecked `Close` calls are on files only read. `osReason` opens only the outer error on purpose, as its comment says. The 6 `append` results stored in another slice either copy first, use a full slice expression, or replace the slice they came from. The path and file-inclusion hits are the CLI's own arguments.
+		- New method, the CLI's coverage. The Go CLI built with `-cover` over the library ran cli-regress (718 rows pass) and the probes below. Of about 600 library statements the Go suite never reaches, the probes reach 105, in `closest`, `deletionSpellings`, `parseTimePart`, `parseDatePart`, `Generate`, `genAnnotation`, `allowedJoin`, `parseField`, `v007Sanctioned`, `resolveFrom`'s nested wildcard, `attachPath`'s `H010`, `replaceDefault`'s fold and others. All 4 CLIs agree on every probe:
+			- Nested name wildcards, as `*.*`, `a.*.*`, `*.b(*).c` and `z.*(*).c`, through get in 4 forms, count, instances, get --json, and set's remove, set and default (200 cases). The flattening branch spec.md's name wildcard bullet gives ran.
+			- Datetime text with am and pm in any case, 12-hour edges, fractions, zones, named months and every delimiter, read as a datetime array (9,000 lines at 20410001 to 20410003, about 7,200 of them read as values). 12 am reads as hour 0 and 12 pm as 12.
+			- Binding lines with selectors (1,100 documents at 20420001 to 20420003, plus 22 hand cases): `E003`, `E004`, `E013`, `E014`, `E018` and `H010`, through check, fmt, paths and set.
+			- The did-you-mean index past 16 queries on a chain (200 schemas at 20430003, 3,589 suggestions), and against a plain Levenshtein oracle in Go and Rust (23,012 queries, 13,402 with a suggestion). The index finds the same name as a full scan. Watched to fail: the oracle capped at distance 1 gives 590 mismatches in 2,154.
+			- `init` over 2,600 random schemas at 20440005 to 20440007, with 590 starters printed and 101 `V097` refusals.
+			- 31 hand cases of the save rules and refusals at 3 mtimes, including `/dev/null` as a write target, a migrate that leaves a line at no open level, upgrade's backups, ops that refuse, stdin that isn't UTF-8, and `--lossy`. Exit code, stdout, stderr and the files left agree.
+			- 36 default-setter cases under one test clock, including a default whose value folds into an earlier instance, so the note goes above that one.
+		- At new seeds: `go-api-fuzz` default mode, 20,000 at 20450003. Reload mode, 20,000 at 20450001 and 40,000 at 20450002. Reload with error lines kept and comments left out, 30,000 at 20450005 and 30,000 Loose at 20450007. Reload after a merge, Strict, comments left out, 30,000 at 20450006. Alias mode, 5,000 at 20450004. No finding. With comments compared, the merge run at 20450006 gives 73, each a layer's kept error line written as a comment, which reloads as one, as the tool's note says.
+		- Not covered: a box with LongPathsEnabled off, Windows file calls under fault injection, and the rest of the library statements no test reaches. cli-regress and the probes leave 265 of main.go's 1,838 statements unreached, 94 of them in `applyOp`'s typed ops.
+		- Found: nothing. No Critical or High.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17b-2026121717451814`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-203519
+	- Closed reason: Done
+	- Commit: a17a9d9a
+
+- Whole-tree review pass 20: C core and C CLI
+	- ID: 2026121717451868
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174518
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100820, 2026121617463366
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 4fca627d, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what pass 19 read. The tools named below are in the private tools folder.
+		- Pass 19's Not covered lines: Windows file calls under fault injection and the merge chains under MSan both ran, below. MSVC's C++ build stays with 2026113012554159.
+		- New method, Win32 and CRT fault injection on b29w (`winbox-c-fault/c-winfault.c` and its `run.ps1`, new). The library built with mingw, every one of 19 file calls `shcl.h` makes on Windows counted, then each Nth call failed alone, and every call from the Nth on, under 6 kinds: access denied, disk full, a sharing violation, not found, already exists, and a ReplaceFileW that moves the old file to its backup name and then fails with 1177. 12 cases: a forced, a plain and a keep-lines save, a save of a parse to a new path, a create-only save, a save over a read-only hidden file, `shcl_upgrade_file`, a load, a save through a link, and the forced, create-only and link saves again at a 334-character path given without `\\?\`. 4,092 runs.
+			- Single failures: every failed save left the old bytes and no other file, every failed upgrade left the old file and no backup, and no load gave other text. The upgrade, the load, the create-only saves and the link at a short path had no break.
+			- Found: one failed GetFullPathNameW in `s_win_long` on the long link path replaces the link at exit 0, put on Low 2026121714543222 as its Windows site. A failed attribute call after the replace leaves a read-only file writable at exit 0, Low 2026121720020605.
+			- Left by design: a backup whose removal fails after ReplaceFileW worked stays beside the file at exit 0, as `shcl_publish_file`'s comment says. With every call failing from the Nth on, the temp file stays, and after a 1177 nothing is at the path and both files stay, as spec.md's file tier says.
+			- Watched to fail: with `PLANT=1`, `_wremove` answers success and removes nothing, and the bad count goes from 689 to 1,138, all leftovers.
+		- Merge chains under MSan: `c-merge-chain-fuzz.c` with origins and `SHCL_ARENA_MALLOC`, 3 workers for 15 minutes at seeds 20100001 to 20100003, from 1,500 chains of `c-merge-chain-seeds.py` at 20100001. 441,373 chains, 160,791 writes, 84,131 TooNew and 171,841 OldFormat, 116,233 of them on a layer's line, and 119,773 nested. No report.
+		- Read line by line, the Windows file tier: `shcl_widen`, `s_win_long`, `shcl_errno_from_win32`, `shcl_win_stat`, `shcl_backup_name`, `shcl_create_like`, `shcl_publish_file` and its retries, `shcl_publish_new_file`, `shcl_fopen_rb`, `shcl_not_a_disk_file`, `s_win_final_parent`, `shcl_resolve_path`, the Windows arm of `s_write_file_atomic` and `shcl_upgrade_file`. Nothing beyond the 2 findings above.
+		- Not covered: MSVC's C++ build (2026113012554159), the C CLI on Windows under faults, the Rust, Go and Python file tiers on Windows under faults, and the merge chains on another box.
+		- Found: no Critical or High. 1 Low, 2026121720020605, and a Windows site on Low 2026121714543222.
+	- Progress log: 20261217: filed Low 2026121720020605 and put a Windows site on Low 2026121714543222. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec17b-2026121717451868`
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the filed Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261217-200500
+	- Closed reason: Done
+	- Commit: 020270a9
+
+- Whole-tree review pass 20: Rust write half and CLI
+	- ID: 2026121717451922
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174519
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100859, 2026121617463412
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at 81840983. Since pass 19, `source/` changed only in the Python CLI's rerun (d2504e90), so `lib.rs` and `main.rs` are the tree passes 17 to 19 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line names Windows and Miri on the 3 slow write-side tests past 2 salts. Neither file changed since pass 18 ran those, and Rust's save path is as pass 9 ran it on b29w, so this pass left both.
+		- New method, design.md's "Lines an edit takes from their node" as a composition property through the 4 CLIs (`cli-adopt-compose.py`, new). Each case is a small file of fields, comment runs, blanks, a list with comments among its items, 2-level blocks, kept `E025`, `E026` and `E013` lines, misplaced lines and folded duplicates, with 2 or 3 ops from remove, the scalar and array setters, a fold of 2 instances, the comment op, clear-comments and banner. The ops run in one `set --write`, and as one `set --write` per op, so a reload comes between them. The section files every moved line as a reload does, so both ways write the same bytes. The 4 CLIs agree on exit code, stdout, stderr and bytes, and `set`'s print is what `--write` writes. 7,550 cases in 18 runs as the tool grew, seeds 20010001 to 20210001, LF and CRLF, with and without a stamp in the input, 6,143 writes at exit 0. The final version ran 1,650 at 20190001 to 20210001 with no find outside the classes below.
+		- Found: Low 2026121718322371. A blank at the end of the file or above the stamp line goes to another place when a save comes between ops, since a save adds the stamp as a footer line, and `banner on` leaves a blank after the info block on a file whose last line is blank. Values, comments and kept lines read the same.
+		- Looked at and left alone, each reading the same paths and values: a write that can't keep the lines writes the canonical form with LF, as spec.md's line-endings bullet says. A new line takes the indent of the lines around it, so the one-call document can indent a new line with 2 spaces, or 2 spaces and a tab, where the reload's uses a tab, which spec.md's indentation bullet allows. A blank at the top of the file, which the load clears where output starts. A remove of the last field under a flat dotted line `p.x` writes `p:` alone.
+		- 22 hand cases from the section's own examples (`HAND=1`) and 4 more by hand, read against its text and spec.md's comment-attachment bullet: the file's comment above `b` stays when `b` goes, `a`'s goes with `a`, a run between 2 blanks stays on a remove, a kept line beside a removed field goes to the next sibling above its comments, a replaced list's item comments and a kept item go right above the field, a run deeper than the next line goes with the block it's in, and a remove of the last child of a field opened only by a kept line keeps that line and its blank. The 4 CLIs agree on each, and each gives the section's answer.
+		- Read line by line: `adopt`, `adopt_heir`, and `try_remove` with its pass for a field opened only by the lines under it. Clean.
+		- Watched to fail: `FAULT=1` drops the last op from the one-call run, and gives 18 finds in 40 cases and 32 in 60.
+		- Not covered: Windows, Miri on the 3 slow write-side tests past 2 salts, and merges, which pass 19's `MERGE=1` mode ran through `fmt --layer`.
+	- Progress log:
+		- 20261217: filed Low 2026121718322371. No Critical or High in this area.
+	- Branch: dec17b-2026121717451922
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-adopt-compose.py`.
+	- Acceptance signoff: Self-closed: review done, one Low filed, no Critical or High.
+	- Closed: 20261217-183307
+	- Closed reason: Done
+	- Commit: 4279c19f
+
+- Whole-tree review pass 20: Python binding and CLI
+	- ID: 2026121717451979
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174519
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100915, 2026121617463455
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at c8d12182. Since pass 19, `source/python` changed only in `main.py`'s rerun (d2504e90), so `shcl.py` is the tree passes 17 to 19 read. The Python library and CLI from `git archive` of that tree, beside the Rust, Go and C CLIs from the same tree. Locales built with `localedef` under `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line, a real BSD box for the no-`/proc` fallback: `bsd-py-locale/drive.bash` on vmFreeBSD (FreeBSD 15.1, Python 3.12.14) under its own Latin-1, EUC-JP, Big5, GB18030, EUC-KR and SJIS locales, 1,008 runs, no diff, 510 refused as decided. The same tool on Linux under `bwrap --tmpfs /proc`, 720 runs, no diff. Its `FAULT=1` no longer matched d2504e90's refusal and now matches both forms and stops when neither is there. Watched to fail: 143 diffs. Windows stays as pass 10 left it, since no path or save code changed.
+		- Read line by line, dec17b's fix: `argv_as_typed` and `utf8_mode_or_reexec`'s new order. An empty `sys.executable` returns before the kernel's copy is read. `/proc/self/exe` with argv[0] as typed. The fallback's ASCII and Latin-1 test now covers the interpreter's path and options. The exec's ValueError for an empty argv[0]. Each way out without a rerun returns `ascii_only`.
+		- New method, the interpreter started 12 ways under the 4 locales against C.UTF-8 (`py-locale-argv/launch-shapes.bash`, new), on 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14: plain, a bare name through PATH, `exec -a` with a name not on PATH and an empty one, through the dynamic loader, the script's shebang, `-m`, `-c`, a script on stdin, `-X utf8=0 -E -s -B -X dev`, `-I`, and an interpreter copy deleted while it runs. Found: Low 2026121718513080, a script on stdin reruns with stdin used up and exits 0 having done nothing, and Low 2026121718513989, the loader launch on 3.9 exits 127. The other rows write U+4E00 as C.UTF-8 does or refuse at exit 1. `-X utf8=0` doesn't loop on any of the 6.
+		- New method, the UTF-8 stress test's byte classes through the 4 CLIs (`cli-utf8-stress-diff.py`, new). 38 classes: valid edges, U+FFFE and U+FFFF, a BOM, U+2028 and NEL mid-line, overlongs, encoded surrogates and a CESU pair, past U+10FFFF, 5- and 6-byte forms, lone, truncated and bad continuations, NUL and other control bytes. Each in 10 places: bare, double- and single-quoted values, a name, a comment, a list item, a raw body, a nested value, the first bytes and the last with no newline. Each through `check`, `get` twice, `fmt`, `paths --json`, `instances`, `set --write` and `fmt --write`. Rust against Go and C (6,080 runs), and against Python under C.UTF-8 and EUC-JP with UTF-8 mode off (3,040 each): exit code, stdout, stderr and the bytes left agree. Watched to fail: `FAULT=1`, the Python CLI's file read taking encoded surrogates, gives 160 diffs in 240 runs.
+		- New method, the Python conformance suite under EUC-JP, Big5, GB18030 and Latin-1 with UTF-8 mode off, beside C.UTF-8: 433 pass and the same skip (`dgbyd`, Windows only) in each.
+		- At new seeds and a new locale: `py-merge-reload-fuzz.py` 20,000 documents at 20520001, 18,788 saves read back, and `py-api-exc-fuzz.py` under Big5, which earlier passes didn't run, 3,000 at 20510001 and 40,000 at 20530001. No find.
+		- Looked at and left alone: an argv[0] not on PATH, or an empty one, leaves `sys.executable` empty, so a non-ASCII argument is refused at exit 1 under Latin-1 too, where a rerun of `/proc/self/exe` would work. That's the empty-interpreter case 2026121712580413's Decisions row names, and it refuses rather than writes other text. Through the loader on 3.10 and up, the count check against `orig_argv` turns the kernel's copy down, so the fallback runs as designed.
+		- Not covered: Windows and the other boxes, and macOS's no-`/proc` fallback.
+	- Progress log: 20261217: filed Low 2026121718513080 and Low 2026121718513989. No Critical or High in this area, so pass 20's Python area is clean.
+	- Branch: dec17b-2026121717451979
+	- Test case: n/a, a review. Its probes are `py-locale-argv/launch-shapes.bash` and `cli-utf8-stress-diff.py` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
+	- Closed: 20261217-185602
+	- Closed reason: Done
+	- Commit: 663ac3fb
+
+- Whole-tree review pass 20: format detection, migrate and upgrade
+	- ID: 2026121717452030
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174520
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713100963, 2026121617463500
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p20 on dec17b at 490a4054, whose `source/` is pass 19's but for main.py's rerun (d2504e90, 89b43d80). The 4 CLIs from that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5 and 3.9.25 (the python:3.9-slim build). Locales built with `localedef` under `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line: on 3.9.25 the first `-X utf8` wins over a later `-X utf8=0`, as on 3.13.5, so a caller's `-X utf8=0` after the rerun's `-X utf8` doesn't loop. `upgrade --write` on a 2.0-era file named U+4E00 under `-X utf8=0 -X dev` writes what the Rust CLI writes under C.UTF-8, under all 4 locales. Windows, b29w and macOS stay as pass 14 left them, since no path, file or mtime code changed, the rerun skips Windows, and macOS's filesystem encoding is always UTF-8, so it never reruns.
+		- Methods new to this area: the 4-CLI locale differential with the Python CLI under 3.9, which takes 89b43d80's `Py_GetArgcArgv` count; the C CLI under ASan and UBSan through the same differential; and the hand files of passes 12 to 15 through Python 3.9 under the 4 locales.
+		- Read line by line where it reaches this area, and found clean: `interpreter_argc`, the count check in `argv_as_typed`, and the `/proc/self/exe` exec in `utf8_mode_or_reexec`. On 3.9.25 `Py_GetArgcArgv` gives the interpreter's whole argv, options included, the same count as /proc/self/cmdline, so a plain start takes the kernel's copy. shcl.py classifies text with ASCII-only tests and bytes regexes, so 3.9's older Unicode tables read it as 3.13's do.
+		- Read line by line against Rust and found the same, which no pass named: Go `valueEdits` and `v2EdgeEdits`, Python `_value_edits` and `_v2_edge_edits`, C `value_edits` and `v2_edge_edits`, and Go `swapBanner`. Go checks a node's trivia once before the mark loop where Rust checks it per mark, but `take_banners` never clears it, so they agree.
+		- Probed and found clean, a new method: `format-locale-diff.py` with its new `PY=` option on 3.9.25, 480 files at seeds 20201001 to 20208001, 89,760 runs, no diff. Watched to fail with `FAULT=1` on 3.9: 121 rows on 4 files.
+		- Probed and found clean: the same on 3.13.5 at 20301001 to 20308001, 89,760 runs, no diff. It's the first run of this differential on d2504e90's rerun. `FAULT=1`: 147 rows on 4 files.
+		- Probed and found clean, a new method: the same differential with the C CLI built with `-fsanitize=address,undefined -fno-sanitize-recover=all`, leak checks on, 320 files at 20401001 to 20408001, 59,840 runs, no diff and no report. Watched to fail with a 1-byte heap overread put in `value_edits`: 40 C rows on 3 files, each an ASan exit.
+		- Rerun through Python 3.9: `cli-p12-format-hand.txt`, `cli-p12-stamp-hand.txt`, `cli-p13-format-hand.txt`, `cli-p13-pin-hand.txt`, `cli-p14-stamp-rule-hand.txt`, `cli-p15-format-rule-hand.txt`, `cli-p15-override-hand.txt` and `cli-p15-stamp-edge-hand.txt` through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`, Rust under C.UTF-8 against Python 3.9 under all 4 locales. 596 commands, and no CLI apart.
+		- Examined and left alone: `upgrade` on `k: a,b` dated in 2.0's era says nothing to upgrade, so a plain load after it reads one string where 2.0 read 2. That's open Avg 2026112914090753's class.
+		- Not covered: the no-/proc fallback under 3.9 through the format commands, which pass 20's Python area ran under 3.12 on FreeBSD and under bwrap. Windows, b29w and macOS, as above.
+	- Progress log: 20261217: nothing filed. No Critical or High in this area, so pass 20's format area is clean.
+	- Branch: dec17b-2026121717452030
+	- Test case: n/a, a review. Its probes are `format-locale-diff.py` (with `PY=`) and `cli-hand-batch.py` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Actual effort: Medium
+	- Closed: 20261217-194509
+	- Closed reason: Done
+	- Commit: 647a408d
+
+- Whole-tree review pass 20: Rust parse and read half
+	- ID: 2026121717452075
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261217-174520
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Prereq IDs: 2026121714072027, 2026121712580413
+	- Related IDs: 2026121713101003, 2026121617463547
+	- Problem description: one area of the twentieth whole-tree review 2026112509394527. Pass 19 filed a High, 2026121714072027, so this is the first pass of a new pair. If this pass and pass 21 both file no Critical or High, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec17b's branch after the fix of 2026121714072027 and 2026121712580413, or on dev after dec17b's merge. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- 2 items were fixed since pass 19, in round dec17b: High 2026121714072027 and Enhancement 2026121712580413. The Python CLI's UTF-8 rerun now runs /proc/self/exe with argv[0] as typed, read with the other arguments from /proc/self/cmdline, so the interpreter's path no longer goes through fsencode. Without /proc it reruns through fsencode only when the interpreter's path, its options and the arguments are ASCII, or the locale is Latin-1. With no interpreter to rerun, a non-ASCII argument exits 1 and an ASCII one goes on (source/python/cmd/shcl/main.py, tests dgrtv and dgrtw in cicd/utility/check-locale.bash). It reaches the Python CLI under every locale that isn't UTF-8, so the Python area reads it. The Rust, Go and C CLIs were swept and not changed.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p20 on dec17b at eab4c835. Since pass 19, `source/` changed only in d2504e90, the Python CLI's rerun, so `lib.rs` and `main.rs` are the tree passes 17 to 19 read. Release builds of the 4 CLIs, of `rust-read-probe` and of 1 new probe from that tree. The tools named below are in the private tools folder.
+		- Pass 19's Not covered line names Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. d2504e90 is the Python area's.
+		- New method, spec.md's Indentation bullets as a property (`rust-dedent-probe`, new). A clean corpus document with no fences gets groups of lines at a column that matches no open level, inside its blocks: a field, item or fence line, a bare fence with a body, lines written deeper, and another line at the same bad column. The probe picks the column by its own walk of the spec's rule, not the library's. Every path and instance path has to read the same, line numbers mapped, and the document's diagnostics stay on its lines. Each added line is `E012` or `E018` and binds nothing. The lost count moves only for a group whose indent has no space or that opens a fence. The canonical and kept-lines texts read back the same values, each kept line comes back as typed or as a comment, every comment the document writes comes back, and canonical is a fixpoint. 2,000,000 seeds at 27100001 to 28600001 gave 497,469 documents and 706,803 groups, and 1,000,000 with bare fences at 29200001 and 29700001 gave 248,006 documents. No finding but comment owners, below. Watched to fail with `FAULT=1`, which puts the first line at a real level: 485 finds in 485 documents.
+		- Those documents through the 4 CLIs with `cli-files-diff.py` (`DUMP=`, 1,200 at 25100001 and 986 with bare fences at 29900001): no disagreement, stderr included.
+		- 10 hand cases from the same bullets through the 4 CLIs, with `check`, `paths`, `get`, `fmt --write` and the written bytes. The 4 agree. A kept line with a space in its indent is written as typed at exit 0. A tab-only one, a fence at a bad column, or a line under either refuses the save at exit 7.
+		- Read line by line, which no pass named: the Get tier, `get_datetime`, `get_int_array` to `get_datetime_array`, `get_float_or` to `get_datetime_array_or`, and `PickKey`'s `build_hasher`. Each `get_*` is Ok only on Good, so `Empty` comes back as `Err(Empty)` as its comment says, and each `_or` takes its fallback on any other status. Read again against the Indentation bullets: `locate_in` and `misplaced`.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 1,500,000 at 21540001, 500,000 Strict at 21570001 and 500,000 Loose with 8 mutations at 21580001, `slots` 150,000 at 21170001, `fieldpaths` 500,000 at 21110001, `meta` 500,000 at 21520001, `inline` 500,000 at 21530001, `caps` 400,000 at 21550001, and `validate` 200,000 at 21140001. No finding. `meta` flagged seed 21738527, where its name-case flip changed an item's value on a line led by a CR, which spec.md reads as a blank. The probe now trims a CR there too, and the seed is clean.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 25600001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 25610001) and `cli-schema-difffuzz.py` (300 at 25620001). No disagreement.
+		- Looked at and left alone: in about 7.6% of the probe's documents a deeper comment after a kept `E012` line goes with the next binding rather than trailing its block, as `\t# q` in `h:`, `\ti: 1`, `zq: 1` at 4 spaces, `\t# q`, `m: 1`. spec.md's Comments bullets say a kept malformed line keeps its place in a run of comments, and once one in the run goes with the next binding, every later one does too. Every value stays, the comment is written, and the 4 CLIs agree. A line at a level open before the bad line but written deeper than it, as `\t\tc: 2` after `\tzq: 1` under `\t\tb: 1`, is `E018` and goes with it, as corpus `075-e012-holds-level` pins for `a.h`.
+		- Found: nothing. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log: 20261217: no finding in this area, so pass 20's Rust read area is clean.
+	- Branch: dec17b-2026121717452075
+	- Commit: b02034d1
+	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed: 20261217-180459
 	- Closed reason: Done
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
