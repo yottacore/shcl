@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
 	- ID: 2026121718513989
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Low
 	- Target version: v3.0.0
 	- Opened: 20261217-185139
@@ -51,8 +51,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261217, on dec17b at c8d12182, under Python 3.9.25.
 	- Possible cause: 3.9 has no `sys.orig_argv`, so `argv_as_typed` only checks that the kernel's copy is longer than `sys.argv`, which the loader's extra word passes. The rerun then execs `/proc/self/exe`, the loader, with `-X utf8` before the interpreter's path, and the loader takes `-X` as the program.
 	- Estimated effort: Low
-	- Decisions: me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
+	- Actual effort: Low
+	- Decisions:
+		- me, 20261217: Low. It fails loudly and writes nothing, the Python CLI isn't distributed, and starting Python through the loader by hand is rare.
+		- me, 20261218: 3.9 takes the count from the C API's Py_GetArgcArgv through ctypes, the list orig_argv exposes on 3.10 and up, so 3.9 makes the same count check. 3.10 and up still read orig_argv and run the code they ran before. If ctypes or the symbol is missing, there's no kernel copy, so the fallback runs: ASCII goes on and non-ASCII under a CJK locale is refused at exit 1. Comparing /proc/self/exe with sys.executable was turned down, since sys.executable went through the same decode and fsencode gets some CJK paths wrong (2026121714072027).
 	- Origin: d2504e90 (dec17b) for this form. 6ef7773f (dec17) first took the kernel's copy on 3.9 with no count to check it against, and by reading it reran the interpreter with its own path as the script. Confirmed on d2504e90; the 6ef7773f form is from reading only.
+	- Actual cause [Bug]: on 3.9, argv_as_typed had no count of the interpreter's own argv to check the kernel's copy against, so it took a copy with the dynamic loader's word in it. The rerun then exec'd the loader with -X as its program.
+	- Actual fix [Bug]: argv_as_typed checks the kernel's copy against the interpreter's argc on 3.9 too, read from Py_GetArgcArgv, so a loader launch has no kernel copy and takes the fallback, as on 3.10.
+	- Swept: argv_as_typed is the only reader of orig_argv and /proc/self/cmdline in the tree. The fallback's 3.9 arm, which reruns with sys.argv and drops interpreter options, is older and left as it is. The Rust, Go and C CLIs don't rerun.
+	- Test case: check-locale dgrxt (orig_argv hidden, through the loader: Latin-1 writes U+00FC, EUC-JP takes ASCII and refuses U+4E00 at exit 1; without the loader, EUC-JP writes U+4E00 from the kernel's copy).
+	- Verified: dgrxt fails on d2504e90's main.py with exit 127 on all 3 loader rows and passes on the fix. Its no-loader row fails when the 3.9 count returns nothing. `launch-shapes.bash` on 3.9.25 and 3.13.16 gives the same 12 rows under EUC-JP and Latin-1, `ldso` included, where unfixed 3.9 gave 127. The `stdin` row differs on both versions, which is Low 2026121718513080. check-locale, `--backlog-run-quick python cli`, shell-regress and check-push-gate passed.
+	- Branch: dec17b-2026121718513989
+	- Commit: e7c1a849
+	- Acceptance signoff: Self-closed: reproduced, its test watched to fail before the fix.
+	- Closed: 20261217-190900
+	- Closed reason: Done
 
 - Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
 	- ID: 2026121718513080

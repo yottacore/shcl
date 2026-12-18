@@ -194,6 +194,28 @@ for how in 'sys.executable = ""' 'm.os.execv = lambda *a: m.os.stat("/nonexisten
 	rc=0; got="$(printf 'name: x\n' | LC_ALL=cjk.EUC-JP PYTHONUTF8=0 python3 "${work}/norerun.py" "${pyCli}" set - --set "name=abc" 2>&1)" || rc=$?
 	[[ "${rc}" == 0 && "${got}" == "name: abc"* ]] || fBad "python with no rerun (${how}) refused ASCII under an EUC-JP locale (exit ${rc}: ${got})"
 done
+##	3.9 has no orig_argv to count the kernel's copy against, so started through the dynamic loader the copy passed with the loader's word in it, and the rerun ran the loader with -X as its program, at exit 127 (2026121718513989). Hiding orig_argv puts this Python on 3.9's path. Without the loader it still reruns from the kernel's copy, so U+4E00 goes through under EUC-JP.
+fTest dgrxt the Python CLI with no orig_argv, started through the dynamic loader, does what it does with one
+ldso=""
+for f in /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-aarch64.so.1; do [[ -e "${f}" ]] && { ldso="${f}"; break ;}; done
+if [[ -z "${ldso}" ]]; then
+	fTestSkip
+else
+	printf 'import importlib.util, sys\nvars(sys).pop("orig_argv", None)\nspec = importlib.util.spec_from_file_location("shcl_cli", sys.argv[1])\nm = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\nsys.argv = sys.argv[1:]\nsys.exit(m.main())\n' > "${work}/noorig.py"
+	py3="$(command -v python3)"
+	for spec in "latin.ISO-8859-1 ldso c3bc 0" "cjk.EUC-JP ldso 616263 0" "cjk.EUC-JP ldso e4b880 1" "cjk.EUC-JP plain e4b880 0"; do
+		read -r loc how valHex want <<< "${spec}"
+		launch=("${py3}"); [[ "${how}" == ldso ]] && launch=("${ldso}" "${py3}")
+		printf 'name: x\n' > "${work}/cjk.shcl"
+		rc=0; out="$(LC_ALL="${loc}" PYTHONUTF8=0 "${launch[@]}" "${work}/noorig.py" "${pyCli}" set --write --set "name=$(fUnhex "${valHex}")" "${work}/cjk.shcl" 2>&1)" || rc=$?
+		got="$(head -n 1 "${work}/cjk.shcl" | od -An -tx1 | tr -d ' \n')"
+		if [[ "${want}" == 0 ]]; then
+			[[ "${rc}" == 0 && "${got}" == "6e616d653a20${valHex}0a" ]] || fBad "python with no orig_argv (${how}) wrote 'name: ${valHex}' as ${got} under ${loc} (exit ${rc}: ${out})"
+		else
+			[[ "${rc}" == 1 && "${out}" == "can't read the arguments as UTF-8 under this locale; run with python3 -X utf8" ]] || fBad "python with no orig_argv (${how}) took 'name: ${valHex}' under ${loc} (exit ${rc}: ${out})"
+		fi
+	done
+fi
 fTestEnd
 
 if ((nBad)); then
@@ -213,3 +235,4 @@ echo "check-locale: OK: corpus and CLI unchanged under a comma-decimal locale, P
 ##		2026-12-17  And under EUC-JP, Big5 and GB18030, with and without the
 ##		            kernel's copy of argv.
 ##		2026-12-17  The interpreter's own path, and no interpreter to rerun.
+##		2026-12-18  Started through the dynamic loader with no orig_argv, as 3.9.

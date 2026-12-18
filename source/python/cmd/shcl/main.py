@@ -3055,6 +3055,22 @@ def run(argv):
 	return 1
 
 
+def interpreter_argc():
+	# How many words the interpreter's main() got. 3.9 has no orig_argv, but the C API hands out the same list. Started through the dynamic loader, the kernel's copy has the loader's word too, and only this count tells (2026121718513989).
+	if hasattr(sys, "orig_argv"):
+		return len(sys.orig_argv)
+	try:
+		import ctypes  # here, since only 3.9 off a UTF-8 locale gets this far
+
+		argc, argv = ctypes.c_int(), ctypes.POINTER(ctypes.c_wchar_p)()
+		getter = ctypes.pythonapi.Py_GetArgcArgv
+		getter.restype = None
+		getter(ctypes.byref(argc), ctypes.byref(argv))
+	except (ImportError, AttributeError, OSError):
+		return None
+	return argc.value
+
+
 def argv_as_typed():
 	# The kernel's own copy of argv. Python decoded argv through the C library's tables and fsencode goes back through Python's, and under EUC-JP, Big5 or GB18030 those differ or drop bytes, so fsencode can hand the rerun other text (2026121619112986).
 	try:
@@ -3066,8 +3082,8 @@ def argv_as_typed():
 	if len(words) < 2 or words.pop() != b"":
 		return None
 	# Same count as the interpreter saw, or this isn't the argv Python decoded.
-	orig = getattr(sys, "orig_argv", None)
-	if (orig and len(words) != len(orig)) or len(words) <= len(sys.argv):
+	argc = interpreter_argc()
+	if argc is None or (argc and len(words) != argc) or len(words) <= len(sys.argv):
 		return None
 	return words
 
