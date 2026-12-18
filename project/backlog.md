@@ -11878,7 +11878,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Actual effort: Medium
 	- Closed: 20261217-194509
 	- Closed reason: Done
-	- Commit: 77d21502
+	- Commit: 647a408d
 
 - Whole-tree review pass 20: Rust parse and read half
 	- ID: 2026121717452075
