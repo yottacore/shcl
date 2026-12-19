@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A save fails with Other when more than 8 saves of one file run at once in one process
+	- ID: 2026121915240643
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-152406
+	- Opened by: me, in review pass 21 (2026121912553540)
+	- Related IDs: 2026121912553540, 2026121610102625
+	- Target OS: all
+	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}
+	- Version and build: dec19 at a1a54c52, whose source/ is dev eb3b4fef's. g++ 14.2 against shcl.h and shcl.hpp
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p21-envfault/`, built by its run.bash, then `envp threads DIR 16 500`. Each of 16 threads parses a document of its own and saves it to DIR/cfg.shcl with force, 500 times.
+	- Incorrect behavior: about 1 save in 8 fails with Failed and Other (952 and 991 of 8,000 in 2 runs, 85 of 6,000 at 12 threads, 5,584 of 12,000 at 24). The file is always one save's whole text, and no temp file is left, so nothing is lost. 8 threads gave none in 4,000.
+	- Expected behavior: separate documents in separate threads save one file the way separate processes do, where every save is Ok and the last one wins. spec.md's thread rules allow a document per thread, and no doc gives a cap.
+	- Reproduced: Yes, 20261219, on b23, through the C++ interface. Not run through the other bindings.
+	- Possible cause: the temp name is `.NAME.tmpPID.N` with N from 0 to 7, and the create is exclusive. Threads share the pid, so with more than 8 saves of one file in flight, a save finds all 8 names taken and fails with EEXIST, which the write status sorts as Other. With 64 tries in a patched copy of shcl.h, 16 threads gave none in 8,000 (`envf4`). Rust's `write_file_how`, Go's save and Python's `shcl.py` build the same 8 names from the pid, by reading.
+	- Estimated effort: Low
+	- Origin: the 8 tries, not blamed. No earlier pass ran one file's saves from many threads. Confirmed.
+	- Sweep: the temp name loop in shcl.h's `s_write_file_atomic`, Rust, Go and Python, and `write_backup`'s name in each, which is exclusive but has one try.
+	- Note: Low by the severity rule: rare, since it needs more than 8 saves of one file in flight in one process, and it fails clean with a status, so a retry works.
+
 - spec.md and shcl.1 say migrate keeps a quoted name with a backslash pair as written and exits 7, where with --from it writes the name that format read, at exit 0
 	- ID: 2026121914165575
 	- Type: Bug
@@ -12111,7 +12133,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: C++ interface
 	- ID: 2026121912553540
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125535
@@ -12131,6 +12153,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p21 on dec19 at a1a54c52, whose `source/` is dev eb3b4fef's, with the same `source/c` as pass 20 (9d6c78fa). g++ 14.2 with ASan, UBSan and `-D_GLIBCXX_ASSERTIONS`, and TSan for the threads. The tool named below is in the private tools folder, `cxx-p21-envfault/` (new), whose run.bash builds and runs every part.
+		- Methods no earlier pass used here: pass 20's 4 Not covered lines, each against the real thing. Links: random trees of files, folders and up to 4 links, whose text is absolute or relative, goes through a folder link, has `..` or `.`, ends in a separator, or makes a cycle. Each case writes one path through the kernel's own `open` with `O_CREAT|O_TRUNC`, and through `write_file_atomic` and a force save in copies of the tree. The trees have to end the same, with the same answer, and a create save has to refuse with Exists whenever `lstat` finds anything at the path. A full disk: a 96 KB tmpfs filled to 0 to 3 free pages, and a tmpfs of 12 inodes filled to 0 to 2 free, in a user namespace. A read-only filesystem: a tmpfs remounted read-only. A race: 12 processes force-saving one file and create-saving shared new names, while 2 more read it. Also threads of one process saving one file, and folders and files the user can't write, read, list or search.
+		- Links: 11,000 cases (seeds 21000001 to 21000003). The save and `write_file_atomic` leave the tree the kernel's write leaves, with the same answer, on every case. The only other answer is Save outcomes' row for a link whose text ends in `.` or a separator: IsDirectory where the kernel says ENOENT, since the folder isn't there. Nothing is written either way. A create save refused every path with something at it, a dangling link included.
+		- Full disk: 3,200 cases (seeds 21100001 and 21100002) through the 4 saves, `write_file_atomic`, `write_backup`, `upgrade_file` on a 2.0-dated file and a create save. Each Ok left exactly the text and no other entry, and each failure left the folder as it was and said DiskFull. A failed upgrade took its backup away again.
+		- Read-only: `write_file_atomic`, a force save, `write_backup`, `upgrade_file` and a create save each say ReadOnly and change nothing.
+		- Race: 16,000 reads during 4,800 saves were each one save's whole text. Every new name had one Ok create and the rest Exists, and no temp file was left. Threads: 8 threads under TSan gave no report, and 16 found Low 2026121915240643.
+		- Permissions: in a folder that can't be written, every write says PermissionDenied and changes nothing, and so does a save through a link into it. `write_backup` through the link writes beside the link, since the name comes from the path as given, as in Rust. A file that can't be written is saved and keeps 0444. One that can't be read is Changed without force and saved at 0000 with it. `upgrade_file` on it says PermissionDenied. A folder that can't be searched is Changed without force and PermissionDenied with it, since a file the check can't read is a change.
+		- Watched to fail, each from a patched copy of shcl.h: a failed write that keeps its temp file (`envf1`) fails the full disk part on its first failed save. A dangling link replaced rather than followed (`envf2`) fails the links part on its first case. A save that writes in place (`envf3`) gives 5,993 torn reads of 6,000. 64 temp names in place of 8 (`envf4`) clears the threads find.
+		- Read line by line: `shcl_resolve_target`, both publishes, the POSIX half of `s_write_file_atomic`, `s_file_holds`, `shcl_save_file_with`, `shcl_write_backup` and `shcl_upgrade_file`. Left alone: `shcl_write_backup` takes its errno before `fclose`, so a close that failed alone would report an older errno. A local filesystem doesn't fail a close after a good `fsync`, so it can't be shown here, and it isn't filed.
+		- Not covered: NFS or FUSE, where a close or rename can fail alone, and a disk quota. Windows and aarch64, since no platform code changed since pass 9. MSVC is still open as 2026113012554159. The CLI differentials, since no CLI changed since pass 18.
+		- Found: no Critical or High. One Low, 2026121915240643.
+	- Progress log:
+		- 20261219: no Critical or High in this area. One Low filed, 2026121915240643.
+	- Actual effort: Avg
+	- Branch: `dec19-2026121912553540`
+	- Commit: c7a24e4d
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261219-152431
+	- Closed reason: Done
 
 - Whole-tree review pass 21: Go binding and CLI
 	- ID: 2026121912553573
