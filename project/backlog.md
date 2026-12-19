@@ -12159,7 +12159,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261219: no new Bug filed, and no Critical or High in this area. 1 finding noted on Low 2026112818362981.
 	- Branch: dec19-2026121912553643
-	- Commit: d6d2e1cc
+	- Commit: 8d5b83f8
 	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-merge-edit-compose.py`.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261219-134500
