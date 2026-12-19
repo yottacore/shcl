@@ -35,6 +35,42 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Rust CLI: with stdout open for reading only, the output is lost at exit 0, where Go, C and Python exit 8
+	- ID: 2026121913593847
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-135938
+	- Opened by: me, in review pass 21 (2026121912553677)
+	- Related IDs: 2026121912553677
+	- Version and build: dec19 at fecf765c
+	- Steps to reproduce: with `f.shcl` holding `k: x`, run `shcl get f.shcl k 1< f.shcl` through the 4 CLIs.
+	- Incorrect behavior: Rust prints nothing and exits 0. Go, C and Python exit 8 with `stdout: Bad file descriptor`.
+	- Expected behavior: exit 8 with the OS message, as the other 3 do, since stdout is open and the text is lost. A stdout that's closed stays a sink at exit 0, as cli-regress's closed-stdout row pins.
+	- Reproduced: Yes, 20261219, on dec19 at fecf765c, debug Rust CLI, Go 1.26 and C from the same tree.
+	- Possible cause: Rust's std `Stdout` reads any EBADF as a closed stream and reports the write as done, so `out!` never sees an error. A closed fd and one open for reading only both give EBADF.
+	- Estimated effort: Low
+	- Decisions: me, 20261219: Low. It needs a stdout opened read-only on purpose, and nothing is written to a file.
+
+- Python CLI: with stdin opened on a directory, the interpreter stops before the CLI runs, at exit 1, for every command
+	- ID: 2026121913592153
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-135921
+	- Opened by: me, in review pass 21 (2026121912553677)
+	- Related IDs: 2026121912553677, 2026121714145632
+	- Version and build: dec19 at fecf765c
+	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `python3 cmd/shcl/main.py fmt f.shcl < /`, or `fmt - < /`, or `--version < /`. Run the Rust, Go and C CLIs the same way.
+	- Incorrect behavior: Python prints `Fatal Python error: init_sys_streams: <stdin> is a directory, cannot continue` with a thread dump and exits 1, before main.py runs. That happens for every command, ones that never read stdin included. Rust, Go and C exit 8 with `stdin: Is a directory` when they read stdin, and run as usual when they don't.
+	- Expected behavior: what the Rust CLI does.
+	- Reproduced: Yes, 20261219, on dec19 at fecf765c, under Python 3.13.5.
+	- Possible cause: CPython checks its standard streams while it starts, and refuses a stdin that's a directory, so main.py can't reach it. A fix would need the interpreter started another way, as with 2026121714145632.
+	- Estimated effort: Low
+	- Decisions: me, 20261219: Low. It fails loudly at exit 1 and writes nothing, the Python CLI isn't distributed, and stdin on a directory is rare.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -12168,7 +12204,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: Python binding and CLI
 	- ID: 2026121912553677
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125536
@@ -12188,6 +12224,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p21 on dec19 at fecf765c. Since pass 20, `source/python` changed only in `main.py`'s 3.9 count (89b43d80), so `shcl.py` is the tree passes 17 to 20 read. The Python CLI from `git archive` of that tree, beside the Rust debug CLI and the Go and C CLIs built from it. The tools named below are in the private tools folder, under `py-p21-probes/` (new).
+		- Pass 20's Not covered line, Windows, the other boxes and macOS's no-`/proc` fallback: left as pass 20 left them, since no path or save code changed and 89b43d80 runs only on 3.9 under a locale that isn't UTF-8. The no-`/proc` fallback ran on Linux under `bwrap --tmpfs /proc` in 2 new locales, below.
+		- Read line by line, 89b43d80: `interpreter_argc` and the new count check in `argv_as_typed`. 3.10 and up read `orig_argv` as before. On 3.9 `Py_GetArgcArgv` fills argc through ctypes. A missing ctypes or symbol returns None, which turns the kernel's copy down, so the fallback runs. An argc of 0 skips the count, leaving the older length check. Clean.
+		- New method, coverage of `shcl.py` and `main.py` with coverage.py over the conformance suite and cli-regress (718 rows, all pass through the wrapped CLI): 94% of `shcl.py`'s statements and 87% of `main.py`'s. The unreached lines were read, and the ones in reach on Linux were run by hand (`probe.bash`, below). The rest are the Windows arms (`_create_like`, `_windows_publish_file`, `_win32`, `_not_a_disk_file`, `_backup_name`) and best-effort `fchown` and `fchmod` failures.
+		- New method, the same 2 runs with `-X warn_default_encoding` and `-b`, every EncodingWarning and BytesWarning logged: none from `shcl.py` or `main.py`. The conformance suite passes 433 with 1 skip that way. Watched to fail: an `open()` with no encoding and a bytes-to-str compare put into `run()` each log a line.
+		- New method, the unreached CLI paths through the 4 CLIs (`probe.bash`, 115 cases in `cases1.txt` to `cases5.txt`): `upgrade`, `migrate` and `tokens` on a folder, a missing, mode-000 or bad-UTF-8 file, `migrate --write` on a folder, `/dev/null` or in a read-only folder, a TooNew stamp under `set`, `set --lossy` and `fmt --write`, `--lossy` writes, `tokens` over BOM, CR, comment, selector and fault lines, `get --array` with float, bool and datetime, `--rawinfo`, every typed and default op in an ops script with odd floats, bools and datetimes, `clear-comments`, `raw-default` and `literal-default`, and stdin, stdout and stderr on a folder, read-only or write-only fds and `/dev/full`. Exit code, stdout and the files left agree, but for the 2 Lows below.
+		- Found: Low 2026121913592153, stdin on a folder stops the interpreter at start, exit 1, for every command. Low 2026121913593847, Rust exits 0 with stdout open read-only where the other 3 exit 8.
+		- Fault injection on the CLI's `migrate --write` and `upgrade --write` (`fault.py`): a failed write with the original in place takes the backup off and exits 8, and with the original gone keeps it and names it. Clean.
+		- New locales, Shift_JIS (glibc reads 0x5C as U+00A5) and EUC-KR, with UTF-8 mode off: `set --write` and `get` with backslash, tilde, U+00A5, U+4E00 and Windows-path values match C.UTF-8 with `/proc`. Without it, Shift_JIS refuses each at exit 1, and EUC-KR takes the ASCII ones and refuses the rest (`sjrun.bash`). `py-api-exc-fuzz.py` 4,000 at 21510001 under Shift_JIS and 4,000 at 21520001 under EUC-KR. `py-merge-reload-fuzz.py` 20,000 at 21530001, 18,965 saves read back. No find.
+		- Looked at and left alone: 2 `open()` calls in `conformance.py` with no encoding write ASCII only, so any locale reads them the same.
+		- Not covered: Windows and the other boxes, and macOS's no-`/proc` fallback.
+	- Progress log:
+		- 20261219: filed Low 2026121913592153 (Python) and Low 2026121913593847 (Rust, found by the same probe). No Critical or High in this area, so pass 21's Python area is clean.
+	- Branch: dec19-2026121912553677
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p21-probes/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
+	- Closed: 20261219-140346
+	- Closed reason: Done
+	- Commit: 9fb0be42
 
 - Whole-tree review pass 21: format detection, migrate and upgrade
 	- ID: 2026121912553712
