@@ -12243,7 +12243,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
 	- Closed: 20261219-140346
 	- Closed reason: Done
-	- Commit: 9fb0be42
+	- Commit: 64aca55a
 
 - Whole-tree review pass 21: format detection, migrate and upgrade
 	- ID: 2026121912553712
