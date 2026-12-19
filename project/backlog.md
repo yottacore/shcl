@@ -35,6 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
+	- ID: 2026121915322817
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261219-153228
+	- Opened by: me, whole-tree review pass 21 2026121912553508
+	- Related IDs: 2026121912553508, 2026120719151825, 2026120117321263, 2026120221241943
+	- Target OS: FreeBSD, macOS
+	- Test environment: vmFreeBSD (15.1) and vmKt6m (macOS 15, with PATH cut to /usr/bin:/bin:/usr/sbin:/sbin so the box's own chmod runs), system target, installer-probe.bash stand-ins
+	- Version and build: dec19 at 2044daa9, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: on FreeBSD, make /usr/local/shcl a link to a real folder, such as one on another disk (/opt/shcl on macOS). From a root shell under umask 077, or as a user under umask 077 or 027 through sudo, run install.bash --target=system --yes. Then run /usr/local/bin/shcl --version as another user. `installer-dangling-sys-bsd.bash DIR install.bash dlive dfix` runs it under the host lock's `wrap`, with BOX_ROOT=1 for the root shell, UMASK=027, and BOX_STOCKPATH=1 for vmKt6m, whose PATH has GNU coreutils first. Its dnew, dold and odang cases, run with the same umask into a real folder, are the control.
+	- Incorrect behavior: the binary is 700, code/ and man/ are 700, and the drop-ins and man page are 600, all root's, in the real folder. Another user gets "Permission denied" from shcl, and man and the drop-ins are unreadable. From a root shell under 077, and through sudo under 027 by a user in wheel, the run says "installed" and exits 0, so the person installing sees nothing wrong. Through sudo under 077 it says "installed", then ends at exit 126 on the receipt's raw "Permission denied" line. A move to dev keeps the same modes, and a rerun under umask 022 widens only the binary, leaving code/ and man/ at 700.
+	- Expected behavior: a system install is readable and runnable by every user whatever the caller's umask, as fWidenModes' comment says, whether the install folder is a folder or a link to one. Linux's GNU chmod already gives that.
+	- Reproduced: Yes, 20261219, on vmFreeBSD through sudo under 077 and 027 and from a root shell under 077, and on vmKt6m from a root shell under 077 with the stock PATH. Control: the same runs into a real /usr/local/shcl gave 755 and 644, and shcl ran for nobody. On vmKt6m with MacPorts' GNU chmod first on PATH, the link was followed and the modes were 755 and 644. A probe of `/bin/chmod -R a+rX LINK` on vmKt6m left a 600 file at 600, and GNU chmod on b23 widened it.
+	- Possible cause: fWidenModes runs `chmod -R a+rX` on `${desttop:-${dest}}`. For a DEST that already exists, that's DEST itself. BSD and macOS chmod default to -P under -R, so a link named on the command line isn't followed, and nothing under it is widened. GNU chmod follows a link named on its command line. A trailing slash on DEST, or -H, which both chmods take, would follow it.
+	- Estimated effort: Low
+	- Origin: 40fcd05f (2026-08-30, "system install is readable by everyone") and c92b0f07 (2026-09-02), by `git blame` of fWidenModes and its call. Pass 18 ran a link to a real folder in the user target only, which fWidenModes skips, and pass 20 the same on these boxes. Confirmed.
+	- Reopens: old-format item 12 (2026-08-30), where a system install under a non-default umask came out 0700 and only root could run it, in the one case its fix misses.
+	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
+	- Decisions:
+		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
+
 - A save fails with Other when more than 8 saves of one file run at once in one process
 	- ID: 2026121915240643
 	- Type: Bug
@@ -483,6 +507,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261208: pass 13 (2026120815104335) on vmKt6m (macOS 15.8.1), install.bash 1.7.3, `UMASK=077 installer-faults-mac.bash DIR install.bash new unin int`, 44 runs: 4 reruns stop on the same line, each after the link was made. One of them was a Ctrl+C inside fWidenModes' `chmod -R`, which left `/opt/shcl` and its files 700 and 600, so other users can't run shcl, and the rerun that would widen them stops on the link. So with this item open, a run stopped in that one step leaves an install only root can run, with no rerun to repair it.
 	- 20261216: pass 16 (2026121609325812) hit it again on vmKt6m as collierjr, in the system target under umask 077 with `installer-callerenv-bsd.bash`'s `BOX_TARGET=system`: the new install ended at exit 0 with both links `lrwx------` root's, the rerun, the move to dev and back each stopped on this item's line, and the uninstall said "removed" and left both links. The same case on vmFreeBSD was clean.
 	- 20261217: pass 18 (2026121617463229) ran the system target from a root shell on vmKt6m, with no sudo in the plan, under umask 077 and 027 (`BOX_TARGET=system BOX_ROOT=1 installer-callerenv-bsd.bash`, cases `umask077` and `umask027`). Under 077 every step, the rerun and both moves included, ended whole at exit 0, and both uninstalls took the links and left nothing, since root reads its own links. collierjr still couldn't read either link after each install, so a later run through sudo from such an install would stop on this item's line. Under 027 every step was clean.
+	- 20261219: pass 21 (2026121912553508) hit it again on vmKt6m through sudo under umask 077, with /opt/shcl a link to a real folder: the install ended at exit 0 with both links root's at 700, the move to dev stopped on this item's line, and both uninstalls said they were done and left the links, which were then removed by hand. From a root shell the same steps took the links.
 
 - install.md's steps to check a release build against its published checksum give a different checksum, since they don't set the build word
 	- ID: 2026113013212385
@@ -889,6 +914,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: the 3 folders the check walks (DEST, the bin folder, the man1 folder), and install.ps1's Test-InstallTarget, which walks with Test-Path the same way.
 	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
 	- 20261217: pass 20 (2026121717451719) got the same stop on vmFreeBSD and vmKt6m, for bin, man1 and the install folder, new and over 2.0.0, with the old install whole. Both boxes' mkdir says "No such file or directory" there, which points even further from the link than GNU's "File exists". With the install folder a dangling link and the install's own links in place, the uninstall removed the links, kept the dangling link, and said "removed" at exit 0. `installer-dangling-bsd.bash DIR install.bash` runs it under the host lock's `wrap`.
+	- 20261219: pass 21 (2026121912553508) got the same stop in the system target with the install folder a dangling link, new and over 2.0.0, with the old install whole: on vmFreeBSD through sudo and from a root shell, and on vmKt6m from a root shell, all under umask 077. From a root shell the writable check runs and walks past the link the same way. The uninstall over 2.0.0 took both links and said "removed" at exit 0. vmKt6m's own mkdir says "No such file or directory", and with MacPorts' GNU mkdir first on PATH it says "File exists". With /opt/shcl, FreeBSD's old system folder, a dangling link, a new install into /usr/local/shcl and its uninstall were whole and left that link alone. `installer-dangling-sys-bsd.bash DIR install.bash dnew dold dunin odang` runs it under the host lock's `wrap`.
 
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
@@ -1890,6 +1916,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fRemoveLaidDown's 3 callers: the uninstall loop, and fLayDown's cleanup of an older install's folder, which says "removed the install in" the same way. install.ps1's Remove-ShclFile already returns Stuck.
 	- 20261217: pass 18 (2026121617463229) got the same 2 lines on b23 with nothing stuck. With `~/.local/share/shcl` a link to a real folder elsewhere, the install and the move to dev went in whole, and the uninstall emptied that folder and kept the link. Then it said it left the folder "since it has files this installer didn't put there", and every rerun says the same rather than "nothing to remove". `rmdir` refuses a link, and `-d` follows it. `installer-dangling-hand.bash`, case `dlive`, runs it. A fix here covers this case too.
 	- 20261217: pass 20 (2026121717451719) got the same on vmFreeBSD and vmKt6m, with the install folder a link to a real folder: both uninstalls said they left the folder for files they didn't put there, with the real folder empty after the first.
+	- 20261219: pass 21 (2026121912553508) got the same 2 lines in the system target, with the install folder a link to a real folder, on vmFreeBSD through sudo and from a root shell, and on vmKt6m from a root shell. Both uninstalls said it, with the real folder empty after the first (`installer-dangling-sys-bsd.bash`, case `dlive`).
 
 - After a failed or cut-off update to a release without drop-ins, a rerun keeps the older release's drop-ins, man page and completions, and says the drop-ins were skipped
 	- ID: 2026120221233589
@@ -12109,7 +12136,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: installers
 	- ID: 2026121912553508
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125535
@@ -12129,6 +12156,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p21 on dec19 at 2044daa9, `install.bash` 1.7.3 and `install.ps1` 1.4.3, unchanged since 62ae8d46 (dec8). `source/man`, `source/completions` and the signing key didn't change after pass 20. Method new to this area: pass 20's Not covered line, the system target with the install folder a link, run on vmFreeBSD and vmKt6m from a root shell and through sudo, under umask 077 and 027, with each box's own chmod and mkdir (`installer-dangling-sys-bsd.bash`, new, in the private tools folder).
+		- Dangling install folder in the system target, /usr/local/shcl on vmFreeBSD and /opt/shcl on vmKt6m, new, over 2.0.0 and the uninstall: each install downloads, then stops on mkdir's line with the old install whole, as in the user target (noted on 2026121712371763). /opt/shcl, FreeBSD's old system folder, as a dangling link beside a new install into /usr/local/shcl: the install and its uninstall were whole and left that link alone.
+		- Install folder a link to a real folder in the system target: filed High 2026121915322817. On FreeBSD, and on a Mac with its own chmod, fWidenModes doesn't follow the link, so under a umask such as 077 the install is root's only, and from a root shell the run still exits 0. Each uninstall then says it left the folder for files it didn't put there (noted on 2026120221241943). Through sudo on vmKt6m the links are 2026120117321263's (noted there).
+		- Read line by line, which no earlier pass lists as read: fWidenModes against a link at each of its 3 operands, which gave the High, and fUsage's text against the option parser. Every option the help lists is parsed, and the parser takes nothing else but `--release=development`.
+		- Read and left alone: `--release=development` is taken as dev, and the help doesn't list it. install.ps1 sets no modes and takes the ACLs its folder inherits, through a junction too, so 2026121915322817 has no counterpart there, by reading.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 20. bin or man1 as a link in the system target, since those are shared system folders on the boxes. Another user's access to install.ps1's system target through a junction, on b29w.
+		- Filed: 2026121915322817 (High). Notes on 2026121712371763, 2026120221241943 and 2026120117321263.
+	- Actual effort: Low
+	- Progress log:
+		- 20261219: filed High 2026121915322817, so pass 21 isn't clean, and noted 3 open items.
+	- Branch: dec19-2026121912553508
+	- Test case: n/a, a review. The Bug it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one High filed as 2026121915322817 and its other findings noted on their open items.
+	- Closed: 20261219-153314
+	- Closed reason: Done
+	- Commit: f37c24fe
 
 - Whole-tree review pass 21: C++ interface
 	- ID: 2026121912553540
