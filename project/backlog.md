@@ -12196,7 +12196,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: Rust parse and read half
 	- ID: 2026121912553745
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125537
@@ -12216,6 +12216,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p21 on dec19 at 6e2a6d7b. Since pass 20, `source/` changed only in 89b43d80, the Python 3.9 loader rerun, so `lib.rs` and `main.rs` are the tree passes 17 to 20 read. Release builds of the 4 CLIs and of `rust-read-probe` from that tree. The tools named below are in the private tools folder.
+		- Pass 20's Not covered line names Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'. 89b43d80 is the Python area's.
+		- New method, hand cases from spec.md's Dot and paren, Merging and instances, Arrays, Coercion rules, and Paths, selectors, and traversal bullets, which no pass ran as cases (`spec-inline-array-cases.txt`, new, through `cli-hand-batch.py`): 48 cases, 252 commands. They cover dotted and block forms, a blank before the paren, the old bracket selector by value and by index, quoted and bare bodies with each `E025` character, `E017` and `E023` bodies in a file line and in a lookup path, a dot and a quoted paren in a body, a nested pair, a value after the last selector (`E002`, Strict too), merges by resolved value, quotes and backticks, the bare repeated leaf, ASCII-only name folding, case-sensitive values, bracket elements and each `E019` shape, `E026`, the port table, brackets as part of the value, stacked items with each marker the spec lists, uniform-or-nothing, `E011`, `E028`, the canonical array forms, the coercion rules, lookup tolerances, `+1` and `H010`, an index into an array, value and name wildcards with each slot status, wildcards over nothing, `children` with duplicates, line breaks in `instances` and `get --array`, and quoted path segments. The 4 agree, stderr included, and each answer matches its sentence.
+		- The kept-line cases again through `fmt --write` and `set --write`, with the written bytes (`spec-inline-array-write-cases.txt`, new, `BYTES=1`): 10 cases, 23 commands. The 4 agree. No command drops a kept line at exit 0. `fmt --write` refuses at exit 7 where the canonical text would lose an `E018` line or a value after the last selector, and `set --write` keeps every line as typed.
+		- New method, spec.md's QuoteSegment bullet as a property (`rust-read-probe` mode `qsel`, new). Each scalar instance reads back at count 1, with its value and line, through its parent's path, `quote_segment` of its name, and a body of `quote_segment` of its value. `api` builds that body by hand and skips values with an escape mark or a control character, and `qsel` doesn't. 2,000,000 at 31100001, 500,000 Loose at 33100001, 500,000 Strict at 33700001 and 500,000 with 8 mutations at 34300001. With `ODD=1`, 1 to 3 instances first get values such as `10`, `@null`, `a.b`, `(x)`, a lone quote, a blank at an edge, a line break, `◉`, `◉TAB◉`, NUL or the empty string, and half the documents are saved and reloaded: 1,000,000 at 35100001, and 300,000 Loose with 8 mutations at 36200001. No finding. Watched to fail with `FAULT=1`, which writes the body bare: 2,301 finds in 3,000 documents.
+		- Those selectors through the CLIs (`ODD=1 DUMP=` at 37000001, 2,051 saved documents, `cli-qsel-diff.py`, new). `count` gives 1 for all 10,647 in the Rust, Go and C CLIs. `get`, `get --json` and `count` agree in all 4 on the first 150 documents, 2,430 commands, stderr included.
+		- Read line by line, which no pass named: `selector_of`, `index_shape`, `single_scalar`, `disp_key`, `find_by_value`, the selector and element arms of `bare_trouble`, and the wildcard arms of `resolve_from`. A quoted body is a value match even when it's a number, `+1` is an index as grammar.abnf says, digits past u64 are an index no instance has, and a body never matches an array or a raw block. A wildcard over nothing gives no slots and reads `NotFound`.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 1,000,000 at 38500001, `inline` 800,000 at 38000001 and `slots` 200,000 at 38200001. No finding.
+		- Looked at and left alone: a selector line that reaches an earlier instance past a newer one, as `y("x").q: 2` after another `y`, gets no `H002`, where a plain re-open does. The comment at the hint in `attach_path` says selector merges stay silent as the redundant-path idiom, and the 4 agree. A kept `E001` line under an item is written back at the item's column after the items, as corpus `128-kept-element-level` pins. The comment on `Selector::ByValue` says a quoted body matches a single-element value, where the code matches a plain value only, as spec.md says. That is a comment, so it isn't filed.
+		- Found: nothing. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log: 20261219: no finding in this area, so pass 21's Rust read area is clean.
+	- Branch: dec19-2026121912553745
+	- Test case: n/a, a review. Its probes and case files are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing found.
+	- Closed reason: Done
+	- Closed: 20261219-131930
+	- Commit: 75ac931c
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
