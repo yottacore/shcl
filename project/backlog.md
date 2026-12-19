@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- spec.md and shcl.1 say migrate keeps a quoted name with a backslash pair as written and exits 7, where with --from it writes the name that format read, at exit 0
+	- ID: 2026121914165575
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-141655
+	- Opened by: me, in review pass 21 (2026121912553712)
+	- Related IDs: 2026121912553712, 2026111919213927, 2026120408233406
+	- Version and build: dec19 at c4c9ef56, whose source/ is pass 20's
+	- Steps to reproduce: `printf '"a\\\\b": 1\nc: 2\n' > n.shcl`, then `shcl migrate --from=2.0 n.shcl`, `shcl migrate --from=1.1 n.shcl` and `shcl migrate n.shcl`. Read spec.md's Migrating from 2.x section (the quiet change paragraph and the one on lines 2.x bound) and the same 2 places in source/man/shcl.1.
+	- Incorrect behavior: the docs say such a name is left as written and counted lost, and that migrate exits 7 on it. With `--from=2.0` the 4 CLIs write `"a\b": 1` at exit 0, and with `--from=1.1` they keep it as typed at exit 0, each the name that format read. Only without `--from` is it kept and counted lost at exit 7.
+	- Expected behavior: the 2 docs say the name stays as written and counts as lost only when the file doesn't name its format, and that `--from` writes it as that format read it.
+	- Reproduced: Yes, 20261219, in the 4 CLIs from dec19's tree.
+	- Possible cause: the 2 docs date from ddc4f8e4 (2026-10-19). 2026111919213927 gave migrate `from` in place of `from_v2`, read as upgrade's is, and the docs weren't changed with it. design.md's 20261119 decision says the step writes the name the format read.
+	- Estimated effort: Low
+	- Note: Low: docs only. The behavior follows the recorded decision, and no value read changes.
+	- Sweep: the format versions doc's sentence that migrate can't tell 1.2 from 2.0, which is true only without from.
+
 - Rust CLI: with stdout open for reading only, the output is lost at exit 0, where Go, C and Python exit 8
 	- ID: 2026121913593847
 	- Type: Bug
@@ -12248,7 +12267,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: format detection, migrate and upgrade
 	- ID: 2026121912553712
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125537
@@ -12268,6 +12287,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p21 on dec19 at c4c9ef56, whose `source/` is pass 20's (490a4054), since no file under it changed. The 4 CLIs from that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5 and 3.9.25 (copied out of the python:3.9-slim image), with v1.2.0's and v2.0.0's Rust CLIs as oracles. Locales built with `localedef` under `LOCPATH`: en_US in ISO-8859-1, EUC-JP, BIG5 and GB18030. The tools named below are in the private tools folder.
+		- Pass 20's Not covered line: the no-/proc fallback under 3.9 through the format commands ran, below. Windows, b29w and macOS stay as pass 14 left them, since no source changed.
+		- Methods new to this area: the 4-locale differential with the Python CLI on 3.9 and no /proc, the hand files on 3.9 with no /proc, and the upgrade fixpoint through the Python binding on 3.9.
+		- Probed and found clean, a new method: `format-locale-diff.py` with its new `WRAP=`, `NOPROC=1` and `PYONLY=1` options, Python 3.9.25 under `bwrap --tmpfs /proc` against the Rust CLI under C.UTF-8. 1,128 files at seeds 21101001 to 21106001 and 21201001 to 21206001, 62,040 runs, no diff. Under Latin-1, and with ASCII arguments under the 3 CJK locales, every run gives the reference's exit code, stdout, stderr and files. The other 26,628, a non-ASCII argument under a CJK locale, each exit 1 with the refusal and the folder untouched, as 2026121712580413 decided. Watched to fail with `FAULT=1`: 133 rows on 4 files.
+		- Rerun with no /proc on 3.9: `cli-p14-stamp-rule-hand.txt`, `cli-p15-format-rule-hand.txt`, `cli-p15-stamp-edge-hand.txt` and the new `cli-p21-migrate-spec-hand.txt` through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`, Rust under C.UTF-8 against Python 3.9 under EUC-JP, Latin-1 and GB18030. 207 commands, and no CLI apart.
+		- Hand cases: `cli-p21-migrate-spec-hand.txt` (new), 26 cases from spec.md's Migrating from 2.x section, through the 4 CLIs and Python 3.9 under C.UTF-8. 63 commands, and no CLI apart. Each answer matches the section, but for a quoted name with a backslash pair under `--from`, Low 2026121914165575. v2.0.0 read `a: [x] y` as an error too, so migrate leaves it at exit 0 with nothing lost. Pass 7 ran a set like it, so it isn't counted as a new method.
+		- Probed and found clean, a new method: `format-upgrade-fixpoint.py` through the Python binding on 3.9.25, run from a copy with postponed annotations, since 3.9 can't read the generator's `str | None`. 4,200 documents at seeds 21300011 to 21300016, 51,000 cases with and without `from` and `banner`: each second upgrade came back current or the same. Watched to fail with a shim that drops the stamp and banner lines from the first text: 22 moved in 20 documents.
+		- Read line by line and found the same in all 4, which no pass named: `pin_escapes`, `pin_codepoint` and `pin_bad_quoted`. In Rust and Go: `v2_text`, `majority_eol`, `error_lines`, `reads_same`, `v2_fence_close`, `v2_raw_body` and `v2_reads_body_otherwise`. `v2_raw_body` takes a shared indent of spaces and tabs only, so its byte slices never cut a character. Also read in Rust: `find_format`, `named_formats`, `known_format`, `from_format`, `pick_format` and `dated_formats`.
+		- Examined and left alone: `\t \t` under `\tb:`, the spec's edge case of an indent 2.x bound, reads clean under both v2.0.0 and these rules. Each `E012` case tried was `E012` under v2.0.0 too, and there `migrate --write` refuses at exit 7, as the section says.
+		- Not covered: Windows, b29w and macOS, as above. The C CLI under sanitizers wasn't rerun, since no C changed.
+	- Progress log: 20261219: filed Low 2026121914165575, docs only. No Critical or High in this area, so pass 21's format area is clean.
+	- Branch: dec19-2026121912553712
+	- Test case: n/a, a review. Its probes are `format-locale-diff.py` (with `WRAP=` and `NOPROC=1`), `cli-hand-batch.py` with `cli-p21-migrate-spec-hand.txt`, and `format-upgrade-fixpoint.py` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261219-142604
+	- Closed reason: Done
 
 - Whole-tree review pass 21: Rust parse and read half
 	- ID: 2026121912553745
