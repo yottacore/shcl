@@ -2431,6 +2431,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. No value changes and nothing is lost; only which field owns a comment changes, and a program sees it only through the comment calls.
 	- 20261216, review pass 17 (2026121614240018): reached with no edit after a merge too, in Go at 9d6c78fa. `ParseKeepLines` of `m:` / `\t- 1` / ` x: 1` / `\t- 2`, merged with the same text with `\t x: 1`, gives `# x: 1` / `m: [1, 2]` / `\t# x: 1` as canonical text. The merged document reads no comments for `m`, and the reload reads `# x: 1`. `go-api-fuzz` in reload mode with `RELOAD_MERGE=1 RELOAD_ERRORS=1` and comments read gives about 2,000 such cases in 20,000 documents (17830001). Every value and line stays, so it stays Low.
+	- 20261219, review pass 21 (2026121912553643): seen through the CLIs too, with a merge and no edit in the layer. With `top.shcl` holding `\t\tw: 1` / `\t  m: 1` / `a: hi` and an empty `e.shcl`, `set --layer=e.shcl --remove=a top.shcl` prints `w: 1` / `# m: 1`. `fmt --layer=e.shcl top.shcl > m.shcl`, then `set --remove=a m.shcl`, prints `w: 1` alone, since the merge writes the misplaced line as a comment right above `a` and the reload gives it to `a`. The 4 CLIs agree. Every value stays, so it stays Low.
 
 - A save to a path whose name is too long says the file changed since it was read, where the write's own error is the answer
 	- ID: 2026112812455416
@@ -12124,7 +12125,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: Rust write half and CLI
 	- ID: 2026121912553643
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125536
@@ -12144,6 +12145,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p21 on dec19 at 40004e88. Since pass 20, `source/` changed only in the Python CLI (`main.py`), so `lib.rs` and `main.rs` are the tree passes 17 to 20 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2. The tools named below are in the private tools folder.
+		- Pass 20's Not covered line names Windows, Miri on the 3 slow write-side tests past 2 salts, and merges. Neither file changed since pass 18 ran Miri, and Rust's save path is as pass 9 ran it on b29w, so this pass left the first 2 and took merges.
+		- New method, merge then edit as a composition property through the 4 CLIs (`cli-merge-edit-compose.py`, new). Each case is a top file and 1 or 2 layers of fields, blocks, both list forms, inline arrays, folded duplicates, kept `E025`, `E026` and `E012` lines, misplaced lines and stamps, with 1 to 3 edits from `--set`, `--set-literal`, the 2 default forms and `--remove`. A is `set --layer` with the edits. B is `fmt --layer` written to a file, `set` with the edits on it, then `fmt`. C is `fmt --layer` with the edits as the override layer. A, B and C print the same bytes, A is a `fmt` fixpoint, `get --layer` of each edited path reads what `get` reads on A's print,. In the last 150, B's `set` refuses wherever A does. The 4 CLIs agree on every exit code, stdout and stderr. 3,350 cases at seeds 21000001 to 22000150, LF and CRLF, with and without kept lines, 2,051 with A at exit 0. Watched to fail: `FAULT=1` drops A's last edit and gives 24 finds in 60.
+		- Found, in the class of open Low 2026112818362981, noted there: a misplaced line the merge writes as a comment right above the next field is that field's comment after a reload, but not in the merged document. So `--remove` of that field keeps the comment through `set --layer` and drops it through the printed merge. 1 case in 3,350.
+		- Found, in the class of open Low 2026121718322371: 4 cases where A and B differ only by a blank above the stamp line after a remove of the last field.
+		- Hand cases through the 4 CLIs, `set --layer` and `fmt --layer` over 4 files as FILE and as layer: current, an ignored `## SHCL format 2.0` line, `## SHCL format 3.1`, and a file older by its mtime. They agree on each. A newer-format file in either place refuses at exit 7, and an older-by-mtime FILE refuses `set`'s print at 7.
+		- Looked at and left alone: an older-by-mtime layer doesn't refuse `set --layer`'s print, since the CLI reads layers as text with no mtime. `--write` is refused beside `--layer`, and `fmt --layer` prints that merge at 0 too, so nothing is written over a file.
+		- Older checks at new seeds: `cli-save-reload.py` on the Rust CLI (2,500 at 21500001, 2,222 writes) and the C CLI (2,500 at 21600001, 2,215 writes), and `cli-layer-difffuzz.py` through the 4 CLIs (600 at 21700001). No finding.
+		- Read line by line: `load_layered_from` and the print gates of `set` in `main.rs`, and `merge`, `merge_top`, `adopt_trivia` and `overlay` in `lib.rs`. Clean.
+		- Not covered: Windows, and Miri on the 3 slow write-side tests past 2 salts.
+	- Progress log:
+		- 20261219: no new Bug filed, and no Critical or High in this area. 1 finding noted on Low 2026112818362981.
+	- Branch: dec19-2026121912553643
+	- Commit: d6d2e1cc
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/cli-merge-edit-compose.py`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261219-134500
+	- Closed reason: Done
 
 - Whole-tree review pass 21: Python binding and CLI
 	- ID: 2026121912553677
