@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
+	- Type: Bug
+	- Status: Stalled
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
+	- Estimated effort: Low
+	- Progress log:
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
+
 - On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
 	- ID: 2026121915322817
 	- Type: Bug
@@ -58,101 +76,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
 	- Decisions:
 		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
-
-- A save fails with Other when more than 8 saves of one file run at once in one process
-	- ID: 2026121915240643
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261219-152406
-	- Opened by: me, in review pass 21 (2026121912553540)
-	- Related IDs: 2026121912553540, 2026121610102625
-	- Target OS: all
-	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}
-	- Version and build: dec19 at a1a54c52, whose source/ is dev eb3b4fef's. g++ 14.2 against shcl.h and shcl.hpp
-	- Steps to reproduce: `private/claude_simple/tools/cxx-p21-envfault/`, built by its run.bash, then `envp threads DIR 16 500`. Each of 16 threads parses a document of its own and saves it to DIR/cfg.shcl with force, 500 times.
-	- Incorrect behavior: about 1 save in 8 fails with Failed and Other (952 and 991 of 8,000 in 2 runs, 85 of 6,000 at 12 threads, 5,584 of 12,000 at 24). The file is always one save's whole text, and no temp file is left, so nothing is lost. 8 threads gave none in 4,000.
-	- Expected behavior: separate documents in separate threads save one file the way separate processes do, where every save is Ok and the last one wins. spec.md's thread rules allow a document per thread, and no doc gives a cap.
-	- Reproduced: Yes, 20261219, on b23, through the C++ interface. Not run through the other bindings.
-	- Possible cause: the temp name is `.NAME.tmpPID.N` with N from 0 to 7, and the create is exclusive. Threads share the pid, so with more than 8 saves of one file in flight, a save finds all 8 names taken and fails with EEXIST, which the write status sorts as Other. With 64 tries in a patched copy of shcl.h, 16 threads gave none in 8,000 (`envf4`). Rust's `write_file_how`, Go's save and Python's `shcl.py` build the same 8 names from the pid, by reading.
-	- Estimated effort: Low
-	- Origin: the 8 tries, not blamed. No earlier pass ran one file's saves from many threads. Confirmed.
-	- Sweep: the temp name loop in shcl.h's `s_write_file_atomic`, Rust, Go and Python, and `write_backup`'s name in each, which is exclusive but has one try.
-	- Note: Low by the severity rule: rare, since it needs more than 8 saves of one file in flight in one process, and it fails clean with a status, so a retry works.
-
-- spec.md and shcl.1 say migrate keeps a quoted name with a backslash pair as written and exits 7, where with --from it writes the name that format read, at exit 0
-	- ID: 2026121914165575
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261219-141655
-	- Opened by: me, in review pass 21 (2026121912553712)
-	- Related IDs: 2026121912553712, 2026111919213927, 2026120408233406
-	- Version and build: dec19 at c4c9ef56, whose source/ is pass 20's
-	- Steps to reproduce: `printf '"a\\\\b": 1\nc: 2\n' > n.shcl`, then `shcl migrate --from=2.0 n.shcl`, `shcl migrate --from=1.1 n.shcl` and `shcl migrate n.shcl`. Read spec.md's Migrating from 2.x section (the quiet change paragraph and the one on lines 2.x bound) and the same 2 places in source/man/shcl.1.
-	- Incorrect behavior: the docs say such a name is left as written and counted lost, and that migrate exits 7 on it. With `--from=2.0` the 4 CLIs write `"a\b": 1` at exit 0, and with `--from=1.1` they keep it as typed at exit 0, each the name that format read. Only without `--from` is it kept and counted lost at exit 7.
-	- Expected behavior: the 2 docs say the name stays as written and counts as lost only when the file doesn't name its format, and that `--from` writes it as that format read it.
-	- Reproduced: Yes, 20261219, in the 4 CLIs from dec19's tree.
-	- Possible cause: the 2 docs date from ddc4f8e4 (2026-10-19). 2026111919213927 gave migrate `from` in place of `from_v2`, read as upgrade's is, and the docs weren't changed with it. design.md's 20261119 decision says the step writes the name the format read.
-	- Estimated effort: Low
-	- Note: Low: docs only. The behavior follows the recorded decision, and no value read changes.
-	- Sweep: the format versions doc's sentence that migrate can't tell 1.2 from 2.0, which is true only without from.
-
-- Rust CLI: with stdout open for reading only, the output is lost at exit 0, where Go, C and Python exit 8
-	- ID: 2026121913593847
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261219-135938
-	- Opened by: me, in review pass 21 (2026121912553677)
-	- Related IDs: 2026121912553677
-	- Version and build: dec19 at fecf765c
-	- Steps to reproduce: with `f.shcl` holding `k: x`, run `shcl get f.shcl k 1< f.shcl` through the 4 CLIs.
-	- Incorrect behavior: Rust prints nothing and exits 0. Go, C and Python exit 8 with `stdout: Bad file descriptor`.
-	- Expected behavior: exit 8 with the OS message, as the other 3 do, since stdout is open and the text is lost. A stdout that's closed stays a sink at exit 0, as cli-regress's closed-stdout row pins.
-	- Reproduced: Yes, 20261219, on dec19 at fecf765c, debug Rust CLI, Go 1.26 and C from the same tree.
-	- Possible cause: Rust's std `Stdout` reads any EBADF as a closed stream and reports the write as done, so `out!` never sees an error. A closed fd and one open for reading only both give EBADF.
-	- Estimated effort: Low
-	- Decisions: me, 20261219: Low. It needs a stdout opened read-only on purpose, and nothing is written to a file.
-
-- Python CLI: with stdin opened on a directory, the interpreter stops before the CLI runs, at exit 1, for every command
-	- ID: 2026121913592153
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261219-135921
-	- Opened by: me, in review pass 21 (2026121912553677)
-	- Related IDs: 2026121912553677, 2026121714145632
-	- Version and build: dec19 at fecf765c
-	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `python3 cmd/shcl/main.py fmt f.shcl < /`, or `fmt - < /`, or `--version < /`. Run the Rust, Go and C CLIs the same way.
-	- Incorrect behavior: Python prints `Fatal Python error: init_sys_streams: <stdin> is a directory, cannot continue` with a thread dump and exits 1, before main.py runs. That happens for every command, ones that never read stdin included. Rust, Go and C exit 8 with `stdin: Is a directory` when they read stdin, and run as usual when they don't.
-	- Expected behavior: what the Rust CLI does.
-	- Reproduced: Yes, 20261219, on dec19 at fecf765c, under Python 3.13.5.
-	- Possible cause: CPython checks its standard streams while it starts, and refuses a stdin that's a directory, so main.py can't reach it. A fix would need the interpreter started another way, as with 2026121714145632.
-	- Estimated effort: Low
-	- Decisions: me, 20261219: Low. It fails loudly at exit 1 and writes nothing, the Python CLI isn't distributed, and stdin on a directory is rare.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -783,6 +706,83 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- A save fails with Other when more than 8 saves of one file run at once in one process
+	- ID: 2026121915240643
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-152406
+	- Opened by: me, in review pass 21 (2026121912553540)
+	- Related IDs: 2026121912553540, 2026121610102625
+	- Target OS: all
+	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}
+	- Version and build: dec19 at a1a54c52, whose source/ is dev eb3b4fef's. g++ 14.2 against shcl.h and shcl.hpp
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p21-envfault/`, built by its run.bash, then `envp threads DIR 16 500`. Each of 16 threads parses a document of its own and saves it to DIR/cfg.shcl with force, 500 times.
+	- Incorrect behavior: about 1 save in 8 fails with Failed and Other (952 and 991 of 8,000 in 2 runs, 85 of 6,000 at 12 threads, 5,584 of 12,000 at 24). The file is always one save's whole text, and no temp file is left, so nothing is lost. 8 threads gave none in 4,000.
+	- Expected behavior: separate documents in separate threads save one file the way separate processes do, where every save is Ok and the last one wins. spec.md's thread rules allow a document per thread, and no doc gives a cap.
+	- Reproduced: Yes, 20261219, on b23, through the C++ interface. Not run through the other bindings.
+	- Possible cause: the temp name is `.NAME.tmpPID.N` with N from 0 to 7, and the create is exclusive. Threads share the pid, so with more than 8 saves of one file in flight, a save finds all 8 names taken and fails with EEXIST, which the write status sorts as Other. With 64 tries in a patched copy of shcl.h, 16 threads gave none in 8,000 (`envf4`). Rust's `write_file_how`, Go's save and Python's `shcl.py` build the same 8 names from the pid, by reading.
+	- Estimated effort: Low
+	- Origin: the 8 tries, not blamed. No earlier pass ran one file's saves from many threads. Confirmed.
+	- Sweep: the temp name loop in shcl.h's `s_write_file_atomic`, Rust, Go and Python, and `write_backup`'s name in each, which is exclusive but has one try.
+	- Note: Low by the severity rule: rare, since it needs more than 8 saves of one file in flight in one process, and it fails clean with a status, so a retry works.
+
+- spec.md and shcl.1 say migrate keeps a quoted name with a backslash pair as written and exits 7, where with --from it writes the name that format read, at exit 0
+	- ID: 2026121914165575
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-141655
+	- Opened by: me, in review pass 21 (2026121912553712)
+	- Related IDs: 2026121912553712, 2026111919213927, 2026120408233406
+	- Version and build: dec19 at c4c9ef56, whose source/ is pass 20's
+	- Steps to reproduce: `printf '"a\\\\b": 1\nc: 2\n' > n.shcl`, then `shcl migrate --from=2.0 n.shcl`, `shcl migrate --from=1.1 n.shcl` and `shcl migrate n.shcl`. Read spec.md's Migrating from 2.x section (the quiet change paragraph and the one on lines 2.x bound) and the same 2 places in source/man/shcl.1.
+	- Incorrect behavior: the docs say such a name is left as written and counted lost, and that migrate exits 7 on it. With `--from=2.0` the 4 CLIs write `"a\b": 1` at exit 0, and with `--from=1.1` they keep it as typed at exit 0, each the name that format read. Only without `--from` is it kept and counted lost at exit 7.
+	- Expected behavior: the 2 docs say the name stays as written and counts as lost only when the file doesn't name its format, and that `--from` writes it as that format read it.
+	- Reproduced: Yes, 20261219, in the 4 CLIs from dec19's tree.
+	- Possible cause: the 2 docs date from ddc4f8e4 (2026-10-19). 2026111919213927 gave migrate `from` in place of `from_v2`, read as upgrade's is, and the docs weren't changed with it. design.md's 20261119 decision says the step writes the name the format read.
+	- Estimated effort: Low
+	- Note: Low: docs only. The behavior follows the recorded decision, and no value read changes.
+	- Sweep: the format versions doc's sentence that migrate can't tell 1.2 from 2.0, which is true only without from.
+
+- Rust CLI: with stdout open for reading only, the output is lost at exit 0, where Go, C and Python exit 8
+	- ID: 2026121913593847
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-135938
+	- Opened by: me, in review pass 21 (2026121912553677)
+	- Related IDs: 2026121912553677
+	- Version and build: dec19 at fecf765c
+	- Steps to reproduce: with `f.shcl` holding `k: x`, run `shcl get f.shcl k 1< f.shcl` through the 4 CLIs.
+	- Incorrect behavior: Rust prints nothing and exits 0. Go, C and Python exit 8 with `stdout: Bad file descriptor`.
+	- Expected behavior: exit 8 with the OS message, as the other 3 do, since stdout is open and the text is lost. A stdout that's closed stays a sink at exit 0, as cli-regress's closed-stdout row pins.
+	- Reproduced: Yes, 20261219, on dec19 at fecf765c, debug Rust CLI, Go 1.26 and C from the same tree.
+	- Possible cause: Rust's std `Stdout` reads any EBADF as a closed stream and reports the write as done, so `out!` never sees an error. A closed fd and one open for reading only both give EBADF.
+	- Estimated effort: Low
+	- Decisions: me, 20261219: Low. It needs a stdout opened read-only on purpose, and nothing is written to a file.
+
+- Python CLI: with stdin opened on a directory, the interpreter stops before the CLI runs, at exit 1, for every command
+	- ID: 2026121913592153
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261219-135921
+	- Opened by: me, in review pass 21 (2026121912553677)
+	- Related IDs: 2026121912553677, 2026121714145632
+	- Version and build: dec19 at fecf765c
+	- Steps to reproduce: in `source/python`, with `f.shcl` holding `k: x`, run `python3 cmd/shcl/main.py fmt f.shcl < /`, or `fmt - < /`, or `--version < /`. Run the Rust, Go and C CLIs the same way.
+	- Incorrect behavior: Python prints `Fatal Python error: init_sys_streams: <stdin> is a directory, cannot continue` with a thread dump and exits 1, before main.py runs. That happens for every command, ones that never read stdin included. Rust, Go and C exit 8 with `stdin: Is a directory` when they read stdin, and run as usual when they don't.
+	- Expected behavior: what the Rust CLI does.
+	- Reproduced: Yes, 20261219, on dec19 at fecf765c, under Python 3.13.5.
+	- Possible cause: CPython checks its standard streams while it starts, and refuses a stdin that's a directory, so main.py can't reach it. A fix would need the interpreter started another way, as with 2026121714145632.
+	- Estimated effort: Low
+	- Decisions: me, 20261219: Low. It fails loudly at exit 1 and writes nothing, the Python CLI isn't distributed, and stdin on a directory is rare.
 
 - Windows: a save over a read-only file leaves it writable at exit 0 when reading or setting its attributes after the replace fails, in all 4 bindings
 	- ID: 2026121720020605
