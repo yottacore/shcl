@@ -759,6 +759,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
 	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
 	- 20261219, review pass 21 (2026121912553608): the C CLI reaches it too. On b29w `set --write` over a read-only hidden file ended at exit 0 with attributes 0x22 on 12 of 12 single failures of those 2 calls (`winbox-c-cli-fault/`, case `set-ro-hidden`). With every call failing from the Nth on, a save that fails after clearing the mark exits 8 and leaves the old bytes with attributes 0x2, writable.
+	- 20261219, review pass 21 (2026121912553573): the Go CLI reaches it too, so Go is confirmed. On b29w `set --write` over a read-only hidden file ended at exit 0 with attributes 0x22 on 12 of 12 single failures of the `os.Stat` and the `os.Chmod` in `setReadOnly` after the replace (`winbox-go-fault/`, case `set-ro-hidden`). With every call failing from the Nth on, a failed save exits 8 and leaves the old bytes with attributes 0x2, as in C.
 
 - Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
 	- ID: 2026121718513080
@@ -12134,7 +12135,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: Go binding and CLI
 	- ID: 2026121912553573
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125535
@@ -12154,6 +12155,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p21 on dec19 at 478532bc, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2. The tools named below are in the private tools folder.
+		- Pass 20's Not covered lines: Windows file calls under fault injection ran, below. A box with LongPathsEnabled off still wasn't run, since b29w's setting is shared and no path code changed. The statements no test reaches are worked below.
+		- New method, the Go CLI on b29w with its file calls failing (`winbox-go-fault/`, new). `mkdir.bash` copies `source/go`, routes every file call the library and the CLI make through a counting wrapper (86 call sites, among them `os.Stat`, `os.OpenFile`, `os.Rename`, `os.Remove`, the temp file's write, sync, close and chmod, `CreateFile`, `MoveFile`, `GetFileAttributes`, `SetFileAttributes`, `ReplaceFileW` and the DACL calls), and cross-builds it. The pass's C driver (`winbox-c-cli-fault/`) ran it unchanged over its 13 cases, failing each Nth call alone and every call from the Nth on, under its 6 error kinds, 3,770 runs. Kind 5 makes `ReplaceFileW` move the old file to the backup name, then fail with 1177. Watched to fail: a write that claims success gives 12 "exit 0, other bytes" lines in 900 runs.
+			- Single failures: no crash or hang, every failure said why on stderr, a failed save left the old bytes, a link stayed a link, a read-only command never changed the folder, and after a 1177 the old file was put back. Left by design, as `windowsPublishFile`'s comment says: a backup whose removal fails after the replace stays beside the file at exit 0 (48 runs).
+			- The read-only mark is lost at exit 0 when the `os.Stat` or the `os.Chmod` in `setReadOnly` fails after the replace. That's open Low 2026121720020605's class, so it went there.
+			- With every call failing from the Nth on, the temp file or an upgrade's backup stays, since its removal fails too. After a 1177 the error names only the temp file, since `isThere` can't see the backup either, and the old file stays at the backup name. Rust's `publish_file` decides it the same way.
+		- Read line by line against Rust and found the same, the 11 functions no backlog line named: `allDigits`, `outRetained`, `outStopped`, `noInstance`, `consumeRaw`, `h009Item`, `h009Disavowed`, `quoteText`, `collapseDup`, `adoptFolded` and `parseFloatText`. `collapseDup` relinks the loser's children from a copy taken before the fold, where Rust takes the survivor's new tail, and `foldNodeInto` appends them all, so both relink the same nodes. `parseFloatText` keeps 0 on an underflow and refuses an infinity, as Rust's `parse` and `is_finite` do.
+		- Read from the Go suite's unreached list (602 statements, 93.7% reached), against Rust: `scaled`, whose 18 fraction digits keep the product in 64 bits, `upgradeAt`'s restamp arm, `UnconvertedLine`'s ambiguous arm, `arrayUnder`, `remapChild`, `addStarElement`, `indexRefuses`, `firstMatch`, `pinEscapes`, `oldRefused`, `spliceValue`, `probeWrite` and `hasNode`. No defect.
+		- Not covered: a box with LongPathsEnabled off, and a failed read inside `io.ReadAll`, which the wrapper fails only as a whole.
+		- Found: no Critical or High. One Low finding in Go, noted on open 2026121720020605.
+	- Progress log: 20261219: no Bug filed and no Critical or High. One Low finding went on open item 2026121720020605.
+	- Actual effort: Medium
+	- Branch: `dec19-2026121912553573`
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/winbox-go-fault/`.
+	- Acceptance signoff: Self-closed: review done, its finding noted.
+	- Closed: 20261219-150042
+	- Closed reason: Done
 
 - Whole-tree review pass 21: C core and C CLI
 	- ID: 2026121912553608
