@@ -758,6 +758,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: Low (me, 20261217): only a failed attribute call right after a replace that worked reaches it. No bytes are lost, and the read-only mark guards against edits by mistake, not against other users, which the DACL does.
 	- Origin: the read-only restore as first written in each binding. Confirmed in C; Rust, Go and Python read only.
 	- Sweep: the read-only and the hidden and system restores in all 4 bindings, after a publish that worked and after one that failed.
+	- 20261219, review pass 21 (2026121912553608): the C CLI reaches it too. On b29w `set --write` over a read-only hidden file ended at exit 0 with attributes 0x22 on 12 of 12 single failures of those 2 calls (`winbox-c-cli-fault/`, case `set-ro-hidden`). With every call failing from the Nth on, a save that fails after clearing the mark exits 8 and leaves the old bytes with attributes 0x2, writable.
 
 - Python CLI: started as a script on stdin under a locale that isn't UTF-8, every command exits 0 having done nothing
 	- ID: 2026121718513080
@@ -817,6 +818,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: the walk as first written, Rust 8821735a and the C port 5226ccb5 (2026-08-29). No earlier pass failed a readlink. Confirmed.
 	- Sweep: each binding's resolve walk and its final cycle probe, and every save that writes through it: the saves, `write_file_atomic`, the backup and `upgrade_file`.
 	- 20261217, review pass 20 (2026121717451868): a Windows site in C. Through a link whose path is past MAX_PATH, given without the `\\?\` prefix, one failed GetFullPathNameW in `s_win_long` hands back the plain long name. `shcl_resolve_path` can't open it or find it as a link, so it falls back to the link's own full path, and a forced save replaces the link with a regular file at exit 0, the target keeping the old bytes. Reproduced on b29w, 12 of 12 single failures of either of its 2 GetFullPathNameW calls (`winbox-c-fault/c-winfault.c`, case `long-save-link`). A link at a short path held. Rust, Go and Python weren't run on Windows under faults.
+	- 20261219, review pass 21 (2026121912553608): the C CLI reaches the Windows site too. On b29w `set --write` through a link at a 334-character path, given without `\\?\`, replaced the link with a regular file at exit 0 on 12 of 12 single failures of either GetFullPathNameW call (`winbox-c-cli-fault/`, case `long-link`). The link at a short path held.
 
 - install.ps1's uninstall stops on a raw .NET error, every run, when the install folder is a junction to a folder that's gone
 	- ID: 2026121712392162
@@ -12156,7 +12158,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 21: C core and C CLI
 	- ID: 2026121912553608
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-125536
@@ -12176,6 +12178,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p21 on dec19 at 71d26474, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what passes 17 to 20 read. The tools named below are in the private tools folder.
+		- Pass 20's Not covered lines: the C CLI on Windows under faults ran, below. MSVC's C++ build stays with 2026113012554159. The Rust, Go and Python file tiers on Windows belong to their own areas. Pass 18 replayed the merge chains on the BSD, macOS and arm64 boxes, so this pass didn't run them again.
+		- New method, the C CLI on b29w with Win32 and CRT fault injection (`winbox-c-cli-fault/`, new). `main.c` built with mingw over a wrapper that counts the 21 file calls `main.c` and `shcl.h` make, pass 20's 20 plus GetFileType, then fails each Nth call alone, and every call from the Nth on, under pass 20's 6 kinds. A driver starts each run as its own process and checks the exit code, stdout, stderr, the bytes, the folder and the attributes. 13 cases: `set --write`, `fmt --write`, `set --write` making a file, `set` and `fmt` to stdout, `set --write` through a link, `get --layer`, `upgrade --write`, `migrate --write`, `check --schema`, `set --write` over a read-only hidden file, and `set --write` and the link case again at a 334-character path given without `\\?\`. 7,042 runs.
+			- Single failures: no crash or hang, every failure said why on stderr, a failed save left the old bytes and no other file, and a failed upgrade or migrate left the old file and took its backup away. A read-only command never changed the folder, and at exit 0 printed the clean run's stdout.
+			- Found, in the class of open Lows and noted there: a failed GetFullPathNameW at the long link path replaces the link at exit 0 (2026121714543222), and a failed attribute call after the replace leaves the read-only file writable at exit 0 (2026121720020605). Both are the library sites pass 20 found, now reached through the CLI.
+			- Left by design: a backup whose removal fails after the replace stays beside the file at exit 0, as `shcl_publish_file`'s comment says. With every call failing from the Nth on, the temp file stays, an upgrade or migrate leaves its backup beside the old file, and after a 1177 nothing is at the path and both files stay, as spec.md's file tier says.
+			- Watched to fail: with `PLANT=1` a failed fwrite claims it wrote everything, and `set` and `upgrade` end at exit 0 with other bytes on 12 runs.
+		- Read line by line, the C CLI's Windows arms and write failure paths: `utf8_argv`, `open_rb`, `path_absent`, `is_a_directory`, `write_target_ok`, `stdin_is_terminal`, `dir_takes_a_temp`, `gone_since_read`, `file_mtime`, the failure end of `write_back`, and `do_migrate`'s and `do_upgrade`'s `--write` arms. Nothing new. `utf8_argv`'s lone surrogate is Low 2026112914410986.
+		- Not covered: MSVC's C++ build (2026113012554159), the Rust, Go and Python file tiers on Windows under faults, the merge chains under libFuzzer on another box, and a failed fread, which the wrapper can't fake.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261219: no new Bug filed, and no Critical or High in this area. 2 CLI sites noted on Lows 2026121714543222 and 2026121720020605.
+	- Branch: dec19-2026121912553608
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/winbox-c-cli-fault/`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261219-144759
+	- Closed reason: Done
+	- Commit: 9621712a
 
 - Whole-tree review pass 21: Rust write half and CLI
 	- ID: 2026121912553643
