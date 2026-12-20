@@ -84,7 +84,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: shell-regress `dgwym` fails on 1.7.3 (the binary 700, folders 700, files 600) and passes on 1.7.4. `installer-dangling-sys-bsd.bash DIR install.bash dlive` on 1.7.4 gave 755 and 644 in the real folder, and nobody ran shcl after the install and after the move to dev: on vmFreeBSD through sudo under 077, and on vmKt6m from a root shell under 077 with the stock PATH.
 	- Test case: shell-regress `dgwym` (fLayDown under umask 077 into a linked install folder, with asroot's chmod run as `chmod -P`, which acts as BSD's; skips where chmod has no -P).
 	- Branch: dec20-2026121915322817
-	- Commit: 5c4f8ff0
+	- Commit: 3bb33455
 	- Acceptance signoff: Self-closed: the row failed before the fix and passes after, and both boxes gave readable installs.
 	- Closed: 20261220-155100
 	- Closed reason: Done
