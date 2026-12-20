@@ -178,6 +178,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A new install.bash system install through sudo under a umask such as 077 that failed or was stopped partway left its lock in the install folder, and every rerun stopped on "another install into /opt/shcl is running (it just started)" until the lock was removed by hand. The lock is read as root now, so a run that fails or is stopped removes it, and a later run takes over a lock whose run is gone.
 
+- On FreeBSD and macOS, an install.bash system install whose install folder was a link to a real folder, under a umask such as 077 or 027, left shcl, its drop-ins and its man page readable by root only, often with no error. The modes are set through the link now, so every user can run it.
+
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 
 - When a document was loaded through `nodir/../f.shcl` while `nodir` wasn't there, its save wrote over a file another program made there since. The check compared 2 paths that were resolved at 2 different times. Now it compares bytes.

@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
 	- ID: 2026121915322817
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261219-153228
@@ -76,7 +76,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
 	- Decisions:
 		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
+		- me, 20261220: a trailing slash rather than -H. GNU chmod only takes -H from coreutils 9.5, so -H would fail every system install on Debian 12 and Ubuntu 24.04.
 	- 20261220: JC kept it High, so pass 21 isn't clean and pass 22 starts a new pair.
+	- Actual cause: confirmed as the possible cause. BSD and macOS chmod -R don't follow a link named on the command line, and fWidenModes named DEST itself when it already existed.
+	- Actual fix: install.bash 1.7.4. fWidenModes passes each folder with a trailing slash, which every chmod follows.
+	- Swept: fWidenModes' only caller, in fLayDown, with all 3 operands. `grep -n 'chmod' install.bash` finds no other recursive chmod on an install folder. install.ps1 sets no modes.
+	- Verified: shell-regress `dgwym` fails on 1.7.3 (the binary 700, folders 700, files 600) and passes on 1.7.4. `installer-dangling-sys-bsd.bash DIR install.bash dlive` on 1.7.4 gave 755 and 644 in the real folder, and nobody ran shcl after the install and after the move to dev: on vmFreeBSD through sudo under 077, and on vmKt6m from a root shell under 077 with the stock PATH.
+	- Test case: shell-regress `dgwym` (fLayDown under umask 077 into a linked install folder, with asroot's chmod run as `chmod -P`, which acts as BSD's; skips where chmod has no -P).
+	- Branch: dec20-2026121915322817
+	- Commit: 5c4f8ff0
+	- Acceptance signoff: Self-closed: the row failed before the fix and passes after, and both boxes gave readable installs.
+	- Closed: 20261220-155100
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
