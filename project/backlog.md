@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- write_backup and upgrade_file say Other and 'Success' when only the backup's close fails
+	- ID: 2026122018121613
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-181216
+	- Opened by: me, in review pass 22 (2026122015461467)
+	- Related IDs: 2026122015461467, 2026121912553540
+	- Target OS: all, on a filesystem that can fail a close after a good fsync, such as NFS or FUSE
+	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}, with the failed close injected
+	- Version and build: dec20 at 951b80a3, whose source/ is dev's since a1a54c52. g++ 14.2 against shcl.h and shcl.hpp
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p22-syscall-fault/run.bash REPO WORK`. It links wrappers over the libc file calls into the program and fails each call of each C++ file call in turn. With the backup's `fclose` failed after it closed the file, `ONLY=backup ./sf DIR` prints `FIND backup k=10 fclose` for each errno, and `ONLY=upgrade` prints `FIND upgrade k=20 fclose`.
+	- Incorrect behavior: `write_backup` and `upgrade_file` fail with Io, status Other, and the message `NAME: Success`, whatever the close's errno was, such as EDQUOT or EIO. The backup is removed and the file is left as it was, so nothing is lost.
+	- Expected behavior: the status and message come from the close's errno, as a save's do when its temp file's close fails: DiskFull for ENOSPC or EDQUOT, ReadOnly for EROFS, and the system's message.
+	- Reproduced: Yes, 20261220, on b23, through the C++ interface, 7 errnos each for both calls. Not run in Rust, Go or Python.
+	- Possible cause: `shcl_write_backup` saves errno into `e2` before its `fclose`, so a close that fails alone reports the errno from before it, which is 0 here. Taking errno after a failed close when the rest was ok clears both finds (`sffix` in run.bash).
+	- Estimated effort: Low
+	- Origin: 6e0210c2 (2026-10-09, write status) or 38dcbca1 (2026-10-07), by `git log -L`. Pass 21 read the line and left it, since a local filesystem doesn't fail a close after a good fsync. Confirmed.
+	- Sweep: every errno taken before a close in shcl.h: `shcl_write_backup`'s POSIX and Windows arms share the line. `s_write_file_atomic` takes the close's own errno, and the read paths ignore a close. By reading only: Rust's `write_backup` drops the file after `sync_all`, so a failed close there is Ok, and Python's `with` raises the close's error. Go not read.
+	- Note: Low by the severity rule: rare, since it needs a close to fail after a good fsync, and the call still fails with the file unchanged and no backup left. Only the reason is wrong.
+
 - The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
 	- ID: 2026122017441720
 	- Type: Bug
@@ -12612,7 +12634,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: C++ interface
 	- ID: 2026122015461467
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154614
@@ -12632,6 +12654,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at 951b80a3, whose `source/` is the same as pass 21's a1a54c52, so `source/c` is still 9d6c78fa's. g++ 14.2 with UBSan and `-D_GLIBCXX_ASSERTIONS`, and once more with ASan, which gave the same tally and no report. The tool is in the private tools folder, `cxx-p22-syscall-fault/` (new), whose run.bash builds and runs every part.
+		- Method no earlier pass used here: libc file call fault injection, for pass 21's Not covered line on a close or rename that fails alone. `fault.c` puts wrappers over `open`, `fopen`, `fdopen`, `fread`, `fwrite`, `fflush`, `fsync`, `fclose`, `close`, `rename`, `link`, `unlink`, `remove`, `stat`, `lstat`, `fstat`, `fchmod`, `fchown`, `realpath` and `readlink` into the program, and fails the Nth call made inside one C++ call. A failed `fclose` or `close` closes first, as NFS or FUSE can, and a failed `fread` sets the stream's error. It tells a folder's `fsync` and a read stream's close apart from the written file's.
+		- 16 ops: `save_file_with` with force, plain, keeping lines, `create` with a mode, and a save-as to a new name. A save and a `write_file_atomic` through a link. `write_file_atomic` over a file and to a new name, `write_backup`, `upgrade_file` on a file dated in 2.0's era, `load_file`, `load_file_keep_lines`, a `migrate` load, `read_file` and `read_named_schema`. Each runs once per call index and each of EIO, ENOSPC, EDQUOT, EACCES, EROFS, EINTR and ENOENT: 1,617 cases. With `PAIRS=1`, 2 calls fail with EIO in one run, 2,955 cases over the 11 write ops.
+		- Properties: an Ok write leaves exactly the unfaulted run's files, and isn't Ok when the temp file's write, flush, fsync or close or the rename failed. A failed write leaves every file as it was and no new name, and its reason is the failed call's errno as the save's table sorts it. A read gives the unfaulted answer or a failure, never other text, and a load that failed can't then save over the file.
+		- All hold, except Low 2026122018121613: `write_backup`, and `upgrade_file` through it, say Other and "Success" when only the backup's close fails. Taking errno after the close (`sffix`) clears it.
+		- Expected and left alone: a failed `fchmod`, `fchown`, or the `stat` that reads the mode leaves the new file's mode as made, since those are best effort. A failed `unlink` after a create's `link` leaves the temp name, as `shcl_publish_new_file` says. A failed folder `fsync` is ignored. A failed `realpath` still follows the link through `readlink`. A failed read in the changed check gives Changed, a create to a new name included, as pass 21 found for a folder that can't be searched. A failed `stat` before the write reads as nothing there, so the link publish fails on the file with Other and writes nothing. A failed `stat` of the mtime in `upgrade_file` or a `migrate` load gave the dated answer on this text.
+		- Pairs left alone: when the backup's own `remove` fails after another failure, the backup stays, and the message doesn't name it. The original is untouched, and the next `upgrade_file` names it with BackupTaken.
+		- Watched to fail, each from a patched copy of shcl.h: a save that ignores its temp file's `fsync` (`sff1`) or `fclose` (`sff2`) is Ok through every write op's failed call, on all 7 errnos.
+		- Not covered: a real NFS, FUSE or quota mount, which needs root here. Windows and aarch64, since no platform code changed since pass 9. MSVC is still open as 2026113012554159. The CLI differentials, since no CLI changed since pass 18.
+		- Found: no Critical or High. One Low, 2026122018121613.
+	- Progress log:
+		- 20261220: no Critical or High in this area. One Low filed, 2026122018121613.
+	- Actual effort: Avg
+	- Branch: `dec20-2026122015461467`
+	- Commit: b34c4511
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261220-181519
+	- Closed reason: Done
 
 - Whole-tree review pass 22: Go binding and CLI
 	- ID: 2026122015461499
