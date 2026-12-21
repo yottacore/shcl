@@ -12673,6 +12673,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its one High filed as 2026122018212791 and its other findings noted on their open items.
 	- Closed: 20261220-182428
 	- Closed reason: Done
+	- Commit: e3ecf53b
 
 - Whole-tree review pass 22: C++ interface
 	- ID: 2026122015461467
