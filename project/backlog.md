@@ -12639,6 +12639,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261220-164127
 	- Closed reason: Done
+	- Commit: 390629f8
 
 - Whole-tree review pass 22: Python binding and CLI
 	- ID: 2026122015461595
