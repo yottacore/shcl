@@ -180,6 +180,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - On FreeBSD and macOS, an install.bash system install whose install folder was a link to a real folder, under a umask such as 077 or 027, left shcl, its drop-ins and its man page readable by root only, often with no error. The modes are set through the link now, so every user can run it.
 
+- An install.bash system install under a umask such as 077 that stopped after making its folders, such as on a full disk or a Ctrl+C, left /opt, /usr/local/bin and the man1 folder readable by root only when it made them, and a rerun said "installed" and kept them that way. Every user but root lost shcl and anything else in /usr/local/bin. The installer makes its folders 755 now, whatever the umask.
+
 - A setter or a merge that replaced a stacked list put the comments among its items above the field's blank line, so they read as part of the block above. They go right above the field now, with the blank above them.
 
 - When a document was loaded through `nodir/../f.shcl` while `nodir` wasn't there, its save wrote over a file another program made there since. The check compared 2 paths that were resolved at 2 different times. Now it compares bytes.

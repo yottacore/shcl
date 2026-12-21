@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A system install under a umask such as 077 leaves /usr/local/bin and man1 root-only for good when a first run made them and then stopped, since the rerun widens only the folders it makes itself
 	- ID: 2026122018212791
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-182127
@@ -76,7 +76,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261220: High, by the rule's words "a broken install", as for 2026121915322817, which JC kept High on 20261220. Every user but root loses shcl, its man page and the rest of /usr/local/bin, and the rerun ends at exit 0 with "installed", under the default umask too. Apple silicon Macs don't have /usr/local/bin until something makes it, by users' reports, not checked on a box here. Against: passes 6 and 7 called the man1 and /opt part Low on 2026120221233589, since root still runs it and it takes a restrictive umask and a first run that stops partway. That call is older than 2026121915322817's, and this repro adds /usr/local/bin and a rerun under umask 022 that doesn't repair it.
 		- me, 20261220: its own item rather than a note on 2026120221233589, since that one is about stale drop-ins at Low, and a severity is per item.
+		- me, 20261221: the fix makes each folder 755 as the run makes it, rather than widening more on a rerun. A rerun can't tell a 700 folder a failed run left from one set that way on purpose, and fTopMissing's rule leaves a system folder that was already there alone. So a tree an older install.bash already left at 700 isn't repaired by 1.7.5. A failed 1.7.5 run leaves nothing at 700 to repair.
+		- me, 20261221: the mkdir runs as `sh -c 'umask 022 && exec mkdir -p ...'` through asroot, not under a umask set in the calling shell, since a sudo whose PAM session or sudoers sets its own umask would override that. install.bash already runs sh through asroot for the lock's `kill -0`, on all 3 systems. The user target keeps the caller's umask, as before.
 	- 20261221: JC kept it High.
+	- Actual cause: confirmed as the possible cause, and /opt too. fLayDown's 2 `mkdir -p` calls made /opt, the bin folder and the man folder at the caller's umask. fWidenModes widened them only when fTopMissing found them missing at the start of the run, so a rerun after a failed one skipped them. The Sweep line's "desttop recovers" holds for DEST only. /opt, made by the failed run, stayed 700 as well.
+	- Actual fix: install.bash 1.7.5. In the system target, both `mkdir -p` calls in fLayDown run under umask 022 through asroot, so every folder the install makes is 755 when made. fWidenModes is unchanged and still widens the files.
+	- Swept: `grep -n mkdir install.bash`: fLayDown's 2 calls, both covered, and the one in the temp folder, which isn't installed. install-dev.bash makes no folders. install.ps1 sets no modes. The staged files' modes during an update are Low 2026120719151825, and the macOS link modes Avg 2026120117321263, left to those items.
+	- Verified: shell-regress `dgy1p` fails on 1.7.4, with /opt, the bin folder, the man folder and man1 at 700 after the rerun, and passes on 1.7.5. `dc3b5`, `dgwym`, `dfz3a` and `dgc02` pass on 1.7.5. `installer-syslinks-ctr.bash DIR install.bash 077 bfail bfail22` on 1.7.5: the failed first run left /opt, /opt/shcl, /usr/local/bin, the man folder and man1 at 755, and after each rerun, under 077 and 022, nobody ran shcl and read the man page and a drop-in. The new mkdir form ran under bash 3.2.
+	- Test case: shell-regress `dgy1p` (fLayDown under umask 077 into a sandbox with no /opt, bin or man folder, a first run whose every cp fails, then a rerun, and every folder and file checked for 755 or 644).
+	- Branch: dec21-2026122018212791
+	- Commit: 23cfcf0b
+	- Acceptance signoff: Self-closed: the row fails before the fix and passes after, and the container cases gave readable installs after a failed first run.
+	- Closed: 20261221-103800
+	- Closed reason: Done
 
 - The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
 	- ID: 2026122017440803
