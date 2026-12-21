@@ -57,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.7.3"
+installer_version="1.7.4"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -609,9 +609,12 @@ fi
 ## .rpm set, which are 755 for directories and the binary and 644 for data. It
 ## also repairs a tree that an earlier run wrote too tightly. A user install
 ## keeps the caller's umask, since it's one user's copy.
+## Each folder gets a trailing slash. BSD and macOS chmod -R don't follow a link named on the command line, so an install folder that's a link to a real one was left 700 there. The slash makes every chmod follow it. -H would too, but GNU chmod only took it from coreutils 9.5.
 fWidenModes(){
-	local run="${1}"; shift
-	${run} chmod -R a+rX "$@"
+	local run="${1}" d; shift
+	local -a dirs=()
+	for d in "$@"; do dirs+=("${d%/}/"); done
+	${run} chmod -R a+rX "${dirs[@]}"
 }
 
 ## Prints the shallowest directory that `mkdir -p DIR` will have to create, or

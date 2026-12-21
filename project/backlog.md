@@ -53,30 +53,51 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
-	- ID: 2026121915322817
+- A system install under a umask such as 077 leaves /usr/local/bin and man1 root-only for good when a first run made them and then stopped, since the rerun widens only the folders it makes itself
+	- ID: 2026122018212791
 	- Type: Bug
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261219-153228
-	- Opened by: me, whole-tree review pass 21 2026121912553508
-	- Related IDs: 2026121912553508, 2026120719151825, 2026120117321263, 2026120221241943
-	- Target OS: FreeBSD, macOS
-	- Test environment: vmFreeBSD (15.1) and vmKt6m (macOS 15, with PATH cut to /usr/bin:/bin:/usr/sbin:/sbin so the box's own chmod runs), system target, installer-probe.bash stand-ins
-	- Version and build: dec19 at 2044daa9, install.bash 1.7.3, the same as dev's
-	- Steps to reproduce: on FreeBSD, make /usr/local/shcl a link to a real folder, such as one on another disk (/opt/shcl on macOS). From a root shell under umask 077, or as a user under umask 077 or 027 through sudo, run install.bash --target=system --yes. Then run /usr/local/bin/shcl --version as another user. `installer-dangling-sys-bsd.bash DIR install.bash dlive dfix` runs it under the host lock's `wrap`, with BOX_ROOT=1 for the root shell, UMASK=027, and BOX_STOCKPATH=1 for vmKt6m, whose PATH has GNU coreutils first. Its dnew, dold and odang cases, run with the same umask into a real folder, are the control.
-	- Incorrect behavior: the binary is 700, code/ and man/ are 700, and the drop-ins and man page are 600, all root's, in the real folder. Another user gets "Permission denied" from shcl, and man and the drop-ins are unreadable. From a root shell under 077, and through sudo under 027 by a user in wheel, the run says "installed" and exits 0, so the person installing sees nothing wrong. Through sudo under 077 it says "installed", then ends at exit 126 on the receipt's raw "Permission denied" line. A move to dev keeps the same modes, and a rerun under umask 022 widens only the binary, leaving code/ and man/ at 700.
-	- Expected behavior: a system install is readable and runnable by every user whatever the caller's umask, as fWidenModes' comment says, whether the install folder is a folder or a link to one. Linux's GNU chmod already gives that.
-	- Reproduced: Yes, 20261219, on vmFreeBSD through sudo under 077 and 027 and from a root shell under 077, and on vmKt6m from a root shell under 077 with the stock PATH. Control: the same runs into a real /usr/local/shcl gave 755 and 644, and shcl ran for nobody. On vmKt6m with MacPorts' GNU chmod first on PATH, the link was followed and the modes were 755 and 644. A probe of `/bin/chmod -R a+rX LINK` on vmKt6m left a 600 file at 600, and GNU chmod on b23 widened it.
-	- Possible cause: fWidenModes runs `chmod -R a+rX` on `${desttop:-${dest}}`. For a DEST that already exists, that's DEST itself. BSD and macOS chmod default to -P under -R, so a link named on the command line isn't followed, and nothing under it is widened. GNU chmod follows a link named on its command line. A trailing slash on DEST, or -H, which both chmods take, would follow it.
+	- Opened: 20261220-182127
+	- Opened by: me, whole-tree review pass 22 2026122015461436
+	- Related IDs: 2026122015461436, 2026120221233589, 2026121915322817, 2026121712371763
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23, the shcl-cicd-ubuntu container (GNU coreutils 9.4) as root, system target, installer-probe.bash stand-ins
+	- Version and build: dec20 at f7f0ae75, install.bash 1.7.4
+	- Steps to reproduce: as root under umask 077, with /usr/local/bin not there, run `install.bash --target=system --yes` and have it stop after it makes its folders, such as with /opt/shcl/code/shcl.h a folder, man1 a dangling link, a Ctrl+C or a full disk. Fix that and run it again, under umask 077 or 022. Then run /usr/local/bin/shcl --version as nobody. `installer-syslinks-ctr.bash DIR install.bash 077 bfail bfail22`, in the private tools folder, runs both.
+	- Incorrect behavior: the first run stops at exit 1 with "nothing there was replaced" and leaves /usr/local/bin and /usr/local/share/man/man1 at 700. The rerun says "installed shcl 2.0.0" at exit 0, and both folders stay 700, under umask 022 too. Every user but root gets "Permission denied" from shcl and its man page, and from anything later put in /usr/local/bin.
+	- Expected behavior: a rerun after a failed system install leaves every folder it uses readable by all users, as fWidenModes' comment says it repairs a tree an earlier run wrote too tightly.
+	- Reproduced: Yes, 20261220, in the container, both cases. Control: case bmiss, the same run with /usr/local/bin not there and no failure, gives 755 folders, and nobody runs shcl.
+	- Possible cause: fLayDown widens linkdir and mandir only when fTopMissing finds them missing at the start of the run. The failed run made them at the caller's umask, so the rerun finds them there and skips them, and mkdir -p doesn't change a folder that's there. Making each folder 755 as it's made, such as by running the mkdir under umask 022 through asroot, would leave nothing to widen later and closes the class rather than one more site.
 	- Estimated effort: Low
-	- Origin: 40fcd05f (2026-08-30, "system install is readable by everyone") and c92b0f07 (2026-09-02), by `git blame` of fWidenModes and its call. Pass 18 ran a link to a real folder in the user target only, which fWidenModes skips, and pass 20 the same on these boxes. Confirmed.
-	- Reopens: old-format item 12 (2026-08-30), where a system install under a non-default umask came out 0700 and only root could run it, in the one case its fix misses.
-	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
+	- Origin: c92b0f07 (2026-09-02, "installer modes and PATH note"), by `git log -S fTopMissing`. Pass 6 (2026120310164880) and pass 7 (2026120323063257) got the man1 and /opt part of this and noted it on Low 2026120221233589. Confirmed.
+	- Sweep: fLayDown's 3 fTopMissing reads (desttop, linkdir, mandir). desttop recovers, since DEST is widened on every run. The user target doesn't widen. install.ps1 sets no modes.
 	- Decisions:
-		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
-	- 20261220: JC kept it High, so pass 21 isn't clean and pass 22 starts a new pair.
+		- me, 20261220: High, by the rule's words "a broken install", as for 2026121915322817, which JC kept High on 20261220. Every user but root loses shcl, its man page and the rest of /usr/local/bin, and the rerun ends at exit 0 with "installed", under the default umask too. Apple silicon Macs don't have /usr/local/bin until something makes it, by users' reports, not checked on a box here. Against: passes 6 and 7 called the man1 and /opt part Low on 2026120221233589, since root still runs it and it takes a restrictive umask and a first run that stops partway. That call is older than 2026121915322817's, and this repro adds /usr/local/bin and a rerun under umask 022 that doesn't repair it.
+		- me, 20261220: its own item rather than a note on 2026120221233589, since that one is about stale drop-ins at Low, and a severity is per item.
+
+- The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
+	- ID: 2026122017440803
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-174408
+	- Opened by: me, in review pass 22 (2026122015461499)
+	- Related IDs: 2026122015461499
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13), Python 3.13
+	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-split.py py=PYTHON_CLI`. It makes a pipe, sets O_NONBLOCK on the read end, writes the first op or line, starts the CLI on it, and writes the rest 0.3 s later. Cases: `fmt -` of `a: 1` then `b: two`, and `set --write f.shcl` of f.shcl holding `a: 1` and `b: 2`, with the ops `int a 5` then `int b 6`. `nonblock-stdin.py` in the same folder writes nothing until 0.3 s.
+	- Incorrect behavior: `fmt -` prints only `a: 1` at exit 0. `set --write` writes `a: 5` and leaves `b: 2`, at exit 0 with nothing on stderr. With nothing written yet, `get -`, `fmt -`, `set -` and `check --schema=-` exit 1 with an AttributeError traceback.
+	- Expected behavior: the CLI reads stdin to its end, as the Go CLI does, or refuses with exit 8 and says why. It never acts on part of it.
+	- Reproduced: Yes, 20261220, on b23. The control is the Go CLI on the same pipe, which waits and reads it all: it prints both lines and writes `a: 5` and `b: 6`.
+	- Possible cause: `read_input` and the ops read call `sys.stdin.buffer.read()`. On a non-blocking stream it returns what has arrived when the read would block, and None when nothing has, with no error. A parent sets O_NONBLOCK on the open pipe, which every child that inherits it shares, as Node does on its own stdin.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
+	- Sweep: every stdin read in `source/python/cmd/shcl/main.py` (lines 1154 and 2597 at f1bc9353), `--layer=-` included.
+	- Note: High by the severity rule, since an edit is written short at exit 0 with no diagnostic. It needs a stdin pipe a parent left non-blocking and a writer that pauses, so it should be rare.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -181,6 +202,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 	- 20261217: pass 19 isn't clean. Its Python area filed High 2026121714072027, fixed with Enhancement 2026121712580413 in round dec17b. Its C++ and installers areas closed unworked as Superseded. Pass 20, the first of a new pair, is filed as 2026121717451719 to 2026121717452075.
+	- 20261220: pass 21's High 2026121915322817 is fixed in round dec20 (install.bash 1.7.4). Pass 22, filed as 2026122015461436 to 2026122015461658, closed all 8 areas and isn't clean. Its Go area filed High 2026122017440803 (the Python CLI acts on part of a non-blocking stdin at exit 0), and its installers area filed High 2026122018212791 (a system install's first run that stops after its mkdir under umask 077 leaves /usr/local/bin and man1 at 700). Next is a fix round for both, then pass 23 as the first of a new pair.
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
@@ -708,6 +730,104 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- write_backup and upgrade_file say Other and 'Success' when only the backup's close fails
+	- ID: 2026122018121613
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-181216
+	- Opened by: me, in review pass 22 (2026122015461467)
+	- Related IDs: 2026122015461467, 2026121912553540
+	- Target OS: all, on a filesystem that can fail a close after a good fsync, such as NFS or FUSE
+	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}, with the failed close injected
+	- Version and build: dec20 at 951b80a3, whose source/ is dev's since a1a54c52. g++ 14.2 against shcl.h and shcl.hpp
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p22-syscall-fault/run.bash REPO WORK`. It links wrappers over the libc file calls into the program and fails each call of each C++ file call in turn. With the backup's `fclose` failed after it closed the file, `ONLY=backup ./sf DIR` prints `FIND backup k=10 fclose` for each errno, and `ONLY=upgrade` prints `FIND upgrade k=20 fclose`.
+	- Incorrect behavior: `write_backup` and `upgrade_file` fail with Io, status Other, and the message `NAME: Success`, whatever the close's errno was, such as EDQUOT or EIO. The backup is removed and the file is left as it was, so nothing is lost.
+	- Expected behavior: the status and message come from the close's errno, as a save's do when its temp file's close fails: DiskFull for ENOSPC or EDQUOT, ReadOnly for EROFS, and the system's message.
+	- Reproduced: Yes, 20261220, on b23, through the C++ interface, 7 errnos each for both calls. Not run in Rust, Go or Python.
+	- Possible cause: `shcl_write_backup` saves errno into `e2` before its `fclose`, so a close that fails alone reports the errno from before it, which is 0 here. Taking errno after a failed close when the rest was ok clears both finds (`sffix` in run.bash).
+	- Estimated effort: Low
+	- Origin: 6e0210c2 (2026-10-09, write status) or 38dcbca1 (2026-10-07), by `git log -L`. Pass 21 read the line and left it, since a local filesystem doesn't fail a close after a good fsync. Confirmed.
+	- Sweep: every errno taken before a close in shcl.h: `shcl_write_backup`'s POSIX and Windows arms share the line. `s_write_file_atomic` takes the close's own errno, and the read paths ignore a close. By reading only: Rust's `write_backup` drops the file after `sync_all`, so a failed close there is Ok, and Python's `with` raises the close's error. Go not read.
+	- Note: Low by the severity rule: rare, since it needs a close to fail after a good fsync, and the call still fails with the file unchanged and no backup left. Only the reason is wrong.
+
+- The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
+	- ID: 2026122017441720
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-174417
+	- Opened by: me, in review pass 22 (2026122015461499)
+	- Related IDs: 2026122015461499, 2026122017440803
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13)
+	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge. The Rust debug CLI and the C CLI built with cc 14
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-stdin.py rs=RUST_CLI c=C_CLI go=GO_CLI`. It sets O_NONBLOCK on a pipe, starts the CLI on it, and writes the document or ops script 0.3 s later. `nonblock-split.py` writes part first and the rest later.
+	- Incorrect behavior: `get -`, `fmt -`, `set -` with ops on stdin, `set --write FILE` with ops on stdin, and `check --schema=-` exit 8 with "stdin: Resource temporarily unavailable", and write nothing.
+	- Expected behavior: the 4 CLIs answer alike. The Go CLI waits for the writer and reads to the end, so the others do the same.
+	- Reproduced: Yes, 20261220, on b23. Control: the Go CLI on the same pipe reads it all and exits 0.
+	- Possible cause: Rust's read_to_string and C's fread return EAGAIN as an error. Go's runtime sees the flag on fd 0 and waits in its poller.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
+	- Sweep: every stdin read in the Rust and C CLIs, the ops script, `--schema=-` and `--layer=-` included.
+	- Note: Low by the severity rule: rare, it says why, and nothing is written. `cat` fails the same way on such a pipe.
+
+- Python CLI: with a closed stdin or stdout, a run under -X dev or -W default ends with a ResourceWarning on stderr
+	- ID: 2026122016584688
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165846
+	- Opened by: me
+	- Related IDs: 2026122015461595
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, with `a.shcl` holding `k: 1`, run `python3 -X dev cmd/shcl/main.py fmt - <&-`, or `python3 -W default cmd/shcl/main.py get a.shcl k >&-`. cli-regress rows `dbzbg`, `dbzbh` and `de132` fail through a wrapper that starts the CLI with `-X dev`.
+	- Incorrect behavior: stderr ends with `ResourceWarning: unclosed file <_io.TextIOWrapper name='/dev/null' ...>`. The exit code and stdout are right. A plain run prints nothing on stderr.
+	- Expected behavior: an empty stderr, as the other 3 CLIs give.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `main()` opens `os.devnull` in place of a closed stdin, stdout or stderr and never closes it, so the interpreter's shutdown warns.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. Only a developer's warning switch shows it, nothing is lost, and the Python CLI isn't distributed.
+
+- Python library: a ShclDateTime field past 4300 digits, a tokenize_value offset at 2^63 or more, and a backup format past 4300 digits raise ValueError or OverflowError
+	- ID: 2026122016575729
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165757
+	- Opened by: me
+	- Related IDs: 2026122015461595, 2026120920324282
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, `python3 -c 'import shcl; d=shcl.Document.parse("k: 1\n"); print(d.set_datetime("k", shcl.ShclDateTime(date=(10**4300,1,1))))'`. The same for a month, day, hour, minute, second or zone offset that size, and for `set_datetime_default` and `set_datetime_array`. Then `shcl.tokenize_value("k: 1", 2**63, shcl.Rules.Current, shcl.Tokens())`, and `shcl.backup_file_name("a.shcl", 10**4300)`.
+	- Incorrect behavior: the 3 datetime setters raise ValueError, `Exceeds the limit (4300 digits) for integer string conversion`, where a year of 10**20 returns BadDateTime. tokenize_value raises OverflowError from 2^63 up, where Rust takes any usize and Go any int. backup_file_name and write_backup raise the same ValueError, and below that take a format past 2^32, where Rust and C take a u32. Nothing is written in any of them.
+	- Expected behavior: what the docstrings say. A datetime the reader would refuse fails the write with BadDateTime, an offset past the text reads nothing, and a format is one the other bindings can name.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `ShclDateTime.__str__` formats each field with `:02d` or `:04d` before `_datetime_reads_back` compares, and CPython 3.11 and up, 3.10.7 and 3.9.14 refuse an int over 4300 digits there. `_scan_value` indexes bytes with from_, which has to fit a C ssize_t. `_want_count` checks only for a negative.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. A caller has to pass an int no date, offset or format can have, the exception is loud, and nothing is written. One item, since each is an int argument past the range the reference's type allows.
+	- Sweep: every public call that takes an int: the typed and default setters, get_int_or, get_size_or, read_file, backup_file_name, write_backup, tokenize_value and ShclDateTime's fields. The int and float setters, get_int_or, get_size_or and read_file were probed at 10**5000 and 2^64 and answer as documented.
+
+- A datetime read takes a blank before the date-time separator, which spec.md's closed whitelist doesn't list
+	- ID: 2026122016111666
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-161116
+	- Opened by: me
+	- Related IDs: 2026122015461658
+	- Steps to reproduce: a file with `a: "2026-07-12 T14:30"`, `b: "2026-07-12 -14:30"` and `c: "20260712 _14:30"`, then `shcl get --datetime FILE a`, and the same for b and c.
+	- Incorrect behavior: each reads Good as `2026-07-12T14:30` in all 4 CLIs. A blank after the separator, as in `2026-07-12T 14:30`, reads BadType. spec.md's Dates and times bullets list a run of spaces as the separator, but not a blank beside another separator, and say anything off the whitelist is BadType.
+	- Expected behavior: spec.md and the code agree. Code review 20260902 item 23 settled this class by listing each hand-written spelling that can't be misread, and this one can't be, so the likely fix is a spec sentence that names it plus corpus `007` rows. Refusing it instead would reverse that call.
+	- Reproduced: yes, 20261220, release builds of the 4 CLIs at cadfdc52, with `-`, `_`, `T`, `/` and `.` after the blank. The 4 agree, stderr included.
+	- Possible cause: Rust `parse_datetime` takes the character before the hour digits as the separator and hands the text before it to `parse_date_part`, which trims it. Item 23 named this trim as the cause of the 2-space separator.
+	- Estimated effort: Low
+	- Sweep: Rust `parse_datetime` and `parse_date_part`, Go `ParseDateTime` and `parseDatePart`, C `parse_datetime` and `parse_date_part`, Python `parse_datetime` and `_parse_date_part`, and corpus `007-dates`.
+
 - A save fails with Other when more than 8 saves of one file run at once in one process
 	- ID: 2026121915240643
 	- Type: Bug
@@ -916,6 +1036,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
 	- 20261217: pass 20 (2026121717451719) got the same stop on vmFreeBSD and vmKt6m, for bin, man1 and the install folder, new and over 2.0.0, with the old install whole. Both boxes' mkdir says "No such file or directory" there, which points even further from the link than GNU's "File exists". With the install folder a dangling link and the install's own links in place, the uninstall removed the links, kept the dangling link, and said "removed" at exit 0. `installer-dangling-bsd.bash DIR install.bash` runs it under the host lock's `wrap`.
 	- 20261219: pass 21 (2026121912553508) got the same stop in the system target with the install folder a dangling link, new and over 2.0.0, with the old install whole: on vmFreeBSD through sudo and from a root shell, and on vmKt6m from a root shell, all under umask 077. From a root shell the writable check runs and walks past the link the same way. The uninstall over 2.0.0 took both links and said "removed" at exit 0. vmKt6m's own mkdir says "No such file or directory", and with MacPorts' GNU mkdir first on PATH it says "File exists". With /opt/shcl, FreeBSD's old system folder, a dangling link, a new install into /usr/local/shcl and its uninstall were whole and left that link alone. `installer-dangling-sys-bsd.bash DIR install.bash dnew dold dunin odang` runs it under the host lock's `wrap`.
+	- 20261220: pass 22 (2026122015461436) got the same stop in a Linux system install, as root in a container under umask 077, with /usr/local/bin or man1 a dangling link, new and over 2.0.0, with the old install whole. A new install also leaves /opt/shcl with empty 700 folders, and man1 at 700 when it wasn't there, which a rerun doesn't widen (2026122018212791). Both uninstalls said "removed" at exit 0 and left the link alone. With bin, man1 or the man folder a link to a real folder, the install, the move to dev and the uninstall were whole and nobody ran shcl (`installer-syslinks-ctr.bash`, new, cases bdnew to manpar).
 
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
@@ -1942,6 +2063,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
 	- 20261203: the same class in a Linux system install's modes. Stock Ubuntu 24.04 and Debian 13 don't have /usr/local/share/man/man1 until something makes it. As root under umask 077, a system install Ctrl+C'd or killed at any of the 23 file commands from its first copy into /opt/shcl to its chmod, or failed at 22 of them, leaves that folder at 700, and the plain rerun ends at exit 0 with it still 700. So another user can't read the man page through its link, or any man page put there later. With /opt missing as well, /opt stays 700 and another user can't run shcl at all. The rerun widens only the folders its own mkdir is about to make (fTopMissing), and the cut run already made them. `installer-faults-sys.bash DIR install.bash bare` shows it in a shcl-cicd-ubuntu container, and with `IMAGE=debian:trixie-slim` for /opt. With man1 already there, a new install and an update recovered on a rerun at all 222 runs, failed, Ctrl+C'd and killed. Low still: it takes a system target, a restrictive umask, a folder the install makes, and a failure in that window, and root still runs it. Found by pass 6 (2026120310164880).
 	- 20261204: the same through sudo, as a plain user with passwordless sudo under umask 077, in a container (review pass 7, 2026120323063257). With Ubuntu's stock sudo, whose PAM session gives the command umask 022, the update to 3.1.0-beta1 failed, Ctrl+C'd or killed at each of the 5 steps keeps the 3.0.0 files on the rerun, as it does as root (15 runs). With `Defaults !pam_session`, as on a sudo whose session sets no umask, the rerun recovered after every Ctrl+C and kill, since the user can't run the 700 binary the cut run left, so `installed` reads empty and the removal runs. A failed rmdir of code/, or of man/ and completions/, still ends at exit 0 with the empty folders left, and the rerun says code/ was skipped. In the modes case, man1 stays 700 on the rerun after every failure, Ctrl+C or kill past the mkdir (68 runs), as it does as root. With /opt missing as well (debian:trixie-slim), the rerun prints "installed shcl 3.0.0" and then ends at exit 126 on bash's "line 780: /opt/shcl/shcl: Permission denied", since the user who ran it can't run shcl either. `installer-faults-sudo.bash DIR install.bash nodrop`, and `NOPAM=1 IMAGE=debian:trixie-slim installer-faults-sudo.bash DIR install.bash bare` (both new). On b26 (macOS) through sudo under umask 022, the same 15 runs keep the older files (`installer-faults-mac.bash`, new). Still Low: the same window and umask, and the rerun at least says it failed.
+	- 20261220: pass 22 (2026122015461436) got the modes part with /usr/local/bin too, as root in a container under umask 077: a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun keeps them at 700 under umask 022 as well, so nobody but root runs shcl. Filed as High 2026122018212791, which takes the modes part from here.
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
@@ -2559,6 +2681,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
 	- 20261128: the Go review 2026112810040889 saw the same class in Go: a save to a path with a NUL byte returns SaveChanged rather than the write's own error.
+	- 20261220: the Go review 2026122015461499 saw the same class in the 4 CLIs. A read that fails in the re-read right before `--write` says "FILE: changed since it was read; nothing written", exit 8, where the read error is the answer. Nothing is written. `private/claude_simple/tools/go-p22-probes/read-fault.py` finds it in its `set-write` and `ops-write` cases. Sites: `unchangedSinceRead` in main.go and its twins in main.rs, main.c and main.py.
 
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319
@@ -3085,6 +3208,42 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
+	- ID: 2026121915322817
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261219-153228
+	- Opened by: me, whole-tree review pass 21 2026121912553508
+	- Related IDs: 2026121912553508, 2026120719151825, 2026120117321263, 2026120221241943
+	- Target OS: FreeBSD, macOS
+	- Test environment: vmFreeBSD (15.1) and vmKt6m (macOS 15, with PATH cut to /usr/bin:/bin:/usr/sbin:/sbin so the box's own chmod runs), system target, installer-probe.bash stand-ins
+	- Version and build: dec19 at 2044daa9, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: on FreeBSD, make /usr/local/shcl a link to a real folder, such as one on another disk (/opt/shcl on macOS). From a root shell under umask 077, or as a user under umask 077 or 027 through sudo, run install.bash --target=system --yes. Then run /usr/local/bin/shcl --version as another user. `installer-dangling-sys-bsd.bash DIR install.bash dlive dfix` runs it under the host lock's `wrap`, with BOX_ROOT=1 for the root shell, UMASK=027, and BOX_STOCKPATH=1 for vmKt6m, whose PATH has GNU coreutils first. Its dnew, dold and odang cases, run with the same umask into a real folder, are the control.
+	- Incorrect behavior: the binary is 700, code/ and man/ are 700, and the drop-ins and man page are 600, all root's, in the real folder. Another user gets "Permission denied" from shcl, and man and the drop-ins are unreadable. From a root shell under 077, and through sudo under 027 by a user in wheel, the run says "installed" and exits 0, so the person installing sees nothing wrong. Through sudo under 077 it says "installed", then ends at exit 126 on the receipt's raw "Permission denied" line. A move to dev keeps the same modes, and a rerun under umask 022 widens only the binary, leaving code/ and man/ at 700.
+	- Expected behavior: a system install is readable and runnable by every user whatever the caller's umask, as fWidenModes' comment says, whether the install folder is a folder or a link to one. Linux's GNU chmod already gives that.
+	- Reproduced: Yes, 20261219, on vmFreeBSD through sudo under 077 and 027 and from a root shell under 077, and on vmKt6m from a root shell under 077 with the stock PATH. Control: the same runs into a real /usr/local/shcl gave 755 and 644, and shcl ran for nobody. On vmKt6m with MacPorts' GNU chmod first on PATH, the link was followed and the modes were 755 and 644. A probe of `/bin/chmod -R a+rX LINK` on vmKt6m left a 600 file at 600, and GNU chmod on b23 widened it.
+	- Possible cause: fWidenModes runs `chmod -R a+rX` on `${desttop:-${dest}}`. For a DEST that already exists, that's DEST itself. BSD and macOS chmod default to -P under -R, so a link named on the command line isn't followed, and nothing under it is widened. GNU chmod follows a link named on its command line. A trailing slash on DEST, or -H, which both chmods take, would follow it.
+	- Estimated effort: Low
+	- Origin: 40fcd05f (2026-08-30, "system install is readable by everyone") and c92b0f07 (2026-09-02), by `git blame` of fWidenModes and its call. Pass 18 ran a link to a real folder in the user target only, which fWidenModes skips, and pass 20 the same on these boxes. Confirmed.
+	- Reopens: old-format item 12 (2026-08-30), where a system install under a non-default umask came out 0700 and only root could run it, in the one case its fix misses.
+	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
+	- Decisions:
+		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
+		- me, 20261220: a trailing slash rather than -H. GNU chmod only takes -H from coreutils 9.5, so -H would fail every system install on Debian 12 and Ubuntu 24.04.
+	- 20261220: JC kept it High, so pass 21 isn't clean and pass 22 starts a new pair.
+	- Actual cause: confirmed as the possible cause. BSD and macOS chmod -R don't follow a link named on the command line, and fWidenModes named DEST itself when it already existed.
+	- Actual fix: install.bash 1.7.4. fWidenModes passes each folder with a trailing slash, which every chmod follows.
+	- Swept: fWidenModes' only caller, in fLayDown, with all 3 operands. `grep -n 'chmod' install.bash` finds no other recursive chmod on an install folder. install.ps1 sets no modes.
+	- Verified: shell-regress `dgwym` fails on 1.7.3 (the binary 700, folders 700, files 600) and passes on 1.7.4. `installer-dangling-sys-bsd.bash DIR install.bash dlive` on 1.7.4 gave 755 and 644 in the real folder, and nobody ran shcl after the install and after the move to dev: on vmFreeBSD through sudo under 077, and on vmKt6m from a root shell under 077 with the stock PATH.
+	- Test case: shell-regress `dgwym` (fLayDown under umask 077 into a linked install folder, with asroot's chmod run as `chmod -P`, which acts as BSD's; skips where chmod has no -P).
+	- Branch: dec20-2026121915322817
+	- Commit: 3bb33455
+	- Acceptance signoff: Self-closed: the row failed before the fix and passes after, and both boxes gave readable installs.
+	- Closed: 20261220-155100
+	- Closed reason: Done
 
 - Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
 	- ID: 2026121718513989
@@ -12474,6 +12633,352 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed reason: Done
 	- Closed: 20261219-131930
 	- Commit: 550f810d
+
+- Whole-tree review pass 22: installers
+	- ID: 2026122015461436
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154614
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553508, 2026121717451719
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at f7f0ae75, `install.bash` 1.7.4 and `install.ps1` 1.4.3. The only installer change after pass 21 is 3bb33455, fWidenModes' trailing slash for 2026121915322817. Methods new to this area: 2 of pass 21's Not covered lines. bin, man1 and the man folder as links, and bin, man1 and /opt missing, in the Linux system target as root under umask 077, in a throwaway container where those system folders can be changed (`installer-syslinks-ctr.bash`, new). And another user's access to install.ps1's system target through a junction, on b29w under pwsh 7 and 5.1, by the ACLs on the installed files (`installer-fixture/win-junction-acl.ps1`, new). Both are in the private tools folder.
+		- Read line by line and found clean: 3bb33455's fWidenModes. A trailing slash on each of its 3 operands makes GNU, BSD and macOS chmod follow a linked folder, linkdir and mandir are folders the run makes, and `chmod -R` still doesn't follow a link inside the tree.
+		- Container, umask 077: with bin, man1 or the man folder a link to a real folder, with bin, man1 or /opt missing, and with /opt/shcl a link to a 700 folder, a new install, the move to dev and 2 uninstalls were whole at exit 0. Every folder came out 755, every file 644 or 755, and nobody ran shcl and read the man page and a drop-in. With /opt/shcl a link, both uninstalls said they left the folder, as noted on 2026120221241943.
+		- With bin or man1 a dangling link, new and over 2.0.0, the run stops on mkdir's line with the old install whole, as in 2026121712371763 (noted there). Its new install leaves man1 at 700 when man1 wasn't there.
+		- Filed High 2026122018212791: under umask 077, a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun says "installed" at exit 0 and keeps them at 700, under umask 022 too.
+		- b29w, system target, pwsh 7 and 5.1: a plain install and one through a junction to C:\shcl-review-jtarget. The binary and drop-ins took the ACL of the folder they landed in, with BUILTIN\Users read and execute, through the junction too. The install, the move to dev and the uninstall were whole, and the Machine PATH was back as found.
+		- Read and left alone: through a junction to a folder under C:\, the files also inherit C:\'s Modify for Authenticated Users, so any signed-in user can replace shcl.exe on the Machine PATH. That's the ACL of the folder the junction points at. install.bash under a link to a folder others can write keeps their write the same way, since a+rX only adds.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 21. A failed first run on a Mac with no /usr/local/bin, which no box here has. A real logon as another user on b29w, where the ACLs stood in for it.
+		- Filed: 2026122018212791 (High). Notes on 2026121712371763 and 2026120221233589.
+	- Actual effort: Low
+	- Progress log:
+		- 20261220: filed High 2026122018212791, so pass 22 isn't clean, and noted 2 open items.
+	- Branch: dec20-2026122015461436
+	- Test case: n/a, a review. The Bug it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one High filed as 2026122018212791 and its other findings noted on their open items.
+	- Closed: 20261220-182428
+	- Closed reason: Done
+	- Commit: e3ecf53b
+
+- Whole-tree review pass 22: C++ interface
+	- ID: 2026122015461467
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154614
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553540, 2026121717451767
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at 951b80a3, whose `source/` is the same as pass 21's a1a54c52, so `source/c` is still 9d6c78fa's. g++ 14.2 with UBSan and `-D_GLIBCXX_ASSERTIONS`, and once more with ASan, which gave the same tally and no report. The tool is in the private tools folder, `cxx-p22-syscall-fault/` (new), whose run.bash builds and runs every part.
+		- Method no earlier pass used here: libc file call fault injection, for pass 21's Not covered line on a close or rename that fails alone. `fault.c` puts wrappers over `open`, `fopen`, `fdopen`, `fread`, `fwrite`, `fflush`, `fsync`, `fclose`, `close`, `rename`, `link`, `unlink`, `remove`, `stat`, `lstat`, `fstat`, `fchmod`, `fchown`, `realpath` and `readlink` into the program, and fails the Nth call made inside one C++ call. A failed `fclose` or `close` closes first, as NFS or FUSE can, and a failed `fread` sets the stream's error. It tells a folder's `fsync` and a read stream's close apart from the written file's.
+		- 16 ops: `save_file_with` with force, plain, keeping lines, `create` with a mode, and a save-as to a new name. A save and a `write_file_atomic` through a link. `write_file_atomic` over a file and to a new name, `write_backup`, `upgrade_file` on a file dated in 2.0's era, `load_file`, `load_file_keep_lines`, a `migrate` load, `read_file` and `read_named_schema`. Each runs once per call index and each of EIO, ENOSPC, EDQUOT, EACCES, EROFS, EINTR and ENOENT: 1,617 cases. With `PAIRS=1`, 2 calls fail with EIO in one run, 2,955 cases over the 11 write ops.
+		- Properties: an Ok write leaves exactly the unfaulted run's files, and isn't Ok when the temp file's write, flush, fsync or close or the rename failed. A failed write leaves every file as it was and no new name, and its reason is the failed call's errno as the save's table sorts it. A read gives the unfaulted answer or a failure, never other text, and a load that failed can't then save over the file.
+		- All hold, except Low 2026122018121613: `write_backup`, and `upgrade_file` through it, say Other and "Success" when only the backup's close fails. Taking errno after the close (`sffix`) clears it.
+		- Expected and left alone: a failed `fchmod`, `fchown`, or the `stat` that reads the mode leaves the new file's mode as made, since those are best effort. A failed `unlink` after a create's `link` leaves the temp name, as `shcl_publish_new_file` says. A failed folder `fsync` is ignored. A failed `realpath` still follows the link through `readlink`. A failed read in the changed check gives Changed, a create to a new name included, as pass 21 found for a folder that can't be searched. A failed `stat` before the write reads as nothing there, so the link publish fails on the file with Other and writes nothing. A failed `stat` of the mtime in `upgrade_file` or a `migrate` load gave the dated answer on this text.
+		- Pairs left alone: when the backup's own `remove` fails after another failure, the backup stays, and the message doesn't name it. The original is untouched, and the next `upgrade_file` names it with BackupTaken.
+		- Watched to fail, each from a patched copy of shcl.h: a save that ignores its temp file's `fsync` (`sff1`) or `fclose` (`sff2`) is Ok through every write op's failed call, on all 7 errnos.
+		- Not covered: a real NFS, FUSE or quota mount, which needs root here. Windows and aarch64, since no platform code changed since pass 9. MSVC is still open as 2026113012554159. The CLI differentials, since no CLI changed since pass 18.
+		- Found: no Critical or High. One Low, 2026122018121613.
+	- Progress log:
+		- 20261220: no Critical or High in this area. One Low filed, 2026122018121613.
+	- Actual effort: Avg
+	- Branch: `dec20-2026122015461467`
+	- Commit: fa963954
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, one Low filed.
+	- Closed: 20261220-181519
+	- Closed reason: Done
+
+- Whole-tree review pass 22: Go binding and CLI
+	- ID: 2026122015461499
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154614
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553573, 2026121717451814
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at f1bc9353, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2, beside the Rust debug CLI, the C CLI and the Python CLI from the same tree. The tools named below are in the private tools folder, under `go-p22-probes/` (new).
+		- Pass 21's Not covered lines: a failed read inside `io.ReadAll` ran on Linux, below. The code after the read is the same on Windows. A box with LongPathsEnabled off still wasn't run, since b29w's setting is shared and no path code changed. Pass 20's line on main.go's unreached statements is worked below.
+		- New method, reads failing in the read-only and stdin paths (`read-fault.py`, new). Each read(2) the CLI made failed, the Nth alone and every one from the Nth on, with EIO, EAGAIN and ENOMEM, and EINTR on one read. Cases: `get` of a 138 KB file and of the same on stdin, `fmt` printing, 3,000 ops on stdin printed and with `--write`, `set --write`, a `--layer`, and `--schema` from a file and from stdin. 1,120 runs on the Go CLI. No crash or hang, no exit 0 with other output or bytes, and every failure said so on stderr, with the read error but for the one wording below. Watched to fail: a Go CLI that drops `readInput`'s error gives 70 findings. The same cases with EIO and EINTR on Rust (399 runs) and C (249), and on Python but for the 2 schema cases, which ran too slow, gave nothing else in shcl. The rest were the loader or the interpreter failing at start.
+		- One wording: a failed re-read before a `--write` says "changed since it was read" in all 4 CLIs. That's the class of open Low 2026112812455416, so it went there.
+		- New method, a stdin pipe left non-blocking (`nonblock-stdin.py`, `nonblock-split.py`, new), as a parent that sets O_NONBLOCK on a shared pipe hands it down. The Go CLI waits for the writer and reads it all, in `get -`, `fmt -`, ops on stdin with and without `--write`, and `check --schema=-`. The Python CLI acts on the part that has arrived, at exit 0, filed as High 2026122017440803. The Rust and C CLIs exit 8, filed as Low 2026122017441720.
+		- main.go's unreached statements: the Go CLI built with `-cover` ran cli-regress (718 rows pass) and `cli-write-difffuzz-allops.py` (600 documents at seed 22610001 through the 4 CLIs, no disagreement). That left 154 of 1,838 statements unreached. `unreached-hand.py` (new) aims 93 hand cases at them through the 4 CLIs: get's `--array` arms for every type with `--slots`, `--json`, `--default` and `--on-bad`, `--rawinfo`, `tokens` on items, fences, open quotes and faults, each setter refusal from an ops line, ops values at the edges of the int and float grammars, and a schema that fails to load in `check` and `init`. The 4 agree but for the wording of a system read error. Watched to fail with `FAULT=1`.
+		- 101 statements stay unreached: I/O failure arms, other systems' arms in `noWaitFlag`, `openNoWait` and `stdinUnattached`, the `=` spellings of 9 options in `parseOpts`, and the write failure arms of migrate and upgrade, which pass 19's fault injection ran. Read and found clean: `refusal`, `writeShown`, `leadingZeroFix`, `migrateWouldRefuse`, `olderLine`, `fileMtime`, `floatGrammar`, `parseOpInt`, `parseOpFloat`, `opText`, `applyOp` and `doSet`.
+		- Not covered: a box with LongPathsEnabled off, and the read-fault and non-blocking cases on Windows and macOS.
+		- Found: no finding in Go. High 2026122017440803 in the Python CLI and Low 2026122017441720 in the Rust and C CLIs, from the non-blocking stdin probe. One note on open Low 2026112812455416.
+	- Progress log:
+		- 20261220: no finding in Go. Filed High 2026122017440803 (Python CLI) and Low 2026122017441720 (Rust and C CLIs), so pass 22 isn't clean. One finding noted on open Low 2026112812455416.
+	- Actual effort: Medium
+	- Branch: `dec20-2026122015461499`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/go-p22-probes/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261220-175934
+	- Closed reason: Done
+	- Commit: abf76481
+
+- Whole-tree review pass 22: C core and C CLI
+	- ID: 2026122015461531
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154615
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553608, 2026121717451868
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at 8c6f9ed1, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what passes 17 to 21 read. This round's High fix touched only `install.bash`. The tools named below are in the private tools folder.
+		- Pass 21's Not covered lines: the merge chains under libFuzzer on another box ran, below. vmDebARM64 has gcc only, with no libFuzzer, so the arm64 run is still open. MSVC's C++ build stays with 2026113012554159. The Rust, Go and Python file tiers on Windows belong to their own areas. A failed fread on Windows still can't be faked by the wrapper.
+		- New method, libFuzzer on vmFreeBSD (`c-box-review/fuzz-drive.bash`, new): `c-merge-chain-fuzz.c` built with the box's clang 19.1.7 under ASan, UBSan and `SHCL_ARENA_MALLOC`, 3 workers for 600 s at seeds 22100001 to 22100003, from 1,500 chains of `c-merge-chain-seeds.py` at 22100001. 298,490 chains: 111,135 writes, 68,098 TooNew and 100,025 OldFormat, 71,567 of them on a layer's line, and 75,563 nested. No report and no property miss. Watched to fail: with `PLANT=1` it aborted within 60 s.
+		- New method, glibc's malloc perturbation with the tcache off, which fills each new block with one byte and each freed block with its complement, so output that leans on what the heap held changes with the byte. The C CLI built 3 ways: gcc -O2, gcc -O2 with `SHCL_ARENA_MALLOC` so every arena request is a block of its own, and clang -O3 with LTO, each at bytes 0x55, 0xAA or 0x33.
+			- `cli-mutdiff.py` beside the Rust CLI, 4,600 documents: 1,000 at 22300001 and 2,000 at 22600001 with `STAMPS=1`, 1,000 at 22350001 without, and 600 at 22900001 with `STAMPS=1` and the Python CLI too. No disagreement.
+			- `cli-layer-difffuzz.py`, 800 documents at 22800001 through Rust and 3 perturbed C builds. No disagreement.
+			- Reload property: `cli-save-reload.py` with `STAMPS=1`, 10,000 documents at 22400001, 22410001 and 22700001 over the 3 builds. All 8,921 writes at exit 0 read back.
+			- The conformance runner, `fs_property` and the veneer smoke pass at both bytes, with the bump arena and with `SHCL_ARENA_MALLOC`, and `mem_bounds` passes with the bump arena. Under `SHCL_ARENA_MALLOC` `mem_bounds` fails 11 size checks with or without perturbation, since it measures the bump arena's blocks, so that's not a finding.
+			- Watched to fail: a build whose trivia block skips its `memset` gives 21 disagreements with Rust over 60 documents with plain malloc, and 482 perturbed.
+		- New method, hand-built datetimes through the setters (`c-dt-set-prop.c`, new). Every `shcl_datetime` field is public, so a caller can pass a month of 0 or 2^32-1, a year past 9999, a 40-digit or non-digit frac, an offset past a day, or a zone outside the enum. 90,000 values at seeds 22010001 to 22010003 under ASan and UBSan, through `shcl_set_datetime` and `shcl_set_datetime_array`: 29,026 set and read back equal from the document, from a parse of its canonical text and from a saved file, and every refusal was `SHCL_SET_BAD_DATETIME` with the text unchanged. Watched to fail: with `dt_reads_back`'s zone compare taken out, 21 finds.
+		- Read line by line, which no pass named: `fold_move_push`, `banner_in_run`, `kl_skip` with `end` sized n + 2, `heads_only`, `dt_reads_back`, `shcl_datetime_str` (its worst case is about 110 bytes in a 128-byte local before the clamp), `array_mark_hash`, `fnv_dec` (20 digits fit `SIZE_MAX`), `piece_quoted`, `el_quoted`, `v_frac_key`, `value_display`, `v_single_text`, `w_settle`, and the int, float and bool text helpers. Nothing looked wrong. `dt_reads_back`'s frac compare can't trip, since the time parse takes at most 9 frac digits and the writer cuts at 30. It's a second guard and left alone.
+		- Not covered: the merge chains under libFuzzer on arm64, MSVC's C++ build (2026113012554159), the other file tiers on Windows under faults, and a failed fread on Windows.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261220: no Bug filed, and no Critical or High in this area.
+	- Branch: dec20-2026122015461531
+	- Commit: 76be4804
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/c-box-review/fuzz-drive.bash` and `private/claude_simple/tools/c-dt-set-prop.c`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261220-173436
+	- Closed reason: Done
+
+- Whole-tree review pass 22: Rust write half and CLI
+	- ID: 2026122015461563
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154615
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553643, 2026121717451922
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at 05ff5797. Since pass 21, `source/` and `project/conformance/` didn't change, and `cicd/` only in shell-regress rows for the installer fix, so `lib.rs` and `main.rs` are the tree passes 17 to 21 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2, and 3 dated Rust builds. The tools named below are in the private tools folder.
+		- Pass 21's Not covered line names Windows and Miri on the 3 slow write-side tests past 2 salts. Rust's save path is as pass 9 ran it on b29w, so this pass left Windows and took Miri.
+		- Miri at a third salt (`rust-miri-salt/run.bash`, salt 22001, 50 rounds, isolation off, `--include-ignored`): each of the 3 ran its 50 rounds with no Undefined Behavior reported. `kept_lines_survive_edits` passed in 797 s. `keeping_lines_reloads_as_the_document` (1,275 s) and `upgrade_leaves_its_own_output_alone` (1,553 s) ended on the share guard after the loop, which a short stream can fail, as the tool says: 0 list replaces over item comments in 50, and 0 files made over from a pin. Pass 18's salt 18001 run of the upgrade test didn't reach its end, and this one did.
+		- New method, every pair of 39 options in both orders on each of 11 subcommands through the 4 CLIs (`cli-optpair-order-grid.py`, new). The options are the type options, the flags, 2 values each of the value options, `--on-bad=ERROR` beside `error`, `--strictness=1` beside `loose`, `--from=2` beside `2.0`, `--layer=-`, and the 5 edit options. 16,280 commands. The 4 CLIs agree on every exit code, stdout and stderr, and a usage refusal prints nothing on stdout. Every pair gives the same exit code in either order, but `--set`, `--set-literal` or `--set-default` beside `--remove` on `get`, `instances` and `children`, which spec.md's Layered loading says by design: the 5 edit options are one ordered list, and the last one to touch a path wins. Watched to fail: a wrapper that drops the second option gives 685 finds in 1,480 on `get`.
+		- New method, the dated `--version` line (`rust-version-date-tz.py`, new). 3 builds with `SHCL_BUILD_DATED=1`: `dhcd2`, which is 2026-12-31 23:30 UTC, `0`, and `zzzzzzzzz`, the largest number `build_epoch` takes. Under 20 TZ values, a bad name, an empty one and POSIX strings among them, the date in `--version` and `--about` is what GNU `date` gives for that minute in that zone, 60 of 60. Watched to fail: a binary labeled with another number gives 20 of 20.
+		- Hand cases through the 4 CLIs, read against `op_text`: an ops-script string with a double quote, a single quote, both, a stray or unknown escape, a backslash before an escape, and `#` beside a quote, and a comment op whose text holds a line break. The 4 agree on exit code and output, and each written value reads back as the op's text. `--remove` on a path that matches 2 instances removes both at exit 0, as spec.md says of `Remove`, while `--set` and `--set-default` there exit 1.
+		- Older checks at new seeds: `cli-merge-edit-compose.py` through the 4 CLIs (600 at 22100001, 300 with CRLF at 22110001), `cli-adopt-compose.py` with `STAMP=1` (600 at 22200001, 486 writes, no find), `cli-save-reload.py` on the Rust CLI (2,000 at 22300001, 1,775 writes), on the Go CLI (2,000 at 22500001, 1,757 writes) and with `STAMPS=1` on the Rust CLI (2,000 at 22600001, 1,762 writes), `cli-argv-difffuzz.py` (3,000 at 22400001), and `cli-write-difffuzz-allops.py` through the 4 CLIs (1,000 at 22700001). Only the merge compose found anything, 1 case in the class of open Low 2026112818362981 that pass 21 noted there: a misplaced line from a layer's block is a comment above the next field in the merged print, so `--remove` of the block drops it through the printed merge and keeps it through `set --layer` (seed 22100321).
+		- Read line by line, which no pass named: `set_default`, `replace_default` and the 12 default forms, `Set::apply`, `asked_for`, `parse_opts`, `set_value_opt`, `check_opts`, `apply_op`, `op_text`, `split_set`, `unusable_path`, `bracket_path`, `say_index_hints`, `version_line`, `build_epoch`, `build_date`, `civil_from_days` and the 3 `local_civil`, and in `lib.rs` `note_stamp`, `test_clock`, `zone_label`, `kept_named`, `leads_mut`, `settle`, `collapse_dup`, `spot_mut`, `heir_at`, `refile` and `live`. Clean. The probe document a default form asks never changes, since `set_value_as` returns before any write on it. A value option repeated with the same meaning isn't a clash: `--on-bad` and `--strictness` compare what they mean, so `ERROR` beside `error` and `1` beside `loose` pass, while `--from=2` beside `2.0` is one, since a major alone means something else. The unix `local_civil`'s struct matches glibc's `struct tm` for the 9 fields it reads.
+		- Not covered: Windows.
+	- Progress log:
+		- 20261220: no new Bug filed, and no Critical or High in this area. 1 find in the class of open Low 2026112818362981, which pass 21 already noted there.
+	- Branch: dec20-2026122015461563
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/cli-optpair-order-grid.py` and `rust-version-date-tz.py`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261220-164127
+	- Closed reason: Done
+	- Commit: 390629f8
+
+- Whole-tree review pass 22: Python binding and CLI
+	- ID: 2026122015461595
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154615
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553677, 2026121717451979
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at b23ba5db. `source/python` is unchanged since pass 21 read it at fecf765c, so `shcl.py` and `main.py` are the tree passes 17 to 21 read. The Python CLI and library from `git archive` of that tree, beside the C CLI built from it. The tools named below are in the private tools folder, under `py-p22-probes/` (new).
+		- Pass 21's Not covered line, macOS's no-`/proc` fallback: `bsd-py-locale/drive.bash` on vmKt6m (macOS on Darwin 24.6, the stock Python 3.9.6) under its Latin-1, EUC-JP, Big5, GB18030, EUC-KR and SJIS locales against C.UTF-8. 1,008 runs, no diff, and nothing refused. Python there reads argv and file names as UTF-8 under every locale, so `utf8_mode_or_reexec` returns before the fallback, which macOS can't reach. Watched to fail: `mac-fault.py` decodes argv by the locale's encoding, 612 diffs. Windows and the other boxes stay as pass 10 left them, since no path or save code changed.
+		- New method, the interpreter's own switches. cli-regress through the CLI started with `-OO`, `-X int_max_str_digits=640`, `-W error` and `-X dev` under a random hash seed: 1,055 of 1,058 checks pass, and the 3 that fail are Low 2026122016584688. The conformance suite under `PYTHONHASHSEED` 0 and 1, and under `-O` with the same switches at seed 4294967295: 225 cases pass each time. `-OO` stops at `dd529`, which checks the docstrings, as it should. Read for the same: no set is iterated into output, `shcl.py`'s one `assert` guards a value the line above it sets, and nothing reads `__doc__`.
+		- New method, long digit runs at the int-to-text limit (`bigdig.py`, new). 33 places a number is read or printed, each at 25, 700, 4,301 and 6,000 digits: int, float, hex, exponent, Loose thousands and percent reads, durations, sizes, a year, a fraction, a selector index, a stamp's major and minor, `--from`, `--default`, `set`, schema `min`, `max`, `repeat`, `Version` and `default`, `fmt`, `tokens` and `paths`. The Python CLI at the default limit and at `PYTHONINTMAXSTRDIGITS=640` matches the C CLI's exit code and stdout in all 132, with no traceback. Watched to fail: with `parse_int_text`'s 19-digit gate raised, 20 diffs. Read line by line for the same: every `int(` in both files. Each decimal one is gated at 20 digits or fewer, or reads a fixed-width field.
+		- The same at the library's public calls that take an int (`dtprobe.py`, new). The int and float setters with their default and array forms, `get_int_or`, `get_size_or` and `read_file` answer as documented at 10**5000 and 2^64. The datetime setters, `tokenize_value` and `backup_file_name` raise: Low 2026122016575729.
+		- Oracles from spec.md with the Python CLI checked first and C beside it (`cli-p22-number-oracle.py`, `cli-p22-datetime-oracle.py` and `cli-p22-dursize-oracle.py`, from this round's Rust read area). Numbers: 240 batches at 31110001 to 31130001, 829,972 reads. Dates and times: 160 batches at 31210001 and 31220001, 59,676 reads. Durations and sizes: 4,000 values at 31310001 and 31320001, 11,416 reads. No finding, and Python and C agree.
+		- Read line by line: main.py's `write_target_ok`, `read_input`, `unchanged_since_read`, `gone_since_read`, `read_regular` and `write_back`. Clean.
+		- Found: Low 2026122016575729 and Low 2026122016584688. No Critical or High.
+		- Not covered: Windows and the other boxes, as above.
+	- Progress log:
+		- 20261220: filed Low 2026122016575729 (Python library) and Low 2026122016584688 (Python CLI). No Critical or High in this area, so pass 22's Python area is clean.
+	- Branch: dec20-2026122015461595
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p22-probes/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
+	- Closed: 20261220-165943
+	- Closed reason: Done
+	- Commit: 0d97170f
+
+- Whole-tree review pass 22: format detection, migrate and upgrade
+	- ID: 2026122015461627
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154616
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553712, 2026121717452030
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at cc5d65c4. No file under `source/` or `project/conformance/` changed since pass 21's c4c9ef56, and only `cicd/utility/shell-regress.bash` changed under `cicd/`. The 4 CLIs from `git archive` of that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5. The tools named below are in the private tools folder.
+		- Pass 21's Not covered line: Windows, b29w and macOS stay as pass 14 left them, since no source changed. The C CLI under sanitizers ran, below.
+		- Methods new to this area: a line-by-line read of the format pick's Go, C and Python twins, Miri over the migrate and upgrade tests, a 4-CLI differential on generated documents in every format's era, and hand cases on the `--from` argument and on spec.md's File tier paragraph.
+		- Read line by line against Rust and found the same, where pass 21 read Rust alone: Go `FindFormat`, `namedFormats`, `KnownFormat`, `fromFormat`, `pickFormat`, `datedFormats`, `stampFormat`, `stampNumber`, `namesNewer` and `mostLegal`; C `shcl_find_format`, `named_formats`, `shcl_known_format`, `from_format`, `pick_format`, `dated_formats`, `stamp_format`, `stamp_number` and `names_newer`; Python `find_format`, `_named_formats`, `known_format`, `_from_format`, `_pick_format`, `_dated_formats`, `_stamp_format`, `_stamp_number`, `_names_newer` and `_most_legal`. `FORMAT_NAMES` and `FORMAT_DAYS` are the same 19 and 11 rows in all 4, compared by script. Every caller of `from_format` and its twins checks `known_format` first, 4 sites in each binding.
+		- Probed and found clean, a new method: Miri with isolation off through `sanitize-rust.bash --miri --only=` over the migrate and upgrade tests in `upgrade.rs` and `conformance.rs`. 50 tests match, and the 38 that Miri doesn't ignore passed with nothing reported, `dfhjc` and `dfj9k` among them.
+		- Probed and found clean, a new method: `format-cli4-era-diff.py` (new), `upgrade` and `migrate` with and without `--from` and `--write` through the 4 CLIs on `format-upgrade-probe.py`'s documents with stamp lines, each dated in all 11 formats' eras. Every run compares exit code, stdout, stderr, and the files left in the folder. Seeds 22400002 and 22400003, 390 documents and 120,120 runs, no CLI apart. Watched to fail with `FAULT=1`, which gives the Python row the format before the era's as its `--from`: 28 rows on 3 documents.
+		- Hand cases, a new set: `cli-p22-from-arg-hand.txt` (new), 12 cases and 98 commands through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`. They cover an empty and a missing `--from` value, a repeat, a leading zero, `2.00`, `2.0.0`, blanks, capitals, an alias pin, a pin no row has, `3.1`, `4`, `0` and a major past 32 bits, `--from` on commands that don't take it or before the command, and 6 cases from spec.md's File tier paragraph: a file stamped `3.0` with an error under `--from`, beta1's `Format 3`, an ignored pin stamp at 2 mtimes, and a block above the first field. No CLI apart, and each answer matches the help text and the paragraph.
+		- Probed and found clean, sanitizers: the C CLI built with `-fsanitize=address,undefined -fno-sanitize-recover=all`, leak checks on, against the Rust CLI on the hand files of passes 12 to 15, 21 and 22. 592 commands, no diff and no report.
+		- Probed and found clean at new seeds: `format-upgrade-fixpoint.py` through the Python binding on 3.13.5, seeds 22300011 to 22300016, 4,200 documents and 50,842 cases. Each second upgrade came back current or the same.
+		- Examined and left alone: Go's library reads a `from` of "" as none, where Rust, C and Python refuse it as `BadFrom`. Go's `KnownFormat` doc says so, since Go has no optional string, and the 4 CLIs agree, exit 1 on `--from=`. Python's `find_format` takes a float mtime, but its file tier and CLI floor the nanoseconds to whole seconds, as the others do. C's `pick_format` would give the oldest format for an empty set where Rust's would underflow, but the set is never empty. `upgrade --from=3.0-a37` names "2.x" in its refusal, which is open Low 2026113008411127.
+		- Not covered: Windows, b29w and macOS, as above. The locale differential wasn't rerun, since no source changed since pass 21 ran it.
+	- Progress log:
+		- 20261220: nothing filed. No Critical or High in this area, so pass 22's format area is clean.
+	- Branch: dec20-2026122015461627
+	- Test case: n/a, a review. Its probes are `format-cli4-era-diff.py`, `cli-hand-batch.py` with `cli-p22-from-arg-hand.txt`, and `format-upgrade-fixpoint.py` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Closed: 20261220-172000
+	- Closed reason: Done
+	- Commit: 106b0a7d
+
+- Whole-tree review pass 22: Rust parse and read half
+	- ID: 2026122015461658
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-154616
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026121912553745, 2026121717452075
+	- Problem description: one area of the twenty-second whole-tree review 2026112509394527. Pass 21 filed High 2026121915322817, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec20's branch, which starts from dev as round dec19 merged it, plus this round's fix for High 2026121915322817. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at cadfdc52. `source/` is unchanged since pass 21's 6e2a6d7b, and this round's installer fix is outside it, so `lib.rs` and `main.rs` are the tree passes 17 to 21 read. Release builds of the Rust, Go and C CLIs and of `rust-read-probe` from that tree, with the Python CLI from source. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 20 and 21 name Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'.
+		- New method, an oracle for int, float and bool reads built from spec.md's Integers, Floats, Booleans, Coercion rules and Strictness levels sentences, not from a binding (`cli-p22-number-oracle.py`, new). The number differentials of earlier passes only compared the 4 CLIs, so a mistake all 4 share got past them. Each batch is 400 fields under one block, read with `get 'x.*' --int|--float|--bool --array --slots` at all 3 levels. The values are signed decimal, hex, octal and binary near the i64 edges, leading zeros, exponents, exact halfway points between adjacent doubles, currency symbols with blanks, signs and `%`, quoted thousands numbers grouped right and wrong, and the boolean words with near misses such as `inf`, `0x1p3`, `1_000` and `01`. A value the spec doesn't pin is compared across CLIs only. Rust CLI: 2,300 batches at 22200001 and 22300001, 7,955,209 reads, no finding. All 4 CLIs: 40 batches at 22400001, 138,222 reads, no finding, and the 4 agree on all 360 runs, stderr included. Watched to fail with `FAULT=1`, which rounds Loose half to even: 74 finds in 20 batches.
+		- New method, the same for durations and sizes from their bullets (`cli-p22-dursize-oracle.py`, new): 1 to 4 parts in order or not, fractions up to 21 digits, the duration cap, the i64 size edge, unit case, `--decimal`, and a bare number with no unit. Rust CLI: 20,000 values at 22600001, 57,267 reads, about 1 in 5 with a value to match. All 4: 400 values at 22700001, 1,128 reads. No finding, and the 4 agree. Watched to fail with `FAULT=1`, which takes `KB` as 1000 without `--decimal`: 49 finds in 500 values.
+		- New method, the same for dates and times from their bullets (`cli-p22-datetime-oracle.py`, new). Each value is built from parts the generator picks, so it knows the canonical text or `BadType`, and Python's calendar says which dates are real. It covers the 4 date forms with each delimiter, month names in any case and wrong ones, leap days in 1900, 2000 and 2024, 12 and 24 hour times, fractions up to 10 digits, zones, and each combined separator. Rust CLI: 1,000 batches at 22900001, 372,867 reads. All 4: 60 batches at 23000001, 22,386 reads. No finding, and the 4 agree. Watched to fail with `FAULT=1`, which takes 1900-02-29 as real: 125 finds in 20 batches.
+		- Hand cases through the 4 CLIs: blanks on either side of each combined separator. A blank before `T`, `_`, `-`, `/` or `.` reads Good, which spec.md's whitelist doesn't list: Low 2026122016111666. A blank after one is BadType, as spec.md says.
+		- Hand cases through the 4 CLIs: an int, float, bool and string read of a quoted value with one of 14 Unicode or control blanks at either edge. The 4 agree. A typed read trims Unicode White_Space, such as U+00A0, U+3000, `\v` and `\f`, and reads the number. U+FEFF, U+200B, U+180E and `\x1c` to `\x1f` stay and read BadType. The string read keeps them all.
+		- Read line by line, which no pass named: `Strictness::from_arg`, `WriteError::io`, `Lead::plain`, `Value::display`, the trivia getters `trailing` to `authored`, `Fnv::byte`, `bytes` and `dec`, `Bare::what`, `Parser::limited` and `diag`, and `Document::from_str`. Read again against the oracles' sentences: `strip_currency`, `thousands_number`, `parse_int_text`, `radix_body`, `float_shape_ok`, `loose_number_text`, `round_decimal_text`, `parse_float_text`, `parse_int_text_wide` and `parse_datetime`. `round_decimal_text` places the point right for a leading `.`, a `%`, an exponent past i64 and both i64 edges. Nothing else looked wrong.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 400,000 at 40100001, `inline` 300,000 at 40200001 and `meta` 300,000 at 40300001. No finding. `meta` skipped 7,928 documents where its edit changed a raw body, as it does.
+		- Looked at and left alone, the 4 alike: a Loose int read rounds a decimal from its own digits rather than from its double, so `9223372036854775806.5` reads as `9223372036854775807`, though its double is 2^63. That is what `parse_int_text`'s comment says. `$-5` reads as -5 at Loose and `-$5` is BadType, where spec.md doesn't say which order a sign and a currency symbol take. The Unicode trim in typed reads above, which 2026120110590058 saw on 20261201. spec.md trims only a space, a tab and a CR at a bare value's edges and doesn't say what a typed read does inside quotes, and no value is lost, since the string read keeps the text.
+		- Found: Low 2026122016111666. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log:
+		- 20261220: filed Low 2026122016111666, a blank before the date-time separator, which spec.md's whitelist doesn't list. No Critical or High, so pass 22's Rust read area is clean.
+	- Branch: dec20-2026122015461658
+	- Test case: n/a, a review. Its oracles are in the private tools folder, and the Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one Low filed.
+	- Closed reason: Done
+	- Closed: 20261220-161130
+	- Commit: 53095160
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
