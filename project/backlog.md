@@ -35,6 +35,71 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Python CLI run unbuffered prints only the first 64 KB of a document to a non-blocking stdout pipe, at exit 0 with nothing said
+	- ID: 2026122111521502
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-115215
+	- Opened by: me, in review pass 23 (2026122110151416)
+	- Related IDs: 2026122110151416, 2026122111483743, 2026122017440803
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13), Python 3.13, and Python 3.9.25 in python:3.9-slim
+	- Version and build: dec21 at d9508895
+	- Steps to reproduce: in a scratch folder, `PYTHONUNBUFFERED=1 private/claude_simple/tools/py-p23-probes/nonblock-out.py WORKDIR py=PY_CLI go=GO_CLI`. It runs `fmt FILE` and `set FILE --set k1=9` on a 40,000-line document, with stdout on a pipe set O_NONBLOCK and a reader that waits 0.5 s before it reads. A CLI started as `python3 -u main.py` does the same.
+	- Incorrect behavior: the reader gets the first 65,536 of 1,737,799 bytes from `fmt` and of 1,657,773 from `set`. With the reader waiting 4 s (`DELAY=4`), `paths` also stops at 65,485 of 268,890 bytes. The CLI exits 0 with nothing on stderr.
+	- Expected behavior: the whole document, as on a blocking pipe and from the Go CLI on the same pipe, or a non-zero exit that says why.
+	- Reproduced: Yes, 20261221, on b23 under Python 3.13 and 3.9.25. Control: the same CLI on a blocking pipe, the Go CLI on the non-blocking one, and the buffered Python CLI, which exits 8 (2026122111483743).
+	- Possible cause: unbuffered, stdout's text layer writes straight to a raw FileIO. On a non-blocking pipe its write stops at what fits and returns a short count, or None, and the text layer drops the rest without an error. `main()` then sees nothing to report.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdout. Confirmed.
+	- Sweep: every stdout write in `main.py` that can pass the pipe's size in one call, `fmt`, `set`, `migrate`, `upgrade`, `paths`, `get` and the help text included, and stderr's `_BestEffort`.
+	- Note: High by the severity rule, as 2026122017440803 was: the document a pipe gets is cut short at exit 0 with no diagnostic, such as `shcl set FILE --set k=v | sponge FILE`. It needs PYTHONUNBUFFERED or `-u`, which container images often set, and a stdout pipe a parent left non-blocking.
+
+- The Python CLI prints a KeyboardInterrupt traceback on Ctrl+C, where the other CLIs stop quietly
+	- ID: 2026122111485968
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-114859
+	- Opened by: me, in review pass 23 (2026122110151416)
+	- Related IDs: 2026122110151416
+	- Target OS: all
+	- Test environment: b23 (Debian 13), Python 3.13
+	- Version and build: dec21 at d9508895
+	- Steps to reproduce: at a terminal, run `shcl set --write f.shcl` with the Python CLI, wait for its "reading write-ops from stdin" line, and press Ctrl+C. Or, in a scratch folder, `private/claude_simple/tools/py-p23-probes/sigint.py py=PY_CLI rs=RUST_CLI go=GO_CLI c=C_CLI`, which sends SIGINT to `fmt -` waiting on a pipe.
+	- Incorrect behavior: Python prints a traceback ending in KeyboardInterrupt, in color at a terminal, then dies of SIGINT. The file is left as it was.
+	- Expected behavior: the Rust, Go and C CLIs die of SIGINT with nothing on stderr. The Python CLI does the same.
+	- Reproduced: Yes, 20261221, on b23, through a pty and through `sigint.py`. Control: the Rust, Go and C CLIs on the same input print nothing.
+	- Possible cause: `main()` doesn't catch KeyboardInterrupt, so the interpreter prints it before it re-raises SIGINT at exit.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass sent a CLI SIGINT. Confirmed.
+	- Note: Low by the severity rule: cosmetic. The exit status already matches the other 3.
+
+- The Python, Rust and C CLIs stop at exit 8 when stdout is a non-blocking pipe that fills, and drop diagnostics when stderr is one, where the Go CLI waits
+	- ID: 2026122111483743
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-114837
+	- Opened by: me, in review pass 23 (2026122110151416)
+	- Related IDs: 2026122110151416, 2026122017440803, 2026122017441720, 2026122111521502
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13), Python 3.13 and 3.9.25. The Python half also on vmKt6m (macOS on Darwin 24.6, Python 3.9.6)
+	- Version and build: dec21 at d9508895. The Rust debug CLI, the Go CLI, and the C CLI built with cc 14
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/py-p23-probes/nonblock-out.py WORKDIR py=PY_CLI rs=RUST_CLI go=GO_CLI c=C_CLI`. It makes a 40,000-line document and a 20,000-line one of error lines. It runs `fmt`, `paths` and `set FILE --set k1=9` with stdout on a pipe set O_NONBLOCK, and `check` and `fmt` with stderr on one, with a reader that waits 0.5 s before it reads. Each case also runs on a plain pipe as the control.
+	- Incorrect behavior: `fmt` and `set` print the first 64 to 80 KB and exit 8 with "stdout: write could not complete without blocking" (Python) or "Resource temporarily unavailable" (Rust, C). The C CLI does the same for `paths`. With stderr non-blocking, Rust and C keep the first 64 KB of the diagnostics and Python drops some, at the right exit code with nothing said. C also prints a run of empty lines there.
+	- Expected behavior: the 4 CLIs answer alike. The Go CLI waits for the reader and writes it all, so the others do the same, as Python now does for stdin (2026122017440803).
+	- Reproduced: Yes, 20261221, on b23, and the Python half on vmKt6m and under python:3.9-slim. Control: the same commands on a plain pipe, and the Go CLI on the non-blocking one, write it all.
+	- Possible cause: Python's buffered stdout raises BlockingIOError when a write would block, and `main()` reports it as a failed write. `_BestEffort` drops stderr text the same way. Rust's and C's writes return EAGAIN as an error. Go's runtime waits in its poller.
+	- Estimated effort: Low
+	- Origin: not blamed. 2026122017440803's fix and its Sweep covered stdin reads only. Confirmed.
+	- Sweep: every stdout and stderr write in the Python, Rust and C CLIs, the help and version text included.
+	- Note: Low by the severity rule, read as 2026122017441720 was: rare, stdout's failure says why at exit 8, and lost stderr leaves the exit code right. No file is written short.
+
 - Read the file again right before a save's rename, so writers racing on one file lose fewer edits at exit 0
 	- ID: 2026122111280758
 	- Type: Enhancement
@@ -13182,7 +13247,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 23: Python binding and CLI
 	- ID: 2026122110151416
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-101514
@@ -13202,6 +13267,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p23 on dec21 at d9508895. Since pass 22, `source/python` changed only in `main.py`'s stdin reads (90f995a9, `read_stdin`), so `shcl.py` is the tree passes 17 to 22 read. The Python CLI from `git archive` of that tree, beside the Rust debug CLI and the Go and C CLIs built from it. The tools named below are in the private tools folder, under `py-p23-probes/` (new).
+		- Pass 22's Not covered line, the other boxes: 90f995a9's non-blocking path runs on macOS, so the stdin and stdout probes below ran on vmKt6m too (Darwin 24.6, Python 3.9.6), through `drive-box.bash` under the host lock, with the same answers as on b23. Windows reads stdin as before, since `read_stdin` takes the old path there, so it stays as pass 10 left it.
+		- Read line by line, 90f995a9: `read_stdin` and both callers, `read_input` (FILE, `--layer=-` and `--schema=-`) and the ops read in `do_set`. A stdin closed at start is the devnull stream `main()` puts in, which takes the blocking path. The interpreter retries `os.read` and `select` on EINTR. The bytes are joined before the one decode, so a character split across reads can't fail. The local `list[bytes]` annotation isn't evaluated, so 3.9 runs it. Clean.
+		- New method, stdin set O_NONBLOCK on shapes other than a pipe, against the same feed on a blocking stdin (`nonblock-in-shapes.py`): a pipe, a pty slave ended by VEOF, a socketpair and a FIFO, each through `fmt -`, `get -`, `set --write` with ops, `--layer=-` and `--schema=-`, plus a 3 MB document in 40 parts. Python and Go read all of it in every case, under 3.13 and 3.9.25 in `python:3.9-slim`. Watched to fail with `FAULT=1`. `nonblock-bytewise.py` fed a BOM, multibyte and bad UTF-8, and CRLF one byte at a time, and Python and Go match the run with one write.
+		- Looked at and left alone: a pty whose master closes right after its last write. A reader that waits in `select` or a poller, the Go CLI included, gets EOF without the last line, where a blocking read gets EIO. The kernel drops the bytes at the hangup, a plain `select` then `read` on a blocking pty loses them the same way, and a real terminal hangup sends SIGHUP first.
+		- New method, stdout and stderr set O_NONBLOCK with a slow reader, through the 4 CLIs (`nonblock-out.py`). Found High 2026122111521502 and Low 2026122111483743.
+		- New method, SIGINT while a CLI waits on stdin, plain and non-blocking (`sigint.py`), and Ctrl+C at a terminal. Found Low 2026122111485968.
+		- The reload property at new seeds: `py-merge-reload-fuzz.py`, 160,000 documents with 151,063 saves read back (23100001 to 23400001). No find.
+		- Found: High 2026122111521502, Low 2026122111483743 and Low 2026122111485968.
+		- Not covered: Windows and FreeBSD, as pass 22 left them, the non-blocking probes on FreeBSD included.
+	- Progress log:
+		- 20261221: filed High 2026122111521502 (Python CLI), Low 2026122111483743 (Python, Rust and C CLIs) and Low 2026122111485968 (Python CLI). The High means pass 23's Python area isn't clean.
+	- Branch: dec21-2026122110151416
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p23-probes/`.
+	- Acceptance signoff: Self-closed: review done, 1 High and 2 Lows filed.
+	- Closed: 20261221-115357
+	- Closed reason: Done
+	- Commit: b664dd52
 
 - Whole-tree review pass 23: format detection, migrate and upgrade
 	- ID: 2026122110151451
