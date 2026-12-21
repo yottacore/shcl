@@ -12652,7 +12652,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261220: no Bug filed, and no Critical or High in this area.
 	- Branch: dec20-2026122015461531
-	- Commit: f94b026b
+	- Commit: 76be4804
 	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/c-box-review/fuzz-drive.bash` and `private/claude_simple/tools/c-dt-set-prop.c`.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261220-173436
