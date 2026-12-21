@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Read the file again right before a save's rename, so writers racing on one file lose fewer edits at exit 0
+	- ID: 2026122111280758
+	- Type: Enhancement
+	- Status: Queued
+	- Priority: Low
+	- Target version: v3.1.0
+	- Opened: 20261221-112807
+	- Opened by: me
+	- Related IDs: 2026122110151374
+	- Problem description: the changed check runs before the temp file is written and synced, so the gap where another writer's edit is lost covers the whole write. spec.md's save rules accept a lost edit between the check and the rename. With 2 or more `set --write` runs on one file at once, most writers that exit 0 lose their edit. Through the Rust CLI, 1,382 of 2,088 sets at exit 0 lost theirs with 8 writers on a 4,000-key file, and 452 of 888 with 3 writers on 200 keys. Refusals were rare, 312 and 12. The Go and C CLIs lose at about the same rate. The file left is always one whole write, and every key no writer set keeps its value.
+	- Requirements:
+		- Read the path again after the temp file's fsync, right before the publish, and refuse as Changed when the bytes moved. Keep the first check, which refuses before anything is written.
+		- The same in the 4 libraries' saves and the 4 CLIs' write steps, and in spec.md and design.md where they describe the check.
+		- A property test with racing writers that counts lost edits at exit 0, with a threshold.
+	- Reason: a check without a lock can't close the gap, but the temp file's write and fsync don't need to be inside it.
+	- Steps to reproduce: `private/claude_simple/tools/cli-write-race.py CLI WORK 300 23195001 8 4000` prints the tally of lost edits at exit 0. Its `FAULT=1` mode rewrites the file in place to show the other checks failing.
+	- Estimated effort: Avg
+	- Sweep: Rust `save_file_with` and the CLI's `write_back`, Go `SaveFileWith` and `writeBack`, C `shcl_save_file_with` and `main.c`'s `unchanged_since_read` calls, Python's save and its CLI, and the C++ veneer over C.
+
 - fmt moves a fence line's comment to the field line, where a comment with no blank after its '#' raises H008 on reload
 	- ID: 2026122111070678
 	- Type: Bug
@@ -13121,7 +13140,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 23: Rust write half and CLI
 	- ID: 2026122110151374
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-101513
@@ -13141,6 +13160,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p23 on dec21 at 7a4e322a. Since pass 22, `source/` changed only in 90f995a9, the Python CLI's stdin read, so `lib.rs` and `main.rs` are the tree passes 17 to 22 read. Release builds of the Rust, Go and C CLIs from `git archive` of that tree, C with cc -O2, and a release driver over the Rust library. The tools named below are in the private tools folder.
+		- Pass 22's Not covered line names Windows. Rust's save path is as pass 9 ran it on b29w, and a rerun would repeat that method, so this pass left Windows. It took the Linux file calls under fault injection, which pass 19 ran on the C and Go CLIs, and on the Rust CLI only for the symlink case.
+		- New method, syscall fault injection on the Rust CLI (`c-syscall-fault.py`). 10 cases: `set --write`, `fmt --write`, a new file, `set` and `fmt` to stdout, a save through a symlink, `get --layer`, `upgrade --write`, `migrate --write` and `check --schema`. 698 single failures, 698 persistent ones (`PERSIST=1`), 396 steering ones (`STEER=1`), and 882 with EINTR and EAGAIN (`ERRNOS=`, new). `EXTRA=1` (new) adds a dangling link, a chain of 2 links, a 0640 file, a BOM with CRLF and a kept error line, and checks the mode at exit 0: 390 single, 390 persistent and 245 steering runs. Apart from the flags below, exit 0 always left the clean run's bytes, and any other exit left the old or the new bytes and said why, unless stderr's own write was failing.
+		- New method, the same on the Rust library's file calls the CLI never makes (`rust-syscall-fault-lib/`, new, run with `LIB=1`): a save without force, a keep-lines save, a create-only save with mode 0640, a save of a parse to a new path, a lossy save of a `migrate` load, and `upgrade_file` with its backup. 477 single, 477 persistent, 240 steering, and 626 EINTR and EAGAIN runs, with the same answer. Watched to fail: a library that ignores the temp file's write error gives 6 finds in 10 runs, each exit 0 with the file cut short.
+		- What the sweeps flagged is known or by design. A failed or interrupted unlink after a new file's hard link leaves the temp name, as `publish_new_file`'s comment says. A failed fchmod publishes the file at 0600 at exit 0, a create-only save asked for 0640 included, as the best-effort comment in `write_file_how` says, and the other 3 bindings ignore that call's result too. Every readlink failing replaces a symlink, through a chain of 2 as well, which is open Low 2026121714543222. An injected EINVAL on readlink tells the walk a link isn't one, which no kernel says of a link.
+		- New method, writers racing on one file (`cli-write-race.py`, new). Each round starts 3 or 8 `set --write` and `fmt --write` runs at once on a file of 200 or 4,000 keys, LF or CRLF. 620 rounds through the Rust CLI, and 20 each through Go and C. The file left always checks clean and is one whole write, every key no writer set keeps its value, a refused writer's key keeps its value, every exit is 0 or 8 with a message, and no temp file is left. Watched to fail: `FAULT=1`, a wrapper that rewrites the file in place, gives 2 finds in 20 rounds. Most writers that exit 0 lose their edit, as spec.md's "a check rather than a lock" allows, since the check runs before the temp file's write and fsync. Filed as Low Enhancement 2026122111280758 for v3.1.0.
+		- Read line by line, which no pass named: the 13 typed default setters in `lib.rs`, `set_int_default` to `set_datetime_array_default`, each of which reads with the type it writes. Read again against the fault results: `write_file_how`, `resolve_target`, the unix `publish_file` and `publish_new_file`, `sync_dir`, and the order of checks in `write_back`. A failed stat on an existing target takes the new-file publish, whose hard link refuses with EEXIST, so the old bytes stay. Nothing else looked wrong.
+		- Older checks at new seeds: `cli-save-reload.py` on the Rust CLI (2,000 at 23130001, 1,757 writes) and with `STAMPS=1` on the C CLI (1,500 at 23140001, 1,318 writes), `cli-write-difffuzz-allops.py` through Rust, Go and C (800 at 23150001), `cli-merge-edit-compose.py` through the 3 (500 at 23160001, and 300 with CRLF at 23180001), and `cli-adopt-compose.py` with `STAMP=1` (500 at 23170001, 405 writes). No disagreement. The CRLF compose found 1 case in the class of open Low 2026112818362981, as passes 21 and 22 did (seed 23180149).
+		- Not covered: Windows, and the Python CLI, which this pass left out of its differentials.
+	- Progress log:
+		- 20261221: filed Low Enhancement 2026122111280758, a save's changed check runs before the temp file's write and fsync. No Bug filed, and no Critical or High in this area.
+	- Branch: dec21-2026122110151374
+	- Commit: ac8f8e78
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/cli-write-race.py` and `rust-syscall-fault-lib/`, with `c-syscall-fault.py`'s new `EXTRA=1` and `ERRNOS=` modes.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261221-112841
+	- Closed reason: Done
 
 - Whole-tree review pass 23: Python binding and CLI
 	- ID: 2026122110151416
