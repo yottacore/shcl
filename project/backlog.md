@@ -76,6 +76,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261220: High, by the rule's words "a broken install", as for 2026121915322817, which JC kept High on 20261220. Every user but root loses shcl, its man page and the rest of /usr/local/bin, and the rerun ends at exit 0 with "installed", under the default umask too. Apple silicon Macs don't have /usr/local/bin until something makes it, by users' reports, not checked on a box here. Against: passes 6 and 7 called the man1 and /opt part Low on 2026120221233589, since root still runs it and it takes a restrictive umask and a first run that stops partway. That call is older than 2026121915322817's, and this repro adds /usr/local/bin and a rerun under umask 022 that doesn't repair it.
 		- me, 20261220: its own item rather than a note on 2026120221233589, since that one is about stale drop-ins at Low, and a severity is per item.
+	- 20261221: JC kept it High.
 
 - The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
 	- ID: 2026122017440803
