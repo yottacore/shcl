@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- fmt moves a fence line's comment to the field line, where a comment with no blank after its '#' raises H008 on reload
+	- ID: 2026122111070678
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-110706
+	- Opened by: me
+	- Related IDs: 2026122110151486
+	- Steps to reproduce: a file with `n: ~~~sql #note`, then `\tSELECT 1;` and `\t~~~`. Run `shcl check FILE`, then `shcl fmt FILE > OUT` and `shcl check OUT`.
+	- Incorrect behavior: the file checks clean. fmt writes `n:  #note` with the fence on the line under it, and a check of that reports `H008` on line 1, in all 4 CLIs. A comment on a child-indent fence line, `\t~~~sql #note`, does the same. The hint fails no load, and every value and comment is still there.
+	- Expected behavior: canonical output of a file with no hint reads back with no hint. spec.md's Raw blocks section puts the fence line's comment on the field's own line, and its Comments section gives `H008` for a `#` with text right after it in an empty piece, as in `a:#x`. The 2 rules meet only here.
+	- Reproduced: yes, 20261221, release builds of the 4 CLIs at 81d35ea6. The 4 agree, stderr included.
+	- Possible cause: Rust `emit_line` writes the node's trailing comment on the field line for a block, and `glued_comment` reads a `#` in an empty piece with a character other than a blank after it as `H008`. Likely fixes are to skip the hint on a header line whose block follows, or to write a space after the `#` when the comment moves, which would change the comment's text.
+	- Estimated effort: Low
+	- Sweep: the raw-block arm of the emitter in all 4, and the `H008` test in Rust `glued_comment`, Go `gluedComment`, C `glued_comment` and Python `_glued_comment`.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -13176,7 +13193,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 23: Rust parse and read half
 	- ID: 2026122110151486
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-101514
@@ -13196,6 +13213,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p23 on dec21 at 81d35ea6. Since pass 22, `source/` changed only in 90f995a9, the Python CLI's stdin read, so `lib.rs` and `main.rs` are the tree passes 17 to 22 read. Release builds of the Rust, Go and C CLIs and of `rust-read-probe` from that tree, with the Python CLI from source. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 21 and 22 name Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'.
+		- New method, an oracle for raw blocks built from spec.md's Raw blocks sentences, not from a binding (`cli-p23-raw-oracle.py`, new). Each document has up to 8 fields under one block, each with one fenced block in the child-indent or same-line spelling. Fences are backtick or tilde runs of 3 to 7, with a label, a blank before it, a `#` comment or trailing blanks. The closing run sits at the fence's indent, at none, shallower or deeper, and is sometimes longer, and the last block sometimes never closes. Body lines share the nesting, go past it, have part of it or another blank mix, are empty or blanks only, or hold shorter runs of the same character, runs of the other one, a long run with text after it, a CR inside, trailing blanks, `#`, `◉` and quotes. Line ends get CR runs, and some files a BOM. The oracle strips from each line what it shares with the closing fence's indent, or the opening line's for a block that never closes, and cuts the label at `#`. Rust CLI: 52,000 documents at 23200001 and 23300001, 469,622 reads. With `FMT=1` each block is also read back from `fmt`'s output, and `fmt` has to be a fixpoint: 22,000 documents at 23400001 and 23800001, 396,120 reads. All 4 CLIs: 1,000 documents at 23600001 (with `FMT=1`) and 23700001, 11,904 reads each, stdout, stderr and exit codes compared. No finding, and the 4 agree. Watched to fail with `FAULT=1`, which takes the nesting from the opening line: 183 finds in 100 documents. The format area's `format-rawbody-oracle.py` covered blank mixes in a body. This one adds the fence, label, close and binding spellings.
+		- New method, hand cases from the same section through the 4 CLIs (`spec-raw-block-cases.txt`, new, through `cli-hand-batch.py`): 24 cases, 79 commands. Equal blocks merge whatever the fence, the label is part of identity, a parent with a value or a block gets a new instance, the same-line spelling reads as the child one, a `#` ends the label, `◉` in a label is text, a string read gives the body, a raw read of a plain value is `BadType`, 2 blocks read `Multiple`, the body is exempt from every rule, shorter runs stay in it, a close at any indent sets the nesting, an open block runs to the end with `E005` and gets its close in canonical output, a refused or unreadable name line takes its block, a misplaced fence takes its body and is lost, CRLF and blank-only lines, and index selectors on blocks. The kept-line cases again through `fmt --write` and `set --write` with the written bytes (`spec-raw-block-write-cases.txt`, new, `BYTES=1`): 4 cases, 8 commands. `fmt --write` refuses at exit 7 where a kept line would go, and `set --write` keeps every line. The 4 agree, and each answer matches its sentence.
+		- Edge cases from the line-by-line read below (`spec-raw-block-edge-cases.txt`, new, `BYTES=1`): 10 cases, 27 commands, among them a top-level fence (`E006`), a quoted empty value, `[]` or a backtick value above a child fence, a fence under an item, and labels with quotes, brackets, a backtick, `: `, `, ` and a leading fence character, each read again after `fmt`. The 4 agree.
+		- Raw blocks against the schema table (`cli-p23-raw-schema-cases.bash`, new). `type: raw` on a plain value and `int`, `datetime` or `string-array` on a block are `V003`. `type: string` and its `allowed` read the body, and an empty block counts for `required`. `allowed`, `min`, a `default` and `raw-array` under `type: raw` are schema faults, as the table says, and `init` comments out the optional fields. The 4 agree.
+		- Read line by line against the Raw blocks sentences: `fence_open`, `is_fence_close`, `strip_common`, `line_fence`, `child_fence`, `opens_raw`, `consume_raw`, `bind_block`, `emit_fence_line`, `fence_reads_back`, `choose_fence`, `settle_fence_trailing` and the raw arm of `emit_line`. Nothing else looked wrong.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 2,000,000 at 43110001, `qsel` with `ODD=1` 1,500,000 at 43310001, `schema` 1,500,000 at 43610001, `caps` 1,000,000 at 43410001, `validate` 1,000,000 at 43510001, `inline` 500,000 at 43210001 and `meta` 500,000 at 43710001. No finding.
+		- Older 4-CLI differentials at new seeds: `cli-read-difffuzz.py` (400 at 23900001), `cli-tokens-difffuzz.py` with `FMT=1` (400 at 23910001) and `cli-schema-difffuzz.py` (300 at 23920001). No disagreement.
+		- Looked at and left alone, the 4 alike: a closing run with a CR and then a blank after it doesn't close, so the rest of the file goes into the body with `E005`, though the same text opens a block. Pass 4 saw it, and spec.md's Migrating from 2.x section records it. A quoted empty value or `[]` above a child fence is a value, so the block is a second instance. A same-line fence after an empty sibling has its comment written on a line of its own above, as `settle_fence_trailing` says. `- ~~~` is an item, so the body line under it is `E001` and the closing run opens a block that never closes.
+		- Found: Low 2026122111070678. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log:
+		- 20261221: filed Low 2026122111070678, `fmt` moves a fence line's comment to the field line, where it raises `H008` on reload. No Critical or High, so pass 23's Rust read area is clean.
+	- Branch: dec21-2026122110151486
+	- Commit: 9d51f443
+	- Test case: n/a, a review. Its oracle and case files are in the private tools folder, and the Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one Low filed.
+	- Closed reason: Done
+	- Closed: 20261221-111650
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
