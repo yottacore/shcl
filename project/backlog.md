@@ -12615,7 +12615,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: C core and C CLI
 	- ID: 2026122015461531
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154615
@@ -12635,6 +12635,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at 8c6f9ed1, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what passes 17 to 21 read. This round's High fix touched only `install.bash`. The tools named below are in the private tools folder.
+		- Pass 21's Not covered lines: the merge chains under libFuzzer on another box ran, below. vmDebARM64 has gcc only, with no libFuzzer, so the arm64 run is still open. MSVC's C++ build stays with 2026113012554159. The Rust, Go and Python file tiers on Windows belong to their own areas. A failed fread on Windows still can't be faked by the wrapper.
+		- New method, libFuzzer on vmFreeBSD (`c-box-review/fuzz-drive.bash`, new): `c-merge-chain-fuzz.c` built with the box's clang 19.1.7 under ASan, UBSan and `SHCL_ARENA_MALLOC`, 3 workers for 600 s at seeds 22100001 to 22100003, from 1,500 chains of `c-merge-chain-seeds.py` at 22100001. 298,490 chains: 111,135 writes, 68,098 TooNew and 100,025 OldFormat, 71,567 of them on a layer's line, and 75,563 nested. No report and no property miss. Watched to fail: with `PLANT=1` it aborted within 60 s.
+		- New method, glibc's malloc perturbation with the tcache off, which fills each new block with one byte and each freed block with its complement, so output that leans on what the heap held changes with the byte. The C CLI built 3 ways: gcc -O2, gcc -O2 with `SHCL_ARENA_MALLOC` so every arena request is a block of its own, and clang -O3 with LTO, each at bytes 0x55, 0xAA or 0x33.
+			- `cli-mutdiff.py` beside the Rust CLI, 4,600 documents: 1,000 at 22300001 and 2,000 at 22600001 with `STAMPS=1`, 1,000 at 22350001 without, and 600 at 22900001 with `STAMPS=1` and the Python CLI too. No disagreement.
+			- `cli-layer-difffuzz.py`, 800 documents at 22800001 through Rust and 3 perturbed C builds. No disagreement.
+			- Reload property: `cli-save-reload.py` with `STAMPS=1`, 10,000 documents at 22400001, 22410001 and 22700001 over the 3 builds. All 8,921 writes at exit 0 read back.
+			- The conformance runner, `fs_property` and the veneer smoke pass at both bytes, with the bump arena and with `SHCL_ARENA_MALLOC`, and `mem_bounds` passes with the bump arena. Under `SHCL_ARENA_MALLOC` `mem_bounds` fails 11 size checks with or without perturbation, since it measures the bump arena's blocks, so that's not a finding.
+			- Watched to fail: a build whose trivia block skips its `memset` gives 21 disagreements with Rust over 60 documents with plain malloc, and 482 perturbed.
+		- New method, hand-built datetimes through the setters (`c-dt-set-prop.c`, new). Every `shcl_datetime` field is public, so a caller can pass a month of 0 or 2^32-1, a year past 9999, a 40-digit or non-digit frac, an offset past a day, or a zone outside the enum. 90,000 values at seeds 22010001 to 22010003 under ASan and UBSan, through `shcl_set_datetime` and `shcl_set_datetime_array`: 29,026 set and read back equal from the document, from a parse of its canonical text and from a saved file, and every refusal was `SHCL_SET_BAD_DATETIME` with the text unchanged. Watched to fail: with `dt_reads_back`'s zone compare taken out, 21 finds.
+		- Read line by line, which no pass named: `fold_move_push`, `banner_in_run`, `kl_skip` with `end` sized n + 2, `heads_only`, `dt_reads_back`, `shcl_datetime_str` (its worst case is about 110 bytes in a 128-byte local before the clamp), `array_mark_hash`, `fnv_dec` (20 digits fit `SIZE_MAX`), `piece_quoted`, `el_quoted`, `v_frac_key`, `value_display`, `v_single_text`, `w_settle`, and the int, float and bool text helpers. Nothing looked wrong. `dt_reads_back`'s frac compare can't trip, since the time parse takes at most 9 frac digits and the writer cuts at 30. It's a second guard and left alone.
+		- Not covered: the merge chains under libFuzzer on arm64, MSVC's C++ build (2026113012554159), the other file tiers on Windows under faults, and a failed fread on Windows.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261220: no Bug filed, and no Critical or High in this area.
+	- Branch: dec20-2026122015461531
+	- Commit: f94b026b
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/c-box-review/fuzz-drive.bash` and `private/claude_simple/tools/c-dt-set-prop.c`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261220-173436
+	- Closed reason: Done
 
 - Whole-tree review pass 22: Rust write half and CLI
 	- ID: 2026122015461563
