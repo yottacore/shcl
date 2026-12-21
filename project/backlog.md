@@ -35,6 +35,43 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python CLI: with a closed stdin or stdout, a run under -X dev or -W default ends with a ResourceWarning on stderr
+	- ID: 2026122016584688
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165846
+	- Opened by: me
+	- Related IDs: 2026122015461595
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, with `a.shcl` holding `k: 1`, run `python3 -X dev cmd/shcl/main.py fmt - <&-`, or `python3 -W default cmd/shcl/main.py get a.shcl k >&-`. cli-regress rows `dbzbg`, `dbzbh` and `de132` fail through a wrapper that starts the CLI with `-X dev`.
+	- Incorrect behavior: stderr ends with `ResourceWarning: unclosed file <_io.TextIOWrapper name='/dev/null' ...>`. The exit code and stdout are right. A plain run prints nothing on stderr.
+	- Expected behavior: an empty stderr, as the other 3 CLIs give.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `main()` opens `os.devnull` in place of a closed stdin, stdout or stderr and never closes it, so the interpreter's shutdown warns.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. Only a developer's warning switch shows it, nothing is lost, and the Python CLI isn't distributed.
+
+- Python library: a ShclDateTime field past 4300 digits, a tokenize_value offset at 2^63 or more, and a backup format past 4300 digits raise ValueError or OverflowError
+	- ID: 2026122016575729
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165757
+	- Opened by: me
+	- Related IDs: 2026122015461595, 2026120920324282
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, `python3 -c 'import shcl; d=shcl.Document.parse("k: 1\n"); print(d.set_datetime("k", shcl.ShclDateTime(date=(10**4300,1,1))))'`. The same for a month, day, hour, minute, second or zone offset that size, and for `set_datetime_default` and `set_datetime_array`. Then `shcl.tokenize_value("k: 1", 2**63, shcl.Rules.Current, shcl.Tokens())`, and `shcl.backup_file_name("a.shcl", 10**4300)`.
+	- Incorrect behavior: the 3 datetime setters raise ValueError, `Exceeds the limit (4300 digits) for integer string conversion`, where a year of 10**20 returns BadDateTime. tokenize_value raises OverflowError from 2^63 up, where Rust takes any usize and Go any int. backup_file_name and write_backup raise the same ValueError, and below that take a format past 2^32, where Rust and C take a u32. Nothing is written in any of them.
+	- Expected behavior: what the docstrings say. A datetime the reader would refuse fails the write with BadDateTime, an offset past the text reads nothing, and a format is one the other bindings can name.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `ShclDateTime.__str__` formats each field with `:02d` or `:04d` before `_datetime_reads_back` compares, and CPython 3.11 and up, 3.10.7 and 3.9.14 refuse an int over 4300 digits there. `_scan_value` indexes bytes with from_, which has to fit a C ssize_t. `_want_count` checks only for a negative.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. A caller has to pass an int no date, offset or format can have, the exception is loud, and nothing is written. One item, since each is an int argument past the range the reference's type allows.
+	- Sweep: every public call that takes an int: the typed and default setters, get_int_or, get_size_or, read_file, backup_file_name, write_backup, tokenize_value and ShclDateTime's fields. The int and float setters, get_int_or, get_size_or and read_file were probed at 10**5000 and 2^64 and answer as documented.
+
 - A datetime read takes a blank before the date-time separator, which spec.md's closed whitelist doesn't list
 	- ID: 2026122016111666
 	- Type: Bug
@@ -12644,7 +12681,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: Python binding and CLI
 	- ID: 2026122015461595
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154615
@@ -12664,6 +12701,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at b23ba5db. `source/python` is unchanged since pass 21 read it at fecf765c, so `shcl.py` and `main.py` are the tree passes 17 to 21 read. The Python CLI and library from `git archive` of that tree, beside the C CLI built from it. The tools named below are in the private tools folder, under `py-p22-probes/` (new).
+		- Pass 21's Not covered line, macOS's no-`/proc` fallback: `bsd-py-locale/drive.bash` on vmKt6m (macOS on Darwin 24.6, the stock Python 3.9.6) under its Latin-1, EUC-JP, Big5, GB18030, EUC-KR and SJIS locales against C.UTF-8. 1,008 runs, no diff, and nothing refused. Python there reads argv and file names as UTF-8 under every locale, so `utf8_mode_or_reexec` returns before the fallback, which macOS can't reach. Watched to fail: `mac-fault.py` decodes argv by the locale's encoding, 612 diffs. Windows and the other boxes stay as pass 10 left them, since no path or save code changed.
+		- New method, the interpreter's own switches. cli-regress through the CLI started with `-OO`, `-X int_max_str_digits=640`, `-W error` and `-X dev` under a random hash seed: 1,055 of 1,058 checks pass, and the 3 that fail are Low 2026122016584688. The conformance suite under `PYTHONHASHSEED` 0 and 1, and under `-O` with the same switches at seed 4294967295: 225 cases pass each time. `-OO` stops at `dd529`, which checks the docstrings, as it should. Read for the same: no set is iterated into output, `shcl.py`'s one `assert` guards a value the line above it sets, and nothing reads `__doc__`.
+		- New method, long digit runs at the int-to-text limit (`bigdig.py`, new). 33 places a number is read or printed, each at 25, 700, 4,301 and 6,000 digits: int, float, hex, exponent, Loose thousands and percent reads, durations, sizes, a year, a fraction, a selector index, a stamp's major and minor, `--from`, `--default`, `set`, schema `min`, `max`, `repeat`, `Version` and `default`, `fmt`, `tokens` and `paths`. The Python CLI at the default limit and at `PYTHONINTMAXSTRDIGITS=640` matches the C CLI's exit code and stdout in all 132, with no traceback. Watched to fail: with `parse_int_text`'s 19-digit gate raised, 20 diffs. Read line by line for the same: every `int(` in both files. Each decimal one is gated at 20 digits or fewer, or reads a fixed-width field.
+		- The same at the library's public calls that take an int (`dtprobe.py`, new). The int and float setters with their default and array forms, `get_int_or`, `get_size_or` and `read_file` answer as documented at 10**5000 and 2^64. The datetime setters, `tokenize_value` and `backup_file_name` raise: Low 2026122016575729.
+		- Oracles from spec.md with the Python CLI checked first and C beside it (`cli-p22-number-oracle.py`, `cli-p22-datetime-oracle.py` and `cli-p22-dursize-oracle.py`, from this round's Rust read area). Numbers: 240 batches at 31110001 to 31130001, 829,972 reads. Dates and times: 160 batches at 31210001 and 31220001, 59,676 reads. Durations and sizes: 4,000 values at 31310001 and 31320001, 11,416 reads. No finding, and Python and C agree.
+		- Read line by line: main.py's `write_target_ok`, `read_input`, `unchanged_since_read`, `gone_since_read`, `read_regular` and `write_back`. Clean.
+		- Found: Low 2026122016575729 and Low 2026122016584688. No Critical or High.
+		- Not covered: Windows and the other boxes, as above.
+	- Progress log:
+		- 20261220: filed Low 2026122016575729 (Python library) and Low 2026122016584688 (Python CLI). No Critical or High in this area, so pass 22's Python area is clean.
+	- Branch: dec20-2026122015461595
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p22-probes/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed, no Critical or High.
+	- Closed: 20261220-165943
+	- Closed reason: Done
 
 - Whole-tree review pass 22: format detection, migrate and upgrade
 	- ID: 2026122015461627
