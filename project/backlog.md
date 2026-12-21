@@ -13229,7 +13229,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261221: filed Low 2026122111070678, `fmt` moves a fence line's comment to the field line, where it raises `H008` on reload. No Critical or High, so pass 23's Rust read area is clean.
 	- Branch: dec21-2026122110151486
-	- Commit: 9d51f443
+	- Commit: 8a0e10b5
 	- Test case: n/a, a review. Its oracle and case files are in the private tools folder, and the Bug it filed names its own reproduction.
 	- Acceptance signoff: Self-closed: review done, its one Low filed.
 	- Closed reason: Done
