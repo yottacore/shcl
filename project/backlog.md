@@ -336,6 +336,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261215: pass 15's Go area filed High 2026121521013629 (field reads build every node's path, 4 bindings), fixed in dec15 before pass 16.
 	- 20261215: pass 15's C++ area (2026120918562401) filed no Critical or High, and 1 Low, 2026121522251375.
 	- 20261217: pass 19 isn't clean. Its Python area filed High 2026121714072027, fixed with Enhancement 2026121712580413 in round dec17b. Its C++ and installers areas closed unworked as Superseded. Pass 20, the first of a new pair, is filed as 2026121717451719 to 2026121717452075.
+	- 20261220: pass 21's High 2026121915322817 is fixed in round dec20 (install.bash 1.7.4). Pass 22, filed as 2026122015461436 to 2026122015461658, closed all 8 areas and isn't clean. Its Go area filed High 2026122017440803 (the Python CLI acts on part of a non-blocking stdin at exit 0), and its installers area filed High 2026122018212791 (a system install's first run that stops after its mkdir under umask 077 leaves /usr/local/bin and man1 at 700). Next is a fix round for both, then pass 23 as the first of a new pair.
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
