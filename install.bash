@@ -57,7 +57,7 @@
 
 set -euo pipefail
 
-installer_version="1.7.4"
+installer_version="1.7.5"
 REPO="yottacore/shcl"
 release="stable"
 target="user"
@@ -637,8 +637,10 @@ fTopMissing(){
 ## payload without the downloads in front.
 fLayDown(){
 	local desttop linkdir mandir manowner err f i lock me other pid was wasVersion
-	local -a dirs src dst stg
+	local -a dirs src dst stg mk=(mkdir -p)
 	man_note=""
+	## A system install makes its folders 755 whatever the umask. fWidenModes only widens a bin or man1 folder the run finds missing, so one a failed run had made under 077 stayed 700 on every rerun.
+	if [[ "${target}" == "system" ]]; then mk=(sh -c 'umask 022 && exec mkdir -p "$@"' sh); fi
 	desttop="$(fTopMissing "${dest}")"
 	linkdir="$(fTopMissing "$(dirname "${link}")")"
 	mandir=""
@@ -654,7 +656,7 @@ fLayDown(){
 		for f in "${tmp}"/man/* "${tmp}"/completions/*; do src+=("${f}"); done
 	fi
 	for f in "${src[@]}"; do f="${dest}/${f#"${tmp}"/}"; dst+=("${f}"); stg+=("${f%/*}/.${f##*/}.new"); done
-	err="$(${asroot} mkdir -p "${dest}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
+	err="$(${asroot} "${mk[@]}" "${dest}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
 	## A second run into the same dest stages under the same names, so its cp can write into a file this run is still copying or has just moved in, and the end state was a binary spliced from 2 releases. So only one run lays down at a time. The lock is a symlink whose target names the run, since one ln makes it whole or fails when it's there, and a killed run's lock on this host is taken over once its PID is gone.
 	lock="${dest}/.shcl.lock"; me="pid $$ on $(uname -n)"
 	if ! ${asroot} ln -sn "${me}" "${lock}" 2>/dev/null; then
@@ -672,7 +674,7 @@ fLayDown(){
 		fReadInstall
 		[[ "${planned}" == "${was}" ]] || fDie "the install in ${dest} changed after this run read it (${wasVersion:-no working shcl} then, ${installed:-no working shcl} now), so nothing there was replaced - re-run for a plan that matches what's there"
 	fi
-	err="$(${asroot} mkdir -p "${dirs[@]}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
+	err="$(${asroot} "${mk[@]}" "${dirs[@]}" 2>&1)" || fDie "couldn't install into ${dest}, so nothing there was replaced: $(head -n1 <<<"${err}")"
 	for (( i = 0; i < ${#src[@]}; i++ )); do
 		if [[ -d "${dst[i]}" ]]; then err="${dst[i]} is a folder"
 		elif err="$(${asroot} cp "${src[i]}" "${stg[i]}" 2>&1)"; then continue

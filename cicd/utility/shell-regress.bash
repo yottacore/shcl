@@ -778,6 +778,37 @@ else
 	fTestSkip
 fi
 
+fTest dgy1p 2026122018212791-system-install-rerun-after-failed-mkdir
+##	2026122018212791: a system install under umask 077 that stopped after its mkdir, such as on a full disk, left /opt, the bin folder and the man folder 700, and the rerun widened only the folders it found missing, so they stayed 700 and only root could run shcl. asroot fails every cp in the first run here.
+nBadBefore="${nBad}"
+(
+	eval "$(sed -n '/^fDie()/p;/^fWidenModes()/,/^}/p;/^fTopMissing()/,/^}/p;/^fLinkOwner()/,/^}/p;/^fLayDown()/,/^}/p' "${repoDir}/install.bash")"
+	fs="${tmpDir}/failsys"
+	umask 077
+	mkdir -p "${fs}/stage/code" "${fs}/stage/man" "${fs}/stage/completions" "${fs}/sys/usr/local/share"
+	printf 'bin\n' > "${fs}/stage/shcl"; printf 'data\n' > "${fs}/stage/code/lib.rs"; printf 'man\n' > "${fs}/stage/man/shcl.1"; printf 'comp\n' > "${fs}/stage/completions/shcl.bash"
+	chmod 700 "${fs}/stage/shcl"
+	# shellcheck disable=SC2329  ## asroot runs it
+	fNoSpace(){ if [[ "${1}" == cp ]]; then echo 'cp: No space left on device' >&2; return 1; fi; "$@"; }
+	# shellcheck disable=SC2034  ## the installer's own globals, as the lifted function reads them
+	asroot=fNoSpace tmp="${fs}/stage" dest="${fs}/sys/opt/shcl" olddest="" link="${fs}/sys/usr/local/bin/shcl"
+	# shellcheck disable=SC2034
+	manlink="${fs}/sys/usr/local/share/man/man1/shcl.1" target=system have_dropins=1 have_docs=1
+	rc=0; out="$(fLayDown 2>&1)" || rc=$?
+	[[ "${rc}" == 1 && "${out}" == *"No space left"* ]] || fBad "install.bash's first run didn't stop on the failed copy: exit ${rc}: ${out@Q}"
+	rm -f "${dest}/.shcl.lock"
+	asroot=""
+	rc=0; out="$(fLayDown 2>&1)" || rc=$?
+	[[ "${rc}" == 0 ]] || fBad "install.bash's rerun failed: exit ${rc}: ${out@Q}"
+	while IFS= read -r row; do
+		case "${row}" in
+			"755 d "*|"755 f ${fs}/sys/opt/shcl/shcl"|"644 f "*|"777 l "*) ;;
+			*) fBad "install.bash's rerun left a system install unreadable: ${row}" ;;
+		esac
+	done < <(find "${fs}/sys/opt" "${fs}/sys/usr/local/bin" "${fs}/sys/usr/local/share/man" -printf '%m %y %p\n' | sort)
+	exit $((nBad - nBadBefore))
+) || nBad=$((nBad + 1))
+
 fTest dfz3a 2026110215285717-install-bash-freebsd-move
 ##	2026110215285717: a FreeBSD system install moves from /opt/shcl to
 ##	/usr/local/shcl, and the old one goes, so nobody ends up with 2. The
