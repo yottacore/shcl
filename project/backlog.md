@@ -35,6 +35,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
+	- Type: Bug
+	- Status: Stalled
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
+	- Estimated effort: Low
+	- Progress log:
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
+
 - A system install under a umask such as 077 leaves /usr/local/bin and man1 root-only for good when a first run made them and then stopped, since the rerun widens only the folders it makes itself
 	- ID: 2026122018212791
 	- Type: Bug
@@ -59,50 +77,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261220: High, by the rule's words "a broken install", as for 2026121915322817, which JC kept High on 20261220. Every user but root loses shcl, its man page and the rest of /usr/local/bin, and the rerun ends at exit 0 with "installed", under the default umask too. Apple silicon Macs don't have /usr/local/bin until something makes it, by users' reports, not checked on a box here. Against: passes 6 and 7 called the man1 and /opt part Low on 2026120221233589, since root still runs it and it takes a restrictive umask and a first run that stops partway. That call is older than 2026121915322817's, and this repro adds /usr/local/bin and a rerun under umask 022 that doesn't repair it.
 		- me, 20261220: its own item rather than a note on 2026120221233589, since that one is about stale drop-ins at Low, and a severity is per item.
 
-- write_backup and upgrade_file say Other and 'Success' when only the backup's close fails
-	- ID: 2026122018121613
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261220-181216
-	- Opened by: me, in review pass 22 (2026122015461467)
-	- Related IDs: 2026122015461467, 2026121912553540
-	- Target OS: all, on a filesystem that can fail a close after a good fsync, such as NFS or FUSE
-	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}, with the failed close injected
-	- Version and build: dec20 at 951b80a3, whose source/ is dev's since a1a54c52. g++ 14.2 against shcl.h and shcl.hpp
-	- Steps to reproduce: `private/claude_simple/tools/cxx-p22-syscall-fault/run.bash REPO WORK`. It links wrappers over the libc file calls into the program and fails each call of each C++ file call in turn. With the backup's `fclose` failed after it closed the file, `ONLY=backup ./sf DIR` prints `FIND backup k=10 fclose` for each errno, and `ONLY=upgrade` prints `FIND upgrade k=20 fclose`.
-	- Incorrect behavior: `write_backup` and `upgrade_file` fail with Io, status Other, and the message `NAME: Success`, whatever the close's errno was, such as EDQUOT or EIO. The backup is removed and the file is left as it was, so nothing is lost.
-	- Expected behavior: the status and message come from the close's errno, as a save's do when its temp file's close fails: DiskFull for ENOSPC or EDQUOT, ReadOnly for EROFS, and the system's message.
-	- Reproduced: Yes, 20261220, on b23, through the C++ interface, 7 errnos each for both calls. Not run in Rust, Go or Python.
-	- Possible cause: `shcl_write_backup` saves errno into `e2` before its `fclose`, so a close that fails alone reports the errno from before it, which is 0 here. Taking errno after a failed close when the rest was ok clears both finds (`sffix` in run.bash).
-	- Estimated effort: Low
-	- Origin: 6e0210c2 (2026-10-09, write status) or 38dcbca1 (2026-10-07), by `git log -L`. Pass 21 read the line and left it, since a local filesystem doesn't fail a close after a good fsync. Confirmed.
-	- Sweep: every errno taken before a close in shcl.h: `shcl_write_backup`'s POSIX and Windows arms share the line. `s_write_file_atomic` takes the close's own errno, and the read paths ignore a close. By reading only: Rust's `write_backup` drops the file after `sync_all`, so a failed close there is Ok, and Python's `with` raises the close's error. Go not read.
-	- Note: Low by the severity rule: rare, since it needs a close to fail after a good fsync, and the call still fails with the file unchanged and no backup left. Only the reason is wrong.
-
-- The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
-	- ID: 2026122017441720
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261220-174417
-	- Opened by: me, in review pass 22 (2026122015461499)
-	- Related IDs: 2026122015461499, 2026122017440803
-	- Target OS: all but Windows
-	- Test environment: b23 (Debian 13)
-	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge. The Rust debug CLI and the C CLI built with cc 14
-	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-stdin.py rs=RUST_CLI c=C_CLI go=GO_CLI`. It sets O_NONBLOCK on a pipe, starts the CLI on it, and writes the document or ops script 0.3 s later. `nonblock-split.py` writes part first and the rest later.
-	- Incorrect behavior: `get -`, `fmt -`, `set -` with ops on stdin, `set --write FILE` with ops on stdin, and `check --schema=-` exit 8 with "stdin: Resource temporarily unavailable", and write nothing.
-	- Expected behavior: the 4 CLIs answer alike. The Go CLI waits for the writer and reads to the end, so the others do the same.
-	- Reproduced: Yes, 20261220, on b23. Control: the Go CLI on the same pipe reads it all and exits 0.
-	- Possible cause: Rust's read_to_string and C's fread return EAGAIN as an error. Go's runtime sees the flag on fd 0 and waits in its poller.
-	- Estimated effort: Low
-	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
-	- Sweep: every stdin read in the Rust and C CLIs, the ops script, `--schema=-` and `--layer=-` included.
-	- Note: Low by the severity rule: rare, it says why, and nothing is written. `cat` fails the same way on such a pipe.
-
 - The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
 	- ID: 2026122017440803
 	- Type: Bug
@@ -124,114 +98,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
 	- Sweep: every stdin read in `source/python/cmd/shcl/main.py` (lines 1154 and 2597 at f1bc9353), `--layer=-` included.
 	- Note: High by the severity rule, since an edit is written short at exit 0 with no diagnostic. It needs a stdin pipe a parent left non-blocking and a writer that pauses, so it should be rare.
-
-- Python CLI: with a closed stdin or stdout, a run under -X dev or -W default ends with a ResourceWarning on stderr
-	- ID: 2026122016584688
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261220-165846
-	- Opened by: me
-	- Related IDs: 2026122015461595
-	- Version and build: dec20 at b23ba5db
-	- Steps to reproduce: in `source/python`, with `a.shcl` holding `k: 1`, run `python3 -X dev cmd/shcl/main.py fmt - <&-`, or `python3 -W default cmd/shcl/main.py get a.shcl k >&-`. cli-regress rows `dbzbg`, `dbzbh` and `de132` fail through a wrapper that starts the CLI with `-X dev`.
-	- Incorrect behavior: stderr ends with `ResourceWarning: unclosed file <_io.TextIOWrapper name='/dev/null' ...>`. The exit code and stdout are right. A plain run prints nothing on stderr.
-	- Expected behavior: an empty stderr, as the other 3 CLIs give.
-	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
-	- Possible cause: `main()` opens `os.devnull` in place of a closed stdin, stdout or stderr and never closes it, so the interpreter's shutdown warns.
-	- Estimated effort: Low
-	- Decisions: me, 20261220: Low. Only a developer's warning switch shows it, nothing is lost, and the Python CLI isn't distributed.
-
-- Python library: a ShclDateTime field past 4300 digits, a tokenize_value offset at 2^63 or more, and a backup format past 4300 digits raise ValueError or OverflowError
-	- ID: 2026122016575729
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261220-165757
-	- Opened by: me
-	- Related IDs: 2026122015461595, 2026120920324282
-	- Version and build: dec20 at b23ba5db
-	- Steps to reproduce: in `source/python`, `python3 -c 'import shcl; d=shcl.Document.parse("k: 1\n"); print(d.set_datetime("k", shcl.ShclDateTime(date=(10**4300,1,1))))'`. The same for a month, day, hour, minute, second or zone offset that size, and for `set_datetime_default` and `set_datetime_array`. Then `shcl.tokenize_value("k: 1", 2**63, shcl.Rules.Current, shcl.Tokens())`, and `shcl.backup_file_name("a.shcl", 10**4300)`.
-	- Incorrect behavior: the 3 datetime setters raise ValueError, `Exceeds the limit (4300 digits) for integer string conversion`, where a year of 10**20 returns BadDateTime. tokenize_value raises OverflowError from 2^63 up, where Rust takes any usize and Go any int. backup_file_name and write_backup raise the same ValueError, and below that take a format past 2^32, where Rust and C take a u32. Nothing is written in any of them.
-	- Expected behavior: what the docstrings say. A datetime the reader would refuse fails the write with BadDateTime, an offset past the text reads nothing, and a format is one the other bindings can name.
-	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
-	- Possible cause: `ShclDateTime.__str__` formats each field with `:02d` or `:04d` before `_datetime_reads_back` compares, and CPython 3.11 and up, 3.10.7 and 3.9.14 refuse an int over 4300 digits there. `_scan_value` indexes bytes with from_, which has to fit a C ssize_t. `_want_count` checks only for a negative.
-	- Estimated effort: Low
-	- Decisions: me, 20261220: Low. A caller has to pass an int no date, offset or format can have, the exception is loud, and nothing is written. One item, since each is an int argument past the range the reference's type allows.
-	- Sweep: every public call that takes an int: the typed and default setters, get_int_or, get_size_or, read_file, backup_file_name, write_backup, tokenize_value and ShclDateTime's fields. The int and float setters, get_int_or, get_size_or and read_file were probed at 10**5000 and 2^64 and answer as documented.
-
-- A datetime read takes a blank before the date-time separator, which spec.md's closed whitelist doesn't list
-	- ID: 2026122016111666
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261220-161116
-	- Opened by: me
-	- Related IDs: 2026122015461658
-	- Steps to reproduce: a file with `a: "2026-07-12 T14:30"`, `b: "2026-07-12 -14:30"` and `c: "20260712 _14:30"`, then `shcl get --datetime FILE a`, and the same for b and c.
-	- Incorrect behavior: each reads Good as `2026-07-12T14:30` in all 4 CLIs. A blank after the separator, as in `2026-07-12T 14:30`, reads BadType. spec.md's Dates and times bullets list a run of spaces as the separator, but not a blank beside another separator, and say anything off the whitelist is BadType.
-	- Expected behavior: spec.md and the code agree. Code review 20260902 item 23 settled this class by listing each hand-written spelling that can't be misread, and this one can't be, so the likely fix is a spec sentence that names it plus corpus `007` rows. Refusing it instead would reverse that call.
-	- Reproduced: yes, 20261220, release builds of the 4 CLIs at cadfdc52, with `-`, `_`, `T`, `/` and `.` after the blank. The 4 agree, stderr included.
-	- Possible cause: Rust `parse_datetime` takes the character before the hour digits as the separator and hands the text before it to `parse_date_part`, which trims it. Item 23 named this trim as the cause of the 2-space separator.
-	- Estimated effort: Low
-	- Sweep: Rust `parse_datetime` and `parse_date_part`, Go `ParseDateTime` and `parseDatePart`, C `parse_datetime` and `parse_date_part`, Python `parse_datetime` and `_parse_date_part`, and corpus `007-dates`.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
-
-- On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
-	- ID: 2026121915322817
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261219-153228
-	- Opened by: me, whole-tree review pass 21 2026121912553508
-	- Related IDs: 2026121912553508, 2026120719151825, 2026120117321263, 2026120221241943
-	- Target OS: FreeBSD, macOS
-	- Test environment: vmFreeBSD (15.1) and vmKt6m (macOS 15, with PATH cut to /usr/bin:/bin:/usr/sbin:/sbin so the box's own chmod runs), system target, installer-probe.bash stand-ins
-	- Version and build: dec19 at 2044daa9, install.bash 1.7.3, the same as dev's
-	- Steps to reproduce: on FreeBSD, make /usr/local/shcl a link to a real folder, such as one on another disk (/opt/shcl on macOS). From a root shell under umask 077, or as a user under umask 077 or 027 through sudo, run install.bash --target=system --yes. Then run /usr/local/bin/shcl --version as another user. `installer-dangling-sys-bsd.bash DIR install.bash dlive dfix` runs it under the host lock's `wrap`, with BOX_ROOT=1 for the root shell, UMASK=027, and BOX_STOCKPATH=1 for vmKt6m, whose PATH has GNU coreutils first. Its dnew, dold and odang cases, run with the same umask into a real folder, are the control.
-	- Incorrect behavior: the binary is 700, code/ and man/ are 700, and the drop-ins and man page are 600, all root's, in the real folder. Another user gets "Permission denied" from shcl, and man and the drop-ins are unreadable. From a root shell under 077, and through sudo under 027 by a user in wheel, the run says "installed" and exits 0, so the person installing sees nothing wrong. Through sudo under 077 it says "installed", then ends at exit 126 on the receipt's raw "Permission denied" line. A move to dev keeps the same modes, and a rerun under umask 022 widens only the binary, leaving code/ and man/ at 700.
-	- Expected behavior: a system install is readable and runnable by every user whatever the caller's umask, as fWidenModes' comment says, whether the install folder is a folder or a link to one. Linux's GNU chmod already gives that.
-	- Reproduced: Yes, 20261219, on vmFreeBSD through sudo under 077 and 027 and from a root shell under 077, and on vmKt6m from a root shell under 077 with the stock PATH. Control: the same runs into a real /usr/local/shcl gave 755 and 644, and shcl ran for nobody. On vmKt6m with MacPorts' GNU chmod first on PATH, the link was followed and the modes were 755 and 644. A probe of `/bin/chmod -R a+rX LINK` on vmKt6m left a 600 file at 600, and GNU chmod on b23 widened it.
-	- Possible cause: fWidenModes runs `chmod -R a+rX` on `${desttop:-${dest}}`. For a DEST that already exists, that's DEST itself. BSD and macOS chmod default to -P under -R, so a link named on the command line isn't followed, and nothing under it is widened. GNU chmod follows a link named on its command line. A trailing slash on DEST, or -H, which both chmods take, would follow it.
-	- Estimated effort: Low
-	- Origin: 40fcd05f (2026-08-30, "system install is readable by everyone") and c92b0f07 (2026-09-02), by `git blame` of fWidenModes and its call. Pass 18 ran a link to a real folder in the user target only, which fWidenModes skips, and pass 20 the same on these boxes. Confirmed.
-	- Reopens: old-format item 12 (2026-08-30), where a system install under a non-default umask came out 0700 and only root could run it, in the one case its fix misses.
-	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
-	- Decisions:
-		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
-		- me, 20261220: a trailing slash rather than -H. GNU chmod only takes -H from coreutils 9.5, so -H would fail every system install on Debian 12 and Ubuntu 24.04.
-	- 20261220: JC kept it High, so pass 21 isn't clean and pass 22 starts a new pair.
-	- Actual cause: confirmed as the possible cause. BSD and macOS chmod -R don't follow a link named on the command line, and fWidenModes named DEST itself when it already existed.
-	- Actual fix: install.bash 1.7.4. fWidenModes passes each folder with a trailing slash, which every chmod follows.
-	- Swept: fWidenModes' only caller, in fLayDown, with all 3 operands. `grep -n 'chmod' install.bash` finds no other recursive chmod on an install folder. install.ps1 sets no modes.
-	- Verified: shell-regress `dgwym` fails on 1.7.3 (the binary 700, folders 700, files 600) and passes on 1.7.4. `installer-dangling-sys-bsd.bash DIR install.bash dlive` on 1.7.4 gave 755 and 644 in the real folder, and nobody ran shcl after the install and after the move to dev: on vmFreeBSD through sudo under 077, and on vmKt6m from a root shell under 077 with the stock PATH.
-	- Test case: shell-regress `dgwym` (fLayDown under umask 077 into a linked install folder, with asroot's chmod run as `chmod -P`, which acts as BSD's; skips where chmod has no -P).
-	- Branch: dec20-2026121915322817
-	- Commit: 3bb33455
-	- Acceptance signoff: Self-closed: the row failed before the fix and passes after, and both boxes gave readable installs.
-	- Closed: 20261220-155100
-	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -863,6 +729,104 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- write_backup and upgrade_file say Other and 'Success' when only the backup's close fails
+	- ID: 2026122018121613
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-181216
+	- Opened by: me, in review pass 22 (2026122015461467)
+	- Related IDs: 2026122015461467, 2026121912553540
+	- Target OS: all, on a filesystem that can fail a close after a good fsync, such as NFS or FUSE
+	- Test environment: b23 (Debian 13), ext4 under ${HOST_TEMP}, with the failed close injected
+	- Version and build: dec20 at 951b80a3, whose source/ is dev's since a1a54c52. g++ 14.2 against shcl.h and shcl.hpp
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p22-syscall-fault/run.bash REPO WORK`. It links wrappers over the libc file calls into the program and fails each call of each C++ file call in turn. With the backup's `fclose` failed after it closed the file, `ONLY=backup ./sf DIR` prints `FIND backup k=10 fclose` for each errno, and `ONLY=upgrade` prints `FIND upgrade k=20 fclose`.
+	- Incorrect behavior: `write_backup` and `upgrade_file` fail with Io, status Other, and the message `NAME: Success`, whatever the close's errno was, such as EDQUOT or EIO. The backup is removed and the file is left as it was, so nothing is lost.
+	- Expected behavior: the status and message come from the close's errno, as a save's do when its temp file's close fails: DiskFull for ENOSPC or EDQUOT, ReadOnly for EROFS, and the system's message.
+	- Reproduced: Yes, 20261220, on b23, through the C++ interface, 7 errnos each for both calls. Not run in Rust, Go or Python.
+	- Possible cause: `shcl_write_backup` saves errno into `e2` before its `fclose`, so a close that fails alone reports the errno from before it, which is 0 here. Taking errno after a failed close when the rest was ok clears both finds (`sffix` in run.bash).
+	- Estimated effort: Low
+	- Origin: 6e0210c2 (2026-10-09, write status) or 38dcbca1 (2026-10-07), by `git log -L`. Pass 21 read the line and left it, since a local filesystem doesn't fail a close after a good fsync. Confirmed.
+	- Sweep: every errno taken before a close in shcl.h: `shcl_write_backup`'s POSIX and Windows arms share the line. `s_write_file_atomic` takes the close's own errno, and the read paths ignore a close. By reading only: Rust's `write_backup` drops the file after `sync_all`, so a failed close there is Ok, and Python's `with` raises the close's error. Go not read.
+	- Note: Low by the severity rule: rare, since it needs a close to fail after a good fsync, and the call still fails with the file unchanged and no backup left. Only the reason is wrong.
+
+- The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
+	- ID: 2026122017441720
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-174417
+	- Opened by: me, in review pass 22 (2026122015461499)
+	- Related IDs: 2026122015461499, 2026122017440803
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13)
+	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge. The Rust debug CLI and the C CLI built with cc 14
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-stdin.py rs=RUST_CLI c=C_CLI go=GO_CLI`. It sets O_NONBLOCK on a pipe, starts the CLI on it, and writes the document or ops script 0.3 s later. `nonblock-split.py` writes part first and the rest later.
+	- Incorrect behavior: `get -`, `fmt -`, `set -` with ops on stdin, `set --write FILE` with ops on stdin, and `check --schema=-` exit 8 with "stdin: Resource temporarily unavailable", and write nothing.
+	- Expected behavior: the 4 CLIs answer alike. The Go CLI waits for the writer and reads to the end, so the others do the same.
+	- Reproduced: Yes, 20261220, on b23. Control: the Go CLI on the same pipe reads it all and exits 0.
+	- Possible cause: Rust's read_to_string and C's fread return EAGAIN as an error. Go's runtime sees the flag on fd 0 and waits in its poller.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
+	- Sweep: every stdin read in the Rust and C CLIs, the ops script, `--schema=-` and `--layer=-` included.
+	- Note: Low by the severity rule: rare, it says why, and nothing is written. `cat` fails the same way on such a pipe.
+
+- Python CLI: with a closed stdin or stdout, a run under -X dev or -W default ends with a ResourceWarning on stderr
+	- ID: 2026122016584688
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165846
+	- Opened by: me
+	- Related IDs: 2026122015461595
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, with `a.shcl` holding `k: 1`, run `python3 -X dev cmd/shcl/main.py fmt - <&-`, or `python3 -W default cmd/shcl/main.py get a.shcl k >&-`. cli-regress rows `dbzbg`, `dbzbh` and `de132` fail through a wrapper that starts the CLI with `-X dev`.
+	- Incorrect behavior: stderr ends with `ResourceWarning: unclosed file <_io.TextIOWrapper name='/dev/null' ...>`. The exit code and stdout are right. A plain run prints nothing on stderr.
+	- Expected behavior: an empty stderr, as the other 3 CLIs give.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `main()` opens `os.devnull` in place of a closed stdin, stdout or stderr and never closes it, so the interpreter's shutdown warns.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. Only a developer's warning switch shows it, nothing is lost, and the Python CLI isn't distributed.
+
+- Python library: a ShclDateTime field past 4300 digits, a tokenize_value offset at 2^63 or more, and a backup format past 4300 digits raise ValueError or OverflowError
+	- ID: 2026122016575729
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-165757
+	- Opened by: me
+	- Related IDs: 2026122015461595, 2026120920324282
+	- Version and build: dec20 at b23ba5db
+	- Steps to reproduce: in `source/python`, `python3 -c 'import shcl; d=shcl.Document.parse("k: 1\n"); print(d.set_datetime("k", shcl.ShclDateTime(date=(10**4300,1,1))))'`. The same for a month, day, hour, minute, second or zone offset that size, and for `set_datetime_default` and `set_datetime_array`. Then `shcl.tokenize_value("k: 1", 2**63, shcl.Rules.Current, shcl.Tokens())`, and `shcl.backup_file_name("a.shcl", 10**4300)`.
+	- Incorrect behavior: the 3 datetime setters raise ValueError, `Exceeds the limit (4300 digits) for integer string conversion`, where a year of 10**20 returns BadDateTime. tokenize_value raises OverflowError from 2^63 up, where Rust takes any usize and Go any int. backup_file_name and write_backup raise the same ValueError, and below that take a format past 2^32, where Rust and C take a u32. Nothing is written in any of them.
+	- Expected behavior: what the docstrings say. A datetime the reader would refuse fails the write with BadDateTime, an offset past the text reads nothing, and a format is one the other bindings can name.
+	- Reproduced: Yes, 20261220, on dec20 at b23ba5db, under Python 3.13.5.
+	- Possible cause: `ShclDateTime.__str__` formats each field with `:02d` or `:04d` before `_datetime_reads_back` compares, and CPython 3.11 and up, 3.10.7 and 3.9.14 refuse an int over 4300 digits there. `_scan_value` indexes bytes with from_, which has to fit a C ssize_t. `_want_count` checks only for a negative.
+	- Estimated effort: Low
+	- Decisions: me, 20261220: Low. A caller has to pass an int no date, offset or format can have, the exception is loud, and nothing is written. One item, since each is an int argument past the range the reference's type allows.
+	- Sweep: every public call that takes an int: the typed and default setters, get_int_or, get_size_or, read_file, backup_file_name, write_backup, tokenize_value and ShclDateTime's fields. The int and float setters, get_int_or, get_size_or and read_file were probed at 10**5000 and 2^64 and answer as documented.
+
+- A datetime read takes a blank before the date-time separator, which spec.md's closed whitelist doesn't list
+	- ID: 2026122016111666
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-161116
+	- Opened by: me
+	- Related IDs: 2026122015461658
+	- Steps to reproduce: a file with `a: "2026-07-12 T14:30"`, `b: "2026-07-12 -14:30"` and `c: "20260712 _14:30"`, then `shcl get --datetime FILE a`, and the same for b and c.
+	- Incorrect behavior: each reads Good as `2026-07-12T14:30` in all 4 CLIs. A blank after the separator, as in `2026-07-12T 14:30`, reads BadType. spec.md's Dates and times bullets list a run of spaces as the separator, but not a blank beside another separator, and say anything off the whitelist is BadType.
+	- Expected behavior: spec.md and the code agree. Code review 20260902 item 23 settled this class by listing each hand-written spelling that can't be misread, and this one can't be, so the likely fix is a spec sentence that names it plus corpus `007` rows. Refusing it instead would reverse that call.
+	- Reproduced: yes, 20261220, release builds of the 4 CLIs at cadfdc52, with `-`, `_`, `T`, `/` and `.` after the blank. The 4 agree, stderr included.
+	- Possible cause: Rust `parse_datetime` takes the character before the hour digits as the separator and hands the text before it to `parse_date_part`, which trims it. Item 23 named this trim as the cause of the 2-space separator.
+	- Estimated effort: Low
+	- Sweep: Rust `parse_datetime` and `parse_date_part`, Go `ParseDateTime` and `parseDatePart`, C `parse_datetime` and `parse_date_part`, Python `parse_datetime` and `_parse_date_part`, and corpus `007-dates`.
 
 - A save fails with Other when more than 8 saves of one file run at once in one process
 	- ID: 2026121915240643
@@ -3244,6 +3208,42 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- On FreeBSD and macOS, a system install under a umask such as 077 or 027 leaves shcl, its drop-ins and its man page readable by root only when the install folder is a link to a real folder, since chmod -R doesn't follow that link
+	- ID: 2026121915322817
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261219-153228
+	- Opened by: me, whole-tree review pass 21 2026121912553508
+	- Related IDs: 2026121912553508, 2026120719151825, 2026120117321263, 2026120221241943
+	- Target OS: FreeBSD, macOS
+	- Test environment: vmFreeBSD (15.1) and vmKt6m (macOS 15, with PATH cut to /usr/bin:/bin:/usr/sbin:/sbin so the box's own chmod runs), system target, installer-probe.bash stand-ins
+	- Version and build: dec19 at 2044daa9, install.bash 1.7.3, the same as dev's
+	- Steps to reproduce: on FreeBSD, make /usr/local/shcl a link to a real folder, such as one on another disk (/opt/shcl on macOS). From a root shell under umask 077, or as a user under umask 077 or 027 through sudo, run install.bash --target=system --yes. Then run /usr/local/bin/shcl --version as another user. `installer-dangling-sys-bsd.bash DIR install.bash dlive dfix` runs it under the host lock's `wrap`, with BOX_ROOT=1 for the root shell, UMASK=027, and BOX_STOCKPATH=1 for vmKt6m, whose PATH has GNU coreutils first. Its dnew, dold and odang cases, run with the same umask into a real folder, are the control.
+	- Incorrect behavior: the binary is 700, code/ and man/ are 700, and the drop-ins and man page are 600, all root's, in the real folder. Another user gets "Permission denied" from shcl, and man and the drop-ins are unreadable. From a root shell under 077, and through sudo under 027 by a user in wheel, the run says "installed" and exits 0, so the person installing sees nothing wrong. Through sudo under 077 it says "installed", then ends at exit 126 on the receipt's raw "Permission denied" line. A move to dev keeps the same modes, and a rerun under umask 022 widens only the binary, leaving code/ and man/ at 700.
+	- Expected behavior: a system install is readable and runnable by every user whatever the caller's umask, as fWidenModes' comment says, whether the install folder is a folder or a link to one. Linux's GNU chmod already gives that.
+	- Reproduced: Yes, 20261219, on vmFreeBSD through sudo under 077 and 027 and from a root shell under 077, and on vmKt6m from a root shell under 077 with the stock PATH. Control: the same runs into a real /usr/local/shcl gave 755 and 644, and shcl ran for nobody. On vmKt6m with MacPorts' GNU chmod first on PATH, the link was followed and the modes were 755 and 644. A probe of `/bin/chmod -R a+rX LINK` on vmKt6m left a 600 file at 600, and GNU chmod on b23 widened it.
+	- Possible cause: fWidenModes runs `chmod -R a+rX` on `${desttop:-${dest}}`. For a DEST that already exists, that's DEST itself. BSD and macOS chmod default to -P under -R, so a link named on the command line isn't followed, and nothing under it is widened. GNU chmod follows a link named on its command line. A trailing slash on DEST, or -H, which both chmods take, would follow it.
+	- Estimated effort: Low
+	- Origin: 40fcd05f (2026-08-30, "system install is readable by everyone") and c92b0f07 (2026-09-02), by `git blame` of fWidenModes and its call. Pass 18 ran a link to a real folder in the user target only, which fWidenModes skips, and pass 20 the same on these boxes. Confirmed.
+	- Reopens: old-format item 12 (2026-08-30), where a system install under a non-default umask came out 0700 and only root could run it, in the one case its fix misses.
+	- Sweep: fWidenModes' 3 operands. linkdir and mandir are folders the run makes, so neither is a link itself, and a link higher up the path is followed by both chmods. The user target doesn't widen. install.ps1 sets no modes and takes the ACLs the folder inherits, through a junction too, so it has no counterpart.
+	- Decisions:
+		- me, 20261219: High, by the rule's plain words "a broken install", as for 2026120416572529, which was rare too. Every user but root is left without a working shcl, drop-ins or man page, and 2 of the 3 ways in end at exit 0 with "installed". It's the failure old item 12 fixed. Against it: it takes a system install folder that's itself a link, on FreeBSD or a Mac without GNU chmod first on PATH, under a umask that drops other users' read, and `sudo chmod -R a+rX /usr/local/shcl/` repairs it. Linux isn't hit.
+		- me, 20261220: a trailing slash rather than -H. GNU chmod only takes -H from coreutils 9.5, so -H would fail every system install on Debian 12 and Ubuntu 24.04.
+	- 20261220: JC kept it High, so pass 21 isn't clean and pass 22 starts a new pair.
+	- Actual cause: confirmed as the possible cause. BSD and macOS chmod -R don't follow a link named on the command line, and fWidenModes named DEST itself when it already existed.
+	- Actual fix: install.bash 1.7.4. fWidenModes passes each folder with a trailing slash, which every chmod follows.
+	- Swept: fWidenModes' only caller, in fLayDown, with all 3 operands. `grep -n 'chmod' install.bash` finds no other recursive chmod on an install folder. install.ps1 sets no modes.
+	- Verified: shell-regress `dgwym` fails on 1.7.3 (the binary 700, folders 700, files 600) and passes on 1.7.4. `installer-dangling-sys-bsd.bash DIR install.bash dlive` on 1.7.4 gave 755 and 644 in the real folder, and nobody ran shcl after the install and after the move to dev: on vmFreeBSD through sudo under 077, and on vmKt6m from a root shell under 077 with the stock PATH.
+	- Test case: shell-regress `dgwym` (fLayDown under umask 077 into a linked install folder, with asroot's chmod run as `chmod -P`, which acts as BSD's; skips where chmod has no -P).
+	- Branch: dec20-2026121915322817
+	- Commit: 3bb33455
+	- Acceptance signoff: Self-closed: the row failed before the fix and passes after, and both boxes gave readable installs.
+	- Closed: 20261220-155100
+	- Closed reason: Done
 
 - Python CLI: on Python 3.9 under a locale that isn't UTF-8, a CLI started through the dynamic loader exits 127 with the loader's error
 	- ID: 2026121718513989
