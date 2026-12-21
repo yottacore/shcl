@@ -747,6 +747,37 @@ while IFS= read -r row; do
 done < <(find "${tmpDir}/sys/opt" "${tmpDir}/sys/usr/local/bin" "${tmpDir}/sys/usr/local/share/man" -printf '%m %y %p\n' | sort)
 [[ -L "${tmpDir}/sys/usr/local/share/man/man1/shcl.1" ]] || fBad "install.bash did not link the man page"
 
+fTest dgwym 2026121915322817-system-install-folder-a-link
+##	2026121915322817: BSD and macOS chmod -R don't follow a link named on the command line, so a system install whose folder was a link to a real one stayed 700 and 600 under umask 077, and only root could run shcl. GNU chmod follows it, so asroot here runs chmod -P, which acts as BSD's does. A chmod without -P, such as coreutils before 9.5, can't stand in, and the row skips.
+lp="${tmpDir}/linkprobe"; mkdir -p "${lp}/real"; ln -s "${lp}/real" "${lp}/to"
+if chmod -R -P u+r "${lp}/to" 2>/dev/null; then
+	eval "$(sed -n '/^fWidenModes()/,/^}/p;/^fTopMissing()/,/^}/p;/^fLinkOwner()/,/^}/p;/^fLayDown()/,/^}/p' "${repoDir}/install.bash")"
+	fBsdRoot(){ if [[ "${1}" == chmod ]]; then shift; command chmod -P "$@"; else "$@"; fi; }
+	lsys="${tmpDir}/linksys"
+	(
+		umask 077
+		mkdir -p "${lsys}/stage/code" "${lsys}/stage/man" "${lsys}/stage/completions" "${lsys}/disk2/shcl" "${lsys}/usr/local/bin" "${lsys}/usr/local/share/man/man1"
+		printf 'bin\n' > "${lsys}/stage/shcl"; printf 'data\n' > "${lsys}/stage/code/lib.rs"; printf 'man\n' > "${lsys}/stage/man/shcl.1"; printf 'comp\n' > "${lsys}/stage/completions/shcl.bash"
+		chmod 700 "${lsys}/stage/shcl"
+		ln -s "${lsys}/disk2/shcl" "${lsys}/usr/local/shcl"
+		# shellcheck disable=SC2034  ## the installer's own globals, as the lifted function reads them
+		asroot=fBsdRoot tmp="${lsys}/stage" dest="${lsys}/usr/local/shcl" link="${lsys}/usr/local/bin/shcl"
+		# shellcheck disable=SC2034
+		manlink="${lsys}/usr/local/share/man/man1/shcl.1" target=system have_dropins=1 have_docs=1
+		fLayDown
+	)
+	while IFS= read -r row; do
+		case "${row}" in
+			"755 d "*|"755 f ${lsys}/disk2/shcl/shcl"|"644 f "*) ;;
+			*) fBad "install.bash left a system install through a linked folder unreadable: ${row}" ;;
+		esac
+	done < <(find "${lsys}/disk2/shcl" -printf '%m %y %p\n' | sort)
+	[[ -f "${lsys}/disk2/shcl/code/lib.rs" ]] || fBad "install.bash did not lay down through a linked install folder"
+else
+	echo "shell-regress: chmod has no -P - linked install folder row skipped"
+	fTestSkip
+fi
+
 fTest dfz3a 2026110215285717-install-bash-freebsd-move
 ##	2026110215285717: a FreeBSD system install moves from /opt/shcl to
 ##	/usr/local/shcl, and the old one goes, so nobody ends up with 2. The
