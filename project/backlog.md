@@ -118,7 +118,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every stdin read in `main.py`: `read_input` (document, `--layer=-`, `--schema=-`) and the ops script in `set`, now both through `read_stdin()`. `grep -n 'stdin.buffer.read' main.py` finds only the blocking branch. `shcl.py` reads no stdin of its own. Rust and C are Low 2026122017441720.
 	- Verified: `nonblock-split.py` and `nonblock-stdin.py` on the fixed CLI read the whole input at exit 0 in every case, where the old one printed `a: 1` only, wrote `a: 5` and left `b: 2`, and threw the traceback. A 470 KB document fed in pieces, a closed stdin, and a non-blocking regular file read right. cli-regress passes over the 4 CLIs (718 rows), and `--backlog-run-quick python cli` passes.
 	- Branch: `dec21-2026122017440803`
-	- Commit: ac719ea3
+	- Commit: 90f995a9
 	- Test case: cli-regress `dgy20` (stdin-nonblocking-pipe): `fmt -` split in 2, `fmt -` with nothing yet, and `set --write` with its ops split in 2, each needing the whole input at exit 0 or exit 8 with nothing done. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs.
 	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
 	- Closed: 20261221-105300
