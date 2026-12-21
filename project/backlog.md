@@ -13181,7 +13181,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 23: C core and C CLI
 	- ID: 2026122110151341
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-101513
@@ -13201,6 +13201,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p23 on dec21 at 39658c89, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what passes 17 to 22 read. This round's High fixes touched only `install.bash` and the Python CLI. The C CLI built with clang 19's ASan and UBSan at -O1, UBSan halting, beside the Rust CLI (debug) from the same tree. The tools named below are in the private tools folder.
+		- Pass 22's Not covered lines: the merge chains on arm64 ran, below. MSVC's C++ build stays with 2026113012554159. The Rust, Go and Python file tiers on Windows belong to their own areas. A failed fread on Windows still can't be faked by the wrapper.
+		- New method, merge chains grown here and replayed on vmDebARM64 (`c-box-review/replay-drive.bash`, new). `c-merge-chain-fuzz.c` ran under libFuzzer with ASan, UBSan and `SHCL_ARENA_MALLOC`, 4 workers for 600 s at seeds 23100001 to 23100004, from 1,500 chains of `c-merge-chain-seeds.py` at 23100001. 249,576 chains, with no report and no property miss. The corpus, merged to 3,873 inputs, replayed through `mcf-replay.c` built with the box's gcc 14.2 at -O1 under ASan, UBSan and `SHCL_ARENA_MALLOC`: 1,192 writes, 908 TooNew and 1,768 OldFormat, 1,415 of them on a layer's line, and 956 nested. No report and no property miss. Watched to fail: with `PLANT=1` it aborted here within 60 s, and on the box on its first seeds.
+		- New method, the spec-sentence oracles with the C CLI checked first. Each oracle is built from spec.md's sentences, not from a binding. The C CLI under ASan and UBSan was checked against it, and the Rust CLI against C. No earlier pass ran them with C first.
+			- `cli-p23-raw-oracle.py`, raw blocks: 600 documents at 23410001, 5,490 reads, and 300 at 23420001 with `FMT=1`, 5,524 reads. No find.
+			- `cli-p22-number-oracle.py`: 40 batches at 23510001 with Rust, 138,608 reads, and 100 at 23540001 with the Python CLI, 345,962 reads. No find and no CLI disagreement.
+			- `cli-p22-datetime-oracle.py`: 40 batches at 23520001 with Rust, 14,884 reads, and 400 at 23530001 with Rust and Python, 149,304 reads. No find.
+			- `cli-p22-dursize-oracle.py`: 1,500 values at 23560001 with Rust, 4,286 reads. No find.
+			- Watched to fail: with `FAULT=1` each oracle finds against C, 80, 15, 71 and 16 times.
+		- Rerun at new seeds with that C CLI: `cli-mutdiff.py` with `STAMPS=1`, 1,500 documents at 23700001 and 23710001 beside Rust, with no disagreement, and `cli-save-reload.py` with `STAMPS=1`, 2,500 documents at 23720001, where all 2,198 writes at exit 0 read back. No sanitizer report in any run.
+		- Read line by line, what `c-unnamed-fns.bash` still lists: `min_sz` and its callers' bounds, `name_ends`, `name_duration_unit`, `name_size_unit`, `unit_named`, `unit_clash`, the unit spelling lookups, `shcl_exists`, `shcl_read_exists`, `shcl_strictness_of`, the diagnostic accessors, and `error_lines` and `kept_by_9ef`, whose `panic` is never NULL from `upgrade_into`. In `main.c`, `outln` and `has_line_break`. Nothing looked wrong. The diagnostic accessors don't check the index, and the library's own callers loop to `shcl_diag_count`.
+		- Not covered: libFuzzer itself on arm64, since the box has gcc only, so the chains were grown on x86-64 and only replayed there. MSVC's C++ build (2026113012554159), the other file tiers on Windows under faults, and a failed fread on Windows.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261221: no Bug filed, and no Critical or High in this area.
+	- Branch: dec21-2026122110151341
+	- Commit: fb39895b
+	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/c-box-review/replay-drive.bash`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261221-123646
+	- Closed reason: Done
 
 - Whole-tree review pass 23: Rust write half and CLI
 	- ID: 2026122110151374
