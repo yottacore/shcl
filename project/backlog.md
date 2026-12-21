@@ -85,7 +85,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: shell-regress `dgy1p` fails on 1.7.4, with /opt, the bin folder, the man folder and man1 at 700 after the rerun, and passes on 1.7.5. `dc3b5`, `dgwym`, `dfz3a` and `dgc02` pass on 1.7.5. `installer-syslinks-ctr.bash DIR install.bash 077 bfail bfail22` on 1.7.5: the failed first run left /opt, /opt/shcl, /usr/local/bin, the man folder and man1 at 755, and after each rerun, under 077 and 022, nobody ran shcl and read the man page and a drop-in. The new mkdir form ran under bash 3.2.
 	- Test case: shell-regress `dgy1p` (fLayDown under umask 077 into a sandbox with no /opt, bin or man folder, a first run whose every cp fails, then a rerun, and every folder and file checked for 755 or 644).
 	- Branch: dec21-2026122018212791
-	- Commit: 23cfcf0b
+	- Commit: bcc71507
 	- Acceptance signoff: Self-closed: the row fails before the fix and passes after, and the container cases gave readable installs after a failed first run.
 	- Closed: 20261221-103800
 	- Closed reason: Done
