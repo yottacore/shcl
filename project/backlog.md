@@ -93,7 +93,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
 	- ID: 2026122017440803
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-174408
@@ -111,6 +111,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
 	- Sweep: every stdin read in `source/python/cmd/shcl/main.py` (lines 1154 and 2597 at f1bc9353), `--layer=-` included.
 	- Note: High by the severity rule, since an edit is written short at exit 0 with no diagnostic. It needs a stdin pipe a parent left non-blocking and a writer that pauses, so it should be rare.
+	- Actual cause: both stdin reads called `sys.stdin.buffer.read()`, which on a non-blocking stream stops at the first read that would block. It returns what has arrived so far, or None when nothing has, and the None reached `.decode()`.
+	- Actual fix: `read_stdin()` reads fd 0 to its end, waiting in `select` whenever a read would block, as Go's poller does. A blocking stdin, and any stdin on Windows, still goes through `sys.stdin.buffer.read()`, so a terminal or closed stdin reads as before.
+	- Decisions:
+		- me, 20261221: wait for the writer rather than refuse with exit 8, since the Go CLI waits and the item names it as the model. Waiting leaves the parent's flag alone, where clearing O_NONBLOCK would change the pipe for every other process sharing it.
+	- Swept: every stdin read in `main.py`: `read_input` (document, `--layer=-`, `--schema=-`) and the ops script in `set`, now both through `read_stdin()`. `grep -n 'stdin.buffer.read' main.py` finds only the blocking branch. `shcl.py` reads no stdin of its own. Rust and C are Low 2026122017441720.
+	- Verified: `nonblock-split.py` and `nonblock-stdin.py` on the fixed CLI read the whole input at exit 0 in every case, where the old one printed `a: 1` only, wrote `a: 5` and left `b: 2`, and threw the traceback. A 470 KB document fed in pieces, a closed stdin, and a non-blocking regular file read right. cli-regress passes over the 4 CLIs (718 rows), and `--backlog-run-quick python cli` passes.
+	- Branch: `dec21-2026122017440803`
+	- Commit: ac719ea3
+	- Test case: cli-regress `dgy20` (stdin-nonblocking-pipe): `fmt -` split in 2, `fmt -` with nothing yet, and `set --write` with its ops split in 2, each needing the whole input at exit 0 or exit 8 with nothing done. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261221-105300
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

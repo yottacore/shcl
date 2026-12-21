@@ -2561,6 +2561,64 @@ sys.exit(subprocess.run(sys.argv[1:], stdin=slave, stdout=subprocess.DEVNULL, ti
 	done
 fi
 
+## 2026122017440803: a parent can hand down a stdin pipe it set O_NONBLOCK on, and Python acted on the part that had arrived at exit 0, or threw a traceback when nothing had. Reading it all or exit 8 with nothing done both pass, since Rust and C refuse (2026122017441720). The rest is written once the CLI has taken the first part, so a CLI that stops at its first read always fails here.
+fTest dgy20 stdin-nonblocking-pipe
+if [[ "${onWindows}" == 1 ]] || ! command -v python3 >/dev/null 2>&1; then
+	echo "cli-regress: skipping stdin-nonblocking-pipe (needs python3 and POSIX pipes)"
+	fTestSkip
+else
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="${b#*|}"
+		rc=0
+		python3 -c '
+import fcntl, os, subprocess, sys, termios, threading, time, array
+cli, f = sys.argv[1], sys.argv[2]
+for case, argv, first, rest in (
+	("fmt", ["fmt", "-"], b"a: 1\n", b"b: two\n"),
+	("fmt-late", ["fmt", "-"], b"", b"a: 1\nb: two\n"),
+	("set-write", ["set", "--write", f], b"int\ta\t5\n", b"int\tb\t6\n"),
+):
+	with open(f, "wb") as h:
+		h.write(b"a: 1\nb: 2\n")
+	r, w = os.pipe()
+	fcntl.fcntl(r, fcntl.F_SETFL, fcntl.fcntl(r, fcntl.F_GETFL) | os.O_NONBLOCK)
+	os.write(w, first)
+	p = subprocess.Popen([cli] + argv, stdin=r, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	def feed():
+		left = array.array("i", [1])
+		end = time.monotonic() + 20
+		while first and left[0] and time.monotonic() < end:
+			fcntl.ioctl(r, termios.FIONREAD, left)
+			time.sleep(0.02)
+		time.sleep(0.3)
+		try:
+			os.write(w, rest)
+		except BrokenPipeError:
+			pass
+		os.close(w)
+	t = threading.Thread(target=feed)
+	t.start()
+	try:
+		out, err = p.communicate(timeout=60)
+	except subprocess.TimeoutExpired:
+		p.kill()
+		out, err = p.communicate()
+	t.join()
+	os.close(r)
+	got = open(f, "rb").read()
+	whole = b"a: 5" in got and b"b: 6" in got if case == "set-write" else b"b: two" in out
+	refused = p.returncode == 8 and got == b"a: 1\nb: 2\n" and not out and err and b"Traceback" not in err
+	if not (p.returncode == 0 and whole or refused):
+		print("%s: exit %s, stdout %r, file %r, stderr %r" % (case, p.returncode, out[:80], got, err[-200:]))
+		sys.exit(1)
+' "${cli}" "${tmpDir}/nb.shcl" >"${tmpDir}/out" 2>&1 </dev/null || rc=$?
+		nRun+=1
+		if [[ "${rc}" != 0 ]]; then
+			echo "cli-regress: stdin-nonblocking-pipe [${name}]: $(head -c 400 "${tmpDir}/out")" >&2; nBad+=1
+		fi
+	done
+fi
+
 ## 20260716 item 25: a reader that leaves early got three exit codes, 134 from
 ## the reference's abort, 141 from Go and 0 from Python. Settled as dying of
 ## SIGPIPE the way cat and head do, with nothing on stderr. The document has to

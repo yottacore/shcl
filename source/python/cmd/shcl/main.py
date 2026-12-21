@@ -10,6 +10,7 @@ import codecs
 import errno
 import math
 import os
+import select
 import signal
 import stat
 import sys
@@ -1148,10 +1149,27 @@ def _stdin_unattached(e):
 	return e.errno in (errno.EBADF, errno.EINVAL) or getattr(e, "winerror", None) in (1, 6)
 
 
+def read_stdin():
+	# A parent can hand down a pipe it set O_NONBLOCK on, which every child shares, and read() then gives back only what has arrived, or None. Wait for the rest, as Go's poller does (2026122017440803).
+	fd = sys.stdin.fileno()
+	if os.name == "nt" or os.get_blocking(fd):
+		return sys.stdin.buffer.read()
+	chunks: list[bytes] = []
+	while True:
+		try:
+			chunk = os.read(fd, 1 << 16)
+		except BlockingIOError:
+			select.select([fd], [], [])
+			continue
+		if not chunk:
+			return b"".join(chunks)
+		chunks.append(chunk)
+
+
 def read_input(file):
 	if file == "-":
 		try:
-			data = sys.stdin.buffer.read()
+			data = read_stdin()
 		except OSError as e:
 			# A stdin that is not attached at all reads as an empty document.
 			if not _stdin_unattached(e):
@@ -2594,7 +2612,7 @@ def do_set(o):
 		# Nothing attached is an empty script, as it's an empty document, and a
 		# failed read is stdin's, not stdout's (2026101514324710).
 		try:
-			raw = sys.stdin.buffer.read()
+			raw = read_stdin()
 		except OSError as e:
 			if not _stdin_unattached(e):
 				sys.stderr.write(f"stdin: {e.strerror or e}\n")
