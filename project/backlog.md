@@ -13218,7 +13218,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261221: no Bug filed, and no Critical or High in this area.
 	- Branch: dec21-2026122110151341
-	- Commit: fb39895b
+	- Commit: 2ada13ad
 	- Test case: n/a, a review. Its probe is `private/claude_simple/tools/c-box-review/replay-drive.bash`.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261221-123646
