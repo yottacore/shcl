@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
+	- ID: 2026122017441720
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-174417
+	- Opened by: me, in review pass 22 (2026122015461499)
+	- Related IDs: 2026122015461499, 2026122017440803
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13)
+	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge. The Rust debug CLI and the C CLI built with cc 14
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-stdin.py rs=RUST_CLI c=C_CLI go=GO_CLI`. It sets O_NONBLOCK on a pipe, starts the CLI on it, and writes the document or ops script 0.3 s later. `nonblock-split.py` writes part first and the rest later.
+	- Incorrect behavior: `get -`, `fmt -`, `set -` with ops on stdin, `set --write FILE` with ops on stdin, and `check --schema=-` exit 8 with "stdin: Resource temporarily unavailable", and write nothing.
+	- Expected behavior: the 4 CLIs answer alike. The Go CLI waits for the writer and reads to the end, so the others do the same.
+	- Reproduced: Yes, 20261220, on b23. Control: the Go CLI on the same pipe reads it all and exits 0.
+	- Possible cause: Rust's read_to_string and C's fread return EAGAIN as an error. Go's runtime sees the flag on fd 0 and waits in its poller.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
+	- Sweep: every stdin read in the Rust and C CLIs, the ops script, `--schema=-` and `--layer=-` included.
+	- Note: Low by the severity rule: rare, it says why, and nothing is written. `cat` fails the same way on such a pipe.
+
+- The Python CLI acts on part of a non-blocking stdin pipe at exit 0, and throws a traceback when nothing has arrived yet
+	- ID: 2026122017440803
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-174408
+	- Opened by: me, in review pass 22 (2026122015461499)
+	- Related IDs: 2026122015461499
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13), Python 3.13
+	- Version and build: dec20 at f1bc9353, whose source/ is dev's after dec19's merge
+	- Steps to reproduce: in a scratch folder, `private/claude_simple/tools/go-p22-probes/nonblock-split.py py=PYTHON_CLI`. It makes a pipe, sets O_NONBLOCK on the read end, writes the first op or line, starts the CLI on it, and writes the rest 0.3 s later. Cases: `fmt -` of `a: 1` then `b: two`, and `set --write f.shcl` of f.shcl holding `a: 1` and `b: 2`, with the ops `int a 5` then `int b 6`. `nonblock-stdin.py` in the same folder writes nothing until 0.3 s.
+	- Incorrect behavior: `fmt -` prints only `a: 1` at exit 0. `set --write` writes `a: 5` and leaves `b: 2`, at exit 0 with nothing on stderr. With nothing written yet, `get -`, `fmt -`, `set -` and `check --schema=-` exit 1 with an AttributeError traceback.
+	- Expected behavior: the CLI reads stdin to its end, as the Go CLI does, or refuses with exit 8 and says why. It never acts on part of it.
+	- Reproduced: Yes, 20261220, on b23. The control is the Go CLI on the same pipe, which waits and reads it all: it prints both lines and writes `a: 5` and `b: 6`.
+	- Possible cause: `read_input` and the ops read call `sys.stdin.buffer.read()`. On a non-blocking stream it returns what has arrived when the read would block, and None when nothing has, with no error. A parent sets O_NONBLOCK on the open pipe, which every child that inherits it shares, as Node does on its own stdin.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdin. Confirmed.
+	- Sweep: every stdin read in `source/python/cmd/shcl/main.py` (lines 1154 and 2597 at f1bc9353), `--layer=-` included.
+	- Note: High by the severity rule, since an edit is written short at exit 0 with no diagnostic. It needs a stdin pipe a parent left non-blocking and a writer that pauses, so it should be rare.
+
 - Python CLI: with a closed stdin or stdout, a run under -X dev or -W default ends with a ResourceWarning on stderr
 	- ID: 2026122016584688
 	- Type: Bug
@@ -2624,6 +2668,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Nothing is written either way; only the error kind and its message are wrong.
 	- 20261128: the Go review 2026112810040889 saw the same class in Go: a save to a path with a NUL byte returns SaveChanged rather than the write's own error.
+	- 20261220: the Go review 2026122015461499 saw the same class in the 4 CLIs. A read that fails in the re-read right before `--write` says "FILE: changed since it was read; nothing written", exit 8, where the read error is the answer. Nothing is written. `private/claude_simple/tools/go-p22-probes/read-fault.py` finds it in its `set-write` and `ops-write` cases. Sites: `unchangedSinceRead` in main.go and its twins in main.rs, main.c and main.py.
 
 - A setter's commented-out note cuts its reason at a ';' inside the quoted text
 	- ID: 2026112811332319
@@ -12591,7 +12636,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: Go binding and CLI
 	- ID: 2026122015461499
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154614
@@ -12611,6 +12656,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at f1bc9353, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2, beside the Rust debug CLI, the C CLI and the Python CLI from the same tree. The tools named below are in the private tools folder, under `go-p22-probes/` (new).
+		- Pass 21's Not covered lines: a failed read inside `io.ReadAll` ran on Linux, below. The code after the read is the same on Windows. A box with LongPathsEnabled off still wasn't run, since b29w's setting is shared and no path code changed. Pass 20's line on main.go's unreached statements is worked below.
+		- New method, reads failing in the read-only and stdin paths (`read-fault.py`, new). Each read(2) the CLI made failed, the Nth alone and every one from the Nth on, with EIO, EAGAIN and ENOMEM, and EINTR on one read. Cases: `get` of a 138 KB file and of the same on stdin, `fmt` printing, 3,000 ops on stdin printed and with `--write`, `set --write`, a `--layer`, and `--schema` from a file and from stdin. 1,120 runs on the Go CLI. No crash or hang, no exit 0 with other output or bytes, and every failure said so on stderr, with the read error but for the one wording below. Watched to fail: a Go CLI that drops `readInput`'s error gives 70 findings. The same cases with EIO and EINTR on Rust (399 runs) and C (249), and on Python but for the 2 schema cases, which ran too slow, gave nothing else in shcl. The rest were the loader or the interpreter failing at start.
+		- One wording: a failed re-read before a `--write` says "changed since it was read" in all 4 CLIs. That's the class of open Low 2026112812455416, so it went there.
+		- New method, a stdin pipe left non-blocking (`nonblock-stdin.py`, `nonblock-split.py`, new), as a parent that sets O_NONBLOCK on a shared pipe hands it down. The Go CLI waits for the writer and reads it all, in `get -`, `fmt -`, ops on stdin with and without `--write`, and `check --schema=-`. The Python CLI acts on the part that has arrived, at exit 0, filed as High 2026122017440803. The Rust and C CLIs exit 8, filed as Low 2026122017441720.
+		- main.go's unreached statements: the Go CLI built with `-cover` ran cli-regress (718 rows pass) and `cli-write-difffuzz-allops.py` (600 documents at seed 22610001 through the 4 CLIs, no disagreement). That left 154 of 1,838 statements unreached. `unreached-hand.py` (new) aims 93 hand cases at them through the 4 CLIs: get's `--array` arms for every type with `--slots`, `--json`, `--default` and `--on-bad`, `--rawinfo`, `tokens` on items, fences, open quotes and faults, each setter refusal from an ops line, ops values at the edges of the int and float grammars, and a schema that fails to load in `check` and `init`. The 4 agree but for the wording of a system read error. Watched to fail with `FAULT=1`.
+		- 101 statements stay unreached: I/O failure arms, other systems' arms in `noWaitFlag`, `openNoWait` and `stdinUnattached`, the `=` spellings of 9 options in `parseOpts`, and the write failure arms of migrate and upgrade, which pass 19's fault injection ran. Read and found clean: `refusal`, `writeShown`, `leadingZeroFix`, `migrateWouldRefuse`, `olderLine`, `fileMtime`, `floatGrammar`, `parseOpInt`, `parseOpFloat`, `opText`, `applyOp` and `doSet`.
+		- Not covered: a box with LongPathsEnabled off, and the read-fault and non-blocking cases on Windows and macOS.
+		- Found: no finding in Go. High 2026122017440803 in the Python CLI and Low 2026122017441720 in the Rust and C CLIs, from the non-blocking stdin probe. One note on open Low 2026112812455416.
+	- Progress log:
+		- 20261220: no finding in Go. Filed High 2026122017440803 (Python CLI) and Low 2026122017441720 (Rust and C CLIs), so pass 22 isn't clean. One finding noted on open Low 2026112812455416.
+	- Actual effort: Medium
+	- Branch: `dec20-2026122015461499`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/go-p22-probes/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261220-175934
+	- Closed reason: Done
 
 - Whole-tree review pass 22: C core and C CLI
 	- ID: 2026122015461531
