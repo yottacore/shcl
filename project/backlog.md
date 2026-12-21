@@ -12602,7 +12602,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: Rust write half and CLI
 	- ID: 2026122015461563
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154615
@@ -12622,6 +12622,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at 05ff5797. Since pass 21, `source/` and `project/conformance/` didn't change, and `cicd/` only in shell-regress rows for the installer fix, so `lib.rs` and `main.rs` are the tree passes 17 to 21 read. Release builds of the 4 CLIs from `git archive` of that tree in one run dir, C with cc -O2, and 3 dated Rust builds. The tools named below are in the private tools folder.
+		- Pass 21's Not covered line names Windows and Miri on the 3 slow write-side tests past 2 salts. Rust's save path is as pass 9 ran it on b29w, so this pass left Windows and took Miri.
+		- Miri at a third salt (`rust-miri-salt/run.bash`, salt 22001, 50 rounds, isolation off, `--include-ignored`): each of the 3 ran its 50 rounds with no Undefined Behavior reported. `kept_lines_survive_edits` passed in 797 s. `keeping_lines_reloads_as_the_document` (1,275 s) and `upgrade_leaves_its_own_output_alone` (1,553 s) ended on the share guard after the loop, which a short stream can fail, as the tool says: 0 list replaces over item comments in 50, and 0 files made over from a pin. Pass 18's salt 18001 run of the upgrade test didn't reach its end, and this one did.
+		- New method, every pair of 39 options in both orders on each of 11 subcommands through the 4 CLIs (`cli-optpair-order-grid.py`, new). The options are the type options, the flags, 2 values each of the value options, `--on-bad=ERROR` beside `error`, `--strictness=1` beside `loose`, `--from=2` beside `2.0`, `--layer=-`, and the 5 edit options. 16,280 commands. The 4 CLIs agree on every exit code, stdout and stderr, and a usage refusal prints nothing on stdout. Every pair gives the same exit code in either order, but `--set`, `--set-literal` or `--set-default` beside `--remove` on `get`, `instances` and `children`, which spec.md's Layered loading says by design: the 5 edit options are one ordered list, and the last one to touch a path wins. Watched to fail: a wrapper that drops the second option gives 685 finds in 1,480 on `get`.
+		- New method, the dated `--version` line (`rust-version-date-tz.py`, new). 3 builds with `SHCL_BUILD_DATED=1`: `dhcd2`, which is 2026-12-31 23:30 UTC, `0`, and `zzzzzzzzz`, the largest number `build_epoch` takes. Under 20 TZ values, a bad name, an empty one and POSIX strings among them, the date in `--version` and `--about` is what GNU `date` gives for that minute in that zone, 60 of 60. Watched to fail: a binary labeled with another number gives 20 of 20.
+		- Hand cases through the 4 CLIs, read against `op_text`: an ops-script string with a double quote, a single quote, both, a stray or unknown escape, a backslash before an escape, and `#` beside a quote, and a comment op whose text holds a line break. The 4 agree on exit code and output, and each written value reads back as the op's text. `--remove` on a path that matches 2 instances removes both at exit 0, as spec.md says of `Remove`, while `--set` and `--set-default` there exit 1.
+		- Older checks at new seeds: `cli-merge-edit-compose.py` through the 4 CLIs (600 at 22100001, 300 with CRLF at 22110001), `cli-adopt-compose.py` with `STAMP=1` (600 at 22200001, 486 writes, no find), `cli-save-reload.py` on the Rust CLI (2,000 at 22300001, 1,775 writes), on the Go CLI (2,000 at 22500001, 1,757 writes) and with `STAMPS=1` on the Rust CLI (2,000 at 22600001, 1,762 writes), `cli-argv-difffuzz.py` (3,000 at 22400001), and `cli-write-difffuzz-allops.py` through the 4 CLIs (1,000 at 22700001). Only the merge compose found anything, 1 case in the class of open Low 2026112818362981 that pass 21 noted there: a misplaced line from a layer's block is a comment above the next field in the merged print, so `--remove` of the block drops it through the printed merge and keeps it through `set --layer` (seed 22100321).
+		- Read line by line, which no pass named: `set_default`, `replace_default` and the 12 default forms, `Set::apply`, `asked_for`, `parse_opts`, `set_value_opt`, `check_opts`, `apply_op`, `op_text`, `split_set`, `unusable_path`, `bracket_path`, `say_index_hints`, `version_line`, `build_epoch`, `build_date`, `civil_from_days` and the 3 `local_civil`, and in `lib.rs` `note_stamp`, `test_clock`, `zone_label`, `kept_named`, `leads_mut`, `settle`, `collapse_dup`, `spot_mut`, `heir_at`, `refile` and `live`. Clean. The probe document a default form asks never changes, since `set_value_as` returns before any write on it. A value option repeated with the same meaning isn't a clash: `--on-bad` and `--strictness` compare what they mean, so `ERROR` beside `error` and `1` beside `loose` pass, while `--from=2` beside `2.0` is one, since a major alone means something else. The unix `local_civil`'s struct matches glibc's `struct tm` for the 9 fields it reads.
+		- Not covered: Windows.
+	- Progress log:
+		- 20261220: no new Bug filed, and no Critical or High in this area. 1 find in the class of open Low 2026112818362981, which pass 21 already noted there.
+	- Branch: dec20-2026122015461563
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/cli-optpair-order-grid.py` and `rust-version-date-tz.py`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261220-164127
+	- Closed reason: Done
 
 - Whole-tree review pass 22: Python binding and CLI
 	- ID: 2026122015461595
