@@ -13290,7 +13290,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 23: format detection, migrate and upgrade
 	- ID: 2026122110151451
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-101514
@@ -13310,6 +13310,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p23 on dec21 at d66bd06c. The one change under `source/` since pass 22's cc5d65c4 is the Python CLI's stdin read, `read_stdin()` from 2026122017440803 (90f995a9), and `project/conformance/` didn't change. The 4 CLIs from `git archive` of that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5, with 3.9.25 in the python:3.9-slim image for the split pipe. The tools named below are in the private tools folder.
+		- Pass 22's Not covered line: Windows, b29w and macOS stay as pass 14 left them, since the one change is a POSIX-only branch. The locale differential wasn't rerun, since the change reads stdin and that tool passes files and arguments.
+		- Methods new to this area: `upgrade` and `migrate` on a FILE of `-` through the 4 CLIs, with stdin as a dated regular file, a pipe, and a non-blocking pipe fed in pieces, and hand cases on the mtime sentences of the format versions doc and spec.md.
+		- Probed and found clean, a new method: `format-cli4-stdin-diff.py` (new), `upgrade`, `migrate` and `migrate --check`, with and without `--from`, on `format-upgrade-probe.py`'s documents with stamp lines, at seeds 23500002 and 23500003. 210 documents in 3 or 4 formats' eras, 43,200 runs. Each mode gives the Rust CLI's exit code, stdout and stderr, and each CLI gives its pipe answer with stdin as a regular file dated in the era, so no CLI reads a date off stdin. On the split pipe the Go and Python CLIs wait for the whole text, and Rust and C exit 8 with nothing on stdout, which is open Low 2026122017441720. Watched to fail with `FAULT=1`, which drops the Python row's last byte on the split pipe: 16 rows on 3 documents.
+		- Probed and found clean: the Python CLI's split pipe under Python 3.9.25, 600 cases on 60 documents at seed 23500009, against the Rust CLI on a plain pipe, no case apart. Watched to fail with the Rust input cut by a byte: 282 apart.
+		- Hand cases, a new set: `cli-p23-mtime-spec-hand.txt` (new), 54 cases and 270 commands through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`. 6 bodies, with tells, beta1's block, `3.0` over an error, `3.1`, and 2 clean ones, at 9 mtimes: 1900, a second before 1970, the epoch, a second before and at 2026-07-14, a beta1 block dated 2026-09-21, 2^31 and 2^32 seconds, and 2500. No CLI apart. A date before 2026-07-14 or before 1970 reads as no date, as a date past every format does and as stdin does. beta1's block dated before 2026-09-23 reads as with no date. `3.0` and `3.1` settle it at every date. Each answer matches the doc's Finding a file's format and spec.md's Migrating section.
+		- Read line by line and found the same in the 4 CLIs: `file_mtime` (none for `-`, for a failed stat, or before 1970, whole seconds floored), C's `older_line` for stdin, and the `upgrade --write -` refusal. Python's `read_stdin()` read line by line: a blocking stdin and Windows keep `sys.stdin.buffer.read()`, a would-block read waits in `select`, an empty read ends it, and a closed fd 0 still reaches `_stdin_unattached`.
+		- Examined and left alone: `upgrade --write` on a file with no stamp names its backup `format-v2` even where the pick is a 3.0 pin, since spec.md's Migrating section names 2 for a file with no Format line. It prints the original's diagnostics before the "upgraded" line, in all 4.
+		- Not covered: Windows, b29w and macOS, as above.
+	- Progress log:
+		- 20261221: nothing filed. No Critical or High in this area, so pass 23's format area is clean.
+	- Branch: dec21-2026122110151451
+	- Test case: n/a, a review. Its probes are `format-cli4-stdin-diff.py`, and `cli-hand-batch.py` with `cli-p23-mtime-spec-hand.txt`, in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Closed: 20261221-120603
+	- Closed reason: Done
+	- Commit: 1f01cbcc
 
 - Whole-tree review pass 23: Rust parse and read half
 	- ID: 2026122110151486
