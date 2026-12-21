@@ -35,6 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A system install under a umask such as 077 leaves /usr/local/bin and man1 root-only for good when a first run made them and then stopped, since the rerun widens only the folders it makes itself
+	- ID: 2026122018212791
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261220-182127
+	- Opened by: me, whole-tree review pass 22 2026122015461436
+	- Related IDs: 2026122015461436, 2026120221233589, 2026121915322817, 2026121712371763
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23, the shcl-cicd-ubuntu container (GNU coreutils 9.4) as root, system target, installer-probe.bash stand-ins
+	- Version and build: dec20 at f7f0ae75, install.bash 1.7.4
+	- Steps to reproduce: as root under umask 077, with /usr/local/bin not there, run `install.bash --target=system --yes` and have it stop after it makes its folders, such as with /opt/shcl/code/shcl.h a folder, man1 a dangling link, a Ctrl+C or a full disk. Fix that and run it again, under umask 077 or 022. Then run /usr/local/bin/shcl --version as nobody. `installer-syslinks-ctr.bash DIR install.bash 077 bfail bfail22`, in the private tools folder, runs both.
+	- Incorrect behavior: the first run stops at exit 1 with "nothing there was replaced" and leaves /usr/local/bin and /usr/local/share/man/man1 at 700. The rerun says "installed shcl 2.0.0" at exit 0, and both folders stay 700, under umask 022 too. Every user but root gets "Permission denied" from shcl and its man page, and from anything later put in /usr/local/bin.
+	- Expected behavior: a rerun after a failed system install leaves every folder it uses readable by all users, as fWidenModes' comment says it repairs a tree an earlier run wrote too tightly.
+	- Reproduced: Yes, 20261220, in the container, both cases. Control: case bmiss, the same run with /usr/local/bin not there and no failure, gives 755 folders, and nobody runs shcl.
+	- Possible cause: fLayDown widens linkdir and mandir only when fTopMissing finds them missing at the start of the run. The failed run made them at the caller's umask, so the rerun finds them there and skips them, and mkdir -p doesn't change a folder that's there. Making each folder 755 as it's made, such as by running the mkdir under umask 022 through asroot, would leave nothing to widen later and closes the class rather than one more site.
+	- Estimated effort: Low
+	- Origin: c92b0f07 (2026-09-02, "installer modes and PATH note"), by `git log -S fTopMissing`. Pass 6 (2026120310164880) and pass 7 (2026120323063257) got the man1 and /opt part of this and noted it on Low 2026120221233589. Confirmed.
+	- Sweep: fLayDown's 3 fTopMissing reads (desttop, linkdir, mandir). desttop recovers, since DEST is widened on every run. The user target doesn't widen. install.ps1 sets no modes.
+	- Decisions:
+		- me, 20261220: High, by the rule's words "a broken install", as for 2026121915322817, which JC kept High on 20261220. Every user but root loses shcl, its man page and the rest of /usr/local/bin, and the rerun ends at exit 0 with "installed", under the default umask too. Apple silicon Macs don't have /usr/local/bin until something makes it, by users' reports, not checked on a box here. Against: passes 6 and 7 called the man1 and /opt part Low on 2026120221233589, since root still runs it and it takes a restrictive umask and a first run that stops partway. That call is older than 2026121915322817's, and this repro adds /usr/local/bin and a rerun under umask 022 that doesn't repair it.
+		- me, 20261220: its own item rather than a note on 2026120221233589, since that one is about stale drop-ins at Low, and a severity is per item.
+
 - write_backup and upgrade_file say Other and 'Success' when only the backup's close fails
 	- ID: 2026122018121613
 	- Type: Bug
@@ -1047,6 +1071,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261217: install.ps1, run on b29w under pwsh 7 and 5.1 with DEST a junction to a folder that's gone (`win-junction.ps1`, case `jdead`), stops before any download, with nothing written. Test-InstallTarget's probe file can't be made there. Its line says DEST isn't writable and names read-only or antivirus as the cause, not the missing target. Its uninstall is 2026121712392162.
 	- 20261217: pass 20 (2026121717451719) got the same stop on vmFreeBSD and vmKt6m, for bin, man1 and the install folder, new and over 2.0.0, with the old install whole. Both boxes' mkdir says "No such file or directory" there, which points even further from the link than GNU's "File exists". With the install folder a dangling link and the install's own links in place, the uninstall removed the links, kept the dangling link, and said "removed" at exit 0. `installer-dangling-bsd.bash DIR install.bash` runs it under the host lock's `wrap`.
 	- 20261219: pass 21 (2026121912553508) got the same stop in the system target with the install folder a dangling link, new and over 2.0.0, with the old install whole: on vmFreeBSD through sudo and from a root shell, and on vmKt6m from a root shell, all under umask 077. From a root shell the writable check runs and walks past the link the same way. The uninstall over 2.0.0 took both links and said "removed" at exit 0. vmKt6m's own mkdir says "No such file or directory", and with MacPorts' GNU mkdir first on PATH it says "File exists". With /opt/shcl, FreeBSD's old system folder, a dangling link, a new install into /usr/local/shcl and its uninstall were whole and left that link alone. `installer-dangling-sys-bsd.bash DIR install.bash dnew dold dunin odang` runs it under the host lock's `wrap`.
+	- 20261220: pass 22 (2026122015461436) got the same stop in a Linux system install, as root in a container under umask 077, with /usr/local/bin or man1 a dangling link, new and over 2.0.0, with the old install whole. A new install also leaves /opt/shcl with empty 700 folders, and man1 at 700 when it wasn't there, which a rerun doesn't widen (2026122018212791). Both uninstalls said "removed" at exit 0 and left the link alone. With bin, man1 or the man folder a link to a real folder, the install, the move to dev and the uninstall were whole and nobody ran shcl (`installer-syslinks-ctr.bash`, new, cases bdnew to manpar).
 
 - The C++ comments on format_version and read_format_version leave out the stamp rule, so they say `##    Format   2` names a format, where the call gives NotFound
 	- ID: 2026121712270781
@@ -2073,6 +2098,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: Low. It takes a failure or a cut-off run in the few steps between the binary's rename and the removals, and a release without drop-ins, which only the older releases are. The binary is right and nothing is lost. What's wrong is stale files beside it and a note that says code/ was skipped while it still has the older files.
 	- 20261203: the same class in a Linux system install's modes. Stock Ubuntu 24.04 and Debian 13 don't have /usr/local/share/man/man1 until something makes it. As root under umask 077, a system install Ctrl+C'd or killed at any of the 23 file commands from its first copy into /opt/shcl to its chmod, or failed at 22 of them, leaves that folder at 700, and the plain rerun ends at exit 0 with it still 700. So another user can't read the man page through its link, or any man page put there later. With /opt missing as well, /opt stays 700 and another user can't run shcl at all. The rerun widens only the folders its own mkdir is about to make (fTopMissing), and the cut run already made them. `installer-faults-sys.bash DIR install.bash bare` shows it in a shcl-cicd-ubuntu container, and with `IMAGE=debian:trixie-slim` for /opt. With man1 already there, a new install and an update recovered on a rerun at all 222 runs, failed, Ctrl+C'd and killed. Low still: it takes a system target, a restrictive umask, a folder the install makes, and a failure in that window, and root still runs it. Found by pass 6 (2026120310164880).
 	- 20261204: the same through sudo, as a plain user with passwordless sudo under umask 077, in a container (review pass 7, 2026120323063257). With Ubuntu's stock sudo, whose PAM session gives the command umask 022, the update to 3.1.0-beta1 failed, Ctrl+C'd or killed at each of the 5 steps keeps the 3.0.0 files on the rerun, as it does as root (15 runs). With `Defaults !pam_session`, as on a sudo whose session sets no umask, the rerun recovered after every Ctrl+C and kill, since the user can't run the 700 binary the cut run left, so `installed` reads empty and the removal runs. A failed rmdir of code/, or of man/ and completions/, still ends at exit 0 with the empty folders left, and the rerun says code/ was skipped. In the modes case, man1 stays 700 on the rerun after every failure, Ctrl+C or kill past the mkdir (68 runs), as it does as root. With /opt missing as well (debian:trixie-slim), the rerun prints "installed shcl 3.0.0" and then ends at exit 126 on bash's "line 780: /opt/shcl/shcl: Permission denied", since the user who ran it can't run shcl either. `installer-faults-sudo.bash DIR install.bash nodrop`, and `NOPAM=1 IMAGE=debian:trixie-slim installer-faults-sudo.bash DIR install.bash bare` (both new). On b26 (macOS) through sudo under umask 022, the same 15 runs keep the older files (`installer-faults-mac.bash`, new). Still Low: the same window and umask, and the rerun at least says it failed.
+	- 20261220: pass 22 (2026122015461436) got the modes part with /usr/local/bin too, as root in a container under umask 077: a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun keeps them at 700 under umask 022 as well, so nobody but root runs shcl. Filed as High 2026122018212791, which takes the modes part from here.
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
@@ -12610,7 +12636,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: installers
 	- ID: 2026122015461436
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154614
@@ -12630,6 +12656,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p22 on dec20 at f7f0ae75, `install.bash` 1.7.4 and `install.ps1` 1.4.3. The only installer change after pass 21 is 3bb33455, fWidenModes' trailing slash for 2026121915322817. Methods new to this area: 2 of pass 21's Not covered lines. bin, man1 and the man folder as links, and bin, man1 and /opt missing, in the Linux system target as root under umask 077, in a throwaway container where those system folders can be changed (`installer-syslinks-ctr.bash`, new). And another user's access to install.ps1's system target through a junction, on b29w under pwsh 7 and 5.1, by the ACLs on the installed files (`installer-fixture/win-junction-acl.ps1`, new). Both are in the private tools folder.
+		- Read line by line and found clean: 3bb33455's fWidenModes. A trailing slash on each of its 3 operands makes GNU, BSD and macOS chmod follow a linked folder, linkdir and mandir are folders the run makes, and `chmod -R` still doesn't follow a link inside the tree.
+		- Container, umask 077: with bin, man1 or the man folder a link to a real folder, with bin, man1 or /opt missing, and with /opt/shcl a link to a 700 folder, a new install, the move to dev and 2 uninstalls were whole at exit 0. Every folder came out 755, every file 644 or 755, and nobody ran shcl and read the man page and a drop-in. With /opt/shcl a link, both uninstalls said they left the folder, as noted on 2026120221241943.
+		- With bin or man1 a dangling link, new and over 2.0.0, the run stops on mkdir's line with the old install whole, as in 2026121712371763 (noted there). Its new install leaves man1 at 700 when man1 wasn't there.
+		- Filed High 2026122018212791: under umask 077, a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun says "installed" at exit 0 and keeps them at 700, under umask 022 too.
+		- b29w, system target, pwsh 7 and 5.1: a plain install and one through a junction to C:\shcl-review-jtarget. The binary and drop-ins took the ACL of the folder they landed in, with BUILTIN\Users read and execute, through the junction too. The install, the move to dev and the uninstall were whole, and the Machine PATH was back as found.
+		- Read and left alone: through a junction to a folder under C:\, the files also inherit C:\'s Modify for Authenticated Users, so any signed-in user can replace shcl.exe on the Machine PATH. That's the ACL of the folder the junction points at. install.bash under a link to a folder others can write keeps their write the same way, since a+rX only adds.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 21. A failed first run on a Mac with no /usr/local/bin, which no box here has. A real logon as another user on b29w, where the ACLs stood in for it.
+		- Filed: 2026122018212791 (High). Notes on 2026121712371763 and 2026120221233589.
+	- Actual effort: Low
+	- Progress log:
+		- 20261220: filed High 2026122018212791, so pass 22 isn't clean, and noted 2 open items.
+	- Branch: dec20-2026122015461436
+	- Test case: n/a, a review. The Bug it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one High filed as 2026122018212791 and its other findings noted on their open items.
+	- Closed: 20261220-182428
+	- Closed reason: Done
 
 - Whole-tree review pass 22: C++ interface
 	- ID: 2026122015461467
