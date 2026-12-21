@@ -12668,7 +12668,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- 20261220: no Critical or High in this area. One Low filed, 2026122018121613.
 	- Actual effort: Avg
 	- Branch: `dec20-2026122015461467`
-	- Commit: b34c4511
+	- Commit: fa963954
 	- Test case: n/a, a review. Its probes are in the private tools folder.
 	- Acceptance signoff: Self-closed: review done, one Low filed.
 	- Closed: 20261220-181519
