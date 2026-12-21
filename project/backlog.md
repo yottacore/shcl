@@ -35,6 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A datetime read takes a blank before the date-time separator, which spec.md's closed whitelist doesn't list
+	- ID: 2026122016111666
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261220-161116
+	- Opened by: me
+	- Related IDs: 2026122015461658
+	- Steps to reproduce: a file with `a: "2026-07-12 T14:30"`, `b: "2026-07-12 -14:30"` and `c: "20260712 _14:30"`, then `shcl get --datetime FILE a`, and the same for b and c.
+	- Incorrect behavior: each reads Good as `2026-07-12T14:30` in all 4 CLIs. A blank after the separator, as in `2026-07-12T 14:30`, reads BadType. spec.md's Dates and times bullets list a run of spaces as the separator, but not a blank beside another separator, and say anything off the whitelist is BadType.
+	- Expected behavior: spec.md and the code agree. Code review 20260902 item 23 settled this class by listing each hand-written spelling that can't be misread, and this one can't be, so the likely fix is a spec sentence that names it plus corpus `007` rows. Refusing it instead would reverse that call.
+	- Reproduced: yes, 20261220, release builds of the 4 CLIs at cadfdc52, with `-`, `_`, `T`, `/` and `.` after the blank. The 4 agree, stderr included.
+	- Possible cause: Rust `parse_datetime` takes the character before the hour digits as the separator and hands the text before it to `parse_date_part`, which trims it. Item 23 named this trim as the cause of the 2-space separator.
+	- Estimated effort: Low
+	- Sweep: Rust `parse_datetime` and `parse_date_part`, Go `ParseDateTime` and `parseDatePart`, C `parse_datetime` and `parse_date_part`, Python `parse_datetime` and `_parse_date_part`, and corpus `007-dates`.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -12657,7 +12674,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: Rust parse and read half
 	- ID: 2026122015461658
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154616
@@ -12677,6 +12694,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at cadfdc52. `source/` is unchanged since pass 21's 6e2a6d7b, and this round's installer fix is outside it, so `lib.rs` and `main.rs` are the tree passes 17 to 21 read. Release builds of the Rust, Go and C CLIs and of `rust-read-probe` from that tree, with the Python CLI from source. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 20 and 21 name Windows and the upgrade and save steps. This area has no path code, and the upgrade and save steps are the format and Rust write areas'.
+		- New method, an oracle for int, float and bool reads built from spec.md's Integers, Floats, Booleans, Coercion rules and Strictness levels sentences, not from a binding (`cli-p22-number-oracle.py`, new). The number differentials of earlier passes only compared the 4 CLIs, so a mistake all 4 share got past them. Each batch is 400 fields under one block, read with `get 'x.*' --int|--float|--bool --array --slots` at all 3 levels. The values are signed decimal, hex, octal and binary near the i64 edges, leading zeros, exponents, exact halfway points between adjacent doubles, currency symbols with blanks, signs and `%`, quoted thousands numbers grouped right and wrong, and the boolean words with near misses such as `inf`, `0x1p3`, `1_000` and `01`. A value the spec doesn't pin is compared across CLIs only. Rust CLI: 2,300 batches at 22200001 and 22300001, 7,955,209 reads, no finding. All 4 CLIs: 40 batches at 22400001, 138,222 reads, no finding, and the 4 agree on all 360 runs, stderr included. Watched to fail with `FAULT=1`, which rounds Loose half to even: 74 finds in 20 batches.
+		- New method, the same for durations and sizes from their bullets (`cli-p22-dursize-oracle.py`, new): 1 to 4 parts in order or not, fractions up to 21 digits, the duration cap, the i64 size edge, unit case, `--decimal`, and a bare number with no unit. Rust CLI: 20,000 values at 22600001, 57,267 reads, about 1 in 5 with a value to match. All 4: 400 values at 22700001, 1,128 reads. No finding, and the 4 agree. Watched to fail with `FAULT=1`, which takes `KB` as 1000 without `--decimal`: 49 finds in 500 values.
+		- New method, the same for dates and times from their bullets (`cli-p22-datetime-oracle.py`, new). Each value is built from parts the generator picks, so it knows the canonical text or `BadType`, and Python's calendar says which dates are real. It covers the 4 date forms with each delimiter, month names in any case and wrong ones, leap days in 1900, 2000 and 2024, 12 and 24 hour times, fractions up to 10 digits, zones, and each combined separator. Rust CLI: 1,000 batches at 22900001, 372,867 reads. All 4: 60 batches at 23000001, 22,386 reads. No finding, and the 4 agree. Watched to fail with `FAULT=1`, which takes 1900-02-29 as real: 125 finds in 20 batches.
+		- Hand cases through the 4 CLIs: blanks on either side of each combined separator. A blank before `T`, `_`, `-`, `/` or `.` reads Good, which spec.md's whitelist doesn't list: Low 2026122016111666. A blank after one is BadType, as spec.md says.
+		- Hand cases through the 4 CLIs: an int, float, bool and string read of a quoted value with one of 14 Unicode or control blanks at either edge. The 4 agree. A typed read trims Unicode White_Space, such as U+00A0, U+3000, `\v` and `\f`, and reads the number. U+FEFF, U+200B, U+180E and `\x1c` to `\x1f` stay and read BadType. The string read keeps them all.
+		- Read line by line, which no pass named: `Strictness::from_arg`, `WriteError::io`, `Lead::plain`, `Value::display`, the trivia getters `trailing` to `authored`, `Fnv::byte`, `bytes` and `dec`, `Bare::what`, `Parser::limited` and `diag`, and `Document::from_str`. Read again against the oracles' sentences: `strip_currency`, `thousands_number`, `parse_int_text`, `radix_body`, `float_shape_ok`, `loose_number_text`, `round_decimal_text`, `parse_float_text`, `parse_int_text_wide` and `parse_datetime`. `round_decimal_text` places the point right for a leading `.`, a `%`, an exponent past i64 and both i64 edges. Nothing else looked wrong.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 400,000 at 40100001, `inline` 300,000 at 40200001 and `meta` 300,000 at 40300001. No finding. `meta` skipped 7,928 documents where its edit changed a raw body, as it does.
+		- Looked at and left alone, the 4 alike: a Loose int read rounds a decimal from its own digits rather than from its double, so `9223372036854775806.5` reads as `9223372036854775807`, though its double is 2^63. That is what `parse_int_text`'s comment says. `$-5` reads as -5 at Loose and `-$5` is BadType, where spec.md doesn't say which order a sign and a currency symbol take. The Unicode trim in typed reads above, which 2026120110590058 saw on 20261201. spec.md trims only a space, a tab and a CR at a bare value's edges and doesn't say what a typed read does inside quotes, and no value is lost, since the string read keeps the text.
+		- Found: Low 2026122016111666. No Critical or High.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Progress log:
+		- 20261220: filed Low 2026122016111666, a blank before the date-time separator, which spec.md's whitelist doesn't list. No Critical or High, so pass 22's Rust read area is clean.
+	- Branch: dec20-2026122015461658
+	- Test case: n/a, a review. Its oracles are in the private tools folder, and the Bug it filed names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its one Low filed.
+	- Closed reason: Done
+	- Closed: 20261220-161130
+	- Commit: 51a4f2d0
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
