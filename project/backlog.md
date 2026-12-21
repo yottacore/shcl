@@ -12723,7 +12723,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 22: format detection, migrate and upgrade
 	- ID: 2026122015461627
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261220-154616
@@ -12743,6 +12743,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High waits for the next fix round.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p22 on dec20 at cc5d65c4. No file under `source/` or `project/conformance/` changed since pass 21's c4c9ef56, and only `cicd/utility/shell-regress.bash` changed under `cicd/`. The 4 CLIs from `git archive` of that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5. The tools named below are in the private tools folder.
+		- Pass 21's Not covered line: Windows, b29w and macOS stay as pass 14 left them, since no source changed. The C CLI under sanitizers ran, below.
+		- Methods new to this area: a line-by-line read of the format pick's Go, C and Python twins, Miri over the migrate and upgrade tests, a 4-CLI differential on generated documents in every format's era, and hand cases on the `--from` argument and on spec.md's File tier paragraph.
+		- Read line by line against Rust and found the same, where pass 21 read Rust alone: Go `FindFormat`, `namedFormats`, `KnownFormat`, `fromFormat`, `pickFormat`, `datedFormats`, `stampFormat`, `stampNumber`, `namesNewer` and `mostLegal`; C `shcl_find_format`, `named_formats`, `shcl_known_format`, `from_format`, `pick_format`, `dated_formats`, `stamp_format`, `stamp_number` and `names_newer`; Python `find_format`, `_named_formats`, `known_format`, `_from_format`, `_pick_format`, `_dated_formats`, `_stamp_format`, `_stamp_number`, `_names_newer` and `_most_legal`. `FORMAT_NAMES` and `FORMAT_DAYS` are the same 19 and 11 rows in all 4, compared by script. Every caller of `from_format` and its twins checks `known_format` first, 4 sites in each binding.
+		- Probed and found clean, a new method: Miri with isolation off through `sanitize-rust.bash --miri --only=` over the migrate and upgrade tests in `upgrade.rs` and `conformance.rs`. 50 tests match, and the 38 that Miri doesn't ignore passed with nothing reported, `dfhjc` and `dfj9k` among them.
+		- Probed and found clean, a new method: `format-cli4-era-diff.py` (new), `upgrade` and `migrate` with and without `--from` and `--write` through the 4 CLIs on `format-upgrade-probe.py`'s documents with stamp lines, each dated in all 11 formats' eras. Every run compares exit code, stdout, stderr, and the files left in the folder. Seeds 22400002 and 22400003, 390 documents and 120,120 runs, no CLI apart. Watched to fail with `FAULT=1`, which gives the Python row the format before the era's as its `--from`: 28 rows on 3 documents.
+		- Hand cases, a new set: `cli-p22-from-arg-hand.txt` (new), 12 cases and 98 commands through `cli-hand-batch.py` with `BYTES=1 MASK_BACKUP=1`. They cover an empty and a missing `--from` value, a repeat, a leading zero, `2.00`, `2.0.0`, blanks, capitals, an alias pin, a pin no row has, `3.1`, `4`, `0` and a major past 32 bits, `--from` on commands that don't take it or before the command, and 6 cases from spec.md's File tier paragraph: a file stamped `3.0` with an error under `--from`, beta1's `Format 3`, an ignored pin stamp at 2 mtimes, and a block above the first field. No CLI apart, and each answer matches the help text and the paragraph.
+		- Probed and found clean, sanitizers: the C CLI built with `-fsanitize=address,undefined -fno-sanitize-recover=all`, leak checks on, against the Rust CLI on the hand files of passes 12 to 15, 21 and 22. 592 commands, no diff and no report.
+		- Probed and found clean at new seeds: `format-upgrade-fixpoint.py` through the Python binding on 3.13.5, seeds 22300011 to 22300016, 4,200 documents and 50,842 cases. Each second upgrade came back current or the same.
+		- Examined and left alone: Go's library reads a `from` of "" as none, where Rust, C and Python refuse it as `BadFrom`. Go's `KnownFormat` doc says so, since Go has no optional string, and the 4 CLIs agree, exit 1 on `--from=`. Python's `find_format` takes a float mtime, but its file tier and CLI floor the nanoseconds to whole seconds, as the others do. C's `pick_format` would give the oldest format for an empty set where Rust's would underflow, but the set is never empty. `upgrade --from=3.0-a37` names "2.x" in its refusal, which is open Low 2026113008411127.
+		- Not covered: Windows, b29w and macOS, as above. The locale differential wasn't rerun, since no source changed since pass 21 ran it.
+	- Progress log:
+		- 20261220: nothing filed. No Critical or High in this area, so pass 22's format area is clean.
+	- Branch: dec20-2026122015461627
+	- Test case: n/a, a review. Its probes are `format-cli4-era-diff.py`, `cli-hand-batch.py` with `cli-p22-from-arg-hand.txt`, and `format-upgrade-fixpoint.py` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no finding.
+	- Closed: 20261220-172000
+	- Closed reason: Done
 
 - Whole-tree review pass 22: Rust parse and read half
 	- ID: 2026122015461658
