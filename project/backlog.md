@@ -13173,7 +13173,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261221: filed Low Enhancement 2026122111280758, a save's changed check runs before the temp file's write and fsync. No Bug filed, and no Critical or High in this area.
 	- Branch: dec21-2026122110151374
-	- Commit: ac8f8e78
+	- Commit: 62276c03
 	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/cli-write-race.py` and `rust-syscall-fault-lib/`, with `c-syscall-fault.py`'s new `EXTRA=1` and `ERRNOS=` modes.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261221-112841
