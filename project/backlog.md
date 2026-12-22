@@ -35,6 +35,32 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On Windows, a Go save over an existing file can use its copy of the file's ACL after Go's garbage collector has freed it
+	- ID: 2026122120064110
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-200641
+	- Opened by: me, in review pass 24 (2026122116485259)
+	- Related IDs: 2026122116485259
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11), go 1.26.2
+	- Version and build: dec21b at ff9a7d39
+	- Steps to reproduce: `private/claude_simple/tools/go-p24-probes/winsdgc/mkdir.bash OUT_DIR REPO`, then the drive.bash line in its header. It calls the save's temp-file create over a file whose ACL is marked auto-inherited, while 6 other goroutines collect garbage and take blocks of the same size.
+	- Incorrect behavior:
+		- Now and then the temp file comes out without the auto-inherited mark its source has. The save's own calls read a freed copy of the ACL.
+		- With a collection forced at that point, every create loses the mark once freed memory is overwritten (`GODEBUG=clobberfree=1`), and under the 6 goroutines the process dies of an access violation (0xc0000005), which Go code can't recover from.
+	- Expected behavior: the copy stays in memory until the last call that reads it returns.
+	- Reproduced: Yes, 20261221, on b29w.
+		- The library as it is lost the mark in 14 of 252,000 creates under the 6 goroutines. It never crashed there.
+		- Controls: none in 20,300 creates with no other goroutine, and none in 160,000 under the 6 goroutines with only a `runtime.KeepAlive(sd)` added after the last call.
+	- Possible cause: `windowsCreateTemp` in `shcl_windows.go` keeps the copy's address in `p`, a plain `uintptr`, which doesn't hold the memory. Nothing uses `sd` after that line, so the collector can free it before or during the 3 calls that take `p`. `SetSecurityDescriptorControl` also writes 2 bytes there, by reading only, so it could write into another goroutine's data.
+	- Estimated effort: Low
+	- Origin: 1f882e83, which added the ACL copy. No earlier pass checked how long the memory lives, and `go vet` doesn't report it. Confirmed.
+	- Sweep: every `uintptr(unsafe.Pointer(...))` in `source/go`. By reading, the others are all written inside the call that uses them, which Go allows. The address in `SecurityAttributes` is safe too, since `sd` is used after that create.
+	- Note: High by the severity rule, since a caller who follows the API can reach a crash or a stray write. It's rare. It needs a collection inside a gap of a few microseconds, so a long-running program that saves often is the likely place, and the Go CLI is a very unlikely one.
+
 - The Python CLI prints a traceback before its own message when a small write to stdout fails, on Python 3.13 and up
 	- ID: 2026122118380634
 	- Type: Bug
@@ -78,6 +104,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 2026122017440803's fix (90f995a9) left Windows as it was, by its Target OS row. C's EINVAL test is from cd2b527d. No earlier pass gave a CLI such a pipe on Windows. Confirmed.
 	- Sweep: every stdin read in the Python, Rust and C CLIs: `read_input` (the document, `--layer=-` and `--schema=-`) and the ops script in `set`. Python's `_stdin_unattached` and Rust's `stdin_unattached` too, since an error part way through a read isn't a stdin that was never attached.
 	- Note: High by the severity rule, as its twin 2026122017440803 was, since an edit is written short at exit 0 with no diagnostic. It should be rarer than the twin. A parent has to set PIPE_NOWAIT itself, as Python 3.12's `os.set_blocking` does on Windows. Git Bash and MSYS2 on b29w handed down blocking pipes in each case tried, and the 4 CLIs read those to the end.
+	- 20261221: the Sweep takes in Go too. `stdinUnattached` in `main.go` is asked after a read that already gave some bytes, so an error it lists part way through reads as an empty document in `readInput`, and `set` runs the ops that came. With such an error planted after the first 100 bytes, `fmt -`, `fmt --layer=-` and `set --write` exit 0 on Linux, macOS and Windows (`go-p24-probes/readfault/`, `UNATTACHED=1`). No real stream is known to give one there: Go's answer to a non-blocking pipe isn't on the list. The fix is to ask only when nothing was read (review pass 24, 2026122116485259).
 
 - `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
 	- ID: 2026122118092602
@@ -111,6 +138,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The 4 libraries' saves, by reading only: the changed check takes nothing at the path as no change, and `write_file_how` looks again and replaces what it finds.
 	- Note: High by the severity rule, since a whole config is lost at exit 0. It needs several writers at once on Windows. "created" on stderr is the only sign.
 	- Note: a trial of one line, `create: read.is_none()` in the Rust CLI's `SaveOptions`, lost no file in 1,400 rounds on b29w and had no double create in 1,500 on Linux, beside the counts above. The gone-since-read path needs its own change.
+	- 20261221: any error from that look counts as no file, not only a missing one. The same strace command with EIO, ENOMEM or EACCES in place of ENOENT loses the file through Go at exit 0, and with EIO through Rust. So a network drive that fails for a moment could do it on any system. The fix should take only a not-found answer as a new file (review pass 24, 2026122116485259).
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
@@ -13562,7 +13590,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: Go binding and CLI
 	- ID: 2026122116485259
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164852
@@ -13582,6 +13610,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p24 on dec21b at ff9a7d39, whose `source/go` is 9d6c78fa's, unchanged since pass 17. Built with go 1.26.2. The probes named below are in the private tools folder, under `go-p24-probes/` (new). Pass 23 didn't reach this area.
+		- Pass 22's Not covered lines: the read-fault and non-blocking cases ran on Windows, macOS and FreeBSD, below. A box with LongPathsEnabled off still wasn't run, since b29w's setting is shared and no path code changed. `winbox-go-review/nolongpath/` covered the same code with the process's own bit cleared.
+		- New method, reads failing on every system (`readfault/`). It builds the Go CLI with a standard library whose reads fail on request: the Nth alone, every one from the Nth on, or the Nth cut short and the next one failing. 16 commands, with stdin as a file and as a pipe, under 7 errors each. 5,605 runs on Linux, 8,265 on FreeBSD, 7,600 on macOS, and 6,132 on b29w. No crash or hang, no exit 0 with another answer, and each failure said why and left the old or new bytes. The errors the CLI takes for a stdin that isn't attached give exit 0 on part of the input, noted on open High 2026122118380600.
+		- A stdin, stdout or stderr pipe left non-blocking, on macOS and FreeBSD (`readfault/box.bash`): the Go CLI waits and gives the whole answer in all 11 cases. Windows ran in this pass's Python area.
+		- New method, twin documents (`twin/`). Two documents from one text get the same edits, and one is also read in between by all 73 exported reads, with everything they return, and every array handed to a setter, written over. Statuses, answers and texts stay the same over 400,000 documents and 2,000,000 edits (24500001), and 4,000 under `-race`. The same run checks that a set twice is once, a default over a readable value changes nothing, 2 sets of fields already there commute, and a new field set and removed leaves the reads alone. Its 22 reports were all a set through a path such as `server(1)`, which names the next instance once the first has changed, so the probe now leaves those out. Watched to fail with a library whose `Diagnostics` gives out its own list, and with `FAULT=2` and `FAULT=3`.
+		- New method, the tiers against their doc comments (`tiers/`), 1,500,000 cases and 46 million checks (25000001). `GetX` and `GetXOr` answer as `ReadX` does, the plain list calls as their `Read` form, and `FormatValue`, `FormatArray`, `QuoteSegment`, `FormatFloat` and `DateTime.String` read back. No finding. Watched to fail with `FAULT=1`.
+		- New method, `set --write` and `fmt --write` killed at each system call (`kill-set.py`), over a file, a link, a read-only file and a new name. 194 points with SIGKILL and 198 with SIGTERM. The file was always whole, old or new, with its mode, and the next run went through. Watched to fail with `FAULT=1`.
+		- The whole Go suite on b29w under a short-name TEMP, built with Go's pointer checks on (`-d=checkptr=2`): all pass.
+		- Read line by line: `shcl_windows.go` from `windowsCreateTemp` on, for how long each pointer handed to Windows stays valid, which no pass had asked. That filed High 2026122120064110. The other calls are clean. `readInput`, `stdinUnattached`, `writeBack`, `readRegular`, `openNoWait` and `set`'s create path in `main.go` were read again.
+		- Not covered: a box with LongPathsEnabled off, and an ACL call that Windows itself fails, such as on a system without `advapi32.dll`.
+		- Found: High 2026122120064110. One note each on open Highs 2026122118092602 and 2026122118380600.
+	- Progress log: 20261221: filed High 2026122120064110, so this area isn't clean. Pass 24 already had 2 Highs from its other areas.
+	- Actual effort: Medium
+	- Branch: `dec21b-2026122116485259`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/go-p24-probes/`.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261221-201416
+	- Closed reason: Done
 
 - Whole-tree review pass 24: C core and C CLI
 	- ID: 2026122116485293
