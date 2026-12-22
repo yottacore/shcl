@@ -35,6 +35,72 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Remove leaves a list stacked above a kept array line of its name, so the next fmt puts the list in brackets
+	- ID: 2026122210393459
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-103934
+	- Opened by: me, in review pass 26 (2026122209395930)
+	- Related IDs: 2026122209395930, 2026100520243961
+	- Version and build: dec22 at fcd97e0e, whose source/ is 778bd577's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a:\n\t- x\na: [x\nb(x):\na.a: x\n' > f.shcl`, then `shcl set --remove=b f.shcl > g.shcl` and `shcl fmt g.shcl`.
+	- Incorrect behavior: the set writes the list as `a:` and `- x`, with `a: [x` under it. fmt of that writes `a: [x]`, so `fmt --check` fails on a file shcl has written.
+	- Expected behavior: fmt leaves the list as the set wrote it. A setter already puts such a list in brackets.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, with the same bytes. The Rust build before 664a0faa gives the same on the second step.
+	- Possible cause: with `b` gone, the kept line heads the second `a`. A setter runs `settle_fence_name` on the name it wrote, but `try_remove` runs it only on a parent that lost its last field. By reading only.
+	- Estimated effort: Low
+	- Origin: not bisected. Confirmed.
+	- Note: Low, since the list's value and every line stay. `rust-oldnew-diff` with `PROPS=1` found it twice in 2,000,000 documents.
+	- Sweep: `try_remove` in the 4 libraries, for each name beside what it took.
+
+- On Windows, upgrade_file writes over a file that changed while it waited for another save's lock, at Ok, and says NotFound while a save has the file moved out
+	- ID: 2026122210393420
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-103934
+	- Opened by: me, in review pass 26 (2026122209395930)
+	- Related IDs: 2026122209395930, 2026122121253805, 2026122111280758
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Version and build: dec22 at fcd97e0e, whose source/ is 778bd577's. The Rust, Go and C release CLIs and the Python CLI, cross-built, and the Rust library
+	- Steps to reproduce: `winbox-savetests/drive.bash DIR` through the host lock's `wrap b29w`, with `run-2026122209395930-upgrade.ps1` as its run.ps1 and `rust-win-upgrade-lock.exe` in DIR. All are in the private tools folder. A thread takes `.f.shcl.tmplock`, `upgrade_file` starts on a `2.0` file, and half a second later the thread writes its own text to f.shcl and lets go.
+	- Incorrect behavior: `upgrade_file` gives Ok, and f.shcl has the upgrade of the old text. The other program's text is gone, and the backup has the old text too. `shcl upgrade --write` does the same at exit 0 in all 4 CLIs. With the file moved out under the lock, as a replace does, `upgrade_file` gives `NotFound` at once.
+	- Expected behavior: it says the file changed and writes nothing, as `save_file` does in the same wait. design.md's Saving a file says the check is made again under the lock, since the wait widens the gap where another save's edit is lost.
+	- Reproduced: Yes, 20261222, on b29w, in the Rust library and the 4 CLIs. The controls are `save_file` in the same wait, which gives `Changed`, and `upgrade_file` with no lock taken, which is done before the other write and leaves it alone.
+	- Possible cause: `upgrade_file` makes its own check, then writes through `write_file_atomic`, which has no check to make again under the lock. Its read is a plain one, where `read_file` waits for a save that has the lock.
+	- Estimated effort: Low
+	- Decisions: me, 20261222: Avg. An edit is lost with no word, but only when another save has the lock right as an old file is upgraded. shcl's own saves refuse an old file, and 2 upgrades in one second stop at the backup's name.
+	- Origin: 778bd577 added the wait. The gap was there before, as wide as one save. Confirmed.
+	- Caused by: 2026122121253805
+	- Sweep: `upgrade_file` in the 4 libraries, with the C++ interface over C. The CLIs' other `--write` commands make their check before the lock by design, which is 2026122111280758.
+
+- Folding many equal fields in a block another fold reordered takes quadratic time, so a crafted 4 MB file takes 137 s to load in Python and a 15 MB one 55 s in Rust
+	- ID: 2026122210391128
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-103911
+	- Opened by: me, in review pass 26 (2026122209395930)
+	- Related IDs: 2026122209395930, 2026122123101355, 2026121611225671
+	- Target OS: all
+	- Version and build: dec22 at fcd97e0e, whose source/ is 778bd577's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `private/claude_simple/tools/gen-fold-slow.py slow.shcl 20000 120000`, then `time shcl fmt slow.shcl > /dev/null`. `80000 400000` makes the 15 MB file. A last argument `plain` leaves out the fold that reorders the block, as a control.
+	- Incorrect behavior: user CPU time for `fmt`. The 4.1 MB file takes 137 s in Python, 7.7 in Go, 2.7 in C and 2.5 in Rust, against 15.3 in Python and 0.65 in Rust before 664a0faa. The 15.3 MB file takes 55 s in Rust, 55 in C and 103 in Go, against 2.7 in Rust before. Python takes 31 s at half the 4.1 MB and 137 at the whole, so twice the file is about 4 times the time.
+	- Expected behavior: a load takes time about linear in the file's size, as it did before the fold moved to the line that makes 2 instances equal.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 14 to 20 on 32 cores. The controls are the builds before 664a0faa on the same file, in Python and Rust, and the `plain` file, which took 3.7 s in Python beside 31 s for the reordered one.
+	- Possible cause: `remap_child` looks up both instances with `place_of`, a binary search that counts on children being in the order they were made. A fold puts the later instance's children after the ones that stay, which can be newer. The binary search then misses, and each lookup walks the list. Python walks it twice, with `in` and then `index`.
+	- Estimated effort: Avg
+	- Origin: 664a0faa. Confirmed.
+	- Caused by: 2026122123101355
+	- Sweep: `place_of` and the removal in `remap_child` in all 4 parsers. The removal moves the tail of the list, so it is quadratic with no reorder too, only slower to show: 320,000 raw blocks, as many empty fields of the same names and a fence for each, 16.6 MB, take 11.3 s in Rust, 10.3 in C and 35 in Go, against 2.5 in Rust before. A fix to the search alone leaves that.
+	- Note: High by the reading of 2026121520180462 and 2026121611225671, a hang in a binding on a crafted file, growing without bound, through a plain load. The other reading is Avg, since nobody writes such a file by hand, and an index on many field lines is quadratic already and was left alone.
+	- Note: the regression test needs a number to fail on, and a file with the reorder. The perf gate has neither for a fold.
+
 - A second index line onto an array line that a stacked list joined empties the list with no word about it
 	- ID: 2026122209534733
 	- Type: Bug
@@ -79,6 +145,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High by the severity reading notes, since a save drops a comment, with one ordinary command and in a file a person could write. The file has to have an array line with fields put under it through an index, which is already an error, so there is a case for Avg.
 	- Note: a `set` that keeps lines leaves the comment in place. Only the canonical text drops it.
 	- Note: `cli-p26-raw-structure-oracle.py` in the private tools folder counts this class apart, and `LATE=0` lists its documents.
+	- 20261222, review pass 26 (2026122209395930): a `set --write` drops the comment too when it can't keep the lines, at exit 0. `printf 'a.a:\n\t~~~\n\t~~~\na: [1]\na(1):  # the api\n\tb: x\n' > f.shcl`, then `shcl set --write --set=z=1 f.shcl`, loses `# the api` in all 4 CLIs, with the usual line about the canonical form on stderr.
 
 - cli-regress can fail set-option-skips-stdin with exit 141 when the CLI exits before the row's stdin is written
 	- ID: 2026122208373951
@@ -2110,6 +2177,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: not bisected. Confirmed.
 	- Note: Low: only a comment's indent changes, as in 2026112820225101 and 2026112811200997. No value or line is lost.
+	- 20261222, review pass 26 (2026122209395930): a setter that folds 2 instances does it too, with no layer. `printf 'b: 2\na(2):\n\t\t# note\nb:\n' | shcl set '--set=b(1)=2' -` prints `# note` first with a tab before it, in all 4 CLIs, and fmt moves it to column 0. A comment under a line a setter comments out, set off by a blank, comes back one level too deep the same way: `printf 'a:\n\t- 2\n\tb:\n\n\t\t# note\n\tc(1):\n' | shcl set --set=a=x -`. Only the indent changes.
 
 - The veneer smoke's dg4h6 and dg5c4 leave their temp folder with a backup in it, and a rerun under the same PID fails both
 	- ID: 2026120709335289
@@ -14816,13 +14884,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 26: Rust write half and CLI
 	- ID: 2026122209395930
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-093959
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122122482247, 2026122116485330
+	- Related IDs: 2026122122482247, 2026122116485330, 2026122210391128, 2026122210393420, 2026122210393459
 	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
@@ -14836,6 +14904,34 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p26 on dec22 at fcd97e0e. Since pass 25's bd6a7c43, `main.rs` is the same, and `lib.rs` changed in 6b6adf21, 664a0faa (equal instances fold on the line that makes them equal) and 778bd577 (the Windows save lock and the wait in a load). Release builds of the Rust, Go and C CLIs from `git archive` of that tree, the Python CLI from source, the 3 cross-built for Windows, and the Rust library and CLI from bd6a7c43 as a control. The tools named below are in the private tools folder.
+		- Pass 25's Not covered line names saves through the Go, C and Python libraries on Windows. This pass ran the 4 bindings against each other there, through their CLIs.
+		- Found: High 2026122210391128, a fold that takes quadratic time in all 4 bindings since 664a0faa. Avg 2026122210393420, `upgrade_file` past the save lock on Windows. Low 2026122210393459, a list `remove` leaves stacked. Notes went on High 2026122209534589 and Low 2026120709335314.
+		- Read line by line: 778bd577's Rust half, which is `open_to_load`, `being_saved`, `hold_save_lock`, `save_lock_name`, `tmp_base`, the check under the lock in `write_file_how`, and `save_file_with`. Beside it `Seen::expects`, `resolve_target`, both `publish_file` and `publish_new_file`, `upgrade_file`, and the CLI's `write_back`, `do_set`, `do_upgrade` and `load_layered_from`. Then 664a0faa's `remap_child`, `fold_pair`, `place_of`, `index_refuses`, `written_opens` and `written_step`. Only `upgrade_file` and `place_of` looked wrong.
+		- Read again, with nothing found but the Low: the settle passes, the emitter, `new_child`, `probe_write`, `place`, `set_value_as`, `collapse_dup`, `try_remove`, `adopt_folded`, `merge` and `overlay`.
+		- New method, the save lock across bindings on b29w (`winbox-savetests/lock-mix.py` and `run-2026122209395930.ps1`, new). Another process has the lock while each of the 4 CLIs writes, and changes the file, its attributes or nothing. Then the 4 race on one file and on a missing one, 60 rounds of 8 each. No key was lost, no round made the file twice, and nothing was left beside it.
+			- With another save's text put in during the wait, `set --write` writes over it at exit 0. design.md says the CLI's own check comes before the lock, and 2026122111280758 has it.
+			- A read-only lock file, or a folder with its name, fails each save after 10 seconds. shcl never makes either, so it was left.
+			- `get` on a file moved out by a save exits 8 at once, with or without `--default`. The CLIs' first looks stay as they are, by 2026122121253805.
+		- New method, the lock's name (`lock-names.py`, new): 39 rows of odd names and spellings, with 2, 3 and 4 byte characters cut at 64 bytes, a last dot or blank, 8.3, `\\?\`, `\\.\`, drive-relative and other-case paths, on a file there and a new one. Each CLI waited for the name design.md gives in every row. Watched to fail: with `FAULT=1` no row passes.
+		- New method, the library before and after the fold fix on the same documents (`rust-oldnew-diff/`, new), built to fold: 2,000,000 at 26500001, 27000001, 27500001 and 28600001, 500,000 of them with no selector. Status, diagnostics, both texts and paths after 0 to 3 edits. A sample of each kind of difference was read, and in each the new answer follows the merge rule.
+			- With `PROPS=1` the new library alone: an edited document, and one merged with another, read as their saved text does, with no find in the last 1,750,000. The kept lines and the canonical text read alike. Comments went only in High 2026122209534589's class. fmt changed a set's text only in a comment's indent, but for the Low's 2 documents. Watched to fail: `FAULT=1` gives 688 finds in 3,000.
+			- The 4 CLIs on 2,500 of those documents, 7 commands each (`fold-cli-diff.py`, new): one answer. Watched to fail with `FAULT=1`.
+		- New method, load time against file size for folds (`gen-fold-slow.py`, new), which found the High. `fmt`, `set` and `fmt --layer` on 4 other large files with folds, kept lines and `E028` lines take about what they did before.
+			- Seen and left: many index lines beside many siblings are quadratic, 40 s in Rust for 80,000 of each. That was left alone on purpose in the review of the quoted selector, since the spec discourages an index on a file line.
+		- The Rust library's saves on b29w: `rust-save-model` 500 runs at 26610001 and 250 at 26620001 under a short-name path, and its race, 60 rounds on a missing file and 15 on one there. On Linux 6,000 runs at 26910001. No find.
+		- Older checks at new seeds, with no new find: `rust-reload-fuzz` with `NOCOMMENTS=1` (40,000 at 26810001, and 40,000 with `MERGE=1` at 26860001), its `LOSSCHECK=1` and its comment checks (25,000 each), `rust-undo-prop` (100,000 at 26740001, the same 53 as on bd6a7c43), `cli-save-reload.py` (2,500 at 26760001), `cli-hand-edit-oracle.py` (1,500 at 26780001), `cli-adopt-compose.py` (500 at 26790001), `cli-merge-edit-compose.py` (600 at 26770001, 1 case of Low 2026112818362981), `cli-write-difffuzz-allops.py` (250 at 27700001), `cli-look-fault.py` (1,044 cases), `cli-create-race.py` (200 rounds), `cli-write-outcomes-grid.py` (39) and `cli-path-spelling-cases.py` (210).
+			- `cli-setter-spec-cases.py` gives 7 of its 46 as off, each by a blank line only. The tree it was written on gives the same 7, so nothing moved since.
+		- Not covered: the save model through the Go, C and Python libraries on Windows, and the save lock on a network share.
+	- Progress log:
+		- 20261222: filed High 2026122210391128, so pass 26 isn't clean.
+	- Branch: dec22-2026122209395930
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261222-104103
+	- Closed reason: Done
+	- Commit: 57b17477
 
 - Whole-tree review pass 26: Python binding and CLI
 	- ID: 2026122209395965
