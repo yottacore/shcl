@@ -13639,6 +13639,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, nothing to file.
 	- Closed reason: Done
 	- Closed: 20261221-173250
+	- Commit: 782da564
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
