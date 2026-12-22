@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Python CLI prints a traceback before its own message when a small write to stdout fails, on Python 3.13 and up
+	- ID: 2026122118380634
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-183806
+	- Opened by: me, in review pass 24 (2026122116485368)
+	- Related IDs: 2026122116485368, 2026122111521502
+	- Target OS: all
+	- Test environment: b23 (Debian 13) with Python 3.13.5, python:3.14-slim, and b29w with Python 3.14.7
+	- Version and build: dec21b at 58703ad5
+	- Steps to reproduce: `echo 'a: 1' > s.shcl`, then `python3 source/python/cmd/shcl/main.py fmt s.shcl > /dev/full`.
+	- Incorrect behavior: stderr gets "Exception ignored" and a traceback ending in "OSError: [Errno 28] No space left on device", then "stdout: No space left on device". The exit code is 8, as it should be. On Windows, a stdout pipe whose reader has left does the same with "Invalid argument".
+	- Expected behavior: only "stdout: No space left on device" at exit 8, as before 4f813197 and as with `-u`.
+	- Reproduced: Yes, 20261221, on all 3. Controls: the CLI from before 4f813197 prints only its own line on each, and so does the current one on Python 3.9 and 3.12, with `-u`, or on b23 with a 10,000-line document.
+	- Possible cause: `write_failed` puts a sink in `sys.stdout`, which drops the last reference to the stream `whole_writes` built. Python then closes that stream, which tries the write again and fails again. Since 3.13 a failed close at that point is printed. The old stream had a second reference in `sys.__stdout__`.
+	- Estimated effort: Low
+	- Caused by: 2026122111521502
+	- Origin: 4f813197. Confirmed.
+	- Note: Low by the severity rule: cosmetic. The exit code and the CLI's own message are right.
+
+- On Windows, the Python, Rust and C CLIs act on part of a non-blocking stdin pipe at exit 0
+	- ID: 2026122118380600
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-183806
+	- Opened by: me, in review pass 24 (2026122116485368)
+	- Related IDs: 2026122116485368, 2026122017440803, 2026122017441720
+	- Target OS: Windows
+	- Test environment: b29w, Python 3.14.7
+	- Version and build: dec21b at 58703ad5. The Rust debug CLI and the Go CLI cross-built from it, and the C CLI built with mingw gcc
+	- Steps to reproduce: `private/claude_simple/tools/py-p24-probes/win-dir.bash OUT_DIR REPO win-stdin`, then the drive.bash line in its header. It sets PIPE_NOWAIT, the Windows form of O_NONBLOCK, on a stdin pipe, writes the first op or line, starts the CLI, and writes the rest 1.5 s later. One case is `set --write f.shcl` of a file holding `a: 1` and `b: 2`, with the ops `int a 5` then `int b 6`.
+	- Incorrect behavior: all 3 write `a: 5` and leave `b: 2`, at exit 0 with nothing on stderr. `fmt -`, `set - --set` and `fmt --layer=-` drop the second line the same way. With nothing written yet, Rust and C take stdin as empty: `fmt -` and `set --write` exit 0, and `check -` says ok for a document with an error. Python throws an AttributeError traceback there and exits 1.
+	- Expected behavior: the CLI reads stdin to its end, or refuses with exit 8 and says why. It never acts on part of it.
+	- Reproduced: Yes, 20261221, on b29w, 8 cases for each CLI. Controls: the same 8 on a blocking pipe are right in all 4 CLIs, and the Go CLI on the non-blocking one exits 8 with "stdin: The pipe is being closed." and writes nothing.
+	- Possible cause: by reading only. Windows fails a read of an empty non-blocking pipe with ERROR_NO_DATA. Python's `read_stdin` keeps `sys.stdin.buffer.read()` on Windows, which gives back what came so far, or None. Rust's standard library seems to take that error as the end of the pipe. The C runtime gives EINVAL, which `read_stream` in the C `main.c` counts as a stdin that isn't attached.
+	- Estimated effort: Medium
+	- Origin: 2026122017440803's fix (90f995a9) left Windows as it was, by its Target OS row. C's EINVAL test is from cd2b527d. No earlier pass gave a CLI such a pipe on Windows. Confirmed.
+	- Sweep: every stdin read in the Python, Rust and C CLIs: `read_input` (the document, `--layer=-` and `--schema=-`) and the ops script in `set`. Python's `_stdin_unattached` and Rust's `stdin_unattached` too, since an error part way through a read isn't a stdin that was never attached.
+	- Note: High by the severity rule, as its twin 2026122017440803 was, since an edit is written short at exit 0 with no diagnostic. It should be rarer than the twin. A parent has to set PIPE_NOWAIT itself, as Python 3.12's `os.set_blocking` does on Windows. Git Bash and MSYS2 on b29w handed down blocking pipes in each case tried, and the 4 CLIs read those to the end.
+
 - `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
 	- ID: 2026122118092602
 	- Type: Bug
@@ -888,6 +932,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: every stdout and stderr write in the Python, Rust and C CLIs, the help and version text included.
 	- Note: Low by the severity rule, read as 2026122017441720 was: rare, stdout's failure says why at exit 8, and lost stderr leaves the exit code right. No file is written short.
 	- 20261221: the Python CLI's half is fixed with High 2026122111521502, stderr included, so only Rust and C are left. cli-regress `dgydv` accepts exit 8 from them, and this fix should make it require the whole output from all 4 CLIs and check stderr.
+	- 20261221: on Windows, a stdout pipe set PIPE_NOWAIT gets the same from all 4 CLIs, Go included. Each stops at exit 8 with part of the output, and drops stderr past the first 4 KB when that's the pipe. Python's message there is wrong, "Either the application has not called WSAStartup, or WSAStartup failed", since `_WholeWrites` calls `select`, which takes only sockets on Windows. Before 4f813197 it was "write could not complete without blocking", or nothing at exit 0 with `-u`. Seen on b29w with `py-p24-probes/win-out.py` (review pass 24, 2026122116485368).
 
 - fmt moves a fence line's comment to the field line, where a comment with no blank after its '#' raises H008 on reload
 	- ID: 2026122111070678
@@ -13607,7 +13652,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: Python binding and CLI
 	- ID: 2026122116485368
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164853
@@ -13627,6 +13672,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p24 on dec21b at 58703ad5. Since pass 23, `source/python` changed only in 4f813197, `main.py`'s stdout and stderr, so `shcl.py` is the tree passes 17 to 23 read. The Python CLI from `git archive` of that tree, beside the CLI from before 4f813197 and the Rust debug, Go and C CLIs. The tools named below are in the private tools folder, under `py-p24-probes/` (new).
+		- Pass 23's Not covered line, FreeBSD: `py-p23-probes/drive-box.bash` on vmFreeBSD (FreeBSD 15.1, Python 3.12.14), with the non-blocking stdout probe also run unbuffered and with a 4 s reader. Every non-blocking case matches the blocking one, and a read-only stdout exits 8.
+		- Pass 23's Not covered line, Windows: the Python conformance suite on b29w (Python 3.14.7) under a short-name TEMP, 225 cases pass.
+		- Read line by line, 4f813197: `_WholeWrites`, `whole_writes`, `_BestEffort` over it, `write_failed` and `main()`'s order. Encoding, newline, line buffering and error handling match what `reconfigure` gave. A closed, replaced or read-only stream takes the path it did before. Found: Low 2026122118380634, a traceback when a small write fails on Python 3.13 and up.
+		- New method, the 2 streams on Windows through every kind of stream, before and after 4f813197 (`win-streams.py`): a pipe, a file, NUL, a pipe whose reader left or leaves early, a pipe set PIPE_NOWAIT, and a hidden console read back from its screen buffer. A pipe and a file get the same bytes with no CR. The console shows all 8,001 lines of a document with non-ASCII text, buffered and with `-u`, where the old CLI with `-u` stopped at 321 at exit 0. A full PIPE_NOWAIT pipe exits 8 in all 4 CLIs (`win-out.py`), noted on Low 2026122111483743.
+		- New method, stdin on Windows as a PIPE_NOWAIT pipe through the 4 CLIs (`win-stdin.py`). Found High 2026122118380600.
+		- New method, non-blocking stdout on a FIFO, a socketpair and a pty as well as a pipe, stdout and stderr on the same one, and a reader that leaves while the CLI waits (`nonblock-out-shapes.py`), buffered and unbuffered. Python and Go match the blocking run each time. Watched to fail with `FAULT=1`.
+		- New method, Ctrl+C while stdout is full (`sigint-prefix.py`): the CLI dies of SIGINT at once and the reader has a prefix of the output, with no part written twice. /dev/full for stdout, stderr and both also ran under Python 3.9, 3.12, 3.13 and 3.14.
+		- New method, 8 threads in the library at once, each with its own documents (`threads.py`): parse, typed reads, setters, migrate, save text and load give what one thread gives in 10,560 runs. Watched to fail with one shared document.
+		- The reload property at new seeds: `py-merge-reload-fuzz.py`, 200,000 documents with 188,620 saves read back (24100001 to 24500001). No find.
+		- Looked at and left alone: `upgrade`, `migrate`, `set` and `fmt` with `--write` through a link into a folder whose name isn't UTF-8. Each writes, and names its backup by the link, with no exception.
+		- Not covered: a non-blocking stdin on Windows under Python 3.9 to 3.13, since b29w has only 3.14, and macOS for 4f813197's code.
+	- Progress log:
+		- 20261221: filed High 2026122118380600 (Python, Rust and C CLIs on Windows) and Low 2026122118380634 (Python CLI), and added a line to open Low 2026122111483743. The High means pass 24's Python area isn't clean.
+	- Branch: dec21b-2026122116485368
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p24-probes/`.
+	- Acceptance signoff: Self-closed: review done, 1 High and 1 Low filed.
+	- Closed: 20261221-183830
+	- Closed reason: Done
 
 - Whole-tree review pass 24: format detection, migrate and upgrade
 	- ID: 2026122116485404
