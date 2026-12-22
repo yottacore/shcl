@@ -1378,6 +1378,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: not bisected. Confirmed.
 	- Note: Low: only an indent changes, and a fmt puts it right. No value or line is lost.
+	- 20261221: a tab does it too (review pass 24, 2026122116485404). `printf '\t## SHCL format 2.0\ns.t: "x" "y"\nk: "q"\n  a: 1\n' > t.shcl; shcl upgrade --from=2.0 t.shcl` writes `t` under `s` with a tab, in a file indented by 2 spaces. With a comment line above the stamp line it gets the 2 spaces. The 4 CLIs alike, and the values are the same.
 
 - Go: a setter's note on a line it comments out gives UTC time where TZ is a POSIX rule such as <-03>3, while Rust, C and Python give the local time the rule names
 	- ID: 2026121610150875
@@ -13698,7 +13699,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: format detection, migrate and upgrade
 	- ID: 2026122116485404
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164854
@@ -13718,6 +13719,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p24 on dec21b at bdbe3808. Since pass 23, `source/` changed only in 4f813197, the Python CLI's stdout and stderr, and `project/conformance/` didn't change. The 4 CLIs and libraries from `git archive` of that tree: Rust in release, Go, C with cc -O2, and Python under 3.13.5. The tools named below are in the private tools folder.
+		- Pass 23's Not covered line: Windows, b29w and macOS weren't run here. 4f813197 is the only change since, and this pass's Python area (2026122116485368) ran it on b29w. The locale differential, which pass 23 skipped, ran again since the change rebuilds the streams' encoding: `format-locale-diff.py` at seed 24800001, 7,480 runs under 4 locales that aren't UTF-8, no CLI apart. Watched to fail with `FAULT=1`: 181 of 935.
+		- Methods new to this area: killing the CLIs in the middle of a write, properties that need no oracle, every kind of stdout, and a differential of the 2 library calls no CLI reaches.
+		- Probed and found clean, a new method: `format-kill-write.py` (new) kills `upgrade --write` and `migrate --write` at each system call from the first touch of FILE on, memory and thread calls aside. 835 kill points over the 4 CLIs, 418 of them with FILE a link, and all but 3 of Go's killed the run. FILE is always the whole original or the whole fresh text with its mode, a fresh FILE always has a whole backup, and the same command run again a second later finishes. A kill can leave a temp file, or part of a backup beside the untouched original. Watched to fail with `FAULT=1` on the Rust and Python CLIs.
+		- Probed and found clean, a new method: `format-metamorph.py` (new), on `format-upgrade-probe.py`'s documents through each of the 4 CLIs. The text with CRLF ends, behind a BOM, or under 3 comment lines gives the same answer, line ends, BOM and line numbers aside, and with `--from`, `migrate` of A then B gives A's text then B's, and exits 0 only when both do. Rust and C on 3,000 documents at 12 commands each, Go on 2,000 and Python on 60, at seeds 24600101, 24600102 and 24600201. The split ran on 45,710 pairs, 20,348 of them where both halves convert, at seeds 24600111, 24600112 and 24600211. Only 11 rows are apart, on 2 documents, each in layout alone, and with the comments off `fmt` gives both the same text. One is Low 2026121611442825's, noted there. The other is the canonical form in place of kept lines. Watched to fail with `FAULT=1`.
+		- Probed and found clean, a new method: `format-unstamped-5way/` (new), `upgrade_dated` without the info block, `migrate_unstamped` and `unconverted_line` through the Rust, Go and Python libraries and the C one by the C++ interface. Text, counts, lines named and flags match in 27,360 cases at seeds 24700001, 24700100 to 24700103 and 24700200, the last 2,400 with C under ASan and UBSan and no report. `migrate`'s text starts with `migrate_unstamped`'s, but for beta1's Format line, below. Watched to fail with `FAULT=1`: 103 of 480.
+		- Probed and found clean, a new method: `format-stdout-shapes.py` (new), `upgrade` and `migrate` on 6,000 to 12,000 old lines, to a pipe, a file, a non-blocking pipe with a slow reader, stdout and stderr on one pipe, a file at a size limit, /dev/full and a closed stdout. The Python CLI, buffered and with `-u`, gives the plain pipe's bytes wherever Go does, and all 4 CLIs give the same order on one pipe. Rust and C exit 8 on the non-blocking pipe, which is open Low 2026122111483743.
+		- Hand cases again, for the new streams: the hand files of passes 12 to 15 and 21 to 23 through the 4 CLIs, 907 commands, no CLI apart.
+		- Read line by line in all 4 and found the same: `old_text` and `old_refused`, which no pass named, `quote_tells`, `value_told`, `tell_run`, `line_tells`, `most_legal`, `splice`, `reads_clean_now`, `quoted_name_now`, `upgrade_text`, `first_rewrite`, `step_of`, `convert`, `told_and_left` and `kept_by_9ef`, and the tell tables. Go's `upgradeText` builds the block's text even with no banner asked for, which costs time and changes nothing.
+		- Examined and left alone: `migrate` makes beta1's `##    Format   3` name `3.0` where it is, as spec.md's save steps say, while an ignored stamp line stays. The backup's folder isn't synced before the replace, but the backup itself is, and the folder is synced after.
+		- Not covered: Windows, b29w and macOS, as above, and a power loss, which a kill doesn't show.
+	- Progress log:
+		- 20261221: no new Bug, and a line added to open Low 2026121611442825. No Critical or High in this area, so pass 24's format area is clean.
+	- Branch: dec21b-2026122116485404
+	- Test case: n/a, a review. Its probes are `format-kill-write.py`, `format-metamorph.py`, `format-stdout-shapes.py` and `format-unstamped-5way/`, in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no new Bug.
+	- Closed: 20261221-191429
+	- Closed reason: Done
 
 - Whole-tree review pass 24: Rust parse and read half
 	- ID: 2026122116485440
