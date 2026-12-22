@@ -283,7 +283,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261221: a file that turns up at a save that found none is `Changed`, not a write failure as the publish gave it before. It's a file the document never read, which is `Changed` anywhere else.
 		- me, 20261221: a file gone at one look and back at the next is refused even when it has the bytes that were read. It costs a rerun.
 		- me, 20261221: on Windows a create can still publish in the moment another save has the file moved out. That lost one edit in 13 of 1,300 rounds of writers racing to make a missing file, never the whole file, and is 2026122121253805.
-	- Commit: `899200a4`
+	- Commit: c23981d3
 	- 20261221: any error from that look counts as no file, not only a missing one. The same strace command with EIO, ENOMEM or EACCES in place of ENOENT loses the file through Go at exit 0, and with EIO through Rust. So a network drive that fails for a moment could do it on any system. The fix should take only a not-found answer as a new file (review pass 24, 2026122116485259).
 	- 20261221: C loses the file the same way once `openat` is the call that fails, `when=1..2`, since it looks with an open.
 
