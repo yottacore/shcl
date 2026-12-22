@@ -88,6 +88,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An index on a line under an `E028` array was `E003` when the field it counts was under an earlier line of that name with no value, as `b(0).c` after `a:` with `b: 1` and then `a: []`.
 
+- A comment on or above an index line onto an array line, as `route(0):  # the api` after `route: [GET, POST]`, was dropped by `fmt --write` when the line had fields under it. The array line is `E028` there, and only its own comment goes with it now. A comment on the second of 3 equal array lines was dropped the same way.
+
+- `upgrade` and `migrate` could move a field to another instance in a file from 1.1 to 3.0-a37 with 2 equal raw blocks or lists of one name and an index line after them. Those formats counted the 2 as separate until the end of the file. Such a line is named now, and nothing is written.
+
 - A `V001` message for an unknown field had the field's whole path, so each unknown field under a very long name repeated the name, and a crafted 1 MB file checked against a schema could take gigabytes. A path past 200 characters is cut in the middle now, with its length after it, as a long value is.
 
 - `shcl set --write` could replace a whole file with only its own edit and the info block, at exit 0 with `created` on stderr. It happened when other programs saved the same file on Windows, where a file being saved is gone from its path for a moment, and when 2 runs made one missing file at the same time on any system. It could also happen when a disk failed a look at the file. The file is left as it is now, at exit 8. A `set --write` or `fmt --write` that finds its file deleted since the read has the same guard, and so does every library save that finds nothing at the path: a file that turns up before the write is `Changed` (each binding's spelling), and `force` still writes over it.

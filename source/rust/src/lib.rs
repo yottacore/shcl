@@ -850,12 +850,12 @@ fn is_field(text: &str) -> bool {
 }
 
 /// The last array line a node's level was opened by, and what the node had
-/// before it: its leading line count, whether it had a trailing comment, and
-/// its blank.
+/// before it: its leading line count and its blank.
 struct ArrayLine {
 	line: usize,
 	leads: usize,
-	trailing: bool,
+	// None when the node had no trailing comment before it, so the line's own is that one. Else where the line's own comment is among the leading lines, if it has one.
+	note: Option<usize>,
 	// The blank above the line, which a re-mention owes the line after it.
 	blank: bool,
 	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. usize::MAX with none.
@@ -1077,6 +1077,8 @@ pub struct Document {
 	// written before it, which can sit anywhere above it, so every edit
 	// settles while one is held.
 	walked: bool,
+	// Only folds_apart()'s parse sets it, where any 2 instances were joined at the end.
+	late_folds: bool,
 	// The parse's multi-line bindings, from the binding line to the last
 	// line each took. Edits leave it alone; only a reparse reads it.
 	ends: Vec<(usize, usize)>,
@@ -1152,12 +1154,23 @@ impl NameIndex {
 	}
 }
 
-/// Where a child is in its parent's list. Children are in the order they were made but where a fold moved some, so the search is nearly always the quick one.
-fn place_of(kids: &[usize], node: usize) -> Option<usize> {
-	kids.binary_search(&node)
-		.ok()
-		.or_else(|| kids.iter().position(|&c| c == node))
+/// A child's place in its parent's list, kept once a fold has taken a child out of one. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128).
+#[derive(Clone, Copy)]
+struct Kin {
+	prev: usize,
+	next: usize,
+	// Rises along every list, since a child only ever goes at the end of one. NIL once a fold took the child.
+	seq: usize,
+	// How many of its own children were taken and are still in its list.
+	holes: usize,
 }
+
+const NO_KIN: Kin = Kin {
+	prev: NIL,
+	next: NIL,
+	seq: NIL,
+	holes: 0,
+};
 
 fn name_key(parent: usize, name: &str) -> u64 {
 	let mut h = Fnv::new();
@@ -4750,6 +4763,22 @@ fn migrate_text(
 		split_at.sort_unstable();
 		split_at.dedup();
 	}
+	// An index line that counted 2 equal instances as 2, or a line between them, reads otherwise now, so it counts lost and is named, and the upgrade writes nothing (2026122212024657). The text can load clean.
+	let apart = folds_apart(&out);
+	if !apart.is_empty() {
+		// One that may be 3.0 counts only what the rewrite gave.
+		let had = if st.from_v2 || st.v2 != V2Read::Either {
+			Vec::new()
+		} else {
+			folds_apart(body_text)
+		};
+		for l in apart.into_iter().filter(|l| !had.contains(l)) {
+			st.lost += 1;
+			split_at.push(l);
+		}
+		split_at.sort_unstable();
+		split_at.dedup();
+	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
 	// value.
@@ -4828,6 +4857,67 @@ fn fields_beside_items(text: &str) -> Vec<usize> {
 	at
 }
 
+/// The lines that read otherwise now that 2 equal blocks or lists of one name are one instance from the line that makes them equal. 1.1 to 3.0-a37 joined them at the end of the parse, and 1.0 never did, so an index on a line before that counted both, and a line between put its fields ahead of the second one's.
+fn folds_apart(text: &str) -> Vec<usize> {
+	// A fence or a stacked list under its field's line is what joins late.
+	if !text.contains("~~~") && !text.contains("```") && !text.contains('-') {
+		return Vec::new();
+	}
+	let mut parser = Parser::new();
+	parser.late = true;
+	let then = parser.parse(text, Strictness::Standard);
+	if !then.late_folds {
+		return Vec::new();
+	}
+	let now = Document::parse(text);
+	let mut at = Vec::new();
+	let mut open = vec![(ROOT, ROOT)];
+	while let Some((a, b)) = open.pop() {
+		// By name, since the order of 2 names is nothing a read sees.
+		let by_name = |doc: &Document, n: usize| {
+			let mut kids = doc.arena[n].children.clone();
+			kids.sort_by(|&x, &y| doc.arena[x].name.cmp(&doc.arena[y].name));
+			kids
+		};
+		let (was, is) = (by_name(&then, a), by_name(&now, b));
+		let (mut i, mut j) = (0, 0);
+		while i < was.len() || j < is.len() {
+			let (w, n) = (
+				was.get(i).map(|&c| &then.arena[c]),
+				is.get(j).map(|&c| &now.arena[c]),
+			);
+			match (w, n) {
+				(Some(w), Some(n)) if merge_eq(&w.name, &w.value, &n.name, &n.value) => {
+					open.push((was[i], is[j]));
+					i += 1;
+					j += 1;
+				}
+				_ => {
+					// The first of a name says it, so on to the next name.
+					let name = match (w, n) {
+						(Some(w), Some(n)) => w.name.as_str().min(n.name.as_str()),
+						(Some(d), None) | (None, Some(d)) => d.name.as_str(),
+						(None, None) => break,
+					};
+					let first = w.filter(|d| d.name == name).or(n);
+					at.extend(first.map(|d| d.line));
+					i += was[i..]
+						.iter()
+						.take_while(|&&c| then.arena[c].name == name)
+						.count();
+					j += is[j..]
+						.iter()
+						.take_while(|&&c| now.arena[c].name == name)
+						.count();
+				}
+			}
+		}
+	}
+	at.sort_unstable();
+	at.dedup();
+	at
+}
+
 /// What `upgrade` made of a document, and `upgrade_file` of a file.
 #[derive(Debug, Clone)]
 pub struct Upgrade {
@@ -4861,7 +4951,7 @@ pub struct Upgrade {
 	/// With `from`, the input's lines still in error once converted. With
 	/// `from` or without, a line the old format refused, where these rules
 	/// open or close a raw block on it and that format didn't, or the other
-	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
+	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, an index line that counted 2 equal blocks or lists as 2, which are one from the line that makes them equal now, and a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,
@@ -6491,6 +6581,14 @@ struct Parser<'a> {
 	// (E028).
 	src: Rc<Vec<&'a str>>,
 	array_line: HashMap<usize, ArrayLine>,
+	// Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
+	listed: HashSet<usize>,
+	// Empty until the first fold, then one per node.
+	kin: Vec<Kin>,
+	kin_seq: usize,
+	// Set to join equal blocks and lists at the end, as 1.1 to beta1 did, for folds_apart(). late_twins has the ones left to join.
+	late: bool,
+	late_twins: Vec<usize>,
 	// parse_limited's caps, 0 = uncapped: nodes counted against the arena
 	// (root excluded) plus `held`, elements against a single value's cell,
 	// diagnostics against the list. Past the diagnostic cap nothing is
@@ -6614,6 +6712,11 @@ impl<'a> Parser<'a> {
 			kept_arrays: false,
 			src: Rc::default(),
 			array_line: HashMap::new(),
+			listed: HashSet::new(),
+			kin: Vec::new(),
+			kin_seq: 0,
+			late: false,
+			late_twins: Vec::new(),
 			max_nodes: 0,
 			held: 0,
 			max_elements: 0,
@@ -6734,6 +6837,10 @@ impl<'a> Parser<'a> {
 	/// opens on its own. Returns the field, which takes the level.
 	fn array_under(&mut self, node: usize) -> usize {
 		let mark = self.array_line.remove(&node);
+		if mark.is_none() && self.listed.contains(&node) {
+			// An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
+			return self.open_beside(node, self.arena[node].line);
+		}
 		let line = mark.as_ref().map_or(self.arena[node].line, |m| m.line);
 		let Some(src) = line.checked_sub(1).and_then(|k| self.src.get(k).copied()) else {
 			return node;
@@ -6746,12 +6853,10 @@ impl<'a> Parser<'a> {
 		);
 		self.kept_owed += 1;
 		self.kept_arrays = true;
+		let mut tok = Tokens::default();
+		tokenize(&text, b':', false, Rules::Current, &mut tok);
+		let noted = tok.comment.is_some();
 		if let Some(m) = mark.filter(|m| m.beside(&self.arena[node])) {
-			let (name, name_src, up) = (
-				self.arena[node].name.clone(),
-				self.arena[node].authored().to_string(),
-				self.arena[node].parent,
-			);
 			// The lines this one brought to the binding it joined go with it,
 			// and so do its blank and its comment, which its kept text has.
 			let blank_before = m.blank && m.line != self.arena[node].line;
@@ -6764,17 +6869,20 @@ impl<'a> Parser<'a> {
 			}
 			let t = self.arena[node].triv_mut();
 			let end = m.upto.min(t.leading.len());
-			let mut moved: Vec<Lead> = t.leading.drain(m.leads.min(end)..end).collect();
-			let mut tok = Tokens::default();
-			tokenize(&text, b':', false, Rules::Current, &mut tok);
-			if tok.comment.is_some() {
-				if m.trailing {
-					moved.pop();
-				} else {
-					t.trailing.clear();
+			let at = m.leads.min(end);
+			let mut moved: Vec<Lead> = t.leading.drain(at..end).collect();
+			match m.note {
+				Some(k) if noted && (at..end).contains(&k) => {
+					moved.remove(k - at);
 				}
+				None if noted => t.trailing.clear(),
+				// A later line's, and that line opened this field.
+				None if m.upto == usize::MAX && !t.trailing.is_empty() => {
+					moved.push(Lead::plain(std::mem::take(&mut t.trailing)));
+				}
+				_ => {}
 			}
-			let open = self.select_or_create(up, name, name_src, Value::Empty, line);
+			let open = self.open_beside(node, line);
 			moved.push(Lead {
 				depth: 0,
 				text,
@@ -6783,9 +6891,6 @@ impl<'a> Parser<'a> {
 				kept: false,
 			});
 			self.arena[open].triv_mut().leading.extend(moved);
-			if let Some(level) = self.stack.iter_mut().rev().find(|l| l.1 == node) {
-				level.1 = open;
-			}
 			return open;
 		}
 		let old_key = merge_hash(&self.arena[node].name, &self.arena[node].value);
@@ -6796,7 +6901,11 @@ impl<'a> Parser<'a> {
 		nd.src_set = false;
 		let blank_before = std::mem::take(&mut nd.blank_before);
 		let t = nd.triv_mut();
-		t.trailing.clear();
+		// The first line's own comment is always the trailing one. With none of its own, that's a later line's (2026122209534589).
+		let trailing = std::mem::take(&mut t.trailing);
+		if !noted && !trailing.is_empty() {
+			t.leading.push(Lead::plain(trailing));
+		}
 		t.leading.push(Lead {
 			depth: 0,
 			text,
@@ -6805,6 +6914,17 @@ impl<'a> Parser<'a> {
 			kept: false,
 		});
 		self.remap_child(node, old_key, old_disp)
+	}
+
+	/// Open the field beside an array that keeps its value, and give it the array's level.
+	fn open_beside(&mut self, node: usize, line: usize) -> usize {
+		let nd = &self.arena[node];
+		let (name, name_src, up) = (nd.name.clone(), nd.authored().to_string(), nd.parent);
+		let open = self.select_or_create(up, name, name_src, Value::Empty, line);
+		if let Some(level) = self.stack.iter_mut().rev().find(|l| l.1 == node) {
+			level.1 = open;
+		}
+		open
 	}
 
 	/// Find (or create by merge rule) the child of `parent` with this (name, value).
@@ -6840,6 +6960,7 @@ impl<'a> Parser<'a> {
 			src_set: false,
 			src: None,
 		});
+		self.link_kid(parent, idx);
 		self.arena[parent].children.push(idx);
 		self.child_map.push(None);
 		self.disp_map.push(None);
@@ -6927,14 +7048,19 @@ impl<'a> Parser<'a> {
 			self.key_child(parent, key, node);
 			return node;
 		};
-		// The later of the 2 goes.
-		let kids = &mut self.arena[parent].children;
-		let Some(at) = place_of(kids, node).max(place_of(kids, twin)) else {
+		if self.late {
+			self.late_twins.push(node);
 			return node;
+		}
+		// The later of the 2 goes.
+		self.track_kin();
+		let (kept, gone) = if self.kin[node].seq < self.kin[twin].seq {
+			(node, twin)
+		} else {
+			(twin, node)
 		};
-		let gone = kids.remove(at);
-		let kept = if gone == node { twin } else { node };
-		let apart = at == 0 || kids[at - 1] != kept;
+		let apart = self.kin[gone].prev != kept;
+		self.take_kid(parent, gone);
 		if kept == node {
 			let disp = disp_hash(&self.arena[twin].name, &self.arena[twin].value);
 			self.unkey_child(parent, key, disp, twin);
@@ -6952,12 +7078,89 @@ impl<'a> Parser<'a> {
 					let apart = self.arena[up].children.last() != Some(&t);
 					open.push((t, self.fold_pair(up, t, c, apart)));
 				} else {
+					self.link_kid(up, c);
 					self.arena[up].children.push(c);
 					self.key_child(up, key, c);
 				}
 			}
 		}
 		kept
+	}
+
+	/// Fill `kin` for the tree so far, at the first fold. Most files have none, and pay nothing for it.
+	fn track_kin(&mut self) {
+		if !self.kin.is_empty() {
+			return;
+		}
+		self.kin = vec![NO_KIN; self.arena.len()];
+		for nd in &self.arena {
+			let mut prev = NIL;
+			for &c in &nd.children {
+				self.kin[c] = Kin {
+					prev,
+					seq: self.kin_seq,
+					..NO_KIN
+				};
+				self.kin_seq += 1;
+				if prev != NIL {
+					self.kin[prev].next = c;
+				}
+				prev = c;
+			}
+		}
+	}
+
+	/// A child about to go at the end of its parent's list. The last one there is never a hole.
+	fn link_kid(&mut self, parent: usize, node: usize) {
+		if self.kin.is_empty() {
+			return;
+		}
+		if self.kin.len() <= node {
+			self.kin.resize(node + 1, NO_KIN);
+		}
+		let prev = self.arena[parent].children.last().copied().unwrap_or(NIL);
+		if prev != NIL {
+			self.kin[prev].next = node;
+		}
+		let k = &mut self.kin[node];
+		(k.prev, k.next, k.seq) = (prev, NIL, self.kin_seq);
+		self.kin_seq += 1;
+	}
+
+	/// Take a child out of its parent's list. It stays there as a hole until the holes are half the list, so a fold doesn't move the rest each time.
+	fn take_kid(&mut self, parent: usize, node: usize) {
+		let Kin { prev, next, .. } = self.kin[node];
+		if prev != NIL {
+			self.kin[prev].next = next;
+		}
+		if next != NIL {
+			self.kin[next].prev = prev;
+		}
+		self.kin[node].seq = NIL;
+		let kids = &mut self.arena[parent].children;
+		let mut holes = self.kin[parent].holes + 1;
+		while kids.last().is_some_and(|&c| self.kin[c].seq == NIL) {
+			kids.pop();
+			holes -= 1;
+		}
+		self.kin[parent].holes = holes;
+		if holes > kids.len() / 2 {
+			self.close_holes(parent);
+		}
+	}
+
+	fn close_holes(&mut self, parent: usize) {
+		if self.kin.get(parent).is_some_and(|k| k.holes > 0) {
+			self.kin[parent].holes = 0;
+			let kin = &self.kin;
+			self.arena[parent].children.retain(|&c| kin[c].seq != NIL);
+		}
+	}
+
+	/// A node's children but for the holes.
+	fn kids(&self, parent: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
+		let kids = self.arena[parent].children.iter().copied();
+		kids.filter(|&c| self.kin.get(c).is_none_or(|k| k.seq != NIL))
 	}
 
 	/// Fold one pair, hinting the way a merge at parse time does
@@ -6975,13 +7178,26 @@ impl<'a> Parser<'a> {
 		if let Some(mut m) = self.array_line.remove(&gone) {
 			m.leads += leads;
 			m.upto = m.upto.saturating_add(leads);
-			m.trailing |= !self.arena[kept].trailing().is_empty();
+			m.note = match m.note {
+				Some(k) => Some(k + leads),
+				// The fold puts it after the later one's leading lines.
+				None if !self.arena[kept].trailing().is_empty() => {
+					Some(leads + self.arena[gone].leading().len())
+				}
+				None => None,
+			};
 			self.array_line.insert(kept, m);
 		} else if let Some(m) = self.array_line.get_mut(&kept) {
 			m.upto = m.upto.min(leads);
 		}
+		let list = self.arena[gone].star_list || self.listed.contains(&gone);
+		if list && !self.arena[kept].star_list {
+			self.listed.insert(kept);
+		}
 		self.child_map[gone] = None;
 		self.disp_map[gone] = None;
+		self.kin[gone].seq = NIL;
+		self.close_holes(gone);
 		let first = self.arena[kept].children.len();
 		fold_node_into(&mut self.arena, kept, gone);
 		first
@@ -7423,6 +7639,7 @@ impl<'a> Parser<'a> {
 			{
 				empty
 			}
+			None if self.listed.contains(&node) => empty,
 			_ => empty.or(Some(node)),
 		}
 	}
@@ -7436,10 +7653,7 @@ impl<'a> Parser<'a> {
 			None => self.empty_child(cur, &seg.name),
 			Some(Selector::ByValue { text, .. }) => self.find_by_value(cur, &seg.name, text),
 			Some(Selector::ByIndex(n)) => index_usize(*n).and_then(|i| {
-				self.arena[cur]
-					.children
-					.iter()
-					.copied()
+				self.kids(cur)
 					.filter(|&c| self.arena[c].name == seg.name)
 					.nth(i)
 			}),
@@ -7489,14 +7703,13 @@ impl<'a> Parser<'a> {
 			return;
 		}
 		let parent = self.arena[node].parent;
-		let kids = &self.arena[parent].children;
-		let above = if self.arena[node].line == line {
-			kids.iter()
-				.rposition(|&c| c == node)
-				.and_then(|k| k.checked_sub(1))
-				.map(|k| kids[k])
-		} else {
-			kids.last().copied()
+		let above = {
+			let mut kids = self.kids(parent).rev();
+			if self.arena[node].line == line {
+				kids.find(|&c| c == node).and_then(|_| kids.next())
+			} else {
+				kids.next()
+			}
 		};
 		match above {
 			Some(a) => self.give_pending(a, indent, cut, Site::After),
@@ -7690,10 +7903,7 @@ impl<'a> Parser<'a> {
 				}
 				(Some(Selector::ByIndex(n)), _) => {
 					let found = index_usize(n).and_then(|i| {
-						self.arena[cur]
-							.children
-							.iter()
-							.copied()
+						self.kids(cur)
 							.filter(|&c| self.arena[c].name == seg.name)
 							.nth(i)
 					});
@@ -8722,13 +8932,8 @@ impl<'a> Parser<'a> {
 				}
 				// What the node had before this line, for an array line that
 				// turns out to have a field under it.
-				let mark = ArrayLine {
-					line: lineno,
-					leads: self.arena[node].leading().len(),
-					trailing: !self.arena[node].trailing().is_empty(),
-					blank: had_blank,
-					upto: usize::MAX,
-				};
+				let leads = self.arena[node].leading().len();
+				let second = !self.arena[node].trailing().is_empty();
 				// A re-mention's blank goes on with what it leaves, in
 				// adopt_folded().
 				let again = self.arena[node].line != lineno;
@@ -8752,6 +8957,14 @@ impl<'a> Parser<'a> {
 				self.attach_trivia(node, indent, comment);
 				self.stack.push((indent, node));
 				if tok.array.is_some() {
+					let note = self.arena[node].leading().len().saturating_sub(1);
+					let mark = ArrayLine {
+						line: lineno,
+						leads,
+						note: second.then_some(note),
+						blank: had_blank,
+						upto: usize::MAX,
+					};
 					self.array_line.insert(node, mark);
 				}
 			}
@@ -8763,6 +8976,22 @@ impl<'a> Parser<'a> {
 		self.hang_deeper_pending("");
 		self.stack.truncate(1);
 		self.close_list();
+		self.late = false;
+		let late_folds = !self.late_twins.is_empty();
+		for n in std::mem::take(&mut self.late_twins) {
+			// An earlier one of these can have taken it along.
+			if self.kin.get(n).is_none_or(|k| k.seq != NIL) {
+				let nd = &self.arena[n];
+				let (key, disp) = (
+					merge_hash(&nd.name, &nd.value),
+					disp_hash(&nd.name, &nd.value),
+				);
+				self.remap_child(n, key, disp);
+			}
+		}
+		for n in 0..self.kin.len() {
+			self.close_holes(n);
+		}
 		for n in 0..self.arena.len() {
 			settle_block(&mut self.arena, n, 1);
 		}
@@ -8821,6 +9050,7 @@ impl<'a> Parser<'a> {
 			kept_near: Vec::new(),
 			kept_sum: 0,
 			walked: false,
+			late_folds,
 			ends: self.ends,
 			dropped: self.dropped,
 			source: None,
@@ -20920,6 +21150,44 @@ mod kept_gate {
 		);
 		// The old insert took minutes here, and the merge milliseconds, so the bound sits far from both.
 		assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+	}
+
+	/// `n` folds in a block another fold put out of order, or with `apart` as many lines that don't fold.
+	fn fold_text(n: usize, apart: bool) -> String {
+		use std::fmt::Write as _;
+		let (key, body) = ("\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n");
+		let mut t = format!("p:\n{key}p:\n");
+		(0..2 * n).for_each(|i| writeln!(t, "\ty{i}: 1").unwrap());
+		t.push_str("p(0):\n");
+		(0..n).for_each(|i| write!(t, "\tn{i}:\n{body}").unwrap());
+		(0..n).for_each(|i| writeln!(t, "\tn{i}:").unwrap());
+		write!(t, "p:\n{key}p(0):\n").unwrap();
+		let name = if apart { 'm' } else { 'n' };
+		(0..n).for_each(|i| write!(t, "\t{name}{i}:\n{body}").unwrap());
+		t
+	}
+
+	/// A fold costs the same however long the list it is in: 80,000 of them took over 10 times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn many_folds_in_one_block_cost_what_plain_lines_do() {
+		let _id = test_id("dgzjm");
+		let n = 80_000;
+		let (folds, plain) = (fold_text(n, false), fold_text(n, true));
+		let run = |text: &str, kids: usize| {
+			let t = std::time::Instant::now();
+			let doc = Document::parse(text);
+			let took = t.elapsed();
+			assert_eq!(doc.arena[doc.arena[ROOT].children[0]].children.len(), kids);
+			took
+		};
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let (a, b) = (run(&folds, 3 * n), run(&plain, 5 * n));
+			tries.push((a, b));
+			a < b * 3
+		});
+		assert!(fine, "folds and plain lines took {tries:?}");
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";

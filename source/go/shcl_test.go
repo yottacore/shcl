@@ -9586,6 +9586,51 @@ func TestKept2WaysMergesInLineOrderInNearLinearTime(t *testing.T) {
 	}
 }
 
+// A fold costs the same however long the list it is in: 80,000 of them took many times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Rust and C runners, and Python counts the steps.
+func TestManyFoldsInOneBlockCostWhatPlainLinesDo(t *testing.T) {
+	defer testID(t, "dgzjn")
+	const n = 80000
+	text := func(name string) string {
+		const key, body = "\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n"
+		var b strings.Builder
+		b.WriteString("p:\n" + key + "p:\n")
+		for i := 0; i < 2*n; i++ {
+			fmt.Fprintf(&b, "\ty%d: 1\n", i)
+		}
+		b.WriteString("p(0):\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\tn%d:\n%s", i, body)
+		}
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\tn%d:\n", i)
+		}
+		b.WriteString("p:\n" + key + "p(0):\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\t%s%d:\n%s", name, i, body)
+		}
+		return b.String()
+	}
+	folds, plain := text("n"), text("m")
+	run := func(text string, kids int) time.Duration {
+		start := time.Now()
+		doc := Parse(text)
+		took := time.Since(start)
+		if got := len(doc.arena[doc.arena[root].children[0]].children); got != kids {
+			t.Fatalf("%d fields, want %d", got, kids)
+		}
+		return took
+	}
+	var tries []time.Duration
+	for k := 0; k < 3; k++ {
+		a, b := run(folds, 3*n), run(plain, 5*n)
+		if a < 3*b {
+			return
+		}
+		tries = append(tries, a, b)
+	}
+	t.Fatalf("folds and plain lines took %v", tries)
+}
+
 // A load with Migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with *SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031.
 func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *testing.T) {
 	defer testID(t, "dg5c1")

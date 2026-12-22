@@ -1615,6 +1615,20 @@ rows=(
 	'dgzb0|list-joined-array-line|fmt -|a: [x] # one\na: # two\n\t- x\na(0).b: 1\n|0|# two\na: [x]\na: [x] # one\n\tb: 1\n## SHCL format 3.0\n|^line 1: Error: E028'
 	## A list with a fence among its items is still open, so it doesn't join an earlier one half read.
 	'dgzb1|open-list-not-folded|fmt -|a: [x]\na:\n\t- x\n\t~~~\n\tb\n\t~~~\n\t- y\n|0|a: [x]\na:\n\t- x\n\t- y\na:\n\t~~~\n\tb\n\t~~~\n## SHCL format 3.0\n|-'
+	## 2026-12-22: a comment on or above an index line onto an array line went with the array line's own, at exit 0.
+	'dgzj9|array-under-index-comment|fmt -|route: [GET, POST]\nroute(0):  # the api\n\tpath: /v1\n|0|# the api\nroute: [GET, POST]\n\tpath: /v1\n## SHCL format 3.0\n|^line 1: Error: E028'
+	'dgzja|array-under-index-comments-2-arrays|fmt -|a: [1] # one\na: [1] # two\n# lead\na(0): # three\n\tb: 1\n|0|a: [1]  # one\n# lead\n# three\na: [1] # two\n\tb: 1\n## SHCL format 3.0\n|^line 2: Error: E028'
+	'dgzjb|array-under-3-arrays-comment|fmt -|a: [1]\na: [1] # note\na: [1]\n\tb: 1\na(0).c: 2\n|0|# note\n# a: [1]\na: [1]\n\tb: 1\n\tc: 2\n## SHCL format 3.0\n|^line 3: Error: E028'
+	## The list that joined an array line keeps its value however many index lines follow, and the E028 is reported once.
+	'dgzjc|list-joined-array-line-2-index-lines|fmt -|tags: [web]\ntags:\n\t- web\ntags(0).x: 1\ntags(0).y: 2\n|0|tags: [web]\ntags: [web]\n\tx: 1\n\ty: 2\n## SHCL format 3.0\n|^line 1: Error: E028'
+	'dgzjd|list-joined-array-line-once|check -|tags: [web]\ntags:\n\t- web\ntags(0).x: 1\ntags(0).y: 2\n|6|line 1: Error: E028\nfailed: 1 diagnostic(s), 1 error(s)\n|-'
+	## 1.1 to 3.0-a37 counted 2 equal blocks or lists as 2 until the end of the file, so an index line that picks another instance now is named and nothing is written. One that picks the same goes through.
+	'dgzje|upgrade-index-past-equal-blocks|upgrade --from=2.0 -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[1].extra: 5\n|7||line\(s\) 10 would still have an error'
+	'dgzjf|upgrade-index-past-equal-lists|upgrade --from=1.1 -|q: x\nq:\n\t* x\nq: other\nq[1].extra: 5\n|7||line\(s\) 5 would still have an error'
+	'dgzjg|upgrade-index-past-equal-blocks-pin|upgrade --from=3.0-a37 -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[1].extra: 5\n|7||line\(s\) 10 would still have an error'
+	'dgzjh|migrate-index-past-equal-blocks|migrate -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[1].extra: 5\n|7|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq(1).extra: 5\n##    Format   3.0\n##    Migrated from SHCL 2.x.\n|^-: 1 line'
+	'dgzjj|migrate-index-of-first-equal-block|migrate --from=2.0 -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[0].extra: 5\n|0|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq(0).extra: 5\n##    Format   3.0\n##    Migrated from SHCL 2.x.\n|-'
+	'dgzjk|upgrade-order-of-equal-blocks|upgrade --from=2.0 -|q:\n\t~~~\n\tx\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tx\n\t~~~\n\tport: 2\nq: ~~~\nx\n~~~\n\tport: 3\n|7||line\(s\) 14 would still have an error'
 	'dc44a|single-file-diags-unnamed|fmt %B%|-|0|-|^line 3: Error: E014'
 	## 2026-10-05: a line with no colon that is one name is E015 whatever its
 	## name, and binds the name it reads as. With a colon, the name rule still
@@ -3922,3 +3936,4 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		2026-12-21  look-fault-set and look-fault-wait, set --write with its looks
 ##		            at FILE failing for a moment.
 ##		2026-12-22  dgzam to dgzb1, an index and the order after equal blocks and lists.
+##		2026-12-22  dgzj9 to dgzjk, comments and lists at an array line with fields, and old formats' index lines past equal blocks.

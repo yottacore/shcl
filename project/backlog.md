@@ -35,10 +35,31 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Upgrade moves the fields under a plain value to a raw block of its name, at exit 0, when a list of that value alone is beside them
+	- ID: 2026122213113739
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-131137
+	- Opened by: me, while fixing 2026122212024657
+	- Related IDs: 2026122212024657, 2026120111534761
+	- Version and build: dec22 at c88fdfc3 and with 2026122212024657's fix, and the build before 664a0faa. The Rust, Go and C CLIs and the Python CLI, with the same bytes
+	- Steps to reproduce: `printf 'q: x\n\textra: 100\nq:\n\t~~~\n\tx\n\t~~~\nq:\n\t* x\n' > f.shcl`, then `shcl upgrade --from=1.1 f.shcl`.
+	- Incorrect behavior: `extra` is under the raw block in the fresh file, at exit 0. stderr says 1 line or value isn't in the fresh file, which is the `q: x`, and nothing says `extra` moved.
+	- Expected behavior: `extra` stays apart from the block, or nothing is written and the line is named.
+	- Reproduced: Yes, 20261222, in all 4 CLIs. v1.1.0 reads `extra` under the plain `x`. The control is the same file without the list, which is left as it is and reads right.
+	- Possible cause: the fold of a scalar with an equal list writes `q: x` as `q: [x]`, which is `E028` with a field under it, so the field is open with no value. The fence of the next `q:` then fills it.
+	- Estimated effort: Low
+	- Origin: older than 664a0faa, not blamed further. Confirmed.
+	- Sweep: `v2_fold_scalars` and the count of `E028` lines after it, in all 4 bindings.
+	- Note: Avg by the severity rule. The loss is reported, and it takes a value with fields, an equal block and an equal list of one name.
+	- Note: `format-late-fold-index.py` in the private tools folder finds it with `KIDS=1`.
+
 - Upgrade moves a field an index line put in an equal block or list to another instance, at exit 0, since the index counts folded instances now and the older formats counted both
 	- ID: 2026122212024657
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261222-120246
@@ -60,6 +81,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: the order can change too. With `port: 1` and `port: 2` under 2 equal blocks and `port: 3` under a third written `q: ~~~`, the old formats read `q.port` as 1, 3, 2. It's 1, 2, 3 now, and the upgrade says there's nothing to do.
 	- Note: a file in 3.0's own syntax, with `q(1).extra`, also reads otherwise than in v3.0.0-beta1. 2026122123101355 decided that one, and it isn't this Bug.
 	- Note: Avg by the severity rule of 2026-12-22. It's silent wrong data, but it takes 2 equal blocks or lists of one name and an index line after them, which no normal setup has.
+	- Actual effort: Avg
+	- Actual cause: as above.
+	- Actual fix: the upgrade reads its new text a second time with equal blocks and lists joined at the end, as those formats did, and compares the 2 trees by name. Where they differ it names the line, counts it lost and writes nothing. `migrate` exits 7 for it, and a load with `migrate` counts it lost, so a save refuses. In all 4 bindings.
+	- Decisions:
+		- me, 20261222: the line is named rather than given the index that picks the old instance, as hard cases from 2.x are. Writing the index would change what later index lines count. The cost if it's wrong is that a rare file needs one line fixed by hand.
+		- me, 20261222: the parser's own rule is untouched. Only this check reads the old way, and no public call can ask for it.
+		- me, 20261222: the changed order in the Note is refused the same way. A clean old file with it was left as current before, so its first save made the new order permanent. That save refuses now and names the line.
+		- me, 20261222: `migrate` with no format found counts only a line its own rewrite made, so a 3.0 file isn't refused.
+		- me, 20261222: the message is the one other named lines get, that the line would still have an error, which isn't quite what's wrong here.
+	- Swept: the 2.x and pin steps share one rewrite in each binding, and the check is at its end. The steps out of 3.0-9ef and 3.0-a65 change no text and are left, as the Note on 3.0's own syntax says.
+	- Verified: `format-late-fold-index.py`, new in the private tools folder, holds each upgrade that exits 0 to the era's own CLI, for 1.1, 2.0, 3.0-1f8, 3.0-b10 and 3.0-a37: 5,000 documents at 200001 in Rust, no find. 1,000 at 100001 through the 4 CLIs agree, and its one find is older Bug 2026122213113739.
+	- Verified: check-migrate passes (646 documents).
+	- Branch: dec22-2026122210391128
+	- Commit: c71c689d
+	- Test case: cli-regress `dgzje`, `dgzjf`, `dgzjg`, `dgzjh` and `dgzjk`, each of which failed on the old CLIs. `dgzjj` guards an index that picks the same instance either way.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-131235
+	- Closed reason: Done
 
 - C's upgrade compares each scalar with every one-item list under its parent, so a crafted 1.9 MB file takes 42 s, where Rust takes 2
 	- ID: 2026122212024618
@@ -198,7 +237,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Folding many equal fields in a block another fold reordered takes quadratic time, so a crafted 4 MB file takes 137 s to load in Python and a 15 MB one 55 s in Rust
 	- ID: 2026122210391128
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-103911
@@ -217,11 +256,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `place_of` and the removal in `remap_child` in all 4 parsers. The removal moves the tail of the list, so it is quadratic with no reorder too, only slower to show: 320,000 raw blocks, as many empty fields of the same names and a fence for each, 16.6 MB, take 11.3 s in Rust, 10.3 in C and 35 in Go, against 2.5 in Rust before. A fix to the search alone leaves that.
 	- Note: High by the reading of 2026121520180462 and 2026121611225671, a hang in a binding on a crafted file, growing without bound, through a plain load. The other reading is Avg, since nobody writes such a file by hand, and an index on many field lines is quadratic already and was left alone.
 	- Note: the regression test needs a number to fail on, and a file with the reorder. The perf gate has neither for a fold.
+	- Actual effort: Avg
+	- Actual cause: as above. Each fold looked 2 children up in a list no longer in order, and then moved the rest of the list down over the one that went.
+	- Actual fix: from the first fold on, the parser knows each child's neighbors and when it went into its list, so a fold compares 2 numbers. The child that goes leaves a hole, and the list is packed once half of it is holes. Each reader of the list skips the holes, and the end of the parse packs what's left. `place_of` is gone. In all 4 parsers.
+	- Decisions:
+		- me, 20261222: the pair still folds at the line that makes it equal, as 2026122123101355 decided. Only what the fold costs changed.
+		- me, 20261222: a file with no fold pays nothing. One with a fold holds 4 more numbers per node for the length of the parse. Keeping them always was simpler, but nearly no file folds.
+	- Swept: `place_of` and its removal in `remap_child`, in all 4. The list readers in the parser are the index step in `found_step` and `attach_path`, `give_set_off`, the last-child checks, and `fold_node_into`.
+	- Verified: user CPU for `fmt`, at a load of 18 to 26 on 32 cores. The 4.1 MB file takes 0.5 s in Rust, 0.7 in C, 1.0 in Go and 11.8 in Python. The 15.3 MB one takes 1.9, 2.9 and 3.2 s, and its `plain` control 1.0 in Rust. The 320,000 raw blocks with no reorder take 1.6, 1.9 and 3.9 s.
+	- Verified: perf-gate passes in all 4.
+	- Branch: dec22-2026122210391128
+	- Commit: ef61747b
+	- Test case: `dgzjm` (Rust), `dgzjn` (Go), `dgzjp` (Python), `dgzjq` (C). 80,000 folds take under 3 times the CPU of as many plain lines, and Python counts list steps on 1,000. Each failed on the old parser: Go took 12.5 s against 0.6, and Python 16,515,509 steps against a bound of 100,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-131235
+	- Closed reason: Done
 
 - A second index line onto an array line that a stacked list joined empties the list with no word about it
 	- ID: 2026122209534733
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261222-095347
@@ -238,11 +292,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Caused by: 2026122123101355
 	- Sweep: `array_under` and `array_opens` in all 4 parsers, and `written_opens` in the emitters.
 	- Note: Avg, since the file already fails with an `E028` on that field, and it takes an array, an equal stacked list of the same name and 2 index lines onto it, which nobody writes by accident.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: the parser keeps which array instances a stacked list joined, past the array line's mark. A later index line there opens its field beside the list, in the instance the first one opened, with no second `E028`. In all 4 parsers.
+	- Decisions:
+		- me, 20261222: `y` goes beside `x`, where the build before 664a0faa put it. Refusing it as a field under a list (`E001`) is what an index on a list written first gets, but it would drop a line that loaded before.
+	- Swept: `array_under` and `array_opens` in all 4. `written_opens` in the emitters needed no change: the saved text has the kept array line above its field, and an index there finds the same open field.
+	- Verified: the updated `cli-p26-raw-structure-oracle.py`, which no longer excuses this class: 12,000 documents at 31000001 in Rust and 1,800 at 31500001 in all 4, no find.
+	- Branch: dec22-2026122210391128
+	- Commit: ef61747b
+	- Test case: cli-regress `dgzjc` and `dgzjd`. Both failed on the old CLIs.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-131235
+	- Closed reason: Done
 
 - A comment on or above an index line onto an array line is dropped by `fmt --write` when the field has lines under it
 	- ID: 2026122209534589
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-095345
@@ -263,6 +330,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: a `set` that keeps lines leaves the comment in place. Only the canonical text drops it.
 	- Note: `cli-p26-raw-structure-oracle.py` in the private tools folder counts this class apart, and `LATE=0` lists its documents.
 	- 20261222, review pass 26 (2026122209395930): a `set --write` drops the comment too when it can't keep the lines, at exit 0. `printf 'a.a:\n\t~~~\n\t~~~\na: [1]\na(1):  # the api\n\tb: x\n' > f.shcl`, then `shcl set --write --set=z=1 f.shcl`, loses `# the api` in all 4 CLIs, with the usual line about the canonical form on stderr.
+	- Actual effort: Low
+	- Actual cause: as above. The mark on an array line said only whether the field had a comment before it, and not where the line's own comment went.
+	- Actual fix: the mark has the place of the line's own comment, and a fold moves it. Only that one comes off the field, and only when the kept text has one. A trailing comment from a later index line goes above the array line with the rest of what was written for the field. In all 4 parsers.
+	- Decisions:
+		- me, 20261222: the comment of an index line comes out above the array line, as it did where the array line had a comment of its own. The kept line heads the field, so there's no line of its own to trail. With 2 such comments the first can come out last.
+		- me, 20261222: with 3 equal array lines, `# note` on the second comes out above the first array line's kept text, which the settle writes as a comment there, as before.
+	- Swept: both arms of `array_under`, and `fold_pair`, in all 4. The `set --write` case has the same cause and keeps its comment now.
+	- Verified: `cli-array-under-fuzz.py`, new in the private tools folder: 15,000 documents at seed 1 in Rust and 1,200 at 500001 in all 4 CLIs, no find. The build before the fix had 96 in 4,000. `rust-oldnew-diff` with `PROPS=1`, 400,000 at 43000001: 17 lost comments before, none after.
+	- Branch: dec22-2026122210391128
+	- Commit: ef61747b
+	- Test case: cli-regress `dgzj9`, `dgzja` and `dgzjb`. Each failed on the old CLIs.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-131235
+	- Closed reason: Done
 
 - cli-regress can fail set-option-skips-stdin with exit 141 when the CLI exits before the row's stdin is written
 	- ID: 2026122208373951

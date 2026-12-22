@@ -4947,6 +4947,22 @@ func migrateText(text string, fromV2, stamp, beta bool, s step, keepWhole bool, 
 		}
 		*splitAt = u
 	}
+	// An index line that counted 2 equal instances as 2, or a line between them, reads otherwise now, so it counts lost and is named, and the upgrade writes nothing (2026122212024657). The text can load clean.
+	if apart := foldsApart(out.String()); len(apart) != 0 {
+		// One that may be 3.0 counts only what the rewrite gave.
+		var had []int
+		if !st.fromV2 && st.v2 == v2Either {
+			had = foldsApart(text)
+		}
+		for _, l := range apart {
+			if !sortedHas(had, l) {
+				st.lost++
+				*splitAt = append(*splitAt, l)
+			}
+		}
+		sort.Ints(*splitAt)
+		*splitAt = uniqueSorted(*splitAt)
+	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
 	// value.
@@ -5020,6 +5036,63 @@ func fieldsBesideItems(text string) []int {
 	return u
 }
 
+// foldsApart gives the lines that read otherwise now that 2 equal blocks or lists of one name are one instance from the line that makes them equal. 1.1 to 3.0-a37 joined them at the end of the parse, and 1.0 never did, so an index on a line before that counted both, and a line between put its fields ahead of the second one's.
+func foldsApart(text string) []int {
+	// A fence or a stacked list under its field's line is what joins late.
+	if !strings.Contains(text, "~~~") && !strings.Contains(text, "```") && !strings.Contains(text, "-") {
+		return nil
+	}
+	p := newParser()
+	p.late = true
+	then := p.parse(text, Standard)
+	if len(p.lateTwins) == 0 {
+		return nil
+	}
+	now := Parse(text)
+	// By name, since the order of 2 names is nothing a read sees.
+	byName := func(d *Document, n int) []int {
+		kids := append([]int(nil), d.arena[n].children...)
+		sort.SliceStable(kids, func(i, j int) bool { return d.arena[kids[i]].name < d.arena[kids[j]].name })
+		return kids
+	}
+	var at []int
+	open := [][2]int{{root, root}}
+	for len(open) > 0 {
+		pair := open[len(open)-1]
+		open = open[:len(open)-1]
+		was, is := byName(then, pair[0]), byName(now, pair[1])
+		for i, j := 0, 0; i < len(was) || j < len(is); {
+			var w, n *nodeData
+			if i < len(was) {
+				w = &then.arena[was[i]]
+			}
+			if j < len(is) {
+				n = &now.arena[is[j]]
+			}
+			if w != nil && n != nil && mergeEq(w.name, &w.value, n.name, &n.value) {
+				open = append(open, [2]int{was[i], is[j]})
+				i++
+				j++
+				continue
+			}
+			// The first of a name says it, so on to the next name.
+			first := w
+			if w == nil || n != nil && n.name < w.name {
+				first = n
+			}
+			at = append(at, first.line)
+			for i < len(was) && then.arena[was[i]].name == first.name {
+				i++
+			}
+			for j < len(is) && now.arena[is[j]].name == first.name {
+				j++
+			}
+		}
+	}
+	sort.Ints(at)
+	return uniqueSorted(at)
+}
+
 // Upgraded is what Upgrade made of a document, and UpgradeFile of a file.
 type Upgraded struct {
 	// Text is the fresh file's text, or the input when Current, Ambiguous or
@@ -5052,7 +5125,7 @@ type Upgraded struct {
 	// ErrorsLeft is, with from, the input's lines still in error once
 	// converted. With from or without, a line the old format refused, where
 	// these rules open or close a raw block on it and that format didn't, or
-	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without from, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
+	// the other way, alone. Without from or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without from, an index line that counted 2 equal blocks or lists as 2, which are one from the line that makes them equal now, and a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
 	// Nonempty means nothing is written and Text is the input,
 	// since the next run with from would take the fresh text for that format
 	// again.
@@ -6703,15 +6776,24 @@ type stackEnt struct {
 	node   int
 }
 
+// kin is a child's place in its parent's list, kept once a fold has taken a child out of one. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128).
+type kin struct {
+	prev, next int
+	// Rises along every list, since a child only ever goes at the end of one. -1 once a fold took the child.
+	seq int
+	// How many of its own children were taken and are still in its list.
+	holes int
+}
+
 // arrayLine is the last array line a node's level was opened by, and what the
-// node had before it: its leading line count, whether it had a trailing
-// comment, and the blank above the line, which a re-mention owes the line
-// after it.
+// node had before it: its leading line count, and the blank above the line,
+// which a re-mention owes the line after it.
 type arrayLine struct {
-	line     int
-	leads    int
-	trailing bool
-	blank    bool
+	line  int
+	leads int
+	// -1 when the node had no trailing comment before it, so the line's own is that one. Else where the line's own comment is among the leading lines, if it has one.
+	note  int
+	blank bool
 	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. -1 with none.
 	upto int
 }
@@ -6773,6 +6855,14 @@ type parser struct {
 	// by, for one found to have a field under it after it bound (E028).
 	src        []string
 	arrayLines map[int]arrayLine
+	// Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
+	listed map[int]bool
+	// Empty until the first fold, then one per node.
+	kin    []kin
+	kinSeq int
+	// late joins equal blocks and lists at the end, as 1.1 to beta1 did, for foldsApart. lateTwins has the ones left to join.
+	late      bool
+	lateTwins []int
 	// ParseLimited's caps, 0 = uncapped: nodes counted against the arena
 	// (root excluded) plus held, elements against a single value's cell,
 	// diagnostics against the list. Past the diagnostic cap nothing is
@@ -6805,6 +6895,7 @@ func newParser() *parser {
 		dispMap:    []map[uint64]int{nil},
 		reentered:  map[int]int{},
 		arrayLines: map[int]arrayLine{},
+		listed:     map[int]bool{},
 	}
 }
 
@@ -6843,6 +6934,10 @@ func (p *parser) arrayUnder(node int) int {
 	mark, marked := p.arrayLines[node]
 	delete(p.arrayLines, node)
 	line := p.arena[node].line
+	if !marked && p.listed[node] {
+		// An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
+		return p.openBeside(node, line)
+	}
 	if marked {
 		line = mark.line
 	}
@@ -6853,8 +6948,10 @@ func (p *parser) arrayUnder(node int) int {
 	p.err(line, "E028", "an array on a field with lines under it; the field takes one plain value or none")
 	p.keptOwed++
 	p.keptArrays = true
+	var tok Tokens
+	Tokenize(text, ':', false, RulesCurrent, &tok)
+	noted := tok.Comment >= 0
 	if marked && mark.beside(&p.arena[node]) {
-		name, nameSrc, up := p.arena[node].name, p.arena[node].authored(), p.arena[node].parent
 		// The lines this one brought to the binding it joined go with it, and
 		// so do its blank and its comment, which its kept text has.
 		blankBefore := mark.blank && mark.line != p.arena[node].line
@@ -6875,25 +6972,20 @@ func (p *parser) arrayUnder(node int) int {
 		}
 		moved := append([]lead(nil), t.leading[at:end]...)
 		t.leading = append(t.leading[:at:at], t.leading[end:]...)
-		var tok Tokens
-		Tokenize(text, ':', false, RulesCurrent, &tok)
-		if tok.Comment >= 0 {
-			if !mark.trailing {
-				t.trailing = ""
-			} else if len(moved) > 0 {
-				moved = moved[:len(moved)-1]
-			}
+		switch {
+		case noted && mark.note < 0:
+			t.trailing = ""
+		case noted && mark.note >= at && mark.note < end:
+			moved = append(moved[:mark.note-at], moved[mark.note-at+1:]...)
+		case !noted && mark.note < 0 && mark.upto < 0 && t.trailing != "":
+			// A later line's, and that line opened this field.
+			moved = append(moved, plainLead(t.trailing))
+			t.trailing = ""
 		}
-		open := p.selectOrCreate(up, name, nameSrc, value{}, line)
+		open := p.openBeside(node, line)
 		moved = append(moved, lead{text: text, blankBefore: blankBefore, line: line})
 		ot := p.arena[open].trivMut()
 		ot.leading = append(ot.leading, moved...)
-		for k := len(p.stack) - 1; k >= 0; k-- {
-			if p.stack[k].node == node {
-				p.stack[k].node = open
-				break
-			}
-		}
 		return open
 	}
 	oldKey := mergeHash(p.arena[node].name, &p.arena[node].value)
@@ -6905,9 +6997,26 @@ func (p *parser) arrayUnder(node int) int {
 	blankBefore := nd.blankBefore
 	nd.blankBefore = false
 	t := nd.trivMut()
+	// The first line's own comment is always the trailing one. With none of its own, that's a later line's (2026122209534589).
+	if t.trailing != "" && !noted {
+		t.leading = append(t.leading, plainLead(t.trailing))
+	}
 	t.trailing = ""
 	t.leading = append(t.leading, lead{text: text, blankBefore: blankBefore, line: line})
 	return p.remapChild(node, oldKey, oldDisp)
+}
+
+// openBeside opens the field beside an array that keeps its value, and gives it the array's level.
+func (p *parser) openBeside(node, line int) int {
+	nd := &p.arena[node]
+	open := p.selectOrCreate(nd.parent, nd.name, nd.authored(), value{}, line)
+	for k := len(p.stack) - 1; k >= 0; k-- {
+		if p.stack[k].node == node {
+			p.stack[k].node = open
+			break
+		}
+	}
+	return open
 }
 
 // selectOrCreate finds (or creates by merge rule) the child of parent with
@@ -6923,6 +7032,7 @@ func (p *parser) selectOrCreate(parent int, name, nameSrc string, v value, line 
 	idx := len(p.arena)
 	hd := dispHash(name, &v)
 	p.arena = append(p.arena, nodeData{name: name, nameSrc: spelled(name, nameSrc), value: v, parent: parent, line: line})
+	p.linkKid(parent, idx)
 	p.arena[parent].children = append(p.arena[parent].children, idx)
 	p.childMap = append(p.childMap, nil)
 	p.dispMap = append(p.dispMap, nil)
@@ -6990,19 +7100,6 @@ func (p *parser) unkeyChild(parent int, key, disp uint64, node int) {
 	}
 }
 
-// placeOf is where a child is in its parent's list, or -1. Children are in the order they were made but where a fold moved some, so the search is nearly always the quick one.
-func placeOf(kids []int, node int) int {
-	if at := sort.SearchInts(kids, node); at < len(kids) && kids[at] == node {
-		return at
-	}
-	for at, c := range kids {
-		if c == node {
-			return at
-		}
-	}
-	return -1
-}
-
 // remapChild: a node's value changed in place (an empty field filled by a
 // fence, a stacked list closed, an array line emptied): move its map entries
 // from the old key to the new one. A sibling that holds the new one already is
@@ -7018,21 +7115,18 @@ func (p *parser) remapChild(node int, oldKey, oldDisp uint64) int {
 		p.keyChild(parent, key, node)
 		return node
 	}
-	// The later of the 2 goes.
-	kids := p.arena[parent].children
-	at := placeOf(kids, node)
-	if t := placeOf(kids, twin); t > at {
-		at = t
-	}
-	if at < 0 {
+	if p.late {
+		p.lateTwins = append(p.lateTwins, node)
 		return node
 	}
-	gone, kept := kids[at], node
-	if gone == node {
-		kept = twin
+	// The later of the 2 goes.
+	p.trackKin()
+	kept, gone := twin, node
+	if p.kin[node].seq < p.kin[twin].seq {
+		kept, gone = node, twin
 	}
-	apart := at == 0 || kids[at-1] != kept
-	p.arena[parent].children = append(kids[:at], kids[at+1:]...)
+	apart := p.kin[gone].prev != kept
+	p.takeKid(parent, gone)
 	if kept == node {
 		p.unkeyChild(parent, key, dispHash(p.arena[twin].name, &p.arena[twin].value), twin)
 		p.keyChild(parent, key, node)
@@ -7056,12 +7150,105 @@ func (p *parser) remapChild(node int, oldKey, oldDisp uint64) int {
 			if t, ok := p.twinOf(g.node, key, c); ok {
 				open = append(open, grown{t, p.foldPair(g.node, t, c, keep[len(keep)-1] != t)})
 			} else {
+				p.linkKid(g.node, c)
 				p.arena[g.node].children = append(keep, c)
 				p.keyChild(g.node, key, c)
 			}
 		}
 	}
 	return kept
+}
+
+// trackKin fills kin for the tree so far, at the first fold. Most files have none, and pay nothing for it.
+func (p *parser) trackKin() {
+	if len(p.kin) != 0 {
+		return
+	}
+	p.kin = make([]kin, len(p.arena))
+	for n := range p.kin {
+		p.kin[n] = kin{prev: nilNode, next: nilNode, seq: -1}
+	}
+	for n := range p.arena {
+		prev := nilNode
+		for _, c := range p.arena[n].children {
+			p.kin[c].prev, p.kin[c].seq = prev, p.kinSeq
+			p.kinSeq++
+			if prev != nilNode {
+				p.kin[prev].next = c
+			}
+			prev = c
+		}
+	}
+}
+
+// linkKid is for a child about to go at the end of its parent's list. The last one there is never a hole.
+func (p *parser) linkKid(parent, node int) {
+	if len(p.kin) == 0 {
+		return
+	}
+	for len(p.kin) <= node {
+		p.kin = append(p.kin, kin{prev: nilNode, next: nilNode, seq: -1})
+	}
+	prev := nilNode
+	if kids := p.arena[parent].children; len(kids) > 0 {
+		prev = kids[len(kids)-1]
+		p.kin[prev].next = node
+	}
+	k := &p.kin[node]
+	k.prev, k.next, k.seq = prev, nilNode, p.kinSeq
+	p.kinSeq++
+}
+
+// takeKid takes a child out of its parent's list. It stays there as a hole until the holes are half the list, so a fold doesn't move the rest each time.
+func (p *parser) takeKid(parent, node int) {
+	prev, next := p.kin[node].prev, p.kin[node].next
+	if prev != nilNode {
+		p.kin[prev].next = next
+	}
+	if next != nilNode {
+		p.kin[next].prev = prev
+	}
+	p.kin[node].seq = -1
+	kids := p.arena[parent].children
+	holes := p.kin[parent].holes + 1
+	for len(kids) > 0 && p.kin[kids[len(kids)-1]].seq < 0 {
+		kids = kids[:len(kids)-1]
+		holes--
+	}
+	p.arena[parent].children = kids
+	p.kin[parent].holes = holes
+	if holes > len(kids)/2 {
+		p.closeHoles(parent)
+	}
+}
+
+func (p *parser) closeHoles(parent int) {
+	if parent < len(p.kin) && p.kin[parent].holes > 0 {
+		p.kin[parent].holes = 0
+		all := p.arena[parent].children
+		live := all[:0]
+		for _, c := range all {
+			if p.kin[c].seq >= 0 {
+				live = append(live, c)
+			}
+		}
+		p.arena[parent].children = live
+	}
+}
+
+// kids is a node's children but for the holes.
+func (p *parser) kids(parent int) []int {
+	all := p.arena[parent].children
+	if parent >= len(p.kin) || p.kin[parent].holes == 0 {
+		return all
+	}
+	live := make([]int, 0, len(all))
+	for _, c := range all {
+		if p.kin[c].seq >= 0 {
+			live = append(live, c)
+		}
+	}
+	return live
 }
 
 // foldPair folds one pair, hinting the way a merge at parse time does
@@ -7084,14 +7271,24 @@ func (p *parser) foldPair(parent, kept, gone int, apart bool) int {
 		if m.upto >= 0 {
 			m.upto += leads
 		}
-		m.trailing = m.trailing || p.arena[kept].trailing() != ""
+		if m.note >= 0 {
+			m.note += leads
+		} else if p.arena[kept].trailing() != "" {
+			// The fold puts it after the later one's leading lines.
+			m.note = leads + len(p.arena[gone].leading())
+		}
 		p.arrayLines[kept] = m
 	} else if m, ok := p.arrayLines[kept]; ok && m.upto < 0 {
 		m.upto = leads
 		p.arrayLines[kept] = m
 	}
+	if (p.arena[gone].starList || p.listed[gone]) && !p.arena[kept].starList {
+		p.listed[kept] = true
+	}
 	p.childMap[gone] = nil
 	p.dispMap[gone] = nil
+	p.kin[gone].seq = -1
+	p.closeHoles(gone)
 	first := len(p.arena[kept].children)
 	foldNodeInto(p.arena, kept, gone)
 	return first
@@ -7687,7 +7884,8 @@ func (p *parser) arrayOpens(node int) (int, bool) {
 		return node, true
 	}
 	empty, ok := p.emptyChild(nd.parent, nd.name)
-	if m, marked := p.arrayLines[node]; ok || marked && m.beside(nd) && m.line >= 1 && m.line <= len(p.src) {
+	m, marked := p.arrayLines[node]
+	if ok || !marked && p.listed[node] || marked && m.beside(nd) && m.line >= 1 && m.line <= len(p.src) {
 		return empty, ok
 	}
 	return node, true
@@ -7710,7 +7908,7 @@ func (p *parser) foundStep(cur int, seg segment) (int, bool) {
 		return p.findByValue(cur, seg.name, seg.sel.value)
 	case seg.sel.kind == selByIndex:
 		var nth uint64
-		for _, c := range p.arena[cur].children {
+		for _, c := range p.kids(cur) {
 			if p.arena[c].name != seg.name {
 				continue
 			}
@@ -7790,7 +7988,7 @@ func (p *parser) giveSetOff(node, line int, indent string, blank bool) {
 		return
 	}
 	parent := p.arena[node].parent
-	kids := p.arena[parent].children
+	kids := p.kids(parent)
 	above := -1
 	if p.arena[node].line == line {
 		for k := len(kids) - 1; k >= 0; k-- {
@@ -7942,7 +8140,7 @@ func (p *parser) attachPath(parent int, segs []segment, v value, line int, inden
 		case seg.sel != nil && seg.sel.kind == selByIndex:
 			found, ok := 0, false
 			var nth uint64
-			for _, c := range p.arena[cur].children {
+			for _, c := range p.kids(cur) {
 				if p.arena[c].name != seg.name {
 					continue
 				}
@@ -8822,13 +9020,8 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			}
 			// What the node had before this line, for an array line that
 			// turns out to have a field under it.
-			mark := arrayLine{
-				line:     lineno,
-				leads:    len(p.arena[node].leading()),
-				trailing: p.arena[node].trailing() != "",
-				blank:    hadBlank,
-				upto:     -1,
-			}
+			mark := arrayLine{line: lineno, leads: len(p.arena[node].leading()), note: -1, blank: hadBlank, upto: -1}
+			second := p.arena[node].trailing() != ""
 			// A re-mention's blank goes on with what it leaves, in
 			// adoptFolded().
 			again := p.arena[node].line != lineno
@@ -8855,6 +9048,12 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			p.attachTrivia(node, indent, comment)
 			p.stack = append(p.stack, stackEnt{indent: indent, node: node})
 			if tok.Array >= 0 {
+				if second {
+					mark.note = len(p.arena[node].leading())
+					if mark.note > 0 {
+						mark.note--
+					}
+				}
 				p.arrayLines[node] = mark
 			}
 		}
@@ -8866,6 +9065,17 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 	p.hangDeeperPending("")
 	p.stack = p.stack[:1]
 	p.closeList()
+	p.late = false
+	for _, n := range p.lateTwins {
+		// An earlier one of these can have taken it along.
+		if len(p.kin) == 0 || p.kin[n].seq >= 0 {
+			nd := &p.arena[n]
+			p.remapChild(n, mergeHash(nd.name, &nd.value), dispHash(nd.name, &nd.value))
+		}
+	}
+	for n := range p.kin {
+		p.closeHoles(n)
+	}
 	for n := range p.arena {
 		settleBlock(p.arena, n, 1)
 	}

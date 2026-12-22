@@ -7655,6 +7655,51 @@ def main():
 	if K2Counted.reads > 3 * 2 * k2_many:
 		raise SystemExit(f"kept_2_ways read {K2Counted.reads} lines for {k2_many} kept and {k2_many} diagnostics")
 
+	test_id("dgzjp", "many_folds_in_one_block_cost_what_plain_lines_do")
+	# A fold costs the same however long the list it is in: each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file as in the other runners, but smaller, and the list steps are counted, so load can't flake it.
+	class MfKids(list):
+		steps = 0
+
+		def __contains__(self, item: object) -> bool:
+			MfKids.steps += len(self)
+			return list.__contains__(self, item)
+
+		def __iter__(self):
+			MfKids.steps += len(self)
+			return list.__iter__(self)
+
+		def index(self, *args):
+			MfKids.steps += len(self)
+			return list.index(self, *args)
+
+		def pop(self, at=-1):
+			MfKids.steps += 1 if at == -1 else len(self) - at
+			return list.pop(self, at)
+
+	mf_node = shcl._Node
+
+	def mf_counted(*args):
+		nd = mf_node(*args)
+		nd.children = MfKids(nd.children)
+		return nd
+
+	mf_n = 1000
+	mf_key, mf_body = "\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n"
+	mf_text = "p:\n" + mf_key + "p:\n" + "".join(f"\ty{i}: 1\n" for i in range(2 * mf_n)) + "p(0):\n"
+	mf_text += "".join(f"\tn{i}:\n{mf_body}" for i in range(mf_n)) + "".join(f"\tn{i}:\n" for i in range(mf_n))
+	mf_text += "p:\n" + mf_key + "p(0):\n" + "".join(f"\tn{i}:\n{mf_body}" for i in range(mf_n))
+	shcl._Node = mf_counted  # type: ignore[misc]
+	try:
+		mf_doc = shcl.Document.parse(mf_text)
+	finally:
+		shcl._Node = mf_node  # type: ignore[misc]
+	mf_kids = mf_doc.arena[mf_doc.arena[0].children[0]].children
+	if len(mf_kids) != 3 * mf_n or not isinstance(mf_kids, MfKids):
+		raise SystemExit(f"many folds: {len(mf_kids)} fields")
+	# The old way took over 8,000 steps a fold here.
+	if MfKids.steps > 100 * mf_n:
+		raise SystemExit(f"many folds: {MfKids.steps} list steps for {mf_n} folds")
+
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
 	ks_rows = [

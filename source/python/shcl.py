@@ -4143,6 +4143,19 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, a
 				split_at.append(line)
 		if split_at is not None:
 			split_at[:] = sorted(set(split_at))
+	# An index line that counted 2 equal instances as 2, or a line between them, reads otherwise now, so it counts lost and is named, and the upgrade writes nothing (2026122212024657). The text can load clean.
+	apart = _folds_apart("".join(out))
+	if apart:
+		# One that may be 3.0 counts only what the rewrite gave.
+		had = set(_folds_apart(text)) if not st.from_v2 and st.v2 is _V2Read.EITHER else set()
+		for line in apart:
+			if line in had:
+				continue
+			st.lost += 1
+			if split_at is not None:
+				split_at.append(line)
+		if split_at is not None:
+			split_at[:] = sorted(set(split_at))
 	# 2.x let a comma list head lines of its own, and nothing spells that
 	# now: in brackets it is E028, and as one string it reads as another
 	# value.
@@ -4190,6 +4203,46 @@ def _fields_beside_items(text):
 	return sorted({d.line for d in Document.parse(text).diagnostics() if d.code == "E001"})
 
 
+def _folds_apart(text):
+	"""The lines that read otherwise now that 2 equal blocks or lists of one name are one instance from the line that makes them equal. 1.1 to 3.0-a37 joined them at the end of the parse, and 1.0 never did, so an index on a line before that counted both, and a line between put its fields ahead of the second one's."""
+	# A fence or a stacked list under its field's line is what joins late.
+	if "~~~" not in text and "```" not in text and "-" not in text:
+		return []
+	parser = _Parser()
+	parser.late = True
+	then = parser.parse(text, Strictness.Standard)
+	if not parser.late_twins:
+		return []
+	now = Document.parse(text)
+
+	def by_name(doc, n):
+		# By name, since the order of 2 names is nothing a read sees.
+		names: dict[str, list[int]] = {}
+		for c in doc.arena[n].children:
+			names.setdefault(doc.arena[c].name, []).append(c)
+		return names
+
+	at = set()
+	todo = [(_ROOT, _ROOT)]
+	while todo:
+		a, b = todo.pop()
+		was, now_has = by_name(then, a), by_name(now, b)
+		for name in was.keys() | now_has.keys():
+			olds, news = was.get(name, []), now_has.get(name, [])
+			for k in range(max(len(olds), len(news))):
+				w = then.arena[olds[k]] if k < len(olds) else None
+				n = now.arena[news[k]] if k < len(news) else None
+				if w is not None and n is not None and _merge_key(name, w.value) == _merge_key(name, n.value):
+					todo.append((olds[k], news[k]))
+					continue
+				# The first of a name says it.
+				first = w or n
+				if first is not None:
+					at.add(first.line)
+				break
+	return sorted(at)
+
+
 class Upgrade:
 	"""What upgrade() made of a document, and upgrade_file() of a file.
 
@@ -4212,7 +4265,7 @@ class Upgrade:
 	from upgrade(), and when nothing was written. errors_left: with from_, the
 	input's lines still in error once converted, and with from_ or without, a
 	line the old format refused, where these rules open or close a raw block
-	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`; nonempty means nothing is
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, an index line that counted 2 equal blocks or lists as 2, which are one from the line that makes them equal now, and a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -5594,9 +5647,21 @@ class _Parser:
 		self.kept_arrays = False
 		# The text's lines, and the last array line each node's level was
 		# opened by, for one found to have a field under it after it bound
-		# (E028): (line, leading line count, had a trailing comment, blank).
+		# (E028): (line, leading line count, note, blank, upto). The note is None when the node had no trailing comment before the line, so the line's own is that one. Else it's where the line's own comment is among the leading lines, if it has one.
 		self.src: list[str] = []
-		self.array_lines: dict[int, tuple[int, int, bool, bool, int | None]] = {}
+		self.array_lines: dict[int, tuple[int, int, int | None, bool, int | None]] = {}
+		# Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
+		self.listed: set[int] = set()
+		# Each child's neighbors in its parent's list and when it was put there, kept from the first fold on. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128). The last rises along every list, since a child only ever goes at the end of one, and it's _NIL once a fold took the child.
+		self.kin_prev: list[int] = []
+		self.kin_next: list[int] = []
+		self.kin_seq: list[int] = []
+		self.kin_made = 0
+		# Parent -> how many children a fold took that are still in its list.
+		self.holes: dict[int, int] = {}
+		# Set to join equal blocks and lists at the end, as 1.1 to beta1 did, for _folds_apart(). late_twins has the ones left to join.
+		self.late = False
+		self.late_twins: list[int] = []
 		# parse_limited's caps, 0 = uncapped: nodes counted against the arena
 		# (root excluded) plus held, elements against a single value's cell,
 		# diagnostics against the list. Past the diagnostic cap nothing is
@@ -5650,6 +5715,9 @@ class _Parser:
 		the same value, that one keeps its value and the field opens on its
 		own. Returns the field, which takes the level."""
 		mark = self.array_lines.pop(node, None)
+		if mark is None and node in self.listed:
+			# An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
+			return self._open_beside(node, self.arena[node].line)
 		line = mark[0] if mark is not None else self.arena[node].line
 		if line < 1 or line > len(self.src):
 			return node
@@ -5657,10 +5725,12 @@ class _Parser:
 		self._err(line, "E028", "an array on a field with lines under it; the field takes one plain value or none")
 		self.kept_owed += 1
 		self.kept_arrays = True
+		ttok = Tokens()
+		tokenize(text, ":", False, Rules.Current, ttok)
+		noted = ttok.comment is not None
 		if mark is not None and self._beside(mark, self.arena[node]):
-			_, leads, trailing, blank, upto = mark
+			_, leads, note, blank, upto = mark
 			nd = self.arena[node]
-			name, name_src, up = nd.name, nd.name_src, nd.parent
 			# The lines this one brought to the binding it joined go with it,
 			# and so do its blank and its comment, which its kept text has.
 			blank_before = blank and mark[0] != nd.line
@@ -5673,20 +5743,18 @@ class _Parser:
 			at = min(leads, end)
 			moved = t.leading[at:end]
 			del t.leading[at:end]
-			ttok = Tokens()
-			tokenize(text, ":", False, Rules.Current, ttok)
-			if ttok.comment is not None:
-				if not trailing:
+			if noted:
+				if note is None:
 					t.trailing = ""
-				elif moved:
-					moved.pop()
-			opened = self._select_or_create(up, name, name_src, _empty(), line)
+				elif at <= note < end:
+					del moved[note - at]
+			elif note is None and upto is None and t.trailing:
+				# A later line's, and that line opened this field.
+				moved.append(_Lead(t.trailing, False))
+				t.trailing = ""
+			opened = self._open_beside(node, line)
 			moved.append(_Lead(text, blank_before, 0, line))
 			self.arena[opened]._triv().leading.extend(moved)
-			for k in range(len(self.stack) - 1, -1, -1):
-				if self.stack[k][1] == node:
-					self.stack[k] = (self.stack[k][0], opened)
-					break
 			return opened
 		nd = self.arena[node]
 		old_key = _merge_key(nd.name, nd.value)
@@ -5697,9 +5765,22 @@ class _Parser:
 		blank_before = nd.blank_before
 		nd.blank_before = False
 		t = nd._triv()
+		# The first line's own comment is always the trailing one. With none of its own, that's a later line's (2026122209534589).
+		if t.trailing and not noted:
+			t.leading.append(_Lead(t.trailing, False))
 		t.trailing = ""
 		t.leading.append(_Lead(text, blank_before, 0, line))
 		return self._remap_child(node, old_key, old_disp)
+
+	def _open_beside(self, node, line):
+		"""Open the field beside an array that keeps its value, and give it the array's level."""
+		nd = self.arena[node]
+		opened = self._select_or_create(nd.parent, nd.name, nd.name_src, _empty(), line)
+		for k in range(len(self.stack) - 1, -1, -1):
+			if self.stack[k][1] == node:
+				self.stack[k] = (self.stack[k][0], opened)
+				break
+		return opened
 
 	def _select_or_create(self, parent, name, name_src, value, line):
 		"""Find (or create by merge rule) the child of `parent` with this (name, value)."""
@@ -5713,6 +5794,7 @@ class _Parser:
 		idx = len(self.arena)
 		node = _Node(name, value, parent, line, name_src)
 		self.arena.append(node)
+		self._link_kid(parent, idx)
 		self.arena[parent].children.append(idx)
 		self.child_map.append(None)
 		self.disp_map.append(None)
@@ -5761,14 +5843,6 @@ class _Parser:
 		if dmap is not None and dmap.get(disp) == node:
 			del dmap[disp]
 
-	@staticmethod
-	def _place_of(kids, node):
-		"""Where a child is in its parent's list, or -1. Children are in the order they were made but where a fold moved some, so the search is nearly always the quick one."""
-		at = bisect.bisect_left(kids, node)
-		if at < len(kids) and kids[at] == node:
-			return at
-		return kids.index(node) if node in kids else -1
-
 	def _remap_child(self, node, old_key, old_disp):
 		"""A node's value changed in place (an empty field filled by a fence, a
 		stacked list closed, an array line emptied): move its map entries from
@@ -5785,14 +5859,14 @@ class _Parser:
 		if twin is None:
 			self._key_child(parent, key, node)
 			return node
-		# The later of the 2 goes.
-		kids = self.arena[parent].children
-		at = max(self._place_of(kids, node), self._place_of(kids, twin))
-		if at < 0:
+		if self.late:
+			self.late_twins.append(node)
 			return node
-		gone = kids.pop(at)
-		kept = twin if gone == node else node
-		apart = at == 0 or kids[at - 1] != kept
+		# The later of the 2 goes.
+		self._track_kin()
+		kept, gone = (node, twin) if self.kin_seq[node] < self.kin_seq[twin] else (twin, node)
+		apart = self.kin_prev[gone] != kept
+		self._take_kid(parent, gone)
 		if kept == node:
 			self._unkey_child(parent, key, (nd.name, _disp_key(nd.value)), twin)
 			self._key_child(parent, key, node)
@@ -5815,9 +5889,68 @@ class _Parser:
 				if t is not None:
 					grown.append((t, self._fold_pair(up, t, c, keep[-1] != t)))
 				else:
+					self._link_kid(up, c)
 					keep.append(c)
 					self._key_child(up, key, c)
 		return kept
+
+	def _track_kin(self):
+		"""Fill the kin lists for the tree so far, at the first fold. Most files have none, and pay nothing for it."""
+		if self.kin_seq:
+			return
+		n = len(self.arena)
+		self.kin_prev, self.kin_next, self.kin_seq = [_NIL] * n, [_NIL] * n, [_NIL] * n
+		for nd in self.arena:
+			prev = _NIL
+			for c in nd.children:
+				self.kin_prev[c] = prev
+				self.kin_seq[c] = self.kin_made
+				self.kin_made += 1
+				if prev != _NIL:
+					self.kin_next[prev] = c
+				prev = c
+
+	def _link_kid(self, parent, node):
+		"""A child about to go at the end of its parent's list. The last one there is never a hole."""
+		if not self.kin_seq:
+			return
+		while len(self.kin_seq) <= node:
+			self.kin_prev.append(_NIL)
+			self.kin_next.append(_NIL)
+			self.kin_seq.append(_NIL)
+		kids = self.arena[parent].children
+		prev = kids[-1] if kids else _NIL
+		if prev != _NIL:
+			self.kin_next[prev] = node
+		self.kin_prev[node], self.kin_next[node], self.kin_seq[node] = prev, _NIL, self.kin_made
+		self.kin_made += 1
+
+	def _take_kid(self, parent, node):
+		"""Take a child out of its parent's list. It stays there as a hole until the holes are half the list, so a fold doesn't move the rest each time."""
+		prev, after = self.kin_prev[node], self.kin_next[node]
+		if prev != _NIL:
+			self.kin_next[prev] = after
+		if after != _NIL:
+			self.kin_prev[after] = prev
+		self.kin_seq[node] = _NIL
+		kids = self.arena[parent].children
+		holes = self.holes.get(parent, 0) + 1
+		while kids and self.kin_seq[kids[-1]] == _NIL:
+			kids.pop()
+			holes -= 1
+		self.holes[parent] = holes
+		if holes > len(kids) // 2:
+			self._close_holes(parent)
+
+	def _close_holes(self, parent):
+		if self.holes.pop(parent, 0):
+			kids = self.arena[parent].children
+			kids[:] = [c for c in kids if self.kin_seq[c] != _NIL]
+
+	def _kids(self, parent):
+		"""A node's children but for the holes."""
+		kids = self.arena[parent].children
+		return [c for c in kids if self.kin_seq[c] != _NIL] if self.holes.get(parent) else kids
 
 	def _fold_pair(self, parent, kept, gone, apart):
 		"""Fold one pair, hinting the way a merge at parse time does
@@ -5832,15 +5965,23 @@ class _Parser:
 		leads = len(self.arena[kept].leading())
 		mark = self.array_lines.pop(gone, None)
 		if mark is not None:
-			at, before, trailing, blank, upto = mark
-			trailing = trailing or self.arena[kept].trailing() != ""
-			self.array_lines[kept] = (at, before + leads, trailing, blank, None if upto is None else upto + leads)
+			at, before, note, blank, upto = mark
+			if note is not None:
+				note += leads
+			elif self.arena[kept].trailing():
+				# The fold puts it after the later one's leading lines.
+				note = leads + len(self.arena[gone].leading())
+			self.array_lines[kept] = (at, before + leads, note, blank, None if upto is None else upto + leads)
 		else:
 			mark = self.array_lines.get(kept)
 			if mark is not None and mark[4] is None:
 				self.array_lines[kept] = (*mark[:4], leads)
+		if (self.arena[gone].star_list or gone in self.listed) and not self.arena[kept].star_list:
+			self.listed.add(kept)
 		self.child_map[gone] = None
 		self.disp_map[gone] = None
+		self.kin_seq[gone] = _NIL
+		self._close_holes(gone)
 		first = len(self.arena[kept].children)
 		_fold_node_into(self.arena, kept, gone)
 		return first
@@ -6176,8 +6317,10 @@ class _Parser:
 			return node
 		empty = self._empty_child(nd.parent, nd.name)
 		mark = self.array_lines.get(node)
-		if empty is not None or (mark is not None and self._beside(mark, nd) and 1 <= mark[0] <= len(self.src)):
+		if empty is not None or (mark is None and node in self.listed):
 			return empty
+		if mark is not None and self._beside(mark, nd) and 1 <= mark[0] <= len(self.src):
+			return None
 		return node
 
 	def _found_step(self, cur, seg):
@@ -6191,7 +6334,7 @@ class _Parser:
 			return self._find_by_value(cur, seg.name, sel[1])
 		if sel[0] == "idx":
 			seen = 0
-			for c in self.arena[cur].children:
+			for c in self._kids(cur):
 				if self.arena[c].name == seg.name:
 					if seen == sel[1]:
 						return c
@@ -6222,7 +6365,7 @@ class _Parser:
 		if cut == 0:
 			return
 		parent = self.arena[node].parent
-		kids = self.arena[parent].children
+		kids = self._kids(parent)
 		above = None
 		if self.arena[node].line == line:
 			k = next((j for j in range(len(kids) - 1, -1, -1) if kids[j] == node), None)
@@ -6338,7 +6481,7 @@ class _Parser:
 				k = sel[1]
 				found = None
 				seen = 0
-				for c in self.arena[cur].children:
+				for c in self._kids(cur):
 					if self.arena[c].name == seg.name:
 						if seen == k:
 							found = c
@@ -6967,7 +7110,7 @@ class _Parser:
 				# turns out to have a field under it.
 				# Its blank is the blank above the line, which a re-mention owes
 				# the line after it.
-				mark = (lineno, len(self.arena[node].leading()), self.arena[node].trailing() != "", had_blank, None)
+				leads, second = len(self.arena[node].leading()), self.arena[node].trailing() != ""
 				# A re-mention's blank goes on with what it leaves, in
 				# _adopt_folded().
 				again = self.arena[node].line != lineno
@@ -6987,7 +7130,8 @@ class _Parser:
 				self._attach_trivia(node, indent, comment)
 				self.stack.append((indent, node))
 				if tok.array is not None:
-					self.array_lines[node] = mark
+					note = max(len(self.arena[node].leading()) - 1, 0) if second else None
+					self.array_lines[node] = (lineno, leads, note, had_blank, None)
 			i = nxt
 		# Indented tail comments keep their block; only top-level ones orphan.
 		# Before the last list closes, which can fold it into an earlier one:
@@ -6995,6 +7139,14 @@ class _Parser:
 		self._hang_deeper_pending("")
 		del self.stack[1:]
 		self._close_list()
+		self.late = False
+		for n in self.late_twins:
+			# An earlier one of these can have taken it along.
+			if not self.kin_seq or self.kin_seq[n] != _NIL:
+				nd = self.arena[n]
+				self._remap_child(n, _merge_key(nd.name, nd.value), (nd.name, _disp_key(nd.value)))
+		for n in list(self.holes):
+			self._close_holes(n)
 		for n in range(len(self.arena)):
 			_settle_block(self.arena, n, 1)
 		self._emit_repeated_leaf_hints()

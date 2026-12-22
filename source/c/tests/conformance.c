@@ -10272,6 +10272,42 @@ int main(int argc, char **argv) {
 		free(lines);
 		shcl_free(doc);
 	}
+	test_id("dgzjq", "many_folds_in_one_block_cost_what_plain_lines_do");
+	{
+		/* A fold costs the same however long the list it is in: 80,000 of them took many times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Rust and Go runners, and Python counts the steps. */
+		enum { FOLDS = 80000 };
+		const char *key = "\t~~~\n\tq\n\t~~~\n", *body = "\t\t~~~\n\t\t~~~\n";
+		size_t cap = (size_t)FOLDS * 100;
+		char *text[2] = {(char *)malloc(cap), (char *)malloc(cap)};
+		if (!text[0] || !text[1]) { fail("many folds", "malloc"); return 1; }
+		size_t len[2];
+		for (int k = 0; k < 2; k++) {
+			char *t = text[k];
+			size_t n = (size_t)snprintf(t, cap, "p:\n%sp:\n", key);
+			for (int i = 0; i < 2 * FOLDS; i++) n += (size_t)snprintf(t + n, cap - n, "\ty%d: 1\n", i);
+			n += (size_t)snprintf(t + n, cap - n, "p(0):\n");
+			for (int i = 0; i < FOLDS; i++) n += (size_t)snprintf(t + n, cap - n, "\tn%d:\n%s", i, body);
+			for (int i = 0; i < FOLDS; i++) n += (size_t)snprintf(t + n, cap - n, "\tn%d:\n", i);
+			n += (size_t)snprintf(t + n, cap - n, "p:\n%sp(0):\n", key);
+			for (int i = 0; i < FOLDS; i++) n += (size_t)snprintf(t + n, cap - n, "\t%c%d:\n%s", k ? 'm' : 'n', i, body);
+			len[k] = n;
+		}
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_doc *doc = shcl_parse(text[k], len[k]);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!doc) { fail("many folds", "parse"); return 1; }
+				if (doc->nodes.data[doc->nodes.data[0].children.data[0]].children.len != (size_t)(k ? 5 : 3) * FOLDS) fail("many folds", "fields");
+				shcl_free(doc);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("many folds", "over 3 times the CPU of plain lines");
+		free(text[0]); free(text[1]);
+	}
 	test_id("dg5c3", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
 	{
 		/* A load with migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with SHCL_SAVE_OLD_FORMAT, shcl_old_format_line naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031. */
