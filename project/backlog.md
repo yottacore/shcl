@@ -35,6 +35,93 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C on Windows: when the changed check a save makes under its lock runs out of memory and SHCL_OOM longjmps, the lock stays held, and every later save of the file fails until the program exits
+	- ID: 2026122215024877
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-150248
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026122121253805, 2026122210393420
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. `shcl.h` cross-built with mingw gcc -O1
+	- Steps to reproduce: `winbox-c-fault/c-p26-lock-oom.c` in the private tools folder, built and run as the header of `run-p26-lock-oom.ps1` beside it says. It fails each allocation of one save in turn, with a `SHCL_OOM` that longjmps.
+	- Incorrect behavior: with allocation 18 failed, `.f.shcl.tmplock` is still held and the temp file is still there. The next save of the file waits 10 seconds and gives `SHCL_SAVE_FAILED`. Other programs' saves wait for the same lock.
+	- Expected behavior: the lock is let go and the temp file removed before the hook runs, or the save fails, so the next save works.
+	- Reproduced: Yes, 20261222, on b29w. The control is the same program built from 6685bcce, where no failed allocation leaves a lock or a temp file.
+	- Possible cause: `s_write_file_atomic` calls `s_file_expects` with the lock and the temp file in hand, and that one calls `SHCL_OOM()` when its read runs out of memory. A hook that longjmps skips the cleanup. Before the lock, the check only ran with nothing held.
+	- Estimated effort: Low
+	- Origin: 778bd577. Confirmed.
+	- Caused by: 2026122121253805
+	- Sweep: any other call that can reach `SHCL_OOM` between the temp file's create and the end of `s_write_file_atomic`. The Rust, Go and Python libraries have no such hook. The C++ interface sits over C, not run.
+	- Note: Avg, since it takes a failed allocation in one short read and a hook that longjmps, and the saves that fail after it say so. The default hook exits, and Windows removes the lock then.
+
+- C loads a file with many stacked lists of one name in quadratic time, so a 1 MB file takes 11 s and a 2 MB one 43 s, where Rust takes a fraction of a second
+	- ID: 2026122215024841
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-150248
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026121520180462, 2026122212024618, 2026112818381427
+	- Target OS: all
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The C CLI with gcc -O2, so the C++ interface too
+	- Steps to reproduce: `python3 -c "print(''.join(f'a:\n\t- x{i}\n' for i in range(80000)), end='')" > f.shcl`, then `time shcl check f.shcl` with the C CLI. With `a{i}:` in place of `a:` it's the control. `c-p26-fold-scale.py WORKDIR 40000 lists NAME=CLI...` in the private tools folder does it at 3 sizes.
+	- Incorrect behavior: 0.66, 2.6, 10.8 and 43 s of CPU at 20,000, 40,000, 80,000 and 160,000 lists. The control takes 0.32 s at the last size. On the slow file there Rust takes 0.24 s and Go 0.42.
+	- Expected behavior: about linear time, as in the other 3 bindings, and as in C with the lists in brackets, 0.10 s at 80,000.
+	- Reproduced: Yes, 20261222, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: `settle_fence_trailing` puts every stacked list in a map keyed by name alone, and `cmap_put` walks to the end of the chain to add one, so lists of one name are one long chain. It runs twice for a block. A copy of `shcl.h` without that insert takes 0.08 s at 80,000 (not a fix proposal, since `unstack_joined` needs the map). Rust, Go and Python keep a list per name.
+	- Estimated effort: Low
+	- Origin: 964dd0bb (2026-11-28, 2026112818381427), after v3.0.0-beta1. The round didn't bring it in: C at 6685bcce takes the same time. No earlier pass saw it. Confirmed.
+	- Sweep: every `cmap_put` whose key more than one live entry can share. `w_settle_fence_name` has the same map for a setter, read only. `cmap_put`'s grow walks the chain again too.
+	- Note: High by the reading of 2026121520180462 and 2026122212024618, a C-only quadratic load. This file isn't odd, only big: many blocks of one name, each with a list. The other reading is Avg, since it takes tens of thousands of them.
+
+- A comment on or between the items of a list repeated under one name makes each repeat sort them all again, so a crafted 0.5 MB file takes 40 s to load in Python and a 1 MB one 17 s in Go
+	- ID: 2026122215024809
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-150248
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026122210391128, 2026121520180462
+	- Target OS: all
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('a:\n\t- x # c\n'*80000, end='')" > f.shcl`, then `time shcl check f.shcl`. With no comment it's the control. `c-p26-fold-scale.py WORKDIR 30000 notes NAME=CLI...` in the private tools folder does it at 3 sizes, and `among` in place of `notes` has the comment on a line between 2 items.
+	- Incorrect behavior: user CPU time for `check` at 20,000, 40,000 and 80,000 repeats, the last 0.96 MB: C 0.28, 1.04 and 3.9 s, Rust 0.10, 0.46 and 1.6, and Go 1.1, 4.3 and 17.3. Python takes 10 and 40.6 s at 20,000 and 40,000. Twice the file is about 4 times the time. The controls at 80,000 take 0.04, 0.06, 0.11 and 3.9 s. With a comment between items, C takes 16 s at 120,000 against 0.19.
+	- Expected behavior: about linear time, as with no comments, and as README.md's claim that a file is safe to read untrusted.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: each repeat of the list folds into the first one, and `fold_node_into` then sorts all of that one's item comments, `notes` and `among`. A profile of the C CLI has 96% of the time in `notes_sort`, and 95% in `among_sort` for the other shape.
+	- Estimated effort: Low
+	- Origin: d0b200c5 (2026-09-24) for the comments between items, so v3.0.0-beta1 has it, and 7c90c42d (2026-10-05) for the ones on an item. The round didn't bring it in: C at 6685bcce takes the same time. No earlier pass timed folds with comments. Confirmed.
+	- Sweep: both sorts in `fold_node_into` and its twins, and the same 2 sorts in the merge of a layer (Rust `bt.among` and `bt.notes`, with their twins), read only.
+	- Note: High by the reading of 2026122210391128, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody repeats one list tens of thousands of times.
+
+- A field put by index under an array line that a stacked list repeats takes quadratic time, so a crafted 0.9 MB file takes 26 s to load in Python and a 7 MB one 14 s in C
+	- ID: 2026122215024774
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-150247
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026122123101355, 2026122210391128, 2026122209534589
+	- Target OS: all
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 private/claude_simple/tools/c-p26-fold-scale.py WORKDIR 40000 late NAME=CLI...`. By hand: `python3 -c "n=160000; print(''.join(f'p{i}:\n\ta: [x]\n\ta:\n\t\t- x\n' for i in range(n)) + ''.join(f'p{i}.a(0).c: 1\n' for i in range(n)), end='')" > f.shcl`, then `time shcl check f.shcl`. With `- y` in place of `- x` it's the control.
+	- Incorrect behavior: user CPU time for `check`. C takes 1.0, 3.7 and 13.9 s at 40,000, 80,000 and 160,000 of each, Rust 1.3, 4.4 and 16.6, and Go 1.6, 4.8 and 17.9. Python takes 2.4, 6.3 and 26 s at 5,000, 10,000 and 20,000. The controls take 1.1 to 2.2 s at 160,000, and 4.8 in Python at 20,000. 160,000 is a 7 MB file.
+	- Expected behavior: about linear time, as before 664a0faa, when C took 1.5 s at 160,000.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 35 on 32 cores, each beside a control of the same size in the same run. C built at each of the round's commits: 1.6 s at 160,000 on 6685bcce, 1.5 on 6b6adf21 and 13.8 on 664a0faa, and 11 to 14 since. Run again at a load of 22 to 26: 12.1 s in C at 160,000 against 1.4 on 6b6adf21, and 20 s in Python at 20,000 against 5.8 for the control.
+	- Possible cause: `array_under` walks `folded` from its end for the record of the array line, to clear its blank. An array line that is its field's own first line has no record there, so each such line walks the whole list. Before 664a0faa the 2 instances hadn't joined yet at that line, so the walk wasn't reached. A copy of `shcl.h` that skips the walk when the line is the field's own takes 0.9 s at 160,000 (not a fix proposal, since it leaves the older shape below).
+	- Estimated effort: Low
+	- Origin: 664a0faa. Confirmed by a build of each commit.
+	- Caused by: 2026122123101355
+	- Sweep: the walk of `folded` in `array_under` in all 4 parsers. An older shape reaches the same walk: with `a: [x]` twice under each `pN`, the records are there but far from the end. C takes 0.5 s at 40,000 and 5.3 at 160,000, the same before the round (`again` in the same tool).
+	- Note: High by the reading of 2026122210391128, a quadratic load on a crafted file in every binding. The other reading is Avg, since each such line is an `E028` error and nobody writes thousands of them.
+
 - Upgrade and a load with migrate crash in Python and Go, and read before an array in C, where 2 late twins fold into one node
 	- ID: 2026122213403175
 	- Type: Bug
@@ -15101,7 +15188,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 26: C core and C CLI
 	- ID: 2026122209395860
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-093958
@@ -15121,6 +15208,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p26 on dec22 at 86031939, whose `source/` is e12dfae3's. `main.c` is the same as in pass 24, so this pass read `shcl.h`'s 5 changes, 6b6adf21, 664a0faa, 778bd577, f2481ffd and e12dfae3. The C CLI and probes were built with clang 19's ASan and UBSan, UBSan halting, and with gcc 14 at -O2, beside C at 6685bcce and at each of the 5 commits, and the release Rust and Go CLIs and the Python CLI from the same tree. The tools named below are in the private tools folder.
+		- Pass 24's Not covered lines: libFuzzer on arm64 still can't run, and MSVC's C++ build stays with 2026113012554159.
+		- Read line by line: the whole `shcl.h` diff of the 5 commits. That's the `kin` list and its holes, `close_list`, `remap_child`, `fold_pair`, `fold_late_twins`, `array_under`, `open_beside`, `array_opens`, `held_node`, `through_items`, `index_miss`, `written_opens` and `index_refuses`, `folds_apart`, `v2_fold_scalars` with its pairs, `v_diag_path`, and the Windows save lock. Beside it `fold_node_into`, `settle_fence_trailing`, `w_settle_fence_name`, `cmap_put`, `s_write_file_atomic`, `s_read_file`, `s_file_expects` and `shcl_save_file_with`. Apart from the 4 Bugs, nothing looked wrong.
+		- New method, a settled prefix property (`c-p26-prefix-prop.c`, new). A document is cut at a top-level line, the part before it is parsed and written out, and the rest is put after that. Both have to read the same, with the same error and lost counts, and the same canonical text where nothing is an error. So what an index picks can't depend on a fold still to come. 420,000 documents at 26400000 to 26900000 by 100,000, a third of them with comments, 612,339 cuts: no find. C at 6685bcce gives 350 in 58,033. Documents with `E028` are left out, since an array line that repeats another keeps its value only while both are there. Watched to fail with `FAULT=1`.
+		- New method here, CPU time against file size for 28 kinds of file, most of them folding, C before and after the round beside Rust (`c-p26-fold-scale.py`, new, has the 5 that matter). It found the 3 Highs. Seen and left: index lines beside many siblings, as pass 26's Rust write area says.
+		- New method, an exact count of live blocks after each failed allocation (`c-p26-oom-migrate.c`, new): `shcl_migrate` with 3 froms and none, and a parse, on 2 files dense with folds and nested scalar and list pairs. 34,072 runs, each failing one allocation or every one after it too: nothing left behind, and a parse never reached the hook. `c-oom-sweep.c` on one of them, 6,178 points: no crash. `c-oom-upgrade.c` gives only open Low 2026113009070085's leak in the runs read, on the old header too.
+		- On b29w: each allocation of a save failed in turn, up to the one that left the lock held (`winbox-c-fault/c-p26-lock-oom.c`, new), which found the Avg.
+		- Older tools at new seeds, with C under ASan and UBSan and no find: `c-interleave-prop.c`, 32,000 cases from the corpus at 26200000 to 26500000 and 18,000 from 12 fold-dense files. `c-edit-sweep.c` on those files, 35,084 edits. `fold-passes-diff.py`, 400 documents at 26220001 beside Rust. `cli-mutdiff.py` with `STAMPS=1`, 500 at 26430001 beside Rust. `cli-save-reload.py` with `STAMPS=1`, 700 at 26440001, where all 636 writes at exit 0 read back.
+		- Not covered: a race of saves through the C library on Windows with the lock, a grid of `folds_apart` against the old CLIs, which `format-late-fold-index.py` does through Rust, and libFuzzer over the 5 changes.
+		- Found: High 2026122215024774 (from 664a0faa), High 2026122215024809 and High 2026122215024841 (both older than the round), and Avg 2026122215024877 (from 778bd577).
+	- Progress log:
+		- 20261222: filed 3 Highs, so pass 26 stays not clean. 2 of the 4 Bugs come from this round's commits.
+	- Branch: dec22-2026122209395860
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed: 20261222-150406
+	- Closed reason: Done
 
 - Whole-tree review pass 26: format detection, migrate and upgrade
 	- ID: 2026122209395894
