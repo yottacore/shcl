@@ -186,7 +186,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -230,6 +230,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261220: pass 21's High 2026121915322817 is fixed in round dec20 (install.bash 1.7.4). Pass 22, filed as 2026122015461436 to 2026122015461658, closed all 8 areas and isn't clean. Its Go area filed High 2026122017440803 (the Python CLI acts on part of a non-blocking stdin at exit 0), and its installers area filed High 2026122018212791 (a system install's first run that stops after its mkdir under umask 077 leaves /usr/local/bin and man1 at 700). Next is a fix round for both, then pass 23 as the first of a new pair.
 	- 20261221: pass 22's Highs 2026122018212791 and 2026122017440803 are fixed in round dec21 (install.bash 1.7.5, Python CLI read_stdin). Pass 23, filed as 2026122110151234 to 2026122110151486, closed 5 areas and isn't clean. Its Python area filed High 2026122111521502 (an unbuffered Python CLI cuts stdout short on a non-blocking pipe at exit 0). Go, C++ and installers weren't reached. Next is a fix round for that High, then pass 24 as the first of a new pair.
 	- 20261221: pass 23's Go, C++ and installers areas closed unworked as Superseded. Pass 24, the first of a new pair, is filed as 2026122116485187 to 2026122116485440. High 2026122111521502 is fixed first.
+	- 20261221: pass 24 isn't clean. Its Rust write area filed High 2026122118092602 (racing writers on Windows can replace a whole config with one edit at exit 0). It's fixed after the pass's last area, then pass 25 is the first of a new pair.
 
 - Whole-tree review pass 23: installers
 	- ID: 2026122110151234
@@ -13601,6 +13602,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its High filed.
 	- Closed: 20261221-181054
 	- Closed reason: Done
+	- Commit: 862ae505
 
 - Whole-tree review pass 24: Python binding and CLI
 	- ID: 2026122116485368
