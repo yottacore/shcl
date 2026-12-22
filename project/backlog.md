@@ -53,6 +53,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
+- sanitize-c fails on dev: the C runner's 16 KB stack test overflows under ASan
+	- ID: 2026122201121995
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-011219
+	- Opened by: me
+	- Related IDs: 2026112509394527
+	- Target OS: Linux
+	- Test environment: b23, gcc 14.2, on the host and in the shcl-cicd build image
+	- Version and build: dev 2655d39b, and dec21b with the same result
+	- Steps to reproduce: `cicd/utility/sanitize-c.bash`. In short, build `source/c/tests/conformance.c` with `cSanFlags` and `-DSHCL_ARENA_MALLOC`, and run it.
+	- Incorrect behavior: the runner stops at `dc0b4` (validate_fits_a_small_stack) with an ASan stack-overflow in `arena_alloc`, exit 77, so `dbxj4` fails and none of the runner's later tests run under ASan.
+	- Expected behavior: `dbxj4` passes.
+	- Reproduced: Yes, 20261222, 5 of 5 on dev and 5 of 5 on dec21b, and once each in the build image.
+	- Possible cause: ASan pads every stack frame, and the V001 path work grew the frames under `shcl_validate` past the 16 KB the test gives its thread. The plain build still passes `dc0b4`, so a real program isn't known to be affected.
+	- Estimated effort: Low
+	- Origin: 2fe39df2. Of the 16 commits to `shcl.h` and the runner from 5c504e66 on, every one before it passes and it and every later one fail. Confirmed.
+	- Sweep: every check the quick run skips that hasn't run on dev's code since the full run on 2026-12-06: `sanitize-c.bash --glibcxx-debug`, `sanitize-rust.bash`, the soak and race steps.
+	- Note: High by the severity rule, since it blocks a release: the merge gate runs this step, so the cut's push to main would be refused. Main's own gate runs main's older C code, which passes.
+
 - An index on a file line counts an equal raw block or list that is about to fold, so its fields go to another instance at exit 0
 	- ID: 2026122123101355
 	- Type: Bug
@@ -165,7 +187,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805, 2026122201121995
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -217,6 +239,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: pass 24's 4 Highs are fixed in round dec21b. Pass 25, the first of a new pair, is filed in 8 areas.
 	- 20261222: pass 25 isn't clean. Its Rust read area filed High 2026122123101355 (an index on a line counts an equal block that is about to fold, so a field can go under the wrong instance at exit 0).
 	- 20261222: pass 25's Python area raised 2026122121253805 to High (on Windows, racing saves through the Python library can lose the whole file at Ok). Pass 25's first 3 areas are closed. Its format, C, Go, C++ and installers areas weren't reached in round dec21b. Next is a fix round for Highs 2026122123101355 and 2026122121253805, then pass 26 as the first of a new pair, with those 5 areas closed as Superseded by it.
+	- 20261222: High 2026122201121995 is open too. It came from the round's checks, not a pass: sanitize-c has been red on dev since 2fe39df2, and only a full run shows it.
 
 - Whole-tree review pass 25: installers
 	- ID: 2026122122482122
