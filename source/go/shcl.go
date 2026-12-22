@@ -6952,6 +6952,8 @@ type arrayLine struct {
 	blank bool
 	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. -1 with none.
 	upto int
+	// Where the line's own record is in folded, -1 for a line that made its node. Looking for it took a walk per array line (2026122215024774).
+	rec int
 }
 
 // beside is true when another line gave nd this line's value too, so a field under this one opens beside it.
@@ -7116,11 +7118,8 @@ func (p *parser) arrayUnder(node int) int {
 		// The lines this one brought to the binding it joined go with it, and
 		// so do its blank and its comment, which its kept text has.
 		blankBefore := mark.blank && mark.line != p.arena[node].line
-		for k := len(p.folded) - 1; k >= 0; k-- {
-			if p.folded[k].node == node && p.folded[k].line == mark.line {
-				p.folded[k].blank = false
-				break
-			}
+		if mark.rec >= 0 {
+			p.folded[mark.rec].blank = false
 		}
 		t := p.arena[node].trivMut()
 		end := len(t.leading)
@@ -7443,6 +7442,10 @@ func (p *parser) foldPair(parent, kept, gone int, apart bool) int {
 	if m, ok := p.arrayLines[gone]; ok {
 		delete(p.arrayLines, gone)
 		m.leads += leads
+		m.rec = -1
+		if m.line == p.arena[gone].line {
+			m.rec = len(p.folded) - 1
+		}
 		if m.upto >= 0 {
 			m.upto += leads
 		}
@@ -9245,7 +9248,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			}
 			// What the node had before this line, for an array line that
 			// turns out to have a field under it.
-			mark := arrayLine{line: lineno, leads: len(p.arena[node].leading()), note: -1, blank: hadBlank, upto: -1}
+			mark := arrayLine{line: lineno, leads: len(p.arena[node].leading()), note: -1, blank: hadBlank, upto: -1, rec: -1}
 			second := p.arena[node].trailing() != ""
 			// A re-mention's blank goes on with what it leaves, in
 			// adoptFolded().
@@ -9268,6 +9271,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 				}
 			}
 			if again {
+				mark.rec = len(p.folded)
 				p.folded = append(p.folded, foldRec{node, lineno, hadBlank})
 			}
 			p.attachTrivia(node, indent, comment)

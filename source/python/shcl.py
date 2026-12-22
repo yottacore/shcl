@@ -5729,9 +5729,10 @@ class _Parser:
 		self.kept_arrays = False
 		# The text's lines, and the last array line each node's level was
 		# opened by, for one found to have a field under it after it bound
-		# (E028): (line, leading line count, note, blank, upto). The note is None when the node had no trailing comment before the line, so the line's own is that one. Else it's where the line's own comment is among the leading lines, if it has one.
+		# (E028): (line, leading line count, note, blank, upto, rec). The note is None when the node had no trailing comment before the line, so the line's own is that one. Else it's where the line's own comment is among the leading lines, if it has one.
+		# rec is where the line's own record is in folded, None for a line that made its node. Looking for it took a walk per array line (2026122215024774).
 		self.src: list[str] = []
-		self.array_lines: dict[int, tuple[int, int, int | None, bool, int | None]] = {}
+		self.array_lines: dict[int, tuple[int, int, int | None, bool, int | None, int | None]] = {}
 		# Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
 		self.listed: set[int] = set()
 		# Each child's neighbors in its parent's list and when it was put there, kept from the first fold on. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128). The last rises along every list, since a child only ever goes at the end of one, and it's _NIL once a fold took the child.
@@ -5815,15 +5816,13 @@ class _Parser:
 		tokenize(text, ":", False, Rules.Current, ttok)
 		noted = ttok.comment is not None
 		if mark is not None and self._beside(mark, self.arena[node]):
-			_, leads, note, blank, upto = mark
+			_, leads, note, blank, upto, rec = mark
 			nd = self.arena[node]
 			# The lines this one brought to the binding it joined go with it,
 			# and so do its blank and its comment, which its kept text has.
 			blank_before = blank and mark[0] != nd.line
-			for f in reversed(self.folded):
-				if f[0] == node and f[1] == mark[0]:
-					f[2] = False
-					break
+			if rec is not None:
+				self.folded[rec][2] = False
 			t = nd._triv()
 			end = len(t.leading) if upto is None else min(upto, len(t.leading))
 			at = min(leads, end)
@@ -5895,7 +5894,7 @@ class _Parser:
 
 	@staticmethod
 	def _beside(mark, nd):
-		"""True when another line gave `nd` the array line's value too, so a field under that one opens beside it. The mark's last part is how many leading lines the node had when a stacked list of the same value joined it, None with none."""
+		"""True when another line gave `nd` the array line's value too, so a field under that one opens beside it. The mark's fifth part is how many leading lines the node had when a stacked list of the same value joined it, None with none."""
 		return mark[0] != nd.line or mark[4] is not None
 
 	def _close_list(self):
@@ -6062,17 +6061,18 @@ class _Parser:
 		leads = len(self.arena[kept].leading())
 		mark = self.array_lines.pop(gone, None)
 		if mark is not None:
-			at, before, note, blank, upto = mark
+			at, before, note, blank, upto, _ = mark
 			if note is not None:
 				note += leads
 			elif self.arena[kept].trailing():
 				# The fold puts it after the later one's leading lines.
 				note = leads + len(self.arena[gone].leading())
-			self.array_lines[kept] = (at, before + leads, note, blank, None if upto is None else upto + leads)
+			rec = len(self.folded) - 1 if at == self.arena[gone].line else None
+			self.array_lines[kept] = (at, before + leads, note, blank, None if upto is None else upto + leads, rec)
 		else:
 			mark = self.array_lines.get(kept)
 			if mark is not None and mark[4] is None:
-				self.array_lines[kept] = (*mark[:4], leads)
+				self.array_lines[kept] = (*mark[:4], leads, mark[5])
 		if (self.arena[gone].star_list or gone in self.listed) and not self.arena[kept].star_list:
 			self.listed.add(kept)
 		self.child_map[gone] = None
@@ -7260,6 +7260,7 @@ class _Parser:
 					k = next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
 					if k is not None:
 						self._give_pending(self._head_of(node, nsegs), indent, k + 1, "leading")
+				rec = len(self.folded) if again else None
 				if again:
 					self.folded.append([node, lineno, had_blank])
 				self._attach_trivia(node, indent, comment)
@@ -7268,7 +7269,7 @@ class _Parser:
 					self.pairs.lists[node] = self.pairs.lists.get(node, 0) + 1
 				if tok.array is not None or (self.pairs is not None and lineno in self.pairs.wrote):
 					note = max(len(self.arena[node].leading()) - 1, 0) if second else None
-					self.array_lines[node] = (lineno, leads, note, had_blank, None)
+					self.array_lines[node] = (lineno, leads, note, had_blank, None, rec)
 			i = nxt
 		# Indented tail comments keep their block; only top-level ones orphan.
 		# Before the last list closes, which can fold it into an earlier one:

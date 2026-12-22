@@ -35,10 +35,41 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C on Windows: a load that runs out of memory reading the file's time ends the process through SHCL_OOM, where it should return NULL
+	- ID: 2026122215222199
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-152221
+	- Opened by: me, from 2026122215024877
+	- Related IDs: 2026122215024877, 2026112811091721
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Steps to reproduce: build `source/c/tests/oom_recover.c` with mingw gcc at any -O level and run it on Windows (win-runners.bash 'c oom recover').
+	- Incorrect behavior: `dc114` fails with `SHCL_OOM reached`. The default hook exits 70, so a program that expects a NULL load ends. The hosted windows job runs the same step.
+	- Expected behavior: a load that can't finish returns NULL and never reaches the hook, as the header says.
+	- Reproduced: Yes, 20261222, on b29w, with the test from before this fix and the library at 6de516ca.
+	- Actual effort: Low
+	- Actual cause:
+		- `s_file_mtime` called the hook when the path's wide copy couldn't be allocated. Every load reads the time since c832f429, not only one that migrates.
+	- Actual fix: `s_file_mtime` says it ran out. A load frees what it read and returns NULL, and `shcl_upgrade_file` frees its text and then calls the hook.
+	- Origin: c832f429 (2026-12-03), by reading. The last green hosted run, 46980764504, was the day before. Confirmed on 6de516ca.
+	- Decisions:
+		- me, 20261222: fixed with 2026122215024877, since `dc114` stopped the program before that item's test could run on Windows.
+	- Swept: the 2 callers of `s_file_mtime`. The other 2 callers of `s_unnamed` are in a save, which may call the hook, and before its temp file.
+	- Verified: `dc114` on b29w at -O0, -O1, -O2, -O3 and -Os.
+	- Branch: dec22-2026122215024774
+	- Commit: 56f89935
+	- Test case: `dc114` on Windows. It failed there on the old code.
+	- Acceptance signoff: Self-closed: the test failed on the old code and passes on the fix.
+	- Closed: 20261222-152515
+	- Closed reason: Done
+
 - C on Windows: when the changed check a save makes under its lock runs out of memory and SHCL_OOM longjmps, the lock stays held, and every later save of the file fails until the program exits
 	- ID: 2026122215024877
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: Avg
 	- Target version: v3.0.0
 	- Opened: 20261222-150248
@@ -57,6 +88,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Caused by: 2026122121253805
 	- Sweep: any other call that can reach `SHCL_OOM` between the temp file's create and the end of `s_write_file_atomic`. The Rust, Go and Python libraries have no such hook. The C++ interface sits over C, not run.
 	- Note: Avg, since it takes a failed allocation in one short read and a hook that longjmps, and the saves that fail after it say so. The default hook exits, and Windows removes the lock then.
+	- Actual effort: Low
+	- Actual cause:
+		- as above.
+	- Actual fix: the changed check says it ran out of memory, and its caller decides. The one before the write calls the hook, with nothing held. The one under the lock fails the save, so the lock is let go and the temp file removed.
+	- Decisions:
+		- me, 20261222: under the lock the save gives `SHCL_SAVE_FAILED` with `Other`, as the write's own failed allocations do, and doesn't call the hook. The hook could run after the cleanup, but the write never called it before the lock was added.
+	- Swept: every call between the temp file's create and the end of `s_write_file_atomic`, by reading. The lock, the replace and the read return their failures, and the changed check was the only way to the hook. The test and `c-p26-lock-oom.c` fail each of a save's allocations in turn, and none leaves a file.
+	- Verified: on b29w, `dgzqj` passes at -O0, -O1, -O2, -O3 and -Os, and `c-p26-lock-oom.c` goes through all 25 allocations with no lock left. With the old check both leave the lock and the temp file. sanitize-c passed.
+	- Branch: dec22-2026122215024774
+	- Commit: 56f89935
+	- Test case: `dgzqj` in `oom_recover.c`, which win-runners.bash builds and runs on Windows at 5 levels. It failed there on the old check. On Linux it passes either way, since only Windows has the lock.
+	- Acceptance signoff: Self-closed: reproduced on b29w, the test failed there on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-152515
+	- Closed reason: Done
 
 - C loads a file with many stacked lists of one name in quadratic time, so a 1 MB file takes 11 s and a 2 MB one 43 s, where Rust takes a fraction of a second
 	- ID: 2026122215024841
@@ -103,7 +148,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - A field put by index under an array line that a stacked list repeats takes quadratic time, so a crafted 0.9 MB file takes 26 s to load in Python and a 7 MB one 14 s in C
 	- ID: 2026122215024774
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-150247
@@ -121,6 +166,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Caused by: 2026122123101355
 	- Sweep: the walk of `folded` in `array_under` in all 4 parsers. An older shape reaches the same walk: with `a: [x]` twice under each `pN`, the records are there but far from the end. C takes 0.5 s at 40,000 and 5.3 at 160,000, the same before the round (`again` in the same tool).
 	- Note: High by the reading of 2026122210391128, a quadratic load on a crafted file in every binding. The other reading is Avg, since each such line is an `E028` error and nobody writes thousands of them.
+	- Actual effort: Low
+	- Actual cause:
+		- as above. An array line that made its field has no record in the list, so the walk read all of it. One with a record far from the end read nearly all of it.
+	- Actual fix: the mark on an array line has the place of the line's own record, or none, and a fold moves it. The walk is gone, in all 4 parsers.
+	- Swept: the walk was the only one of its kind, in `array_under` in Rust, C, Go and Python. The older shape, `a: [x]` twice, reached the same walk and is linear now too.
+	- Verified: user CPU for `check` through `c-p26-fold-scale.py`, at 40,000, 80,000 and 160,000. The stacked shape takes 0.5, 1.0 and 2.3 s in C, 0.5, 1.0 and 2.3 in Rust, and 0.8, 1.5 and 3.0 in Go, against controls of 2.1, 2.1 and 2.5 at the last size. Python takes 1.5, 3.0 and 6.1 s at 5,000, 10,000 and 20,000, against 5.3. The older shape is within 5% of its control in all 4.
+	- Verified: what loads is unchanged. The Rust library before and after agrees on 400,000 random folding documents at seed 26500001, and the 4 CLIs agree on 1,200 from `cli-array-under-fuzz.py` at 26700001 and 400 from `fold-cli-diff.py`. cli-regress, sanitize-c and the quick run passed.
+	- Branch: dec22-2026122215024774
+	- Commit: 5348c58b
+	- Test case: `dgzqe` (Rust), `dgzqf` (Go), `dgzqg` (Python), `dgzqh` (C). 40,000 of both shapes take under 3 times the CPU of a control, and Python counts the steps on 1,000. Each failed on the old parser: Go took 3.0 to 3.4 s against 0.37, and Python 3,004,998 steps against a bound of 20,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-152515
+	- Closed reason: Done
 
 - Upgrade and a load with migrate crash in Python and Go, and read before an array in C, where 2 late twins fold into one node
 	- ID: 2026122213403175

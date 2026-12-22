@@ -9682,6 +9682,48 @@ func TestManyFoldsInOneBlockCostWhatPlainLinesDo(t *testing.T) {
 	t.Fatalf("folds and plain lines took %v", tries)
 }
 
+// An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files in the Rust and C runners, and Python counts the steps.
+func TestFieldsByIndexUnderManyArrayLinesCostWhatPlainOnesDo(t *testing.T) {
+	defer testID(t, "dgzqf")
+	const n = 40000
+	run := func(second string) time.Duration {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "p%d:\n\ta: [x]\n\t%s\n", i, second)
+		}
+		b.WriteString(strings.Repeat("z:\n", 2*n))
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "p%d.a(0).c: 1\n", i)
+		}
+		text := b.String()
+		start := time.Now()
+		doc := Parse(text)
+		took := time.Since(start)
+		under := 0
+		for _, d := range doc.Diagnostics() {
+			if d.Code == "E028" {
+				under++
+			}
+		}
+		if under != n {
+			t.Fatalf("%q: %d array lines with a field under them, want %d", second, under, n)
+		}
+		return took
+	}
+	for _, pair := range [][2]string{{"a:\n\t\t- x", "a:\n\t\t- y"}, {"a: [x]", "a: [y]"}} {
+		var tries []time.Duration
+		fine := false
+		for k := 0; k < 3 && !fine; k++ {
+			same, plain := run(pair[0]), run(pair[1])
+			fine = same < 3*plain
+			tries = append(tries, same, plain)
+		}
+		if !fine {
+			t.Errorf("%q: the 2 took %v", pair[0], tries)
+		}
+	}
+}
+
 // A load with Migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with *SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031.
 func TestAMigrateLoadFromOlderOfAMajor3StampNamesTheLinesAndItsSaveRefuses(t *testing.T) {
 	defer testID(t, "dg5c1")

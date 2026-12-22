@@ -6967,7 +6967,8 @@ typedef struct { size_t prev, next, seq, holes; int open; } ShclKin;
 /* blank is the blank above the line, which a re-mention owes the line after
    it. */
 /* upto is how many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. (size_t)-1 with none. */
-typedef struct { size_t node, line, leads, note; int blank; size_t upto; } ShclArrayMark;
+/* rec is where the line's own record is in folded, NIL for a line that made its node. Looking for it took a walk per array line (2026122215024774). */
+typedef struct { size_t node, line, leads, note; int blank; size_t upto, rec; } ShclArrayMark;
 /* One fold or re-mention at load: the node a later line joined, that line,
    and the blank above it. */
 typedef struct { size_t node, line; int blank; } ShclFoldRec;
@@ -8106,6 +8107,7 @@ static size_t fold_pair(ShclParser *P, size_t parent, size_t kept, size_t gone, 
 	ShclArrayMark mark;
 	if (array_mark_pop(P, gone, &mark)) {
 		mark.node = kept; mark.leads += leads;
+		mark.rec = mark.line == f.line ? P->folded.len - 1 : NIL;
 		if (mark.upto != (size_t)-1) mark.upto += leads;
 		if (mark.note != NIL) mark.note += leads;
 		else if (triv_trailing(&NODE(d, kept)).n) mark.note = leads + triv_leading(&NODE(d, gone)).len; /* the fold puts it after the later one's leading lines */
@@ -8161,8 +8163,7 @@ static size_t array_under(ShclParser *P, size_t node) {
 		/* The lines this one brought to the binding it joined go with it, and
 		   so do its blank and its comment, which its kept text has. */
 		int blank_before = mark.blank && mark.line != NODE(d, node).line;
-		for (size_t k = P->folded.len; k > 0; k--)
-			if (P->folded.data[k - 1].node == node && P->folded.data[k - 1].line == mark.line) { P->folded.data[k - 1].blank = 0; break; }
+		if (mark.rec != NIL) P->folded.data[mark.rec].blank = 0;
 		ShclTrivia *t = triv_mut(a, &NODE(d, node));
 		size_t end = min_sz(mark.upto, t->leading.len), at = min_sz(mark.leads, end);
 		ShclVecLead moved = {0};
@@ -9438,7 +9439,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 			/* What the node had before this line, for an array line that
 			   turns out to have a field under it. */
 			ShclArrayMark mark; mark.node = node; mark.line = lineno; mark.leads = triv_leading(&NODE(d, node)).len;
-			mark.note = triv_trailing(&NODE(d, node)).n ? 0 : NIL; mark.blank = had_blank; mark.upto = (size_t)-1;
+			mark.note = triv_trailing(&NODE(d, node)).n ? 0 : NIL; mark.blank = had_blank; mark.upto = (size_t)-1; mark.rec = NIL;
 			/* A re-mention's blank goes on with what it leaves, in
 			   adopt_folded(). */
 			int again = NODE(d, node).line != lineno;
@@ -9452,7 +9453,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 				while (kf > 0 && !is_field(P.pending.data[kf - 1].text)) kf--;
 				give_pending(&P, head_of(&P, node, nsegs), indent, kf, SITE_LEADING);
 			}
-			if (again) { ShclFoldRec rec; rec.node = node; rec.line = lineno; rec.blank = had_blank; ShclVecFoldRec_push(P.tmp, &P.folded, rec); }
+			if (again) { mark.rec = P.folded.len; ShclFoldRec rec; rec.node = node; rec.line = lineno; rec.blank = had_blank; ShclVecFoldRec_push(P.tmp, &P.folded, rec); }
 			attach_trivia(&P, node, indent, comment);
 			ShclStackEnt se; se.indent = indent; se.node = node; ShclVecStack_push(P.tmp, &P.stack, se);
 			if (mark.note != NIL && triv_leading(&NODE(d, node)).len) mark.note = triv_leading(&NODE(d, node)).len - 1;
@@ -17751,7 +17752,8 @@ typedef enum {
 	SHCL_EXPECT_ANY,     /* a regular file is replaced */
 	SHCL_EXPECT_NO_FILE, /* the changed check found no file, so one there now is SHCL_SAVE_CHANGED */
 	SHCL_EXPECT_NOTHING, /* a create-only save: anything there is SHCL_SAVE_EXISTS, a link to nowhere too */
-	SHCL_EXPECT_CHANGED  /* s_file_expects only: bytes nobody here has seen, so no write */
+	SHCL_EXPECT_CHANGED, /* s_file_expects only: bytes nobody here has seen, so no write */
+	SHCL_EXPECT_NO_MEMORY /* s_file_expects only: the read ran out, and the caller says what that does */
 } ShclExpect;
 
 #ifdef _WIN32
@@ -17941,7 +17943,12 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, Shc
 	HANDLE lock = INVALID_HANDLE_VALUE;
 	ok = ok && shcl_hold_save_lock(target, &lock);
 	// The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
-	if (ok && checked && s_file_expects(checked, path) == SHCL_EXPECT_CHANGED) { ok = 0; errno = EEXIST; *exists = 1; }
+	if (ok && checked) {
+		ShclExpect now = s_file_expects(checked, path);
+		if (now == SHCL_EXPECT_CHANGED) { ok = 0; errno = EEXIST; *exists = 1; }
+		// No SHCL_OOM here: a hook that longjmps would leave the lock held and the temp file there (2026122215024877).
+		if (now == SHCL_EXPECT_NO_MEMORY) { ok = 0; errno = ENOMEM; }
+	}
 	if (read_only) SetFileAttributesW(wtarget, attrs & ~(DWORD)FILE_ATTRIBUTE_READONLY);
 	if (ok) {
 		replacing = attrs != INVALID_FILE_ATTRIBUTES;
@@ -18351,12 +18358,13 @@ static int s_something_at(const char *path) {
 }
 
 /* 1 with path's mtime in Unix seconds in *out, or 0 when it can't be read or
-   is before 1970, which shcl_find_format would ignore anyway. */
+   is before 1970, which shcl_find_format would ignore anyway. -1 out of
+   memory, on windows only, where the caller frees what it holds first. */
 static int s_file_mtime(const char *path, int64_t *out) {
 #ifdef _WIN32
 	int64_t t = 0;
 	int e = shcl_win_stat(path, &t);
-	if (e == ENOMEM) { errno = ENOMEM; return s_unnamed(); }
+	if (e == ENOMEM) return -1;
 	if (e || t < 0) return 0;
 	*out = t;
 	return 1;
@@ -18439,7 +18447,11 @@ static shcl_doc *s_load_file_any(const char *path, shcl_strictness s, int keep, 
 	// schema that doesn't load is a V099 at line 0.
 	int bad_from = migrate && from && !shcl_known_format(from);
 	int64_t mtime = 0;
-	const int64_t *mt = buf && s_file_mtime(path, &mtime) ? &mtime : NULL;
+	int timed = buf ? s_file_mtime(path, &mtime) : 0;
+#ifdef _WIN32
+	if (timed < 0) { free(buf); return NULL; } // a load gives NULL for this, and never reaches SHCL_OOM
+#endif
+	const int64_t *mt = timed ? &mtime : NULL;
 	size_t mig_ambiguous = 0;
 	if (buf && migrate && !bad_from) {
 		// from names the format, whatever the stamp and the mtime say.
@@ -18582,7 +18594,7 @@ static ShclExpect s_file_expects(const shcl_doc *d, const char *path) {
 	}
 	if (not_regular) return SHCL_EXPECT_NO_FILE;
 	if (st == SHCL_FILE_NOT_FOUND || err == ENOTDIR || err == ELOOP) return SHCL_EXPECT_NO_FILE;
-	if (err == ENOMEM) { SHCL_OOM(); abort(); }
+	if (err == ENOMEM) return SHCL_EXPECT_NO_MEMORY;
 #ifdef _WIN32
 	// A name that isn't UTF-8 names no file there, so the write gives its EINVAL rather than this a Changed. A long name shcl_widen refuses gets the write's ENAMETOOLONG the same way.
 	if (err == EINVAL && !shcl_utf8_valid(path, strlen(path))) return SHCL_EXPECT_NO_FILE;
@@ -18629,6 +18641,7 @@ shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_op
 	// whatever file the path names now. That's a check and not a lock: an edit
 	// between it and the rename is still lost.
 	ShclExpect want = opts.force ? SHCL_EXPECT_ANY : s_file_expects(d, path);
+	if (want == SHCL_EXPECT_NO_MEMORY) { SHCL_OOM(); abort(); }
 	if (want == SHCL_EXPECT_CHANGED) {
 		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
 		if (opts.create && s_something_at(path)) return SHCL_SAVE_EXISTS;
@@ -18834,7 +18847,11 @@ shcl_upgrade_error shcl_upgrade_file(const char *path, const char *from, int ban
 		return upgrade_why(why, SHCL_WRITE_UNREADABLE, upgrade_fail(message, SHCL_UPGRADE_IO, "%s: can't be read as UTF-8 text", path));
 	}
 	int64_t mtime = 0;
-	shcl_upgraded up = shcl_upgrade_dated(text, len, s_file_mtime(path, &mtime) ? &mtime : NULL, from, banner);
+	int timed = s_file_mtime(path, &mtime);
+#ifdef _WIN32
+	if (timed < 0) { free(text); SHCL_OOM(); abort(); }
+#endif
+	shcl_upgraded up = shcl_upgrade_dated(text, len, timed ? &mtime : NULL, from, banner);
 	shcl_upgrade_error r = SHCL_UPGRADE_OK;
 	if (up.current) { // NOLINT(bugprone-branch-clone): already current and just written both hand the result back
 		*out = up;

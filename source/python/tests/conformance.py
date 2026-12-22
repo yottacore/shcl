@@ -7728,6 +7728,45 @@ def main():
 	if MfKids.steps > 100 * mf_n:
 		raise SystemExit(f"many folds: {MfKids.steps} list steps for {mf_n} folds")
 
+	test_id("dgzqg", "fields_by_index_under_many_array_lines_cost_what_plain_ones_do")
+	# An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files as in the other runners, but smaller, and the looks through those lines are counted, so load can't flake it.
+	class AuFolded(list):
+		steps = 0
+
+		def __iter__(self):
+			for f in list.__iter__(self):
+				AuFolded.steps += 1
+				yield f
+
+		def __reversed__(self):
+			for f in list.__reversed__(self):
+				AuFolded.steps += 1
+				yield f
+
+	au_parser = shcl._Parser
+
+	class AuParser(shcl._Parser):
+		def __init__(self, *args, **kwargs):
+			super().__init__(*args, **kwargs)
+			self.folded = AuFolded(self.folded)
+
+	au_n = 1000
+	for au_second in ("a:\n\t\t- x", "a: [x]"):
+		au_text = "".join(f"p{i}:\n\ta: [x]\n\t{au_second}\n" for i in range(au_n)) + "z:\n" * (2 * au_n)
+		au_text += "".join(f"p{i}.a(0).c: 1\n" for i in range(au_n))
+		AuFolded.steps = 0
+		shcl._Parser = AuParser  # type: ignore[misc]
+		try:
+			au_doc = shcl.Document.parse(au_text)
+		finally:
+			shcl._Parser = au_parser  # type: ignore[misc]
+		au_under = sum(d.code == "E028" for d in au_doc.diagnostics())
+		if au_under != au_n or not AuFolded.steps:
+			raise SystemExit(f"fields by index: {au_second!r}: {au_under} array lines, {AuFolded.steps} steps")
+		# The old way took over 2,000 steps a line here.
+		if AuFolded.steps > 20 * au_n:
+			raise SystemExit(f"fields by index: {au_second!r}: {AuFolded.steps} steps for {au_n} array lines")
+
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
 	ks_rows = [

@@ -860,6 +860,8 @@ struct ArrayLine {
 	blank: bool,
 	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. usize::MAX with none.
 	upto: usize,
+	// Where the line's own record is in `folded`, None for a line that made its node. Looking for it took a walk per array line (2026122215024774).
+	rec: Option<usize>,
 }
 
 impl ArrayLine {
@@ -6989,11 +6991,7 @@ impl<'a> Parser<'a> {
 			// The lines this one brought to the binding it joined go with it,
 			// and so do its blank and its comment, which its kept text has.
 			let blank_before = m.blank && m.line != self.arena[node].line;
-			if let Some(k) = self
-				.folded
-				.iter()
-				.rposition(|f| f.0 == node && f.1 == m.line)
-			{
+			if let Some(k) = m.rec {
 				self.folded[k].2 = false;
 			}
 			let t = self.arena[node].triv_mut();
@@ -7320,6 +7318,7 @@ impl<'a> Parser<'a> {
 		if let Some(mut m) = self.array_line.remove(&gone) {
 			m.leads += leads;
 			m.upto = m.upto.saturating_add(leads);
+			m.rec = (m.line == self.arena[gone].line).then(|| self.folded.len() - 1);
 			m.note = match m.note {
 				Some(k) => Some(k + leads),
 				// The fold puts it after the later one's leading lines.
@@ -9155,6 +9154,7 @@ impl<'a> Parser<'a> {
 				{
 					self.give_pending(self.head_of(node, nsegs), indent, k + 1, Site::Leading);
 				}
+				let rec = again.then_some(self.folded.len());
 				if again {
 					self.folded.push((node, lineno, had_blank));
 				}
@@ -9177,6 +9177,7 @@ impl<'a> Parser<'a> {
 						note: second.then_some(note),
 						blank: had_blank,
 						upto: usize::MAX,
+						rec,
 					};
 					self.array_line.insert(node, mark);
 				}
@@ -21402,6 +21403,41 @@ mod kept_gate {
 			a < b * 3
 		});
 		assert!(fine, "folds and plain lines took {tries:?}");
+	}
+
+	/// An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn fields_by_index_under_many_array_lines_cost_what_plain_ones_do() {
+		let _id = test_id("dgzqe");
+		let n = 40_000;
+		for second in ["a:\n\t\t- ", "a: ["] {
+			let end = if second.ends_with('[') { "]" } else { "" };
+			let text = |item: &str| {
+				let mut t: String = (0..n)
+					.map(|i| format!("p{i}:\n\ta: [x]\n\t{second}{item}{end}\n"))
+					.collect();
+				t.push_str(&"z:\n".repeat(2 * n));
+				t.extend((0..n).map(|i| format!("p{i}.a(0).c: 1\n")));
+				t
+			};
+			let (same, plain) = (text("x"), text("y"));
+			let run = |text: &str| {
+				let t = std::time::Instant::now();
+				let doc = Document::parse(text);
+				let took = t.elapsed();
+				let under = doc.diagnostics().iter().filter(|d| d.code == "E028");
+				assert_eq!(under.count(), n);
+				took
+			};
+			let mut tries = Vec::new();
+			let fine = (0..3).any(|_| {
+				let (a, b) = (run(&same), run(&plain));
+				tries.push((a, b));
+				a < b * 3
+			});
+			assert!(fine, "{second}: the 2 took {tries:?}");
+		}
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";
