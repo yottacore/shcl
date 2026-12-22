@@ -35,6 +35,79 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Upgrade moves a field an index line put in an equal block or list to another instance, at exit 0, since the index counts folded instances now and the older formats counted both
+	- ID: 2026122212024657
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-120246
+	- Opened by: me, in review pass 26 (2026122209395894)
+	- Related IDs: 2026122209395894, 2026122123101355
+	- Target OS: all
+	- Version and build: dec22 at 2476add7, whose source/ is 778bd577's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[1].extra: 5\n' > f.shcl`, then `shcl upgrade --from=2.0 f.shcl > g.shcl` and `shcl instances --json g.shcl q.extra`.
+	- Incorrect behavior: `extra` is under `other` in the fresh file. The CLIs built at v1.1.0, v2.0.0, 1f880093, b10c2009 and a37aa2ce load the file clean and read `extra` under the block `x`. Nothing is said to be lost. `migrate` does the same, and so do both without `--from` on a file dated 2026-09-01, `upgrade --write`, and a load with `migrate`.
+	- Expected behavior: the upgrade writes the index that picks the instance the old format picked, as `q(0).extra` here, or writes nothing and names the line.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, and in the Python library's load with `migrate`. The control is the Rust CLI built before 664a0faa, which puts `extra` under the block, and for the lists says a line isn't in the fresh file.
+	- Possible cause: 1.1 to 3.0-a37 joined 2 equal blocks or lists at the end of the parse, so an index line before that counted both. Since 664a0faa the 2 join at the line that makes them equal. The upgrade writes `q[1]` as `q(1)` and doesn't look at what it counts.
+	- Estimated effort: Avg
+	- Incorrect behavior, lists: `printf 'q:\n\t* x\nq:\n\t* x\nq: other\nq[1].extra: 5\n'` gives the same, and so does `q: x` in place of the first list.
+	- Origin: 664a0faa. Confirmed.
+	- Caused by: 2026122123101355
+	- Sweep: the index rewrite in the 2.x and the pin steps, in all 4 bindings.
+	- Note: with `q[2].extra: 5`, which the old formats put under `other`, the upgrade now refuses and names the line. Before 664a0faa it converted.
+	- Note: the order can change too. With `port: 1` and `port: 2` under 2 equal blocks and `port: 3` under a third written `q: ~~~`, the old formats read `q.port` as 1, 3, 2. It's 1, 2, 3 now, and the upgrade says there's nothing to do.
+	- Note: a file in 3.0's own syntax, with `q(1).extra`, also reads otherwise than in v3.0.0-beta1. 2026122123101355 decided that one, and it isn't this Bug.
+	- Note: Avg by the severity rule of 2026-12-22. It's silent wrong data, but it takes 2 equal blocks or lists of one name and an index line after them, which no normal setup has.
+
+- C's upgrade compares each scalar with every one-item list under its parent, so a crafted 1.9 MB file takes 42 s, where Rust takes 2
+	- ID: 2026122212024618
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-120246
+	- Opened by: me, in review pass 26 (2026122209395894)
+	- Related IDs: 2026122209395894, 2026112008173368, 2026121520180462
+	- Target OS: all
+	- Version and build: dec22 at 2476add7, whose source/ is 778bd577's. The C CLI with cc -O2, so the C++ interface too
+	- Steps to reproduce: `python3 -c "n=80000; print('q: a, b'); [print(f'a{i:06d}: [x]') for i in range(n)]; [print(f'b{i:06d}: 1') for i in range(n)]" > f.shcl`, then `time shcl upgrade f.shcl > /dev/null` with the C CLI. With `[y]` in place of `1` it's the control.
+	- Incorrect behavior: 0.6, 2.2, 9.0 and 42 s of CPU at 10,000, 20,000, 40,000 and 80,000 of each, so twice the file takes about 4 times the time. The control takes 2.0 s at the last size. Rust takes 1.9 and Go 3.3 there on the slow file.
+	- Expected behavior: about linear time, as in the other 3 bindings.
+	- Reproduced: Yes, 20261222, at a load of about 12 on 32 cores. The controls are the file with no scalars, and the Rust and Go CLIs.
+	- Possible cause: `v2_fold_scalars` in `shcl.h` puts a parent's one-item lists in an array, and walks all of it for each scalar. Rust, Go and Python look the name and value up in a hash set.
+	- Estimated effort: Low
+	- Origin: 319c0768 (2026-11-20, 2026112008173368), after v3.0.0-beta1. No earlier pass saw it. Confirmed.
+	- Sweep: any other walk of a whole sibling list per sibling in C's migrate and upgrade code.
+	- Note: High by the reading of 2026121520180462, a C-only quadratic load on a crafted file. The other reading is Avg, since it takes tens of thousands of one-item lists and scalars under one parent in a file read as an older format.
+	- Note: 2026122212024581 is about the same function and has another cause. A fix to one leaves the other.
+
+- Upgrade and a load with migrate read the whole file again for each level of a nested scalar and list pair, so a crafted 0.3 MB file takes 99 s in Python and a 4.6 MB one over 200 s in Rust, Go and C
+	- ID: 2026122212024581
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-120245
+	- Opened by: me, in review pass 26 (2026122209395894)
+	- Related IDs: 2026122209395894, 2026112008173368, 2026121611225671, 2026121520180462
+	- Target OS: all
+	- Version and build: dec22 at 2476add7, whose source/ is 778bd577's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `private/claude_simple/tools/gen-foldscalar-chain.py s.shcl 400 2000`, then `time shcl upgrade s.shcl > /dev/null`. `500 200000` makes the 4.6 MB file. A last argument `plain` writes the same file with a value no list has, as a control.
+	- Incorrect behavior: the 0.28 MB file takes 99 s of CPU in Python, against 1.9 for the control, and 1.4 in Rust, 2.8 in Go and 1.2 in C, against 0.02 or less. The 4.6 MB file was stopped at 200 s in Rust, Go and C, where the control takes 4.4, 8.4 and 5.5. Rust takes 3.3, 6.5 and 13.3 s at 100, 200 and 400 levels, and 13, 27 and 65 s at 0.6, 1.0 and 1.8 MB with 400 levels. So the time goes up with the levels times the size.
+	- Expected behavior: an upgrade costs a few parses, whatever the nesting.
+	- Reproduced: Yes, 20261222, in all 4 CLIs and the Python library, at a load of 10 to 15 on 32 cores. The control is the `plain` file.
+	- Possible cause: `v2_fold_scalars` writes a scalar beside a list of it as `[x]`, then parses the whole text again, since the change can put 2 fields under one parent and make a new pair. In a chain each parse finds one pair, a level further down. The comment there says the passes are fewer than the lines, which is the only bound. The depth cap makes it 512 parses at most.
+	- Estimated effort: Avg
+	- Incorrect behavior, other ways in: Python's `load_file_opts` with `migrate` takes 26.7 s on a file of 100 levels and 2,000 fields, against 0.75 for the control and 0.06 for a plain load. `fmt --write` on the 0.28 MB file, dated 2026-10-08, takes 5.2 s in Rust, 11.2 in Go and 4.8 in C before it refuses. A plain load, `check` and a print aren't slow.
+	- Origin: 319c0768 (2026-11-20, 2026112008173368), after v3.0.0-beta1. No earlier pass saw it. Confirmed.
+	- Sweep: the function and its 3 twins, both of its callers in `migrate_text`, and the save gate's `unconverted_line`, which runs the upgrade.
+	- Note: the file needs no stamp, mtime or `from`. A line such as `q: a, b` makes it read as 3.0-a37. A file read as 1.0 to 2.0 doesn't get there as far as tried, since those have no bracket array and a field under a stacked list is `E001`.
+	- Note: High by the reading of 2026121520180462 and 2026121611225671, a hang in a binding and a CLI on a crafted file, when README.md says shcl is safe on untrusted input. The other reading is Avg, since nobody nests a file that way by hand, and only an upgrade, a load with `migrate` or a save of an old file pays it.
+	- Note: C keeps each parse's work arrays until the upgrade ends, so memory goes up with the levels too: 639 MB at the peak on a 1.0 MB file with 400 levels, against 77 for the control. Rust and Go stay near 60 MB.
+	- Note: the regression test can count the parses, so load can't flake it.
+
 - Python on Windows: a save that loses the race to make a file on a network share says access is denied, not that the file changed
 	- ID: 2026122211375172
 	- Type: Bug
@@ -14904,7 +14977,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 26: format detection, migrate and upgrade
 	- ID: 2026122209395894
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-093958
@@ -14924,6 +14997,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p26 on dec22 at 2476add7, whose `source/` is 778bd577's. The 4 CLIs and libraries from `git archive` of that tree, the CLIs of every tag and pin in the format versions doc, and the Rust CLI from 664a0faa^. The tools named below are in the private tools folder.
+		- What changed since pass 24: no function that finds a format or converts a text. The fold in 664a0faa, which every parse in migrate and upgrade goes through, the save lock in 778bd577, and the stdin and `set --write` changes in 2b8ff641 and c23981d3, which don't touch `upgrade` or `migrate --write`.
+		- Passes 23 and 24's Not covered lines: Windows, b29w and macOS weren't run here. `upgrade_file` against the new lock is open Avg 2026122210393420, which ran on b29w. A power loss is still not covered.
+		- Methods new to this area: the CLI from before a parser change against the one after, with the era's own CLI as the judge, on documents full of instances that fold, and time and memory against size and nesting.
+		- Found: High 2026122212024581, the whole text parsed once for each level of a nested scalar and list pair. High 2026122212024618, C's own quadratic walk in the same function. Avg 2026122212024657, an index line that picks another instance since 664a0faa. The last was found by hand from the fold's own cases, since the random documents seldom have an index that hits.
+		- Probed and found clean, a new method: `format-fold-before-after.py` (new). `upgrade` and `migrate`, with and without `--from`, in all 11 eras, on 1,400 documents at seeds 26200001 and 26200041, and on 2,500 in 2.0's own syntax at seed 26200021. The 2 builds gave other bytes or another exit code on 2 documents. One is a `migrate` that now refuses, on a file its format had errors in. The other says a line is lost, and refused before. A comment is gone only where the upgrade says a line isn't in the fresh file. Watched to fail with `FAULT=1`.
+		- Probed and found clean: the same documents against each era's CLI (`--mode oracle`), 300 in 11 eras and 2,500 in 6, at seeds 26200011 and 26200021, before and after the fold. The tallies are the same but for that second document. In a file its own format reads clean, only 1.0 reads otherwise after the upgrade, by the 2 instances the format versions doc decided. In the others, each one looked at came from a line the old format refused and these rules read, which is 2026113008510635's class or by design.
+		- Probed and found clean: `format-savegate-5way/` with the new `gen-fold.py`, 2,500 fold documents and 20,000 files at seed 26200051, in the Rust, Go, C, Python and C++ libraries, C and C++ under ASan and UBSan. All 5 agree on each and there was no report. Watched to fail with `FAULT=1`: 411 of 480.
+		- Probed and found clean: 40 fold documents in 11 eras through the 4 CLIs, 1,760 commands each (`--mode split`, seed 26200031). `format-cli4-era-diff.py`, 60 documents and 18,480 runs at seed 26200072. `format-metamorph.py` at seed 26200071, 1,500 documents in Rust and C and 1,000 in Go. The upgrade fixpoint on 1,400 fold documents at seeds 26200061 to 26200064.
+		- Read line by line in Rust: `migrate_from`, `migrate_text`, `upgrade_at`, `upgrade_text`, `unconverted_line`, `lines_apart`, `kept_by_stamp`, `write_backup`, `upgrade_file`, `do_migrate`, `do_upgrade`, and the fold. `v2_fold_scalars` in all 4, and the fold in C. The other twins are covered only by the runs above.
+		- Examined and left alone: `v2_fold_scalars` in Rust searches the held lines for each new one, and Go sorts them at each insert. Both stay under 1.5 s at 40,000 held lines.
+		- Not covered: Windows, b29w, macOS and a power loss, as above.
+	- Progress log:
+		- 20261222: filed Highs 2026122212024581 and 2026122212024618, and Avg 2026122212024657. Pass 26 wasn't clean before this.
+	- Branch: dec22-2026122209395894
+	- Test case: n/a, a review. Its probes are `format-fold-before-after.py`, `gen-foldscalar-chain.py` and `format-load-4way/gen-fold.py`, in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, its findings are filed.
+	- Closed: 20261222-120631
+	- Closed reason: Done
 
 - Whole-tree review pass 26: Rust write half and CLI
 	- ID: 2026122209395930
