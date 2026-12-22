@@ -142,6 +142,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its tests watched to fail before the fix.
 	- Closed: 20261222-083720
 	- Closed reason: Done
+	- Commit: 664a0faa
 
 - On Windows a create can still publish while another save has the file moved out of its path
 	- ID: 2026122121253805
