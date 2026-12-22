@@ -154,7 +154,9 @@ static int save_sweep(void) {
 	int hooked = 0, failed = 0, done = 0;
 	for (long b = 0; b < 400 && !done && failures == before; b++) {
 		// codeql[cpp/world-writable-file-creation] a test's scratch file, made the way fopen makes any file
-		FILE *f = fopen(path, "wb");
+		FILE *f = fopen(
+			// codeql[cpp/path-injection] the test's own file, under the temp folder the environment names
+			path, "wb");
 		if (!f) { fail("could not write the save sweep's file"); break; }
 		fputs("a: 1\n", f); fclose(f);
 		shcl_file_status st = SHCL_FILE_CLEAN;

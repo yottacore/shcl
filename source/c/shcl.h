@@ -18822,7 +18822,7 @@ shcl_upgrade_error shcl_write_backup(const char *file, const char *text, size_t 
 	return SHCL_UPGRADE_OK;
 }
 
-shcl_upgrade_error shcl_upgrade_file(const char *path, const char *from, int banner, shcl_upgraded *out, char **message, shcl_write_status *why) {
+shcl_upgrade_error shcl_upgrade_file(const char *path, const char *from, int banner, shcl_upgraded *out, char **message, shcl_write_status *why) { // NOLINT(bugprone-easily-swappable-parameters): public, in the reference's order; a swap refuses
 	if (message) *message = NULL;
 	if (why) *why = SHCL_WRITE_OK;
 	memset(out, 0, sizeof *out);
