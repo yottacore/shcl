@@ -60,7 +60,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: the 2 callers of `s_file_mtime`. The other 2 callers of `s_unnamed` are in a save, which may call the hook, and before its temp file.
 	- Verified: `dc114` on b29w at -O0, -O1, -O2, -O3 and -Os.
 	- Branch: dec22-2026122215024774
-	- Commit: 56f89935
+	- Commit: f7ee24c5
 	- Test case: `dc114` on Windows. It failed there on the old code.
 	- Acceptance signoff: Self-closed: the test failed on the old code and passes on the fix.
 	- Closed: 20261222-152515
@@ -97,7 +97,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every call between the temp file's create and the end of `s_write_file_atomic`, by reading. The lock, the replace and the read return their failures, and the changed check was the only way to the hook. The test and `c-p26-lock-oom.c` fail each of a save's allocations in turn, and none leaves a file.
 	- Verified: on b29w, `dgzqj` passes at -O0, -O1, -O2, -O3 and -Os, and `c-p26-lock-oom.c` goes through all 25 allocations with no lock left. With the old check both leave the lock and the temp file. sanitize-c passed.
 	- Branch: dec22-2026122215024774
-	- Commit: 56f89935
+	- Commit: f7ee24c5
 	- Test case: `dgzqj` in `oom_recover.c`, which win-runners.bash builds and runs on Windows at 5 levels. It failed there on the old check. On Linux it passes either way, since only Windows has the lock.
 	- Acceptance signoff: Self-closed: reproduced on b29w, the test failed there on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-152515
@@ -174,7 +174,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: user CPU for `check` through `c-p26-fold-scale.py`, at 40,000, 80,000 and 160,000. The stacked shape takes 0.5, 1.0 and 2.3 s in C, 0.5, 1.0 and 2.3 in Rust, and 0.8, 1.5 and 3.0 in Go, against controls of 2.1, 2.1 and 2.5 at the last size. Python takes 1.5, 3.0 and 6.1 s at 5,000, 10,000 and 20,000, against 5.3. The older shape is within 5% of its control in all 4.
 	- Verified: what loads is unchanged. The Rust library before and after agrees on 400,000 random folding documents at seed 26500001, and the 4 CLIs agree on 1,200 from `cli-array-under-fuzz.py` at 26700001 and 400 from `fold-cli-diff.py`. cli-regress, sanitize-c and the quick run passed.
 	- Branch: dec22-2026122215024774
-	- Commit: 5348c58b
+	- Commit: f7ee24c5
 	- Test case: `dgzqe` (Rust), `dgzqf` (Go), `dgzqg` (Python), `dgzqh` (C). 40,000 of both shapes take under 3 times the CPU of a control, and Python counts the steps on 1,000. Each failed on the old parser: Go took 3.0 to 3.4 s against 0.37, and Python 3,004,998 steps against a bound of 20,000.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-152515
