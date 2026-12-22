@@ -93,12 +93,7 @@ var (
 	procSetSecurityDescriptorControl = advapi32.NewProc("SetSecurityDescriptorControl")
 )
 
-// windowsCreateTemp is the exclusive create of a save's temp file. Over an
-// existing file a plain create takes the directory's ACL, so the new text of a
-// private config sat where others could read it until the replace, and a
-// fallback move published that wider ACL. The temp is born with the file's
-// DACL instead. Best effort: when that cannot be read, the directory's it is,
-// as for a new file.
+// windowsCreateTemp is the exclusive create of a save's temp file. Over an existing file a plain create takes the directory's ACL, so the new text of a private config sat where others could read it until the replace, and a fallback move published that wider ACL. The temp is born with the file's DACL instead. Best effort: when that cannot be read, the directory's it is, as for a new file.
 func windowsCreateTemp(from, tmp string, perm os.FileMode) (*os.File, error) {
 	if from == "" {
 		return os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
@@ -139,18 +134,15 @@ func windowsCreateTemp(from, tmp string, perm os.FileMode) (*os.File, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: tmp, Err: err}
 	}
-	// A create takes the ACEs but drops the auto-inherited mark, and without it
-	// a later change to the directory's ACL does not reach the file once a
-	// fallback move makes the temp the config. Setting the same DACL again with
-	// the request bit puts it back.
+	// A create takes the ACEs but drops the auto-inherited mark, and without it a later change to the directory's ACL does not reach the file once a fallback move makes the temp the config. Setting the same DACL again with the request bit puts it back.
 	if sd != nil {
 		var control uint16
 		var revision uint32
-		p := uintptr(unsafe.Pointer(&sd[0]))
-		r, _, _ := procGetSecurityDescriptorControl.Call(p, uintptr(unsafe.Pointer(&control)), uintptr(unsafe.Pointer(&revision)))
+		// The address is made again in each call, since only a call's own argument keeps sd from the collector (2026122120064110).
+		r, _, _ := procGetSecurityDescriptorControl.Call(uintptr(unsafe.Pointer(&sd[0])), uintptr(unsafe.Pointer(&control)), uintptr(unsafe.Pointer(&revision)))
 		if r != 0 && control&seDaclAutoInherited != 0 {
-			if r, _, _ = procSetSecurityDescriptorControl.Call(p, seDaclAutoInheritReq, seDaclAutoInheritReq); r != 0 {
-				_, _, _ = procSetFileSecurityW.Call(uintptr(unsafe.Pointer(dst)), daclSecurityInformation, p)
+			if r, _, _ = procSetSecurityDescriptorControl.Call(uintptr(unsafe.Pointer(&sd[0])), seDaclAutoInheritReq, seDaclAutoInheritReq); r != 0 {
+				_, _, _ = procSetFileSecurityW.Call(uintptr(unsafe.Pointer(dst)), daclSecurityInformation, uintptr(unsafe.Pointer(&sd[0])))
 			}
 		}
 	}

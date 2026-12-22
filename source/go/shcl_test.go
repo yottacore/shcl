@@ -8764,6 +8764,92 @@ func TestACreateOnlySaveThatLosesTheRaceIsToldTheFileIsThere(t *testing.T) {
 	}
 }
 
+// A save whose changed check found no file only makes a new one: the file another save makes right after the check stays as it is, and the save is Changed. The write's own look used to take it for one to replace (2026122118092602). Same rows in every runner.
+func TestASaveThatFoundNoFileDoesNotReplaceOne(t *testing.T) {
+	defer testID(t, "dgyng")
+	defer func() { afterCreateCheck = func(string) {} }()
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	has := func(what, p, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(p); err != nil || string(got) != want {
+			t.Errorf("%s: %s holds %q (%v), want %q", what, p, got, err, want)
+		}
+	}
+	changed := func(what string, err error, p string) {
+		t.Helper()
+		var e *SaveChanged
+		if !errors.As(err, &e) || e.Path != p {
+			t.Errorf("%s: got %v, want *SaveChanged for %s", what, err, p)
+		}
+	}
+	plant := func(text string) {
+		afterCreateCheck = func(p string) {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, row := range []struct {
+		name string
+		opts SaveOptions
+	}{
+		{"plain.shcl", SaveOptions{}},
+		{"kept.shcl", SaveOptions{KeepLines: true, Lossy: true}},
+	} {
+		p := at(row.name)
+		doc, err := ParseKeepLines("a: 1\n", Standard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plant("b: 2\n")
+		_, err = doc.SaveFileWith(p, row.opts)
+		changed(row.name, err, p)
+		has(row.name, p, "b: 2\n")
+	}
+
+	// A file removed since the load and back again, with the bytes it had.
+	p := at("back.shcl")
+	if err := os.WriteFile(p, []byte("a: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := LoadFile(p)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	plant("a: 1\n")
+	_, err := doc.SaveFileWith(p, SaveOptions{})
+	changed("back", err, p)
+	has("back", p, "a: 1\n")
+
+	// Through a link to nowhere, which a plain save makes the file for.
+	if runtime.GOOS != "windows" {
+		p, to := at("link.shcl"), at("to.shcl")
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		doc := Parse("a: 1\n")
+		plant("b: 2\n")
+		_, err := doc.SaveFileWith(p, SaveOptions{})
+		changed("link", err, p)
+		has("link", to, "b: 2\n")
+		afterCreateCheck = func(string) {}
+		if err := os.Remove(to); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := doc.SaveFileWith(p, SaveOptions{}); err != nil {
+			t.Errorf("link: %v", err)
+		}
+		has("link", to, "a: 1\n"+StampLine+"\n")
+	}
+
+	// The control: with nothing made, the same save writes.
+	afterCreateCheck = func(string) {}
+	if _, err := Parse("a: 1\n").SaveFileWith(at("alone.shcl"), SaveOptions{}); err != nil {
+		t.Errorf("alone: %v", err)
+	}
+}
+
 // TestASaveCanAddTheInfoBlock: a save adds the info block only when its options
 // ask, and the document keeps it, so the next save writes it too. Without, the
 // file gets only the stamp. The block's Format line is the stamp, so none goes

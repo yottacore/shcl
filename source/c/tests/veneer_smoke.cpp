@@ -1099,6 +1099,32 @@ static int a_create_only_save_that_loses_the_race_is_told_the_file_is_there() {
 	rmdir(dir.c_str());
 	return test_id_end(fails);
 }
+
+// The C runner's rows through the veneer: a save whose changed check found no file leaves the one another save makes right after it, and is Changed (2026122118092602).
+static int a_save_that_found_no_file_does_not_replace_one() {
+	test_id("dgynk", "a_save_that_found_no_file_does_not_replace_one");
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	const std::string dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-found-none-" + std::to_string((long)getpid());
+#ifdef _WIN32
+	CHECK(_mkdir(dir.c_str()) == 0);
+#else
+	CHECK(mkdir(dir.c_str(), 0700) == 0);
+#endif
+	using R = shcl::SaveResult;
+	const std::string p = dir + "/f.shcl", alone = dir + "/alone.shcl";
+	auto doc = shcl::Document::parse("a: 1\n");
+	plant_text = "b: 2\n";
+	CHECK(doc.save_file_with(p, shcl::SaveOptions()).first == R::Changed);
+	CHECK(shcl::read_file(p) == std::make_pair(std::string("b: 2\n"), shcl::FileStatus::Clean));
+	plant_text = nullptr;
+	CHECK(doc.save_file_with(alone, shcl::SaveOptions()).first == R::Ok);
+	std::remove(p.c_str());
+	std::remove(alone.c_str());
+	rmdir(dir.c_str());
+	return test_id_end(fails);
+}
 #endif
 
 // A NUL in the name is kept, with the tag where Rust, Go and Python put it, rather than the name cut short at the NUL (2026112811591850). The names are Python's for the pinned clock.
@@ -1815,7 +1841,29 @@ static int a_path_holding_a_nul_is_refused() {
 }
 #endif
 
+// Registered before the first call that takes a lock, so it runs after whatever that call made with a destructor is gone, as the destructor of a static config object does. The locks were such a thing, and libc++'s abort when used after it, so a save made there was lost (2026122120270729). libstdc++'s have none, so only a libc++ build can fail this.
+static void used_while_the_program_exits() {
+	test_id("dgyqe", "a_document_works_while_the_program_exits");
+	fails = 0;
+	auto d = shcl::Document::parse("runs: 1\n");
+	const auto schema = shcl::Document::parse("field: runs\n\ttype: int\n");
+	CHECK(d.get_or<std::int64_t>("runs", 0) == 1 && d.validate(schema).empty());
+	CHECK(d.set_int("runs", 2) == shcl::SetStatus::Ok && d.to_canonical().rfind("runs: 2\n", 0) == 0);
+#ifndef SHCL_NO_FILE_IO
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	const std::string f = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-exit-" + std::to_string(static_cast<long>(getpid())) + ".shcl";
+	CHECK(d.save_file(f) == shcl::SaveResult::Ok);
+	auto [back, how] = shcl::Document::load_file(f);
+	CHECK(how == shcl::FileStatus::Clean && back.get_or<std::int64_t>("runs", 0) == 2);
+	std::remove(f.c_str());
+#endif
+	if (test_id_end(fails)) std::_Exit(1);
+}
+
 int main() {
+	const int late = std::atexit(used_while_the_program_exits);
 	test_id("d9v59", "veneer_smoke");
 	// The clock every runner pins, as conformance.c does.
 #ifdef _WIN32
@@ -2587,6 +2635,7 @@ int main() {
 		CHECK(std::string(shcl::to_string(K::Empty)) == "Empty" && std::string(shcl::to_string(K::Raw)) == "Raw");
 	}
 
+	CHECK(late == 0);
 	if (fails) std::fprintf(stderr, "veneer: %d failure(s)\n", fails);
 	else std::printf("veneer: ok\n");
 	const int smoke = test_id_end(fails);
@@ -2628,6 +2677,8 @@ int main() {
 	fails = 0;
 	const int raced = a_create_only_save_that_loses_the_race_is_told_the_file_is_there();
 	fails = 0;
+	const int found_none = a_save_that_found_no_file_does_not_replace_one();
+	fails = 0;
 	const int newer = a_newer_format_document_saves_nowhere();
 	fails = 0;
 	const int old_saves = a_save_of_an_older_format_file_refuses_and_names_the_line();
@@ -2650,7 +2701,7 @@ int main() {
 	fails = 0;
 	const int beside = upgrade_file_refuses_fields_beside_an_item();
 	fails = 0;
-	return beside | changed | spellings | names | created | raced | newer | old_saves | merge_old | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
+	return beside | changed | spellings | names | created | raced | found_none | newer | old_saves | merge_old | stamp3_from | pin_from | raw_stamp | newer_pin | migrating | with_banner | no_banner | a_path_holding_a_nul_is_refused() | threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #else
 	return threads | stamped | no_text | found | whole | odd_spelling | no_format | upconv | told | mig_from | bad_from | unfinished | backup_nul | smoke;
 #endif

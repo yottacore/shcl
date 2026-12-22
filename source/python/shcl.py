@@ -516,11 +516,13 @@ class _Seen:
 				self.older = left[0] if left else 0
 		return self.older
 
-	def holds(self, path: str | os.PathLike[str]) -> bool:
-		"""path, as given and read now, holds nothing, or what the load read
-		or the last save wrote. Nothing there means no bytes to lose, so a
-		save-as to a new name and a file removed since the load are written,
-		as an editor writes them. Content only, so a touch alone is no change.
+	def expects(self, path: str | os.PathLike[str]) -> _Expect | None:
+		"""What the write may find at path, as given and read now, or None
+		when its bytes are neither what the load read nor what the last save
+		wrote. Nothing there means no bytes to lose, so a save-as to a new
+		name and a file removed since the load are written, as an editor
+		writes them, but only as a new file. Content only, so a touch alone is
+		no change.
 		Something that isn't a regular file is left to the write, which
 		refuses it, and so is a path the write can't reach a file through:
 		part of it a file, a folder not there, or a link cycle. A file that
@@ -529,16 +531,30 @@ class _Seen:
 		try:
 			now = _read_regular(os.fspath(path))
 		except FileNotFoundError:
-			return True
+			return _Expect.NO_FILE
 		except (NotADirectoryError, ValueError):
 			# ValueError is a NUL in the path, which the write refuses the
 			# same way.
-			return True
+			return _Expect.NO_FILE
 		except OSError as e:
-			return e.errno == errno.ELOOP
+			return _Expect.NO_FILE if e.errno == errno.ELOOP else None
 		if now is None:
-			return True
-		return any(t is not None and t.encode("utf-8") == now for t in (self.read, self.saved))
+			return _Expect.NO_FILE
+		if any(t is not None and t.encode("utf-8") == now for t in (self.read, self.saved)):
+			return _Expect.ANY
+		return None
+
+
+class _Expect(Enum):
+	"""What _write_file_how may find at its path. It looks again for itself,
+	and a file another save had moved out for a moment can be back by then
+	(2026122118092602)."""
+	# A regular file is replaced.
+	ANY = 0
+	# The changed check found no file, so one there now is SaveChanged.
+	NO_FILE = 1
+	# A create-only save: anything there is SaveExists, a link to nowhere too.
+	NOTHING = 2
 
 
 def _read_regular(path: str) -> bytes | None:
@@ -8629,12 +8645,17 @@ class Document:
 		# The bytes at the path have to be ones this document has seen there,
 		# whatever file the path names now. That's a check and not a lock: an
 		# edit between it and the rename is still lost.
-		if not opts.force and not self._file.holds(path):
+		want = _Expect.ANY if opts.force else self._file.expects(path)
+		if want is None:
 			# A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
 			if opts.create and _something_at(path):
 				raise SaveExists(path)
 			raise SaveChanged(path)
-		_save_text(path, text, opts.create, opts.mode)
+		if opts.create:
+			want = _Expect.NOTHING
+		elif want is _Expect.NO_FILE:
+			_after_create_check(path)
+		_save_text(path, text, want, opts.mode)
 		self._file.saved = text
 		return kept
 
@@ -12383,11 +12404,11 @@ def _failed(file, e: BaseException) -> WriteError:
 	return WriteError(f"{file}: {getattr(e, 'strerror', None) or e}", _write_status_of(e))
 
 
-def _save_text(path, text, new_only=False, mode=0):
-	"""write_file_atomic for a save, which raises SaveFailed, or SaveExists for
-	create."""
+def _save_text(path, text, want=_Expect.ANY, mode=0):
+	"""write_file_atomic for a save, which raises SaveFailed, or what want
+	says."""
 	try:
-		_write_file_how(path, text, new_only, mode)
+		_write_file_how(path, text, want, mode)
 	except WriteError as e:
 		raise SaveFailed(str(e), e.status) from None
 
@@ -12400,7 +12421,7 @@ def _link_at(path) -> bool:
 
 
 def _after_create_check(path) -> None:
-	"""Runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would."""
+	"""Runs when a save's check finds nothing at the path, a create-only save's create check or another's changed check, so a test can make the file there as a racing save would."""
 
 
 def _something_at(path) -> bool:
@@ -12642,10 +12663,13 @@ def _publish_new_file(tmp, target):
 	except FileExistsError:
 		raise FileExistsError("File exists") from None
 	except OSError:
-		if os.path.lexists(target):
-			raise FileExistsError("File exists") from None
-		os.rename(tmp, target)
-		return
+		try:
+			os.lstat(target)
+		except FileNotFoundError:
+			# Any other answer isn't a free name, so no rename.
+			os.rename(tmp, target)
+			return
+		raise FileExistsError("File exists") from None
 	_remove_quietly(tmp)
 
 
@@ -12892,12 +12916,11 @@ def write_file_atomic(file: str | os.PathLike[str], data: str) -> None:
 	interrupted write can never truncate the config it rewrites. Raises
 	WriteError, whose status says why, as the saves raise: a returned message
 	would let the call on a line of its own report success."""
-	_write_file_how(file, data, False, 0)
+	_write_file_how(file, data, _Expect.ANY, 0)
 
 
-def _write_file_how(file, data, new_only, mode):
-	"""write_file_atomic, plus SaveOptions' create and mode. Raises SaveExists
-	only for create."""
+def _write_file_how(file, data, want, mode):
+	"""write_file_atomic, plus what may be at the path and SaveOptions' mode."""
 	# The data is synced before the rename so a crash cannot publish an empty
 	# file.
 	#
@@ -12956,7 +12979,7 @@ def _write_file_how(file, data, new_only, mode):
 		existing = os.stat(target)
 	except (OSError, ValueError):
 		existing = None
-	if new_only and (existing is not None or _link_at(file) or os.path.lexists(target)):
+	if want is _Expect.NOTHING and (existing is not None or _link_at(file) or os.path.lexists(target)):
 		raise SaveExists(file)
 	mode &= 0o777
 	# Only a regular file is replaced. A rename over a FIFO or a device node
@@ -12969,6 +12992,8 @@ def _write_file_how(file, data, new_only, mode):
 	# os.stat cannot see a reserved name with no device behind it.
 	if _not_a_disk_file(target):
 		raise WriteError(f"{file}: not a regular file", WriteStatus.NotRegular)
+	if want is _Expect.NO_FILE and existing is not None:
+		raise SaveChanged(file)
 	# Windows: a read-only file cannot be replaced, and a read-only temp cannot
 	# be removed after a failure, so the attribute comes off the target for the
 	# publish and goes back on the new file after it - the same outcome as
@@ -13061,8 +13086,10 @@ def _write_file_how(file, data, new_only, mode):
 			_set_read_only(target, True)
 		if existing is None:
 			_remove_quietly(tmp)
-		if new_only and isinstance(e, FileExistsError):
+		if want is _Expect.NOTHING and isinstance(e, FileExistsError):
 			raise SaveExists(file) from None
+		if want is _Expect.NO_FILE and isinstance(e, FileExistsError):
+			raise SaveChanged(file) from None
 		raise _failed(file, e) from None
 	if carried:
 		_restore_attrs(target, carried)

@@ -86,6 +86,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A `V001` message for an unknown field had the field's whole path, so each unknown field under a very long name repeated the name, and a crafted 1 MB file checked against a schema could take gigabytes. A path past 200 characters is cut in the middle now, with its length after it, as a long value is.
 
+- `shcl set --write` could replace a whole file with only its own edit and the info block, at exit 0 with `created` on stderr. It happened when other programs saved the same file on Windows, where a file being saved is gone from its path for a moment, and when 2 runs made one missing file at the same time on any system. It could also happen when a disk failed a look at the file. The file is left as it is now, at exit 8. A `set --write` or `fmt --write` that finds its file deleted since the read has the same guard, and so does every library save that finds nothing at the path: a file that turns up before the write is `Changed` (each binding's spelling), and `force` still writes over it.
+
+- On Windows, `shcl` acted on only part of a stdin pipe that a parent process had left non-blocking (`PIPE_NOWAIT`), at exit 0. `shcl set --write` saved the edits that had arrived, and `shcl fmt -` printed the start of the document. It exits 8 now and writes nothing. On every system, a read of stdin that fails after giving some text exits 8 too.
+
+- On Windows, a Go save over an existing file could read its copy of the file's permissions after Go had freed that memory. The saved file could then lose the mark that lets it follow later permission changes on its folder, and in the worst case the program could crash. It was rare, and took a garbage collection at one exact moment of the save.
+
+- A C++ program built with libc++, the default on macOS and FreeBSD, aborted with `recursive_mutex lock failed` when it read, changed or saved a `Document` while it was exiting, as from the destructor of a static config object. The save was lost. Those calls work until the `Document` itself is destroyed now.
+
 - A create-only save that lost the race to make its file could give `Changed`, whose message says force writes over the file, rather than `Exists`. Its create check found nothing, and it met the other save's file at the changed check. It gives `Exists` there now, in every binding and the C++ interface. Nothing was written either way.
 
 - `upgrade()` and `upgrade_file()` without `from` wrote a file dated before 3.0-9ef where a field sits beside a `- ` or `*` item under one parent, as `x:` with `- a`, `c: 1` and `d: 2`. Those formats read `c` and `d`, and the fresh file gave them `E001` and read nothing there, at exit 0. They now write nothing and name the field lines in `errors_left`, as with `from`, and `shcl upgrade` exits 7. A load with `migrate` counts the lines as lost.

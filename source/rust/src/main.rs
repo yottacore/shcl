@@ -1992,6 +1992,7 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 	// `read` is the bytes FILE held when the command read it, and None when
 	// this write is creating FILE. A file removed since the read is written as
 	// a new one, as the library's save and an editor write it (2026110914412379).
+	let was = read;
 	let read = read.filter(|_| !gone_since_read(file));
 	if let Some(before) = read
 		&& !unchanged_since_read(file, before)
@@ -2026,16 +2027,20 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 	// than building it again, with the same refusal save_file_keep_lines
 	// makes (20260926 idea 3).
 	// The check above is this write's changed check. The library's would
-	// refuse every file, since the parse read none.
+	// refuse every file, since the parse read none. With nothing at FILE that
+	// is what's wanted: one that turns up by now was another save's, moved out
+	// for a moment when this command looked (2026122118092602).
 	let save = |doc: &mut Document, lossy| {
 		let opts = SaveOptions {
 			lossy,
-			force: true,
+			keep_lines: keep,
+			force: read.is_some(),
 			..SaveOptions::default()
 		};
 		doc.save_file_with(file, &opts).map(|_| ())
 	};
 	let r = match (o.lossy, keep) {
+		(lossy, _) if read.is_none() => save(doc, lossy),
 		(true, true) => write_file_atomic(file, &text).map_err(SaveError::Io),
 		(true, false) => save(doc, true),
 		(false, true) if !kept && doc.lost_count() > 0 => Err(SaveError::Refused {
@@ -2073,11 +2078,29 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 			);
 			7
 		}
+		Err(SaveError::Changed { .. }) => {
+			match was {
+				Some(_) => errln!("{}: changed since it was read; nothing written", file),
+				None => errln!("{}: {}", file, APPEARED),
+			}
+			EXIT_IO
+		}
 		Err(e) => {
 			errln!("{}", e);
 			EXIT_IO
 		}
 	}
+}
+
+/// What a create says about a FILE that wasn't there when it looked.
+const APPEARED: &str = "file exists (it appeared while the edits were read)";
+
+/// Nothing is at FILE, so `set --write` creates it. A look that fails any other
+/// way isn't an answer, and a disk that failed for a moment got a new file
+/// written over a good one (2026122118092602).
+fn path_absent(file: &str) -> bool {
+	use std::io::ErrorKind;
+	matches!(std::fs::metadata(file), Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
 }
 
 /// FILE still holds the bytes the load read. `set` waits on stdin between the
@@ -2270,19 +2293,84 @@ fn stdin_unattached(e: &std::io::Error) -> bool {
 	}
 }
 
+/// Stdin to its end, onto `got`. The standard library's own stdin takes an EBADF for the end, and on Windows a non-blocking pipe with nothing in it yet, and either one cut the text short at exit 0 (2026122118380600).
+#[cfg(not(windows))]
+fn drain_stdin(got: &mut Vec<u8>) -> std::io::Result<()> {
+	use std::io::Read;
+	use std::os::fd::AsFd;
+	let fd = std::io::stdin().as_fd().try_clone_to_owned()?;
+	std::fs::File::from(fd).read_to_end(got).map(|_| ())
+}
+#[cfg(windows)]
+fn drain_stdin(got: &mut Vec<u8>) -> std::io::Result<()> {
+	use std::ffi::c_void;
+	use std::io::Read;
+	use std::os::windows::io::AsRawHandle;
+	unsafe extern "system" {
+		fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+		fn ReadFile(
+			handle: *mut c_void,
+			buf: *mut u8,
+			len: u32,
+			got: *mut u32,
+			overlapped: *mut c_void,
+		) -> i32;
+	}
+	const ERROR_BROKEN_PIPE: i32 = 109;
+	const ERROR_NO_DATA: i32 = 232;
+	let stdin = std::io::stdin();
+	let handle = stdin.as_raw_handle();
+	let mut mode = 0u32;
+	// SAFETY: it only writes mode, and a handle that is no console, or none at all, fails the call.
+	if unsafe { GetConsoleMode(handle, &mut mode) } != 0 {
+		// A console gives UTF-16, which the standard library converts.
+		return stdin.lock().read_to_end(got).map(|_| ());
+	}
+	let mut chunk = vec![0u8; 1 << 16];
+	loop {
+		let mut n = 0u32;
+		// SAFETY: chunk is as long as the length given and outlives the call, which waits for the read since there is no overlapped.
+		let ok = unsafe {
+			ReadFile(
+				handle,
+				chunk.as_mut_ptr(),
+				chunk.len() as u32,
+				&mut n,
+				std::ptr::null_mut(),
+			)
+		};
+		if ok == 0 {
+			let e = std::io::Error::last_os_error();
+			return match e.raw_os_error() {
+				Some(ERROR_BROKEN_PIPE) => Ok(()),
+				// The system's text for it is "The pipe is being closed", which it isn't.
+				Some(ERROR_NO_DATA) => Err(std::io::ErrorKind::WouldBlock.into()),
+				_ => Err(e),
+			};
+		}
+		if n == 0 {
+			return Ok(());
+		}
+		got.extend_from_slice(&chunk[..n as usize]);
+	}
+}
+
+fn read_stdin() -> Result<String, String> {
+	let mut got = Vec::new();
+	if let Err(e) = drain_stdin(&mut got) {
+		// A stdin that is not attached at all reads as empty. POSIX gives EOF
+		// for that; windows answers "invalid handle". One that gave some bytes
+		// was attached, so its error is a failed read.
+		if !got.is_empty() || !stdin_unattached(&e) {
+			return Err(format!("stdin: {}", e));
+		}
+	}
+	String::from_utf8(got).map_err(|_| "stdin: stream did not contain valid UTF-8".to_string())
+}
+
 fn read_input(file: &str) -> Result<String, String> {
 	if file == "-" {
-		let mut s = String::new();
-		use std::io::Read;
-		if let Err(e) = std::io::stdin().read_to_string(&mut s) {
-			// A stdin that is not attached at all reads as an empty document.
-			// POSIX gives EOF for that; windows answers "invalid handle".
-			if !stdin_unattached(&e) {
-				return Err(format!("stdin: {}", e));
-			}
-			s.clear();
-		}
-		Ok(s)
+		read_stdin()
 	} else {
 		// The message for reading a directory is the platform's, and windows
 		// puts it four different ways depending on the binding, so all four
@@ -3509,7 +3597,7 @@ fn do_set(o: &Opts) -> u8 {
 	// still goes through the library's save gate.
 	// The --layer files sit under it and --set overrides sit on top, before
 	// ops, through the same fold every other subcommand uses.
-	let creating = o.write && file != "-" && !std::path::Path::new(file).exists();
+	let creating = o.write && file != "-" && path_absent(file);
 	let base = if creating {
 		Some(if o.no_banner {
 			String::new()
@@ -3531,7 +3619,7 @@ fn do_set(o: &Opts) -> u8 {
 	// block on the console for anyone who passed edits as options.
 	let mut ops = String::new();
 	if o.sets.is_empty() {
-		use std::io::{IsTerminal, Read};
+		use std::io::IsTerminal;
 		// Say so before blocking at a terminal, where nothing on stdin used to
 		// read as a hang. A pipe gets no note, since a script piping ops in
 		// knows (2026100717500018). The program-name prefix marks it as a
@@ -3543,13 +3631,13 @@ fn do_set(o: &Opts) -> u8 {
 		}
 		// Nothing attached is an empty script, as it's an empty document
 		// (2026101514324710).
-		if let Err(e) = std::io::stdin().read_to_string(&mut ops) {
-			if !stdin_unattached(&e) {
-				errln!("stdin: {}", e);
+		ops = match read_stdin() {
+			Ok(s) => s,
+			Err(e) => {
+				errln!("{}", e);
 				return EXIT_IO;
 			}
-			ops.clear();
-		}
+		};
 	}
 	// Byte order marks off the front: Windows PowerShell 5.1 puts one or more
 	// before text it pipes to a program (20260924 item 7), and the first op
@@ -3577,11 +3665,8 @@ fn do_set(o: &Opts) -> u8 {
 	if o.write {
 		// "Create" was decided before the wait on stdin, so a file that turned
 		// up meanwhile is refused rather than replaced.
-		if creating && std::path::Path::new(file).exists() {
-			errln!(
-				"{}: file exists (it appeared while the edits were read)",
-				file
-			);
+		if creating && !path_absent(file) {
+			errln!("{}: {}", file, APPEARED);
 			return EXIT_IO;
 		}
 		// The banner seeded an empty document, so the blank line above it was

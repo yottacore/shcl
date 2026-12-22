@@ -8,6 +8,7 @@
 
 import codecs
 import errno
+import io
 import math
 import os
 import select
@@ -19,6 +20,44 @@ import sys
 # source/python/cmd/shcl/, mirroring the Go layout).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 import shcl
+
+class _WholeWrites(io.RawIOBase):
+	"""The raw end of stdout or stderr, where a write takes all of it or raises. Unbuffered, the text layer drops what a short write left over and says nothing."""
+
+	def __init__(self, stream):
+		# Held so the old text stream isn't collected, which would close raw.
+		self._stream = stream
+		self._raw = getattr(stream.buffer, "raw", stream.buffer)
+
+	def writable(self):
+		return True
+
+	def fileno(self):
+		return self._raw.fileno()
+
+	def isatty(self):
+		return self._raw.isatty()
+
+	def write(self, b):
+		with memoryview(b) as left:
+			done = 0
+			while done < len(left):
+				n = self._raw.write(left[done:])
+				if n:
+					done += n
+				else:
+					# Full, on a pipe a parent set O_NONBLOCK on. Wait for the reader, as Go's poller does (2026122111521502).
+					select.select([], [self._raw], [])
+			return done
+
+
+def whole_writes(stream):
+	if not isinstance(stream, io.TextIOWrapper):
+		return stream
+	raw = _WholeWrites(stream)
+	unbuffered = isinstance(stream.buffer, io.RawIOBase)
+	return io.TextIOWrapper(raw if unbuffered else io.BufferedWriter(raw), encoding="utf-8", newline="\n", line_buffering=stream.line_buffering, write_through=stream.write_through)
+
 
 class _BestEffort:
 	"""stderr, wrapped so a write that fails is dropped. A stream that cannot
@@ -1143,27 +1182,45 @@ def write_target_ok(file):
 	return True
 
 
-def _stdin_unattached(e):
+def _stdin_unattached(e, fd):
 	# POSIX says EBADF; windows answers invalid handle or invalid function
 	# depending on how the shell closed it.
-	return e.errno in (errno.EBADF, errno.EINVAL) or getattr(e, "winerror", None) in (1, 6)
+	if e.errno == errno.EBADF or getattr(e, "winerror", None) in (1, 6):
+		return True
+	if os.name != "nt" or e.errno != errno.EINVAL:
+		return False
+	# The C runtime there says EINVAL for every error it has no code for, so on a pipe or a file it's a failed read. Before 3.12 that's also what an empty non-blocking pipe gives.
+	try:
+		mode = os.fstat(fd).st_mode
+	except OSError:
+		return True
+	return not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode))
 
 
 def read_stdin():
-	# A parent can hand down a pipe it set O_NONBLOCK on, which every child shares, and read() then gives back only what has arrived, or None. Wait for the rest, as Go's poller does (2026122017440803).
 	fd = sys.stdin.fileno()
-	if os.name == "nt" or os.get_blocking(fd):
-		return sys.stdin.buffer.read()
 	chunks: list[bytes] = []
-	while True:
-		try:
-			chunk = os.read(fd, 1 << 16)
-		except BlockingIOError:
-			select.select([fd], [], [])
-			continue
-		if not chunk:
-			return b"".join(chunks)
-		chunks.append(chunk)
+	try:
+		# A windows console gives UTF-16, which only the stream converts.
+		if os.name == "nt" and sys.stdin.isatty():
+			return sys.stdin.buffer.read()
+		while True:
+			try:
+				chunk = os.read(fd, 1 << 16)
+			except BlockingIOError:
+				# A parent can hand down a pipe it set O_NONBLOCK on, which every child shares, and the stream's own read() then gives back only what has arrived, or None. Wait for the rest, as Go's poller does (2026122017440803). Windows has nothing to wait on such a pipe with, so it's an error there, as in the other three.
+				if os.name == "nt":
+					raise
+				select.select([fd], [], [])
+				continue
+			if not chunk:
+				return b"".join(chunks)
+			chunks.append(chunk)
+	except OSError as e:
+		# A stdin that is not attached at all reads as empty. One that gave some bytes was attached, so its error is a failed read (2026122118380600).
+		if chunks or not _stdin_unattached(e, fd):
+			raise
+		return b""
 
 
 def read_input(file):
@@ -1171,10 +1228,7 @@ def read_input(file):
 		try:
 			data = read_stdin()
 		except OSError as e:
-			# A stdin that is not attached at all reads as an empty document.
-			if not _stdin_unattached(e):
-				raise OSError(f"stdin: {e.strerror or e}") from e
-			data = b""
+			raise OSError(f"stdin: {e.strerror or e}") from e
 	else:
 		# The message for reading a directory is the platform's, and windows
 		# puts it four different ways depending on the binding, so all four
@@ -1284,6 +1338,7 @@ def write_back(doc, file, o, read=None, keep=False):
 		return 7
 	# A file removed since the read is written as a new one, as the library's
 	# save and an editor write it (2026110914412379).
+	was = read
 	if read is not None and gone_since_read(file):
 		read = None
 	if read is not None and not unchanged_since_read(file, read):
@@ -1305,9 +1360,13 @@ def write_back(doc, file, o, read=None, keep=False):
 	# The text is already built, so the line-keeping save writes it rather than
 	# building it again, with the same refusal save_file_keep_lines makes
 	# (20260926 idea 3). The check above is this write's changed check. The
-	# library's would refuse every file, since the parse read none.
+	# library's would refuse every file, since the parse read none. With nothing
+	# at FILE that is what's wanted: one that turns up by now was another save's,
+	# moved out for a moment when this command looked (2026122118092602).
 	try:
-		if o.lossy and keep:
+		if read is None:
+			doc.save_file_with(file, shcl.SaveOptions(lossy=o.lossy, keep_lines=keep))
+		elif o.lossy and keep:
 			shcl.write_file_atomic(file, text)
 		elif o.lossy:
 			doc.save_file_with(file, shcl.SaveOptions(lossy=True, force=True))
@@ -1332,9 +1391,28 @@ def write_back(doc, file, o, read=None, keep=False):
 	except shcl.SaveRefused as e:
 		sys.stderr.write(f"{file}: refusing to rewrite: this write would delete {e.lost} line(s) or value(s) from the file (--lossy overrides)\n")
 		return 7
+	except shcl.SaveChanged:
+		sys.stderr.write(f"{file}: {'changed since it was read; nothing written' if was is not None else APPEARED}\n")
 	except (shcl.SaveError, shcl.WriteError) as e:
 		sys.stderr.write(str(e) + "\n")
 	return EXIT_IO
+
+
+# What a create says about a FILE that wasn't there when it looked.
+APPEARED = "file exists (it appeared while the edits were read)"
+
+
+def path_absent(file):
+	# Nothing is at FILE, so `set --write` creates it. A look that fails any
+	# other way isn't an answer, and a disk that failed for a moment got a new
+	# file written over a good one (2026122118092602).
+	try:
+		os.stat(file)
+	except (FileNotFoundError, NotADirectoryError):
+		return True
+	except (OSError, ValueError):
+		return False
+	return False
 
 
 def load_layered(o, file):
@@ -2580,7 +2658,7 @@ def do_set(o):
 	# through the library's save gate.
 	# The --layer files sit under it and --set overrides sit on top, before
 	# ops, through the same fold every other subcommand uses.
-	creating = o.write and file != "-" and not os.path.exists(file)
+	creating = o.write and file != "-" and path_absent(file)
 	given = None
 	if creating:
 		given = "" if o.no_banner else shcl.GEN_BANNER
@@ -2614,10 +2692,8 @@ def do_set(o):
 		try:
 			raw = read_stdin()
 		except OSError as e:
-			if not _stdin_unattached(e):
-				sys.stderr.write(f"stdin: {e.strerror or e}\n")
-				return EXIT_IO
-			raw = b""
+			sys.stderr.write(f"stdin: {e.strerror or e}\n")
+			return EXIT_IO
 		try:
 			ops = raw.decode("utf-8")
 		except UnicodeDecodeError:
@@ -2648,8 +2724,8 @@ def do_set(o):
 	if o.write:
 		# "Create" was decided before the wait on stdin, so a file that turned
 		# up meanwhile is refused rather than replaced.
-		if creating and os.path.exists(file):
-			sys.stderr.write(f"{file}: file exists (it appeared while the edits were read)\n")
+		if creating and not path_absent(file):
+			sys.stderr.write(f"{file}: {APPEARED}\n")
 			return EXIT_IO
 		# The banner seeded an empty document, so the blank line above it was
 		# the document's first and the parse drops those on purpose. Put it
@@ -3160,17 +3236,9 @@ def main():
 	# Output is UTF-8 and LF on every platform, as the reference writes it:
 	# the text streams take the locale's encoding, and translate \n to \r\n on
 	# windows, unless told not to. stdin is read through .buffer everywhere,
-	# so it never decodes or translates. A stream that cannot be reconfigured
-	# (replaced, or not a text stream) is left alone.
-	for stream in (sys.stdout, sys.stderr):
-		reconfigure = getattr(stream, "reconfigure", None)
-		if reconfigure is not None:
-			try:
-				reconfigure(encoding="utf-8", newline="\n")
-			except (ValueError, OSError):
-				# A stream that can't be reconfigured keeps its own settings.
-				pass
-	sys.stderr = _BestEffort(sys.stderr)
+	# so it never decodes or translates. A stream that was replaced is left alone.
+	sys.stdout = whole_writes(sys.stdout)
+	sys.stderr = _BestEffort(whole_writes(sys.stderr))
 	if not args_ok:
 		sys.stderr.write("can't read the arguments as UTF-8 under this locale; run with python3 -X utf8\n")
 		return 1

@@ -17293,6 +17293,7 @@ static int shcl_publish_new_file(const char *tmp, const char *target) {
 	if (errno == EEXIST) return 0;
 	struct stat st;
 	if (lstat(target, &st) == 0) { errno = EEXIST; return 0; }
+	if (errno != ENOENT) return 0; // any other answer isn't a free name
 	// codeql[cpp/toctou-race-condition] the fallback with no hard links, whose short gap the comment above names
 	return rename(tmp, target) == 0;
 }
@@ -17335,8 +17336,8 @@ static int shcl_names_a_directory(const char *path) {
 // hard links to the old inode keep the old content (inherent to rename).
 // Returns 1 on success, 0 on failure with errno left describing it, and
 // *not_regular set when that is why, since EINVAL could be anything.
-// new_only and mode are shcl_save_options' create and mode, and *exists is set
-// when create found something there.
+// want is what may be at the path, mode is shcl_save_options' mode, and *exists
+// is set when something want rules out is there.
 // A link at the path as given, which a create-only save refuses. The resolve
 // follows a link to nowhere and finds nothing where it points
 // (2026110312163207, and on Windows 2026110408432594).
@@ -17353,7 +17354,17 @@ static int s_link_at(const char *path) {
 #endif
 }
 
-static int s_write_file_atomic(const char *path, const char *data, size_t n, int new_only, unsigned mode, int *not_regular, int *exists) { // NOLINT(bugprone-easily-swappable-parameters): path, then data, as in shcl_write_file_atomic; see 2026101807501110
+/* What s_write_file_atomic may find at its path. It looks again for itself,
+   and a file another save had moved out for a moment can be back by then
+   (2026122118092602). */
+typedef enum {
+	SHCL_EXPECT_ANY,     /* a regular file is replaced */
+	SHCL_EXPECT_NO_FILE, /* the changed check found no file, so one there now is SHCL_SAVE_CHANGED */
+	SHCL_EXPECT_NOTHING, /* a create-only save: anything there is SHCL_SAVE_EXISTS, a link to nowhere too */
+	SHCL_EXPECT_CHANGED  /* s_file_expects only: bytes nobody here has seen, so no write */
+} ShclExpect;
+
+static int s_write_file_atomic(const char *path, const char *data, size_t n, ShclExpect want, unsigned mode, int *not_regular, int *exists) { // NOLINT(bugprone-easily-swappable-parameters): path, then data, as in shcl_write_file_atomic; see 2026101807501110
 	if (shcl_names_a_directory(path)) { errno = EISDIR; return 0; }
 #ifndef _WIN32
 	char *real = shcl_resolve_target(path);
@@ -17397,7 +17408,7 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, int
 #ifndef _WIN32
 	struct stat st;
 	int have_st = (stat(target, &st) == 0);
-	if (new_only && (have_st || lstat(target, &st) == 0 || s_link_at(path))) {
+	if (want == SHCL_EXPECT_NOTHING && (have_st || lstat(target, &st) == 0 || s_link_at(path))) {
 		errno = EEXIST; *exists = 1;
 		free(tmp); SHCL_FILE_CLEANUP(); return 0;
 	}
@@ -17410,9 +17421,13 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, int
 		*not_regular = !S_ISDIR(st.st_mode);
 		free(tmp); SHCL_FILE_CLEANUP(); return 0;
 	}
+	if (want == SHCL_EXPECT_NO_FILE && have_st) {
+		errno = EEXIST; *exists = 1;
+		free(tmp); SHCL_FILE_CLEANUP(); return 0;
+	}
 #else
 	(void)mode;
-	if (new_only && (attrs != INVALID_FILE_ATTRIBUTES || s_link_at(path))) {
+	if (want == SHCL_EXPECT_NOTHING && (attrs != INVALID_FILE_ATTRIBUTES || s_link_at(path))) {
 		errno = EEXIST; *exists = 1;
 		free(tmp); SHCL_FILE_CLEANUP(); return 0;
 	}
@@ -17426,6 +17441,10 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, int
 	if (shcl_not_a_disk_file(target)) {
 		errno = EINVAL;
 		*not_regular = 1;
+		free(tmp); SHCL_FILE_CLEANUP(); return 0;
+	}
+	if (want == SHCL_EXPECT_NO_FILE && attrs != INVALID_FILE_ATTRIBUTES) {
+		errno = EEXIST; *exists = 1;
 		free(tmp); SHCL_FILE_CLEANUP(); return 0;
 	}
 #endif
@@ -17477,7 +17496,7 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, int
 	if (ok) {
 		replacing = attrs != INVALID_FILE_ATTRIBUTES;
 		ok = replacing ? shcl_publish_file(wtmp, wtarget) : shcl_publish_new_file(wtmp, wtarget);
-		if (!ok && new_only && errno == EEXIST) *exists = 1;
+		if (!ok && want != SHCL_EXPECT_ANY && errno == EEXIST) *exists = 1;
 	}
 	if (read_only || carried) {
 		DWORD now = GetFileAttributesW(wtarget);
@@ -17489,7 +17508,7 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, int
 	if (ok) {
 		replacing = have_st;
 		ok = replacing ? shcl_publish_file(tmp, target) : shcl_publish_new_file(tmp, target);
-		if (!ok && new_only && errno == EEXIST) *exists = 1;
+		if (!ok && want != SHCL_EXPECT_ANY && errno == EEXIST) *exists = 1;
 	}
 	if (ok) shcl_sync_dir(target);
 #endif
@@ -17521,7 +17540,7 @@ static shcl_write_status s_write_status_of(int e) {
 
 int shcl_write_file_atomic(const char *path, const char *data, size_t n, shcl_write_status *why) {
 	int not_regular = 0, exists = 0;
-	int ok = s_write_file_atomic(path, data, n, 0, 0, &not_regular, &exists);
+	int ok = s_write_file_atomic(path, data, n, SHCL_EXPECT_ANY, 0, &not_regular, &exists);
 	if (why) *why = ok ? SHCL_WRITE_OK : not_regular ? SHCL_WRITE_NOT_REGULAR : s_write_status_of(errno);
 	return ok;
 }
@@ -18079,15 +18098,16 @@ static int s_same_bytes(const char *a, size_t an, const char *b, size_t bn) {
 	return a && an == bn && (an == 0 || memcmp(a, b, an) == 0);
 }
 
-/* PATH, as given and read now, holds nothing, or what the load read or the
-   last save wrote. Nothing there means no bytes to lose, so a save-as to a
-   new name and a file removed since the load are written, as an editor
-   writes them. Content only, so a touch alone is no change. Something that
+/* What the write may find at PATH, as given and read now, or SHCL_EXPECT_CHANGED
+   when its bytes are neither what the load read nor what the last save wrote.
+   Nothing there means no bytes to lose, so a save-as to a new name and a file
+   removed since the load are written, as an editor writes them, but only as a
+   new file. Content only, so a touch alone is no change. Something that
    isn't a regular file is left to the write, which refuses it, and so is a
    path the write can't reach a file through: part of it a file, a folder not
    there, or a link cycle. A file that can't be read is a change, since the
    rename that replaces it needs no read access. */
-static int s_file_holds(const shcl_doc *d, const char *path) {
+static ShclExpect s_file_expects(const shcl_doc *d, const char *path) {
 	size_t n = 0;
 	shcl_file_status st = SHCL_FILE_UNREADABLE;
 	int err = 0, not_regular = 0;
@@ -18095,20 +18115,20 @@ static int s_file_holds(const shcl_doc *d, const char *path) {
 	if (now) {
 		int same = s_same_bytes(d->read_text, d->read_len, now, n) || s_same_bytes(d->saved_text, d->saved_len, now, n);
 		free(now);
-		return same;
+		return same ? SHCL_EXPECT_ANY : SHCL_EXPECT_CHANGED;
 	}
-	if (not_regular) return 1;
-	if (st == SHCL_FILE_NOT_FOUND || err == ENOTDIR || err == ELOOP) return 1;
+	if (not_regular) return SHCL_EXPECT_NO_FILE;
+	if (st == SHCL_FILE_NOT_FOUND || err == ENOTDIR || err == ELOOP) return SHCL_EXPECT_NO_FILE;
 	if (err == ENOMEM) { SHCL_OOM(); abort(); }
 #ifdef _WIN32
 	// A name that isn't UTF-8 names no file there, so the write gives its EINVAL rather than this a Changed. A long name shcl_widen refuses gets the write's ENAMETOOLONG the same way.
-	if (err == EINVAL && !shcl_utf8_valid(path, strlen(path))) return 1;
-	if (err == ENAMETOOLONG) return 1;
+	if (err == EINVAL && !shcl_utf8_valid(path, strlen(path))) return SHCL_EXPECT_NO_FILE;
+	if (err == ENAMETOOLONG) return SHCL_EXPECT_NO_FILE;
 #endif
-	return 0;
+	return SHCL_EXPECT_CHANGED;
 }
 
-// Runs when a create-only save's check finds nothing at the path. The test runners define it before the implementation to make the file there, as a racing save would.
+// Runs when a save's check finds nothing at the path, a create-only save's create check or another's changed check. The test runners define it before the implementation to make the file there, as a racing save would.
 #ifndef SHCL_AFTER_CREATE_CHECK
 	#define SHCL_AFTER_CREATE_CHECK(path) ((void)0)
 #endif
@@ -18145,20 +18165,23 @@ shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_op
 	// The bytes at the path have to be ones this document has seen there,
 	// whatever file the path names now. That's a check and not a lock: an edit
 	// between it and the rename is still lost.
-	if (!opts.force && !s_file_holds(d, path)) {
+	ShclExpect want = opts.force ? SHCL_EXPECT_ANY : s_file_expects(d, path);
+	if (want == SHCL_EXPECT_CHANGED) {
 		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
 		if (opts.create && s_something_at(path)) return SHCL_SAVE_EXISTS;
 		return SHCL_SAVE_CHANGED;
 	}
+	if (opts.create) want = SHCL_EXPECT_NOTHING;
+	else if (want == SHCL_EXPECT_NO_FILE) SHCL_AFTER_CREATE_CHECK(path);
 	// Taken before the write, so running out after it cannot leave the record
 	// naming text the file no longer holds.
 	char *wrote = (char *)malloc(t.n + 1);
 	if (!wrote) { SHCL_OOM(); abort(); }
 	if (kept) *kept = k;
 	int not_regular = 0, exists = 0;
-	if (!s_write_file_atomic(path, t.p, t.n, opts.create, opts.mode, &not_regular, &exists)) {
+	if (!s_write_file_atomic(path, t.p, t.n, want, opts.mode, &not_regular, &exists)) {
 		free(wrote);
-		if (exists) return SHCL_SAVE_EXISTS;
+		if (exists) return opts.create ? SHCL_SAVE_EXISTS : SHCL_SAVE_CHANGED;
 		if (why) *why = not_regular ? SHCL_WRITE_NOT_REGULAR : s_write_status_of(errno);
 		return SHCL_SAVE_FAILED;
 	}

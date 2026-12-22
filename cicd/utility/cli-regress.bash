@@ -2619,6 +2619,99 @@ for case, argv, first, rest in (
 	done
 fi
 
+## 2026122118380600: a stdin that gave some bytes was attached, so an error after them is a failed read, exit 8 with nothing done. EBADF there read as the end or as an empty document, at exit 0. EBADF on the first read is still a stdin that was never attached, and EINVAL never is.
+fTest dgypk stdin-error-midway
+if [[ "${onWindows}" == 1 ]]; then
+	echo "cli-regress: skipping stdin-error-midway (strace fixture)"
+	fTestSkip
+elif ! command -v strace >/dev/null 2>&1; then
+	if [[ -n "${SHCL_GATE_STRICT:-}" && "$(uname -s)" == Linux ]]; then
+		echo "cli-regress: stdin-error-midway: no strace here and the gate requires it" >&2; nBad+=1
+	fi
+	echo "cli-regress: skipping stdin-error-midway (no strace here)"
+	echo "cli-regress stdin-error-midway" >> "${SHCL_GATE_SKIPS:-/dev/null}"
+	fTestSkip
+else
+	midDir="${tmpDir}/midway"; mkdir "${midDir}"
+	for ((i = 0; i < 9000; i++)); do printf 'key_%05d: value_%05d\n' "${i}" "${i}"; done > "${midDir}/doc"
+	for ((i = 0; i < 9000; i++)); do printf 'int\tkey_%05d\t%d\n' "${i}" "${i}"; done > "${midDir}/ops"
+	## fMidway STDIN ERROR WHEN ARG...   strace fails that read of stdin. musl's stdio reads through readv.
+	fMidway(){
+		local in="$1" err="$2" when="$3"; shift 3
+		printf 'a: 1\n' > "${midDir}/f.shcl"
+		rc=0
+		# shellcheck disable=SC2094  ## -P names the file for strace, which doesn't write it
+		(cd -- "${midDir}" && strace -f -qq -o /dev/null -P "${midDir}/${in}" -e trace=read,readv -e inject="read,readv:error=${err}:when=${when}" \
+			timeout -s KILL 60 "${cli}" "$@" < "${midDir}/${in}" > "${midDir}/out" 2> "${midDir}/err") || rc=$?
+	}
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="$(realpath -- "${b#*|}")"
+		for run in "doc EBADF 2 fmt -" "doc EBADF 2 fmt --layer=- f.shcl" "ops EBADF 2 set --write f.shcl" "doc EINVAL 1 fmt -" "ops EINVAL 1 set --write f.shcl"; do
+			# shellcheck disable=SC2086  ## the words are meant to split
+			fMidway ${run}
+			nRun+=1
+			if [[ "${rc}" != 8 || -s "${midDir}/out" || "$(cat -- "${midDir}/f.shcl")" != "a: 1" || "$(head -c 7 "${midDir}/err")" != "stdin: " ]]; then
+				echo "cli-regress: stdin-error-midway [${name}]: ${run}: exit ${rc}, $(wc -c < "${midDir}/out") bytes out, stderr $(head -c 200 "${midDir}/err")" >&2; nBad+=1
+			fi
+		done
+		fMidway doc EBADF 1+ fmt -
+		nRun+=1
+		if [[ "${rc}" != 0 || "$(cat -- "${midDir}/out")" != "## SHCL format 3.0" || -s "${midDir}/err" ]]; then
+			echo "cli-regress: stdin-error-midway [${name}]: a stdin that was never attached: exit ${rc}, stderr $(head -c 200 "${midDir}/err")" >&2; nBad+=1
+		fi
+	done
+fi
+
+## 2026122111521502: unbuffered, Python dropped what a short stdout write left over, at exit 0. A pipe a parent set O_NONBLOCK on cuts a write short, and so does a full disk, which the size limit stands in for. Writing it all or exit 8 with a reason both pass on the pipe, since Rust and C refuse (2026122111483743). The limit may kill the others by signal.
+fTest dgydv stdout-short-write
+if [[ "${onWindows}" == 1 ]] || ! command -v python3 >/dev/null 2>&1; then
+	echo "cli-regress: skipping stdout-short-write (needs python3 and POSIX pipes)"
+	fTestSkip
+else
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="${b#*|}"
+		rc=0
+		python3 -c '
+import array, fcntl, os, resource, subprocess, sys, termios, time
+cli, f = sys.argv[1], sys.argv[2]
+with open(f, "w") as h:
+	h.writelines("k%d: some text for line %d\n" % (i, i) for i in range(10000))
+argv = [cli, "fmt", f]
+want = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60).stdout
+if len(want) < 200000:
+	sys.exit("plain pipe: only %d bytes" % len(want))
+for unbuffered in ("", "1"):
+	env = dict(os.environ, PYTHONUNBUFFERED=unbuffered)
+	r, w = os.pipe()
+	fcntl.fcntl(w, fcntl.F_SETFL, fcntl.fcntl(w, fcntl.F_GETFL) | os.O_NONBLOCK)
+	with open(f + ".err", "w+b") as e:
+		p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=w, stderr=e, env=env)
+		os.close(w)
+		held = array.array("i", [0])
+		end = time.monotonic() + 60
+		while not held[0] and p.poll() is None and time.monotonic() < end:
+			fcntl.ioctl(r, termios.FIONREAD, held)
+			time.sleep(0.02)
+		time.sleep(0.3)
+		with open(r, "rb") as h:
+			got = h.read()
+		code = p.wait(timeout=60)
+		e.seek(0)
+		err = e.read()
+	if not (code == 0 and got == want or code == 8 and err and b"Traceback" not in err):
+		sys.exit("pipe, PYTHONUNBUFFERED=%s: exit %s, %d of %d bytes, stderr %r" % (unbuffered, code, len(got), len(want), err[-200:]))
+	with open(f + ".out", "wb") as h:
+		code = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=h, stderr=subprocess.DEVNULL, env=env, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))).returncode
+	if code == 0:
+		sys.exit("size limit, PYTHONUNBUFFERED=%s: exit 0 with %d of %d bytes" % (unbuffered, os.path.getsize(f + ".out"), len(want)))
+' "${cli}" "${tmpDir}/short.shcl" >"${tmpDir}/out" 2>&1 </dev/null || rc=$?
+		nRun+=1
+		if [[ "${rc}" != 0 ]]; then
+			echo "cli-regress: stdout-short-write [${name}]: $(head -c 400 "${tmpDir}/out")" >&2; nBad+=1
+		fi
+	done
+fi
+
 ## 20260716 item 25: a reader that leaves early got three exit codes, 134 from
 ## the reference's abort, 141 from Go and 0 from Python. Settled as dying of
 ## SIGPIPE the way cat and head do, with nothing on stderr. The document has to
@@ -2865,6 +2958,76 @@ elif ! command -v strace >/dev/null 2>&1; then
 else
 	fSchemaSwap
 fi
+
+## 2026122118092602: on Windows a file being saved is gone from its path for a
+## moment, and a disk can fail a look too. A `set --write` whose looks hit that
+## took FILE for a new one and wrote only its own edit over it, at exit 0. Each
+## run of looks fails here in turn. At exit 0 every key has to be there, the one
+## written during the wait on stdin too, and at any other the file is as it was.
+## strace counts when= for each call by itself, so the opens go apart from the
+## stats: C asks with an open.
+fLookFault(){
+	local mode="$1" d calls err lo hi rc was got fifoFd pid
+	local -i nLost nRefused
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="$(realpath -- "${b#*|}")"
+		d="${tmpDir}/look-${mode}-${name}"; mkdir -p "${d}"; mkfifo "${d}/in"
+		nLost=0; nRefused=0
+		for calls in '%%stat' 'openat,open'; do for err in ENOENT EIO; do for lo in {1..7}; do for hi in {1..7}; do
+			((hi >= lo && hi <= lo + 2)) || continue
+			## The wait's own looks come after the read, and only a missing file is let through there.
+			if [[ "${mode}" == wait ]]; then [[ "${err}" == ENOENT && "${lo}" -ge 3 ]] || continue; else ((lo <= 3)) || continue; fi
+			was=$'a:   1\nb: 2\n'; printf '%s' "${was}" > "${d}/f.shcl"
+			local run=(strace -f -qq -o /dev/null -P f.shcl -e trace="${calls}" -e inject="${calls}:error=${err}:when=${lo}..${hi}" timeout -s KILL "${rowSecs}" "${cli}" set f.shcl --write)
+			rc=0
+			if [[ "${mode}" == wait ]]; then
+				(cd "${d}" && exec "${run[@]}" >/dev/null 2>"${tmpDir}/err" <"${d}/in") & pid=$!
+				exec {fifoFd}>"${d}/in"
+				## As @change does: the write returns once the ops are being read.
+				if ( printf '%s' "${opsFill}" >&"${fifoFd}" ) 2>/dev/null; then was+=$'c: 3\n'; printf '%s' "${was}" > "${d}/f.shcl"; fi
+				( printf 'int\td\t4\n' >&"${fifoFd}" ) 2>/dev/null || true
+				exec {fifoFd}>&-
+				wait "${pid}" || rc=$?
+			else
+				(cd "${d}" && "${run[@]}" --set=d=4 >/dev/null 2>"${tmpDir}/err" </dev/null) || rc=$?
+			fi
+			got=""; IFS= read -r -d '' got < "${d}/f.shcl" || true
+			if [[ "${rc}" == 0 ]]; then
+				[[ $'\n'"${got}" == *$'\n'a:* && "${got}" == *$'\n'b:* && ( "${was}" != *c:* || "${got}" == *$'\n'c:* ) ]] || nLost+=1
+			elif [[ "${rc}" == 8 ]]; then
+				[[ "${got}" == "${was}" ]] || nLost+=1
+				nRefused+=1
+			else
+				nLost+=1
+			fi
+		done; done; done; done
+		nRun+=1
+		if ((nLost)); then
+			echo "cli-regress: look-fault-${mode} [${name}]: ${nLost} run(s) lost what FILE had" >&2; nBad+=1
+		elif ((nRefused == 0)); then
+			echo "cli-regress: look-fault-${mode} [${name}]: no look failed, so nothing was tested" >&2; nBad+=1
+		fi
+	done
+}
+fLookRow(){
+	if [[ "${onWindows}" == 1 ]]; then
+		echo "cli-regress: skipping look-fault-$1 (strace fixture)"
+		fTestSkip
+	elif ! command -v strace >/dev/null 2>&1; then
+		if [[ -n "${SHCL_GATE_STRICT:-}" && "$(uname -s)" == Linux ]]; then
+			echo "cli-regress: look-fault-$1: no strace here and the gate requires it" >&2; nBad+=1
+		fi
+		echo "cli-regress: skipping look-fault-$1 (no strace here)"
+		echo "cli-regress look-fault-$1" >> "${SHCL_GATE_SKIPS:-/dev/null}"
+		fTestSkip
+	else
+		fLookFault "$1"
+	fi
+}
+fTest dgynm look-fault-set
+fLookRow set
+fTest dgynn look-fault-wait
+fLookRow wait
 
 ## What a save does with each thing it can find at the path, one case per row of
 ## the Save outcomes table in design.md, which is the rule. A FIFO, a link whose
@@ -3736,3 +3899,6 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		            grows the pipe to hold all of it.
 ##		2026-11-23  A row with an argument that isn't UTF-8 passes its argv to
 ##		            timeout in a file, since uutils timeout refuses it.
+##		2026-12-21  stdin-error-midway, an error after part of stdin was read.
+##		2026-12-21  look-fault-set and look-fault-wait, set --write with its looks
+##		            at FILE failing for a moment.

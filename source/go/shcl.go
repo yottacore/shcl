@@ -11992,12 +11992,12 @@ func readSchemaFile(path string) (string, SchemaStatus, error) {
 // A failure is a *WriteError, whose Status says why. The i/o failures wrap
 // rather than flatten, so errors.Is still reaches the OS error.
 func WriteFileAtomic(file, data string) error {
-	return writeFileHow(file, data, false, 0)
+	return writeFileHow(file, data, expectAny, 0)
 }
 
-// writeFileHow is WriteFileAtomic, plus SaveOptions' Create and Mode. Only
-// Create gives a *SaveExists.
-func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
+// writeFileHow is WriteFileAtomic, plus what may be at the path and
+// SaveOptions' Mode.
+func writeFileHow(file, data string, want expect, mode os.FileMode) error {
 	if namesADirectory(file) {
 		return &WriteError{Status: WriteIsDirectory, Err: fmt.Errorf("%s: is a directory", file)}
 	}
@@ -12034,7 +12034,7 @@ func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
 	// the umask, like every other file the user's tools produce, unless the
 	// caller gave one.
 	existing, existErr := os.Stat(target)
-	if newOnly {
+	if want == expectNothing {
 		if _, lerr := os.Lstat(target); existErr == nil || lerr == nil || linkAt(file) {
 			return &SaveExists{Path: file}
 		}
@@ -12053,6 +12053,9 @@ func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
 	// notADiskFile.
 	if notADiskFile(target) {
 		return notRegular(file)
+	}
+	if want == expectNoFile && existErr == nil {
+		return &SaveChanged{Path: file}
 	}
 	born := os.FileMode(0o600)
 	if existErr != nil && mode == 0 {
@@ -12145,8 +12148,11 @@ func writeFileHow(file, data string, newOnly bool, mode os.FileMode) error {
 		if existErr != nil {
 			_ = os.Remove(tmp) // the publish error is the one to report
 		}
-		if newOnly && errors.Is(rerr, os.ErrExist) {
+		if want == expectNothing && errors.Is(rerr, os.ErrExist) {
 			return &SaveExists{Path: file}
+		}
+		if want == expectNoFile && errors.Is(rerr, os.ErrExist) {
+			return &SaveChanged{Path: file}
 		}
 		return writeFailed(rerr, "%s: %w", file, osReason(rerr))
 	}
@@ -12578,8 +12584,11 @@ var publishNewFile = func(tmp, target string) error {
 	if errors.Is(lerr, os.ErrExist) {
 		return os.ErrExist
 	}
+	// Any other answer from the look isn't a free name, so no rename.
 	if _, serr := os.Lstat(target); serr == nil {
 		return os.ErrExist
+	} else if !errors.Is(serr, os.ErrNotExist) {
+		return serr
 	}
 	return os.Rename(tmp, target)
 }
@@ -12936,26 +12945,43 @@ func (s *seenBytes) ownUnconverted() int {
 	return s.older
 }
 
-// holds is true when path, as given and read now, holds nothing, or what the
-// load read or the last save wrote. Nothing there means no bytes to lose, so a
-// save-as to a new name and a file removed since the load are written, as an
-// editor writes them. Content only, so a touch alone is no change. Something
-// that isn't a regular file is left to the write, which refuses it, and so is
-// a path the write can't reach a file through: part of it a file, a folder not
-// there, or a link cycle. A file that can't be read is a change, since the
-// rename that replaces it needs no read access.
-func (s *seenBytes) holds(path string) bool {
+// expects is what the write may find at path, as given and read now, and false
+// when its bytes are neither what the load read nor what the last save wrote.
+// Nothing there means no bytes to lose, so a save-as to a new name and a file
+// removed since the load are written, as an editor writes them, but only as a
+// new file. Content only, so a touch alone is no change. Something that isn't
+// a regular file is left to the write, which refuses it, and so is a path the
+// write can't reach a file through: part of it a file, a folder not there, or
+// a link cycle. A file that can't be read is a change, since the rename that
+// replaces it needs no read access.
+func (s *seenBytes) expects(path string) (expect, bool) {
 	now, regular, err := readRegular(path)
 	switch {
 	case err == nil && !regular:
-		return true
+		return expectNoFile, true
 	case err == nil:
-		return (s.read != nil && *s.read == string(now)) || (s.saved != nil && *s.saved == string(now))
+		return expectAny, (s.read != nil && *s.read == string(now)) || (s.saved != nil && *s.saved == string(now))
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.ELOOP):
-		return true
+		return expectNoFile, true
 	}
-	return false
+	return expectAny, false
 }
+
+// expect is what writeFileHow may find at its path. It looks again for itself,
+// and a file another save had moved out for a moment can be back by then
+// (2026122118092602).
+type expect int
+
+const (
+	// expectAny: a regular file is replaced.
+	expectAny expect = iota
+	// expectNoFile: the changed check found no file, so one there now is a
+	// *SaveChanged.
+	expectNoFile
+	// expectNothing: a create-only save, so anything there is a *SaveExists, a
+	// link to nowhere too.
+	expectNothing
+)
 
 // readRegular gives the bytes of the regular file at path, for a check that it
 // didn't change, and false when something else is there, such as a FIFO
@@ -13004,7 +13030,7 @@ func (d *Document) SaveFileLossy(path string) error {
 	return err
 }
 
-// afterCreateCheck runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would.
+// afterCreateCheck runs when a save's check finds nothing at the path, a create-only save's create check or another's changed check, so a test can make the file there as a racing save would.
 var afterCreateCheck = func(string) {}
 
 // SaveFileWith is the save the options describe: true when it kept the lines,
@@ -13059,14 +13085,23 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	// The bytes at the path have to be ones this document has seen there,
 	// whatever file the path names now. That's a check and not a lock: an
 	// edit between it and the rename is still lost.
-	if !opts.Force && !d.file.holds(path) {
+	want, same := expectAny, true
+	if !opts.Force {
+		want, same = d.file.expects(path)
+	}
+	if !same {
 		// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
 		if opts.Create && somethingAt() {
 			return false, &SaveExists{Path: path}
 		}
 		return false, &SaveChanged{Path: path}
 	}
-	if err := writeFileHow(path, text, opts.Create, opts.Mode); err != nil {
+	if opts.Create {
+		want = expectNothing
+	} else if want == expectNoFile {
+		afterCreateCheck(path)
+	}
+	if err := writeFileHow(path, text, want, opts.Mode); err != nil {
 		return false, err
 	}
 	d.file.saved = &text
