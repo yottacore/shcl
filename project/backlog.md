@@ -338,6 +338,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Medium
 	- Closed reason: Superseded
 	- Closed: 20261222-094013
+	- Test case: none, a review task
 	- 20261222: Superseded by pass 26's matching area, 2026122209395757, since pass 25 filed 2 Highs before this one was reached.
 
 - Whole-tree review pass 25: C++ interface
@@ -365,6 +366,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Medium
 	- Closed reason: Superseded
 	- Closed: 20261222-094013
+	- Test case: none, a review task
 	- 20261222: Superseded by pass 26's matching area, 2026122209395792, since pass 25 filed 2 Highs before this one was reached.
 
 - Whole-tree review pass 25: Go binding and CLI
@@ -392,6 +394,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Medium
 	- Closed reason: Superseded
 	- Closed: 20261222-094014
+	- Test case: none, a review task
 	- 20261222: Superseded by pass 26's matching area, 2026122209395826, since pass 25 filed 2 Highs before this one was reached.
 
 - Whole-tree review pass 25: C core and C CLI
@@ -419,6 +422,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Medium
 	- Closed reason: Superseded
 	- Closed: 20261222-094014
+	- Test case: none, a review task
 	- 20261222: Superseded by pass 26's matching area, 2026122209395860, since pass 25 filed 2 Highs before this one was reached.
 
 - Whole-tree review pass 25: format detection, migrate and upgrade
@@ -446,6 +450,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Medium
 	- Closed reason: Superseded
 	- Closed: 20261222-094014
+	- Test case: none, a review task
 	- 20261222: Superseded by pass 26's matching area, 2026122209395894, since pass 25 filed 2 Highs before this one was reached.
 
 - On Windows, a save that makes a new file fails, and leaves its temp file behind, when a virus scanner opens the temp file for a moment
