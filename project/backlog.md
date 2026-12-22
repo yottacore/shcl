@@ -35,6 +35,39 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
+	- ID: 2026122118092602
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-180926
+	- Opened by: me, in review pass 24 (2026122116485330)
+	- Related IDs: 2026122116485330, 2026122111280758, 2026113010332686, 2026110914412379
+	- Target OS: Windows for the lost file; all for the lost edit
+	- Test environment: b29w (Windows 11), b23 (Debian 13)
+	- Version and build: dec21b at 2608e873
+	- Steps to reproduce:
+		- On b29w, through the host lock's `wrap b29w`: `winbox-savetests/drive.bash DIR` with `run-2026122116485330.ps1` as its run.ps1, both in the private tools folder. 8 `set --write` and `fmt --write` runs start at once on a 20-key file (`cli-write-race.py`).
+		- On Linux, with the gap made by strace: `printf 'a: 1\nb: 2\nc: 3\n' > f.shcl; strace -f -o /dev/null -P f.shcl -e trace=statx -e inject=statx:error=ENOENT:when=1..3 shcl set f.shcl --write --set=d=4`. Go and Python need `newfstatat` in place of `statx`.
+		- On Linux, with nothing faked: `cli-create-race.py CLI WORK 1500 8`, 8 `set --write` runs that race to make one missing file.
+	- Incorrect behavior: a writer says `f.shcl: created` at exit 0, and the file has the info block, its key, and any key set after it. Every other key and comment is gone.
+	- Expected behavior: design.md's Save outcomes, "Anything that turns up before the publish is left alone and the save fails". So exit 8, and the file as the other writer left it.
+	- Reproduced: Yes, 20261221.
+		- On b29w with 8 writers on 20 keys, the file was lost in 32 of 1,400 rounds through Rust, 11 of 300 through Go and 15 of 300 through C. A 4,000-key file was lost too, in 1 of 40 rounds. Python lost none in 60 rounds, and 2 writers through Rust none in 700.
+		- The strace command loses the file through Rust, Go and Python, exit 0. It doesn't through C, whose checks make other calls.
+		- The create race on Linux: 2 writers both said created, and one's key was gone, in 18 of 1,500 rounds through Rust, 24 of 400 through Go, 2 of 400 through C and 2 of 60 through Python.
+		- Control: on Linux with the file there from the start, no round of `cli-write-race.py` lost it, since a rename has no gap.
+	- Possible cause: `ReplaceFile` moves the old file out and the new one in, so the path is empty for a moment. A `set --write` that looks then decides it's creating FILE and starts from the info block. Its second look, right before the save, can fall in the same gap. The CLI then saves with `force` and without `create`, and the library's write looks a third time. If the file is back by then, the write takes it for one to replace.
+	- Estimated effort: Low
+	- Origin: 1982f8b1, which added the second look and the publish that doesn't replace, and left the write's own look to pick between the 2. Pass 23 raced writers on Linux only, on a file that was already there. Confirmed.
+	- Sweep:
+		- The create path of `set --write` in the 4 CLIs: Rust `write_back`'s save with `read` None, Go `writeBack`, C `write_back` and Python's.
+		- The same calls when FILE is gone since the read (`gone_since_read` and its twins). One missed look there skips the changed check, and another writer's edit is lost at exit 0. Seen through Rust with `when=6` in the strace command and an edit made while `set` waits on stdin.
+		- The 4 libraries' saves, by reading only: the changed check takes nothing at the path as no change, and `write_file_how` looks again and replaces what it finds.
+	- Note: High by the severity rule, since a whole config is lost at exit 0. It needs several writers at once on Windows. "created" on stderr is the only sign.
+	- Note: a trial of one line, `create: read.is_none()` in the Rust CLI's `SaveOptions`, lost no file in 1,400 rounds on b29w and had no double create in 1,500 on Linux, beside the counts above. The gone-since-read path needs its own change.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -13529,7 +13562,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: Rust write half and CLI
 	- ID: 2026122116485330
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164853
@@ -13549,6 +13582,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p24 on dec21b at 2608e873. Since pass 23, `source/` changed only in 4f813197, the Python CLI's stdout, so `lib.rs` and `main.rs` are the tree passes 17 to 23 read. Release builds of the Rust, Go and C CLIs from `git archive` of that tree, C with cc -O2, and the 3 cross-built for Windows. The tools named below are in the private tools folder.
+		- Pass 23's Not covered line names Windows and the Python CLI. Both are below.
+		- Found: High 2026122118092602. `set --write` that looks for FILE in the moment another save has it moved out writes a new file over it, at exit 0. Seen on b29w through Rust, Go and C. The same calls lose an edit on any OS when 2 runs make one missing file, seen through all 4 CLIs on Linux.
+		- New method, writers racing on one file on b29w (`cli-write-race.py`, `winbox-savetests/run-2026122116485330.ps1`, new). About 7,200 rounds of 2, 3, 8 and 16 writers on 20 to 4,000 keys through the 4 CLIs, trial builds included. Beside the High, some rounds left a `.f.shcl.bakPID.N` with the old file whole, at exit 0. That's the backup that won't come off while another process has it open, by design in `publish_file`'s comment. `READ=1` (new) reads the file during each round. A reader on Windows can find no file for a moment, which `ReplaceFile` doesn't rule out. Watched to fail with `FAULT=1`.
+		- New method, writers racing to make one missing file (`cli-create-race.py`, new), on Linux through the 4 CLIs and on b29w through Rust. It found the High's second half.
+		- New method, `set` held to a text editor (`cli-hand-edit-oracle.py`, new). A Python model edits a random document as lines, by design.md's rules for what goes with a removed field, where a new one goes and which quotes stay, and `set` has to print that text byte for byte. Its edits are scalar and array sets, the first set on a list or a raw block, new fields and blocks, instances renamed, added and removed, comments and clear-comments. It also checks that one run with every op leaves what one `set --write` per op leaves, that 2 edits in blocks apart give one text in either order, and that a second run of the same sets leaves the bytes.
+			- With the model settled: 20,000 cases at 24400001, 6,000 with dotted lines at 24500001, 6,000 with CRLF at 24700001 and 8,000 at 25000001 on the Rust CLI, and 1,000 at 24600001 through the 4 CLIs, Python included. No defect. The 2 last differences were the model's, a value set twice that ends as the file had it. Watched to fail: `FAULT=1` gives 39 finds in 300.
+			- Seen and left: a set whose comments change too rewrites the line with one blank after its colon, and a file left with no indented line gets a tab for a new block's indent. Neither changes a value.
+		- Older checks at new seeds: `cli-save-reload.py` on the Rust CLI (2,000 at 24010001, 1,771 writes) and `cli-write-difffuzz-allops.py` through the 4 CLIs (500 at 25100001). No finding.
+		- Read again against the race: `do_set`'s create path, `write_back`, `gone_since_read`, `unchanged_since_read`, `save_file_with`, `Seen::holds`, `write_file_how`, the Windows `publish_file` and `publish_new_file`. Read for the model: `new_child`, `new_child_under` and `try_remove`. Only the High's calls looked wrong.
+		- Not covered: racing saves through the 4 libraries on Windows, and the other file calls on b29w past what pass 9 ran.
+	- Progress log:
+		- 20261221: filed High 2026122118092602, so pass 24 isn't clean.
+	- Branch: dec21b-2026122116485330
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/cli-hand-edit-oracle.py`, `cli-create-race.py` and `cli-write-race.py`'s Windows run.
+	- Acceptance signoff: Self-closed: review done, its High filed.
+	- Closed: 20261221-181054
+	- Closed reason: Done
 
 - Whole-tree review pass 24: Python binding and CLI
 	- ID: 2026122116485368
