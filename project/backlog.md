@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python on Windows: a save that loses the race to make a file on a network share says access is denied, not that the file changed
+	- ID: 2026122211375172
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-113751
+	- Opened by: me, in review pass 26 (2026122209395965)
+	- Related IDs: 2026122209395965, 2026122121253805
+	- Target OS: Windows
+	- Test environment: b29w, Python 3.14.7, with the share `\\localhost\C$`
+	- Version and build: dec22 at a31d6c3a, whose source/ is 778bd577's
+	- Steps to reproduce: `py-p26-probes/win-dir.bash OUT_DIR REPO gaps2` in the private tools folder, then the drive.bash line in its header. Its last part has 8 threads load, set and save one missing file, half by the drive path and half through the share.
+	- Incorrect behavior: 17 of 80 first saves through the share raise `SaveFailed` with `PermissionDenied`, "Access is denied". Another save has made the file by then. It's still refused and nothing is lost.
+	- Expected behavior: `SaveChanged`, as design.md's Save outcomes gives and as the other 63 got.
+	- Reproduced: Yes, 20261222, 17 of 80, and 6 of 41 in a run before it. The control is the drive path in the same rounds, where the 60 that lost all got `SaveChanged`.
+	- Possible cause: by reading only. `_publish_new_file` renames the temp file and goes by the error, and a share seems to answer access denied for a file another save has open or is replacing.
+	- Estimated effort: Low
+	- Origin: 1982f8b1, which gave a new file its own publish, by reading. No earlier pass ran a share. Confirmed.
+	- Sweep: the publish for a new file in the 4 libraries. Rust, Go and C weren't run on a share.
+	- Note: Low, since it takes a race on a share, and the save is refused either way.
+
+- Python on Windows: under `PYTHONLEGACYWINDOWSFSENCODING=1`, every save fails for a file whose name the ANSI code page doesn't have
+	- ID: 2026122211235771
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-112357
+	- Opened by: me, in review pass 26 (2026122209395965)
+	- Related IDs: 2026122209395965, 2026122121253805
+	- Target OS: Windows
+	- Test environment: b29w, Python 3.14.7 and 3.9.13
+	- Version and build: dec22 at a31d6c3a, whose source/ is 778bd577's
+	- Steps to reproduce: `py-p26-probes/legacy-names.py` in the private tools folder, with `run-legacy.ps1` as `run.ps1`, through `winbox-savetests/drive.bash`. In short, with that variable set to 1: `shcl.Document.parse('a: 1\n').save_file('\u65e5\u672c.shcl')`.
+	- Incorrect behavior: `SaveFailed`, "can't create a temporary file: Invalid argument", for a create, a save over the file, and `upgrade_file`. Nothing is written and the file stays as it was. A load of the same file works.
+	- Expected behavior: the save works, as it does without the variable.
+	- Reproduced: Yes, 20261222, on both Pythons, with 3 names of 7. The control is the same run without the variable, where all 7 work.
+	- Possible cause: `_tmp_base` cuts the name with `os.fsencode` and `os.fsdecode`. In that mode they go through the ANSI code page, which gives `?` for a character it doesn't have, and Windows refuses a `?` in a file name.
+	- Estimated effort: Low
+	- Origin: 0b94843d (2026-09-15), so v3.0.0-beta1 has it. No earlier pass saw it. Confirmed.
+	- Sweep: `_tmp_base` is the only `os.fsencode` in the library. It names the temp file and, since 778bd577, the save lock.
+	- Note: Low, since the variable is rare and Python is dropping it, and the failed save says so and loses nothing.
+
 - Remove leaves a list stacked above a kept array line of its name, so the next fmt puts the list in brackets
 	- ID: 2026122210393459
 	- Type: Bug
@@ -14936,7 +14980,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 26: Python binding and CLI
 	- ID: 2026122209395965
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-093959
@@ -14956,6 +15000,31 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p26 on dec22 at a31d6c3a, whose `source/` is 778bd577's. Since pass 25's d9713716, `main.py` is the same, and `shcl.py` changed in 664a0faa (equal instances fold on the line that makes them equal) and 778bd577 (the Windows save lock and the wait in a load). The Python CLI and library from `git archive` of that tree, beside the Rust release, Go and C CLIs built from it. The tools named below are in the private tools folder, under `py-p26-probes/` (new) unless a folder is named.
+		- Pass 25's Not covered line, the interleavings on Windows, and pass 26's Rust write area's, the save model through Python there and the save lock on a network share. All 3 ran on b29w, below.
+		- Read line by line: 778bd577's Python half, which is `_tmp_base`, `_save_lock_name`, `_hold_save_lock`, `_being_saved`, `_open_to_load`, the lock and the second check in `_write_file_how`, and `save_file_with`. Then 664a0faa's `_array_under`, `_close_list`, `_key_child`, `_unkey_child`, `_remap_child`, `_fold_pair`, `_through_items`, `_held_node`, `_index_miss`, `_array_opens`, `_bind_block`, `_add_star_element`, `_index_refuses`, `_written_opens` and `_written_step`. `_open_to_load`, `_being_saved`, `_hold_save_lock`, `_remap_child` and `_fold_pair` also against Rust, with the same steps in each. Beside them `expects`, `_read_regular`, `upgrade_file`, and the CLI's `write_back`, `path_absent` and `load_layered_from`. Only `_tmp_base` looked wrong.
+		- New method, the lines of `shcl.py` and `main.py` that no suite runs (`linecov.py`), from the conformance suite, cli-regress, the exception, limits and schema fuzzers and the documents below. Then 2 checks aimed at them.
+			- A differential of the Python library against Rust led by those lines (`guided/`): a document that runs a new one is mutated more. It compares diagnostics, up to 3 edits or merges, both texts, 15 typed reads per path at all 3 levels, `upgrade_dated`, `migrate` and `unconverted_line`. 126,442 records at 27100001 to 27800001 and 174,965 at 28100001 to 28600001, with no difference and no exception. The last batch reached 2 new lines in all, so it had about run out. Watched to fail with `FAULT=1`.
+			- 240 hand cases through the 4 CLIs (`unrun-hand.py`): typed array reads, unreadable files and folders, older and newer formats, broken schemas, odd options and op values. Exit code, stdout and files agree, and stderr but for the system's wording. Watched to fail with `FAULT=1`.
+		- New method, the fold through the Python library against Rust on documents built to fold (`guided/gen.py`), with edits and merges: 240,000 at 26910000 to 26960000, no difference and no exception. Watched to fail on the library from before 664a0faa, 20 in 3,000.
+		- New method, a load at each pair of its lines where another save takes the file out and puts the new one in (`load-gap.py`), on b29w: 1,080 runs, each `Clean` with the old text or the new. Watched to fail with `FAULT=1`, 36 in 216.
+		- New method, another program's act at the lines of a save or an upgrade on Windows (`win-interleave.py`): 3,472 interleavings at every second line, no find. Then 6,909 at every line, with the rule that an act from before the save asks for the lock is never lost at Ok, and no find. Watched to fail with both changed checks out (`FAULT=1`, 404 in 1,071) and with only the one under the lock out (`FAULT=2`, 353 in 1,162).
+		- New method, the save lock through a share, with writers on `C:\` and on `\\localhost\C$` at once (`share.py`): each spelling sees the other's lock, for a save and a load. 32 rounds of 8 threads on a file there and 32 on a missing one: no key was lost and no round made the file twice. Found Low 2026122211375172. The save model with its folder on the share, 80 runs at 26950001, no find.
+		- New method, loads of 49 odd paths on Windows before 778bd577 and after it (`odd-loads.py`), under Python 3.14.7, 3.12.10 and 3.9.13: the same answers, no exception, and none took over 32 ms. 30 rounds of 8 threads whose first loads fail raise nothing.
+		- New method, names outside the ANSI code page, with and without `PYTHONLEGACYWINDOWSFSENCODING=1` (`legacy-names.py`). Found Low 2026122211235771.
+		- New method, the conformance suite under `-O -bb` and under `-X dev -W error` on Linux: 225 cases pass in each.
+		- b29w under Python 3.14.7, 3.12.10 and 3.9.13, with the save lock in: the conformance suite passes on each, 225 cases, a non-blocking stdin is refused as before, and the save model gives no find in 300 runs each at 25950001. The races lose nothing in 24 rounds each. One round on the zipped 3.9.13 raised open Low 2026122200495008's `AttributeError`.
+		- Older checks at new seeds, with no find: `save-model.py` on Linux (4,000 at 26920001), `cli-look-fault.py` (1,044 cases), `cli-write-outcomes-grid.py` (39), `cli-write-difffuzz-allops.py` (250 at 27800001), `cli-p26-raw-structure-oracle.py` with `FMT=1` (900 at 28990001), `cli-p24-value-oracle.py` (400 at 28991001), `cli-datetime-difffuzz.py` (500 at 28992001), `py-merge-reload-fuzz.py` (45,000 at 26110001 to 26510001), `py-api-exc-fuzz.py` (2,500 at 26980001), `py-schema-gen-fuzz.py` (2,500 at 26990001) and `py-limited-fuzz.py` (2,500 at 26991001).
+		- Looked at and left alone, by reading: a Ctrl+C in the instant between Windows giving `_hold_save_lock` its handle and the `try` that closes it leaves the lock held until that Python exits. Other saves of that file then fail after 10 seconds and name the lock.
+		- Not covered: a share on another box, and the Go and C libraries' saves on Windows.
+	- Progress log:
+		- 20261222: filed Lows 2026122211235771 and 2026122211375172. This area filed no Critical or High. Pass 26 has Highs from its Rust areas.
+	- Branch: dec22-2026122209395965
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p26-probes/`.
+	- Acceptance signoff: Self-closed: review done, 2 Lows filed.
+	- Closed: 20261222-113751
+	- Closed reason: Done
 
 - Whole-tree review pass 26: Rust parse and read half
 	- ID: 2026122209395999
