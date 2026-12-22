@@ -4630,7 +4630,116 @@ func v2ReadsBodyOtherwise(lines []string, ch byte, length int) bool {
 	return false
 }
 
-// v2FoldScalars: 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then. ok is false when nothing changes, else it gives the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761).
+// pairs is what the pass before read, for a parse in v2FoldScalars that takes each scalar beside a list of it alone as that list. So a run of them, or one under another, is one pass rather than one each (2026122212024581).
+type pairs struct {
+	was *Document
+	// For each list of one and each node with children.
+	kids map[pairStep]int
+	// A node of this parse, to where its parent was and where it was, -1 for nowhere. Its value changing takes it out.
+	at map[int][2]int
+	// The line at hand has one plain value.
+	plain bool
+	// The lines read as a list, in order.
+	wrote []pairLine
+	// How many lines that were a list already each list has, and where a folded node went.
+	lists map[int]int
+	into  map[int]int
+	// An index line picked an instance after one of them, or none, which could differ pass by pass.
+	index bool
+}
+
+type pairStep struct {
+	parent int
+	hash   uint64
+}
+
+// pairLine is a line read as a list, what its value is written as, and where it is, for kept.
+type pairLine struct {
+	line, parent     int
+	name, text, with string
+}
+
+func newPairs(was *Document) *pairs {
+	q := &pairs{was: was, kids: map[pairStep]int{}, at: map[int][2]int{}, lists: map[int]int{}, into: map[int]int{}}
+	for p := range was.arena {
+		for _, c := range was.arena[p].children {
+			kid := &was.arena[c]
+			if len(kid.children) == 0 && (kid.value.kind != vArray || len(kid.value.els) != 1) {
+				continue
+			}
+			k := pairStep{p, mergeHash(kid.name, &kid.value)}
+			if _, had := q.kids[k]; !had {
+				q.kids[k] = c
+			}
+		}
+	}
+	return q
+}
+
+// end is where a node is once the folds are done.
+func (q *pairs) end(n int) int {
+	for {
+		m, ok := q.into[n]
+		if !ok {
+			return n
+		}
+		n = m
+	}
+}
+
+// kept says whether each line read as a list still has one beside it that was a list already. A list can go once the lines under a scalar move, and passes one at a time would have stopped there.
+func (q *pairs) kept(doc *Document) bool {
+	if q.index {
+		return false
+	}
+	type list struct {
+		parent     int
+		name, text string
+	}
+	there := map[list]bool{}
+	add := func(n int) {
+		nd := &doc.arena[q.end(n)]
+		if nd.value.kind == vArray && len(nd.value.els) == 1 {
+			there[list{q.end(nd.parent), nd.name, nd.value.els[0].text}] = true
+		}
+	}
+	for n := range doc.arena {
+		if doc.arena[n].starList {
+			add(n)
+		}
+	}
+	for n, lines := range q.lists {
+		if lines > 0 {
+			add(n)
+		}
+	}
+	for _, w := range q.wrote {
+		if !there[list{q.end(w.parent), w.name, w.text}] {
+			return false
+		}
+	}
+	return true
+}
+
+func (q *pairs) step(at int, name string, v *value) int {
+	c, ok := q.kids[pairStep{at, mergeHash(name, v)}]
+	if !ok || !mergeEq(q.was.arena[c].name, &q.was.arena[c].value, name, v) {
+		return -1
+	}
+	return c
+}
+
+func (q *pairs) has(line int) bool {
+	i := sort.Search(len(q.wrote), func(i int) bool { return q.wrote[i].line >= line })
+	return i < len(q.wrote) && q.wrote[i].line == line
+}
+
+// onePlain says whether a line's value is one the fold can write in brackets.
+func onePlain(tok *Tokens) bool {
+	return tok.Fault < 0 && tok.Sep >= 0 && tok.Array < 0 && len(tok.Elements) == 1
+}
+
+// v2FoldScalars: 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then, and the lines under it can make a new pair. ok is false when nothing changes, else it gives the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761), or because foldPasses ran out.
 func v2FoldScalars(text string) (string, []int, []int, bool) {
 	// Only a stacked list or brackets make an array.
 	if !strings.ContainsAny(text, "-[") {
@@ -4640,13 +4749,24 @@ func v2FoldScalars(text string) (string, []int, []int, bool) {
 	var tok Tokens
 	var wroteAt, held []int
 	type key struct{ name, text string }
-	// Each pass writes at least one scalar, which is then an array, so the
-	// passes are fewer than the lines.
-	for range lines {
-		doc := Parse(strings.Join(lines, "\n"))
-		type hit struct {
-			at   int
-			with string
+	type hit struct {
+		at   int
+		with string
+	}
+	var was *Document
+	for pass := 1; pass <= foldPasses; pass++ {
+		joined := strings.Join(lines, "\n")
+		var doc *Document
+		var folded []pairLine
+		if was != nil && pass > foldPlain {
+			p := newParser()
+			p.pairs = newPairs(was)
+			if d := p.parse(joined, Standard); p.pairs.kept(d) {
+				doc, folded = d, p.pairs.wrote
+			}
+		}
+		if doc == nil {
+			doc = Parse(joined)
 		}
 		var hits []hit
 		stack := []int{root}
@@ -4675,46 +4795,80 @@ func v2FoldScalars(text string) (string, []int, []int, bool) {
 							break
 						}
 					}
-					if !ownLine {
-						if !sortedHas(held, nd.line) {
-							held = append(held, nd.line)
-							sort.Ints(held)
-						}
+					if ownLine {
+						hits = append(hits, hit{nd.line, emitArray(nd.value.els[:1])})
 					} else {
-						hits = append(hits, hit{nd.line - 1, emitArray(nd.value.els[:1])})
+						held = append(held, nd.line)
 					}
 				}
 			}
 		}
-		before := len(wroteAt)
-		for _, h := range hits {
-			if h.at >= len(lines) {
-				continue
+		// The parse read these as written already, so only a hit needs another.
+		for _, w := range folded {
+			if writeFolded(lines, w.line, w.with, &tok, true) {
+				wroteAt = append(wroteAt, w.line)
 			}
-			line := lines[h.at]
-			bom := ""
-			if h.at == 0 && strings.HasPrefix(line, "\ufeff") {
-				bom = "\ufeff"
-			}
-			body := strings.TrimRight(line[len(bom):], "\r")
-			indent := leadingWS(body)
-			rest := trimEndWS(body[len(indent):])
-			lexLine(rest, ':', false, lexCurrent, &tok)
-			if tok.Fault >= 0 || tok.Sep < 0 || tok.Array >= 0 || len(tok.Elements) != 1 {
-				continue
-			}
-			at := len(bom) + len(indent)
-			lines[h.at] = line[:at+tok.Value[0]] + h.with + line[at+tok.Value[1]:]
-			wroteAt = append(wroteAt, h.at+1)
 		}
-		if len(wroteAt) == before {
+		again := false
+		for _, h := range hits {
+			last := pass == foldPasses
+			if !writeFolded(lines, h.at, h.with, &tok, !last) {
+				continue
+			}
+			again = true
+			if last {
+				held = append(held, h.at)
+			} else {
+				wroteAt = append(wroteAt, h.at)
+			}
+		}
+		if !again {
 			break
 		}
+		was = doc
 	}
 	if len(wroteAt) == 0 && len(held) == 0 {
 		return "", nil, nil, false
 	}
-	return strings.Join(lines, "\n"), wroteAt, held, true
+	sort.Ints(held)
+	n := 0
+	for i, l := range held {
+		if i == 0 || l != held[i-1] {
+			held[n] = l
+			n++
+		}
+	}
+	return strings.Join(lines, "\n"), wroteAt, held[:n], true
+}
+
+// The first passes read the text alone, so what they settle comes out as it always did. After them each reads what the one before found too. With lines left after the last, those count as lost, and the upgrade writes nothing.
+const (
+	foldPlain  = 8
+	foldPasses = 16
+)
+
+// writeFolded writes with as the value of line at, or with write false only says whether it can be.
+func writeFolded(lines []string, at int, with string, tok *Tokens, write bool) bool {
+	if at < 1 || at > len(lines) {
+		return false
+	}
+	line := lines[at-1]
+	bom := ""
+	if at == 1 && strings.HasPrefix(line, "\ufeff") {
+		bom = "\ufeff"
+	}
+	body := strings.TrimRight(line[len(bom):], "\r")
+	indent := leadingWS(body)
+	rest := trimEndWS(body[len(indent):])
+	lexLine(rest, ':', false, lexCurrent, tok)
+	if !onePlain(tok) {
+		return false
+	}
+	if write {
+		start := len(bom) + len(indent)
+		lines[at-1] = line[:start+tok.Value[0]] + with + line[start+tok.Value[1]:]
+	}
+	return true
 }
 
 // migrateText: beta takes a file naming this format as 2.x too, which only
@@ -6783,6 +6937,8 @@ type kin struct {
 	seq int
 	// How many of its own children were taken and are still in its list.
 	holes int
+	// A fold has its new children still to do.
+	open bool
 }
 
 // arrayLine is the last array line a node's level was opened by, and what the
@@ -6863,6 +7019,8 @@ type parser struct {
 	// late joins equal blocks and lists at the end, as 1.1 to beta1 did, for foldsApart. lateTwins has the ones left to join.
 	late      bool
 	lateTwins []int
+	// Set for v2FoldScalars, to read a scalar beside a list of it as that list.
+	pairs *pairs
 	// ParseLimited's caps, 0 = uncapped: nodes counted against the arena
 	// (root excluded) plus held, elements against a single value's cell,
 	// diagnostics against the list. Past the diagnostic cap nothing is
@@ -6933,6 +7091,9 @@ func (p *parser) diag(d Diagnostic) {
 func (p *parser) arrayUnder(node int) int {
 	mark, marked := p.arrayLines[node]
 	delete(p.arrayLines, node)
+	if p.pairs != nil && marked && p.pairs.lists[node] > 0 && !p.pairs.has(mark.line) {
+		p.pairs.lists[node]--
+	}
 	line := p.arena[node].line
 	if !marked && p.listed[node] {
 		// An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
@@ -7108,6 +7269,9 @@ func (p *parser) unkeyChild(parent int, key, disp uint64, node int) {
 // node that stays.
 func (p *parser) remapChild(node int, oldKey, oldDisp uint64) int {
 	parent := p.arena[node].parent
+	if p.pairs != nil {
+		delete(p.pairs.at, node)
+	}
 	p.unkeyChild(parent, oldKey, oldDisp, node)
 	key := mergeHash(p.arena[node].name, &p.arena[node].value)
 	twin, ok := p.twinOf(parent, key, node)
@@ -7142,13 +7306,19 @@ func (p *parser) remapChild(node int, oldKey, oldDisp uint64) int {
 	for len(open) > 0 {
 		g := open[len(open)-1]
 		open = open[:len(open)-1]
+		p.kin[g.node].open = false
 		all := p.arena[g.node].children
 		p.arena[g.node].children = all[:g.first]
 		for _, c := range all[g.first:] {
 			key := mergeHash(p.arena[c].name, &p.arena[c].value)
 			keep := p.arena[g.node].children
 			if t, ok := p.twinOf(g.node, key, c); ok {
-				open = append(open, grown{t, p.foldPair(g.node, t, c, keep[len(keep)-1] != t)})
+				first := p.foldPair(g.node, t, c, len(keep) == 0 || keep[len(keep)-1] != t)
+				// Two late twins can go into one node, whose first turn takes both's children (2026122213403175).
+				if !p.kin[t].open {
+					p.kin[t].open = true
+					open = append(open, grown{t, first})
+				}
 			} else {
 				p.linkKid(g.node, c)
 				p.arena[g.node].children = append(keep, c)
@@ -7257,6 +7427,11 @@ func (p *parser) kids(parent int) []int {
 // among the survivor's, not keyed there yet.
 func (p *parser) foldPair(parent, kept, gone int, apart bool) int {
 	p.hintFold(parent, kept, gone, apart)
+	if q := p.pairs; q != nil {
+		q.into[gone] = kept
+		q.lists[kept] += q.lists[gone]
+		delete(q.lists, gone)
+	}
 	if line, ok := p.reentered[gone]; ok {
 		delete(p.reentered, gone)
 		if _, had := p.reentered[kept]; !had {
@@ -8151,6 +8326,9 @@ func (p *parser) attachPath(parent int, segs []segment, v value, line int, inden
 				nth++
 			}
 			if ok {
+				if q := p.pairs; q != nil && len(q.wrote) > 0 && p.arena[found].line >= q.wrote[0].line {
+					q.index = true
+				}
 				// A bare number picks by position, so where another instance
 				// has it as its value, that may be the one meant (H010).
 				if named, hit := p.findByValue(cur, seg.name, strconv.FormatUint(seg.sel.index, 10)); hit && named != found {
@@ -8181,6 +8359,11 @@ func (p *parser) attachPath(parent int, segs []segment, v value, line int, inden
 		default:
 			parent := cur
 			before := len(p.arena)
+			if p.pairs != nil {
+				if list, ok := p.paired(cur, seg.name, &v, line); ok {
+					v = list
+				}
+			}
 			cur = p.selectOrCreate(cur, seg.name, seg.nameSrc, v, line)
 			// Two separately-written bindings just combined: legal (the
 			// merge rule), but only the parser can see it happened, so
@@ -8208,6 +8391,42 @@ func (p *parser) attachPath(parent int, segs []segment, v value, line int, inden
 		}
 	}
 	return cur, true
+}
+
+// paired is the list a scalar line is read as, where the pass before had a list of it alone at the same path. A scalar there already is one the fold can't write, and the line is part of it.
+func (p *parser) paired(parent int, name string, v *value, line int) (value, bool) {
+	q := p.pairs
+	if v.kind != vCell || !q.plain {
+		return value{}, false
+	}
+	_, twin := slotFirstMatch(p.childMap[parent], mergeHash(name, v), func(c int) bool {
+		return mergeEq(p.arena[c].name, &p.arena[c].value, name, v)
+	})
+	if twin {
+		return value{}, false
+	}
+	var path []int
+	for up := parent; up != root; up = p.arena[up].parent {
+		path = append(path, up)
+	}
+	at := root
+	for i := len(path) - 1; i >= 0; i-- {
+		n := path[i]
+		was, seen := q.at[n]
+		if !seen || was[0] != at {
+			was = [2]int{at, q.step(at, p.arena[n].name, &p.arena[n].value)}
+			q.at[n] = was
+		}
+		if at = was[1]; at < 0 {
+			return value{}, false
+		}
+	}
+	list := value{kind: vArray, els: v.els[:1:1]}
+	if q.step(at, name, &list) < 0 {
+		return value{}, false
+	}
+	q.wrote = append(q.wrote, pairLine{line, parent, name, v.els[0].text, emitArray(list.els)})
+	return list, true
 }
 
 // findByValue: the child of cur named name whose one plain value is the
@@ -8945,6 +9164,9 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		// An index that selects no instance bound before it: kept the same
 		// way, since an instance written above it later would make it bind.
 		if at, miss := p.indexMiss(parent, scan.segments); miss {
+			if p.pairs != nil && len(p.pairs.wrote) > 0 {
+				p.pairs.index = true
+			}
 			msg := noInstance(&tok, rest, scan.segments, at)
 			if _, _, _, raw := lineFence(&tok, rest); raw {
 				p.refuse(lineno, "E003", msg, outDropped, indent)
@@ -8988,6 +9210,9 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		heldOpen := parent == lazy
 		parent = p.openLazy(parent)
 		nsegs := len(scan.segments)
+		if p.pairs != nil {
+			p.pairs.plain = onePlain(&tok)
+		}
 		if node, ok := p.attachPath(parent, scan.segments, v, lineno, indent); ok {
 			if !heldOpen {
 				// A kept line before a dotted line goes to its first name,
@@ -9047,7 +9272,10 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			}
 			p.attachTrivia(node, indent, comment)
 			p.stack = append(p.stack, stackEnt{indent: indent, node: node})
-			if tok.Array >= 0 {
+			if p.pairs != nil && tok.Array >= 0 {
+				p.pairs.lists[node]++
+			}
+			if tok.Array >= 0 || p.pairs != nil && p.pairs.has(lineno) {
 				if second {
 					mark.note = len(p.arena[node].leading())
 					if mark.note > 0 {

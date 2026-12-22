@@ -1406,10 +1406,13 @@ static const char *dec_point(void) {
    not returning, or an analyzer walks on past it into the NULL block. */
 #if defined(__GNUC__)
 	#define SHCL_NORETURN __attribute__((noreturn))
+	#define SHCL_NOINLINE __attribute__((noinline))
 #elif defined(_MSC_VER)
 	#define SHCL_NORETURN __declspec(noreturn)
+	#define SHCL_NOINLINE __declspec(noinline)
 #else
 	#define SHCL_NORETURN
+	#define SHCL_NOINLINE
 #endif
 static SHCL_NORETURN void arena_panic(jmp_buf *panic) {
 	if (panic) longjmp(*panic, 1);
@@ -1946,6 +1949,8 @@ struct shcl_doc {
 	int walked;
 	/* Joins equal blocks and lists at the end of the parse, as 1.1 to beta1 did, for folds_apart. late_folds says there were any. */
 	int late, late_folds;
+	/* Set for v2_fold_scalars' parses alone, to read a scalar beside a list of it as that list. */
+	struct ShclPairs *pairs;
 	/* The parse's multi-line bindings, as pairs: a raw block's or a stacked
 	   list's binding line and the last line it took. Edits leave it alone;
 	   only a reparse reads it. */
@@ -4541,7 +4546,9 @@ static size_t fields_beside_items(ShclMigrateOwn *own, ShclStr text, unsigned ch
 	return n;
 }
 
-static shcl_doc *do_parse(const char *text, size_t len, shcl_strictness strict, size_t max_nodes, size_t max_elements, size_t max_diags, int track_dropped, int late);
+/* What a parse here does that a load doesn't. NULL for a load. */
+typedef struct { int late; struct ShclPairs *pairs; } ShclParseHow;
+static shcl_doc *do_parse(const char *text, size_t len, shcl_strictness strict, size_t max_nodes, size_t max_elements, size_t max_diags, int track_dropped, const ShclParseHow *how);
 
 /* By bytes, a shorter name first where the rest is the same. */
 static int s_order(ShclStr a, ShclStr b) {
@@ -4550,7 +4557,7 @@ static int s_order(ShclStr a, ShclStr b) {
 	return c ? c : (a.n > b.n) - (a.n < b.n);
 }
 typedef struct { ShclStr name; size_t at, node; } ShclNamed;
-static int named_cmp(const void *x, const void *y) {
+static int named_cmp(const void *x, const void *y) { // NOLINT(bugprone-easily-swappable-parameters): qsort's signature
 	const ShclNamed *a = (const ShclNamed *)x, *b = (const ShclNamed *)y;
 	int c = s_order(a->name, b->name);
 	return c ? c : (a->at > b->at) - (a->at < b->at);
@@ -4568,7 +4575,8 @@ static ShclNamed *kids_by_name(ShclArena *a, const shcl_doc *d, size_t n, size_t
 static size_t folds_apart(ShclMigrateOwn *own, ShclStr text, unsigned char *mark, size_t nlines) { // NOLINT(bugprone-easily-swappable-parameters): mark and nlines go together
 	/* A fence or a stacked list under its field's line is what joins late. */
 	if (!text.n || (!memchr(text.p, '~', text.n) && !memchr(text.p, '`', text.n) && !memchr(text.p, '-', text.n))) return 0;
-	const shcl_doc *then = own->then = do_parse(text.p, text.n, SHCL_STANDARD, 0, 0, 0, 0, 1);
+	const ShclParseHow how = {1, NULL};
+	const shcl_doc *then = own->then = do_parse(text.p, text.n, SHCL_STANDARD, 0, 0, 0, 0, &how);
 	if (!then) arena_panic(own->a.panic);
 	size_t n = 0;
 	if (then->late_folds) {
@@ -4708,17 +4716,137 @@ static int v2_reads_body_otherwise(ShclArena *a, ShclStr rest, unsigned char ch,
 	return 0;
 }
 
+/* A list of one, or a line read as one: its parent, name and text. */
+typedef struct { size_t parent; ShclStr name, text; } ShclPairAt;
+static int pair_at_cmp(const void *x, const void *y) { // NOLINT(bugprone-easily-swappable-parameters): qsort's signature
+	const ShclPairAt *a = (const ShclPairAt *)x, *b = (const ShclPairAt *)y;
+	int c = (a->parent > b->parent) - (a->parent < b->parent);
+	if (!c) c = s_order(a->name, b->name);
+	return c ? c : s_order(a->text, b->text);
+}
+typedef struct { size_t parent; uint64_t hash; size_t child; } ShclPairKid;
+static int pair_kid_cmp(const void *x, const void *y) { // NOLINT(bugprone-easily-swappable-parameters): qsort's signature
+	const ShclPairKid *a = (const ShclPairKid *)x, *b = (const ShclPairKid *)y;
+	int c = (a->parent > b->parent) - (a->parent < b->parent);
+	if (!c) c = (a->hash > b->hash) - (a->hash < b->hash);
+	return c ? c : (a->child > b->child) - (a->child < b->child);
+}
+/* Per node of the parse: where its parent was and where it was in the pass before, 1 past each and 0 for not looked up or nowhere, how many lines that were a list already it has, and 1 past where a fold put it. */
+typedef struct { size_t under, was, lists, into; } ShclPairNode;
+DEFINE_VEC(ShclVecPairNode, ShclPairNode)
+/* A line read as a list, and what its value is written as. */
+typedef struct { size_t line; ShclPairAt at; ShclStr with; } ShclPairLine;
+DEFINE_VEC(ShclVecPairLine, ShclPairLine)
+/* What the pass before read, for a parse in v2_fold_scalars that takes each scalar beside a list of it alone as that list. So a run of them, or one under another, is one pass rather than one each (2026122212024581). What the parse adds is in its document's arena. */
+typedef struct ShclPairs {
+	const shcl_doc *was;
+	/* Each list of one and each node with children, sorted. */
+	ShclPairKid *kids; size_t nkids;
+	ShclVecPairNode nodes;
+	ShclVecPairLine wrote;
+	/* An index line picked an instance after one of wrote, or none, which could differ pass by pass. */
+	int index;
+} ShclPairs;
+
+static int is_list_of_one(const ShclNode *nd) { return nd->value.kind == V_ARRAY && nd->value.nels == 1; }
+
+/* In a, for the parse of the text after was's. */
+static ShclPairs *pairs_of(ShclArena *a, const shcl_doc *was) {
+	ShclPairs *q = (ShclPairs *)arena_alloc(a, sizeof *q);
+	memset(q, 0, sizeof *q);
+	q->was = was;
+	q->kids = (ShclPairKid *)arena_alloc(a, (was->nodes.len + 1) * sizeof *q->kids);
+	for (size_t p = 0; p < was->nodes.len; p++) {
+		ShclVecSize ch = NODE(was, p).children;
+		for (size_t k = 0; k < ch.len; k++) {
+			const ShclNode *nd = &NODE(was, ch.data[k]);
+			if (!nd->children.len && !is_list_of_one(nd)) continue;
+			ShclPairKid *kid = &q->kids[q->nkids++];
+			kid->parent = p; kid->hash = merge_hash(nd->name, &nd->value); kid->child = ch.data[k];
+		}
+	}
+	qsort(q->kids, q->nkids, sizeof *q->kids, pair_kid_cmp);
+	return q;
+}
+
+/* The child of at in the pass before, 1 past it, or 0. */
+static size_t pair_step(const ShclPairs *q, size_t at, ShclStr name, const ShclValue *v) {
+	ShclPairKid want; want.parent = at; want.hash = merge_hash(name, v); want.child = 0;
+	size_t lo = 0, hi = q->nkids;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+		if (pair_kid_cmp(&q->kids[mid], &want) < 0) lo = mid + 1; else hi = mid;
+	}
+	if (lo == q->nkids || q->kids[lo].parent != at || q->kids[lo].hash != want.hash) return 0;
+	const ShclNode *nd = &NODE(q->was, q->kids[lo].child);
+	return merge_eq(nd->name, &nd->value, name, v) ? q->kids[lo].child + 1 : 0;
+}
+
+static size_t pair_end(const ShclPairs *q, size_t n) {
+	while (n < q->nodes.len && q->nodes.data[n].into) n = q->nodes.data[n].into - 1;
+	return n;
+}
+
+/* Whether each line read as a list still has one beside it that was a list already. A list can go once the lines under a scalar move, and passes one at a time would have stopped there. */
+static int pairs_kept(ShclArena *a, const ShclPairs *q, const shcl_doc *d) {
+	if (q->index) return 0;
+	ShclPairAt *there = (ShclPairAt *)arena_alloc(a, (d->nodes.len + 1) * sizeof *there);
+	size_t n = 0;
+	for (size_t k = 0; k < d->nodes.len; k++) {
+		if (!NODE(d, k).star_list && (k >= q->nodes.len || !q->nodes.data[k].lists)) continue;
+		const ShclNode *nd = &NODE(d, pair_end(q, k));
+		if (!is_list_of_one(nd)) continue;
+		there[n].parent = pair_end(q, nd->parent); there[n].name = nd->name; there[n].text = nd->value.els[0].text;
+		n++;
+	}
+	if (n) qsort(there, n, sizeof *there, pair_at_cmp);
+	for (size_t k = 0; k < q->wrote.len; k++) {
+		ShclPairAt at = q->wrote.data[k].at;
+		at.parent = pair_end(q, at.parent);
+		if (!n || !bsearch(&at, there, n, sizeof *there, pair_at_cmp)) return 0;
+	}
+	return 1;
+}
+
+/* Whether a line's value is one the fold can write in brackets. */
+static int one_plain(const ShclTokens *tok) { return !tok->has_fault && tok->has_sep && !tok->has_array && tok->nelem == 1; }
+
+/* The first passes read the text alone, so what they settle comes out as it always did. After them each reads what the one before found too. With lines left after the last, those count as lost, and the upgrade writes nothing. */
+enum { SHCL_FOLD_PLAIN = 8, SHCL_FOLD_PASSES = 16 };
+
+/* Writes with as the value of line at, or with write 0 only says whether it can be. */
+static int write_folded(ShclArena *a, ShclStr *lines, size_t n, size_t at, ShclStr with, ShclTokens *tok, int write) { // NOLINT(bugprone-easily-swappable-parameters): lines and n go together
+	if (at < 1 || at > n) return 0;
+	ShclStr line = lines[at - 1];
+	size_t bom = at == 1 && line.n >= 3 && (unsigned char)line.p[0] == 0xEF && (unsigned char)line.p[1] == 0xBB && (unsigned char)line.p[2] == 0xBF ? 3 : 0;
+	size_t bn = line.n;
+	while (bn > bom && line.p[bn - 1] == '\r') bn--;
+	ShclStr body = s_slice(line, bom, bn);
+	ShclStr indent = leading_ws(body);
+	lex_line(a, trim_wsp_end(s_slice(body, indent.n, body.n)), ':', 0, SHCL_LEX_CURRENT, tok);
+	if (!one_plain(tok)) return 0;
+	if (!write) return 1;
+	size_t start = bom + indent.n;
+	ShclSB nw = {0, 0, 0};
+	sb_putS(a, &nw, s_slice(line, 0, start + tok->value_start));
+	sb_putS(a, &nw, with);
+	sb_putS(a, &nw, s_slice(line, start + tok->value_end, line.n));
+	lines[at - 1] = sb_S(&nw);
+	return 1;
+}
+
 /* 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list
    of `x` alone under the same parent were one instance, which a fold made
    where the list closed. A list isn't a scalar now, so they read as 2. Each
    such scalar is written as an array of one, and the text read again, since a
-   line of the same scalar that folded into it reads apart then. 0 when nothing
-   changes, else 1 with the text in *out and each line written marked 2 in
-   flags, as a bracketed comma list is. The line of each such scalar left as it
-   was because it holds a child's value, as `k[x].c: 1` does, is marked 8
-   (2026120111534761). */
+   line of the same scalar that folded into it reads apart then, and the lines
+   under it can make a new pair. 0 when nothing changes, else 1 with the text
+   in *out and each line written marked 2 in flags, as a bracketed comma list
+   is. The line of each such scalar left as it was because it holds a child's
+   value, as `k[x].c: 1` does, is marked 8 (2026120111534761), and so is one
+   left when SHCL_FOLD_PASSES ran out. */
 static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, unsigned char *flags, size_t nlines, ShclStr *out) { // NOLINT(bugprone-easily-swappable-parameters): flags and nlines go together
-	ShclArena *a = &own->a;
+	ShclArena *a = &own->a, *sc = &own->sc;
 	/* Only a stacked list or brackets make an array. */
 	if (!memchr(text.p, '-', text.n) && !memchr(text.p, '[', text.n)) return 0;
 	size_t n = 1;
@@ -4731,70 +4859,66 @@ static int v2_fold_scalars(ShclMigrateOwn *own, ShclStr text, ShclTokens *tok, u
 	}
 	int wrote = 0, held = 0;
 	ShclSB joined = {0, 0, 0};
-	/* Each pass writes at least one scalar, which is then an array, so the
-	   passes are fewer than the lines. */
-	for (size_t pass = 0; pass < n; pass++) {
+	for (int pass = 1; pass <= SHCL_FOLD_PASSES; pass++) {
 		joined.len = 0;
 		for (size_t k = 0; k < n; k++) {
 			if (k) sb_putc(a, &joined, '\n');
 			sb_putS(a, &joined, lines[k]);
 		}
-		migrate_load(own, sb_S(&joined));
+		arena_reset(sc);
+		if (own->then) {
+			ShclPairs *q = pairs_of(sc, own->then);
+			const ShclParseHow how = {0, q};
+			shcl_doc *fast = own->doc = do_parse(joined.data, joined.len, SHCL_STANDARD, 0, 0, 0, 0, &how);
+			if (!fast) arena_panic(a->panic);
+			fast->pairs = NULL;
+			int kept = pairs_kept(sc, q, fast);
+			/* The parse read these as written already, so only a hit needs another. */
+			for (size_t k = 0; kept && k < q->wrote.len; k++) {
+				if (!write_folded(a, lines, n, q->wrote.data[k].line, q->wrote.data[k].with, tok, 1)) continue;
+				if (q->wrote.data[k].line <= nlines) flags[q->wrote.data[k].line] |= 2;
+				wrote = 1;
+			}
+			shcl_free(own->then); own->then = NULL;
+			if (!kept) migrate_unload(own);
+		}
+		if (!own->doc) (void)migrate_load(own, sb_S(&joined));
 		const shcl_doc *d = own->doc;
-		size_t *stack = (size_t *)arena_alloc(a, (d->nodes.len + 1) * sizeof *stack);
-		size_t *lists = (size_t *)arena_alloc(a, (d->nodes.len + 1) * sizeof *lists);
+		size_t *stack = (size_t *)arena_alloc(sc, (d->nodes.len + 1) * sizeof *stack);
+		ShclPairAt *lists = (ShclPairAt *)arena_alloc(sc, (d->nodes.len + 1) * sizeof *lists);
 		size_t top = 0;
 		stack[top++] = ROOT;
-		int wrote_now = 0;
+		int again = 0;
 		while (top) {
 			const ShclNode *p = &d->nodes.data[stack[--top]];
 			size_t nl = 0;
 			for (size_t j = 0; j < p->children.len; j++) {
 				size_t c = p->children.data[j];
 				stack[top++] = c;
-				const ShclValue *v = &d->nodes.data[c].value;
-				if (v->kind == V_ARRAY && v->nels == 1) lists[nl++] = c;
+				const ShclNode *nd = &d->nodes.data[c];
+				if (is_list_of_one(nd)) { lists[nl].parent = 0; lists[nl].name = nd->name; lists[nl].text = nd->value.els[0].text; nl++; }
 			}
-			for (size_t j = 0; nl && j < p->children.len; j++) {
+			if (!nl) continue;
+			/* Sorted, since a walk of them for each scalar is quadratic (2026122212024618). */
+			qsort(lists, nl, sizeof *lists, pair_at_cmp);
+			for (size_t j = 0; j < p->children.len; j++) {
 				const ShclNode *nd = &d->nodes.data[p->children.data[j]];
 				if (nd->value.kind != V_CELL || nd->line == 0 || nd->line > n) continue;
-				int hit = 0;
-				for (size_t q = 0; q < nl && !hit; q++) {
-					const ShclNode *l = &d->nodes.data[lists[q]];
-					hit = s_eq(l->name, nd->name) && s_eq(l->value.els[0].text, nd->value.els[0].text);
-				}
-				if (!hit) continue;
+				ShclPairAt at; at.parent = 0; at.name = nd->name; at.text = nd->value.els[0].text;
+				if (!bsearch(&at, lists, nl, sizeof *lists, pair_at_cmp)) continue;
 				/* A selector line made the instance, and the value on it is a child's. */
-				int own_line = 1;
+				int own_line = 1, last = pass == SHCL_FOLD_PASSES;
 				for (size_t q = 0; q < nd->children.len && own_line; q++) own_line = d->nodes.data[nd->children.data[q]].line != nd->line;
-				if (!own_line) {
-					if (nd->line <= nlines) flags[nd->line] |= 8;
-					held = 1;
-					continue;
-				}
-				size_t i = nd->line - 1;
-				ShclStr line = lines[i];
-				size_t bom = i == 0 && line.n >= 3 && (unsigned char)line.p[0] == 0xEF && (unsigned char)line.p[1] == 0xBB && (unsigned char)line.p[2] == 0xBF ? 3 : 0;
-				size_t bn = line.n;
-				while (bn > bom && line.p[bn - 1] == '\r') bn--;
-				ShclStr body = s_slice(line, bom, bn);
-				ShclStr indent = leading_ws(body);
-				ShclStr rest = trim_wsp_end(s_slice(body, indent.n, body.n));
-				lex_line(a, rest, ':', 0, SHCL_LEX_CURRENT, tok);
-				if (tok->has_fault || !tok->has_sep || tok->has_array || tok->nelem != 1) continue;
-				size_t at = bom + indent.n;
-				ShclSB nw = {0, 0, 0};
-				sb_putS(a, &nw, s_slice(line, 0, at + tok->value_start));
-				sb_putS(a, &nw, emit_array(a, nd->value.els, 1));
-				sb_putS(a, &nw, s_slice(line, at + tok->value_end, line.n));
-				lines[i] = sb_S(&nw);
-				if (nd->line <= nlines) flags[nd->line] |= 2;
-				wrote_now = 1;
+				if (own_line && !write_folded(a, lines, n, nd->line, emit_array(a, nd->value.els, 1), tok, !last)) continue;
+				int written = own_line && !last;
+				if (nd->line <= nlines) flags[nd->line] |= written ? 2 : 8;
+				if (written) wrote = 1; else held = 1;
+				if (own_line) again = 1;
 			}
 		}
-		migrate_unload(own);
-		if (!wrote_now) break;
-		wrote = 1;
+		if (again && pass >= SHCL_FOLD_PLAIN && pass < SHCL_FOLD_PASSES) { own->then = own->doc; own->doc = NULL; }
+		else migrate_unload(own);
+		if (!again) break;
 	}
 	if (!wrote && !held) return 0;
 	joined.len = 0;
@@ -6834,7 +6958,8 @@ typedef struct { size_t at; ShclSegment *segs; size_t nsegs; size_t line; ShclSt
 DEFINE_VEC(ShclVecLazy, ShclLazy)
 
 /* A child's place in its parent's list, kept once a fold has taken a child out of one. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128). seq rises along every list, since a child only ever goes at the end of one, and is NIL once a fold took the child. holes is how many of its own children were taken and are still in its list. */
-typedef struct { size_t prev, next, seq, holes; } ShclKin;
+/* open is set while a fold has the node's new children still to do. */
+typedef struct { size_t prev, next, seq, holes; int open; } ShclKin;
 
 /* An array line a node's level was opened by, and what the node had before
    it: its leading line count and its blank. */
@@ -6955,7 +7080,7 @@ static void kin_push(ShclParser *P) {
 		if (!nk) arena_panic(P->d->panic);
 		o->kin = nk; o->kin_cap = nc;
 	}
-	ShclKin k; k.prev = NIL; k.next = NIL; k.seq = NIL; k.holes = 0;
+	ShclKin k; k.prev = NIL; k.next = NIL; k.seq = NIL; k.holes = 0; k.open = 0;
 	o->kin[o->nkin++] = k;
 }
 static int kin_gone(const ShclParser *P, size_t node) { return node < P->own->nkin && P->own->kin[node].seq == NIL; }
@@ -7031,7 +7156,7 @@ static size_t select_or_create(ShclParser *P, size_t parent, ShclStr name, ShclS
 }
 
 /* The child of parent with the same name and value as node, itself included, or -1. */
-static size_t twin_of(const ShclParser *P, size_t parent, uint64_t key, size_t node) {
+static size_t twin_of(const ShclParser *P, size_t parent, uint64_t key, size_t node) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	const ShclNode *nd = &NODE(P->d, node);
 	for (ShclCMapEnt *e = cmap_first(P->cmaps->data[parent], key); e; e = cmap_next(e, key))
 		if (merge_eq(NODE(P->d, e->val).name, &NODE(P->d, e->val).value, nd->name, &nd->value)) return e->val;
@@ -7053,6 +7178,7 @@ static void key_child(ShclParser *P, size_t parent, uint64_t key, size_t node) {
 static size_t remap_child(ShclParser *P, size_t node, uint64_t old_key, uint64_t old_disp) {
 	shcl_doc *d = P->d;
 	size_t parent = NODE(d, node).parent;
+	if (d->pairs && node < d->pairs->nodes.len) d->pairs->nodes.data[node].under = 0;
 	cmap_del(P->cmaps->data[parent], old_key, node);
 	cmap_del(P->dmaps->data[parent], old_disp, node);
 	uint64_t key = merge_hash(NODE(d, node).name, &NODE(d, node).value);
@@ -7083,12 +7209,16 @@ static size_t remap_child(ShclParser *P, size_t node, uint64_t old_key, uint64_t
 			key = merge_hash(NODE(d, c).name, &NODE(d, c).value);
 			size_t t = twin_of(P, up, key, c);
 			if (t == (size_t)-1) { link_kid(P, c, w ? ch->data[w - 1] : NIL); ch->data[w++] = c; key_child(P, up, key, c); continue; }
-			size_t from = fold_pair(P, up, t, c, ch->data[w - 1] != t);
+			size_t from = fold_pair(P, up, t, c, !w || ch->data[w - 1] != t);
+			/* Two late twins can go into one node, whose first turn takes both's children (2026122213403175). */
+			if (P->own->kin[t].open) continue;
+			P->own->kin[t].open = 1;
 			ShclVecSize_push(P->line, &open, t); ShclVecSize_push(P->line, &open, from);
 		}
 		ch->len = w;
 		if (!open.len) return kept;
 		first = open.data[--open.len]; up = open.data[--open.len];
+		P->own->kin[up].open = 0;
 	}
 }
 
@@ -7908,9 +8038,66 @@ static int mark_beside(const ShclArrayMark *m, const ShclNode *nd) { return m->l
    when the 2 were not next to each other, or sit under a hinted re-open
    (20260923 item 11). Returns where the loser's children start among the
    survivor's, not keyed there yet. */
+/* A parse for v2_fold_scalars alone gets to the ones below. Not inlined, so a load's frames don't have their locals. */
+static ShclPairNode *pair_node(ShclParser *P, size_t node) {
+	ShclPairNode none; memset(&none, 0, sizeof none);
+	ShclVecPairNode *v = &P->d->pairs->nodes;
+	while (v->len <= node) ShclVecPairNode_push(&P->d->arena, v, none);
+	return &v->data[node];
+}
+static int pair_wrote(const ShclPairs *q, size_t line) {
+	size_t lo = 0, hi = q->wrote.len;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+		if (q->wrote.data[mid].line < line) lo = mid + 1; else hi = mid;
+	}
+	return lo < q->wrote.len && q->wrote.data[lo].line == line;
+}
+static SHCL_NOINLINE void pair_fold(ShclParser *P, size_t kept, size_t gone) {
+	size_t lists = pair_node(P, gone)->lists;
+	pair_node(P, gone)->into = kept + 1; pair_node(P, gone)->lists = 0;
+	pair_node(P, kept)->lists += lists;
+}
+/* After a line bound node: whether it's an array line, one read as a list included. */
+static SHCL_NOINLINE int pair_bound(ShclParser *P, const ShclArrayMark *mark, int arrayed) {
+	if (arrayed) pair_node(P, mark->node)->lists++;
+	return arrayed || pair_wrote(P->d->pairs, mark->line);
+}
+/* Makes a scalar line's value a list, where the pass before had a list of it alone at the same path. A scalar there already is one the fold can't write, and the line is part of it. */
+static SHCL_NOINLINE void pair_line(ShclParser *P, size_t parent, const ShclSegment *seg, ShclValue *v, size_t line) {
+	shcl_doc *d = P->d;
+	ShclPairs *q = d->pairs;
+	if (v->kind != V_CELL) return;
+	ShclStr name = seg->name, text = P->src_lines.data[line - 1];
+	ShclTokens tok; memset(&tok, 0, sizeof tok);
+	lex_line(P->line, trim_wsp_end(s_slice(text, leading_ws(text).n, text.n)), ':', 0, SHCL_LEX_CURRENT, &tok);
+	if (!one_plain(&tok)) return;
+	uint64_t h = merge_hash(name, v);
+	for (ShclCMapEnt *e = cmap_first(P->cmaps->data[parent], h); e; e = cmap_next(e, h))
+		if (merge_eq(NODE(d, e->val).name, &NODE(d, e->val).value, name, v)) return;
+	size_t np = 0, at = ROOT;
+	for (size_t up = parent; up != ROOT; up = NODE(d, up).parent) np++;
+	size_t *path = (size_t *)arena_alloc(P->line, (np + 1) * sizeof *path);
+	np = 0;
+	for (size_t up = parent; up != ROOT; up = NODE(d, up).parent) path[np++] = up;
+	while (np) {
+		size_t n = path[--np];
+		ShclPairNode *pn = pair_node(P, n);
+		if (pn->under != at + 1) { pn->under = at + 1; pn->was = pair_step(q, at, NODE(d, n).name, &NODE(d, n).value); }
+		if (!pn->was) return;
+		at = pn->was - 1;
+	}
+	ShclValue list = *v; list.kind = V_ARRAY;
+	if (!pair_step(q, at, name, &list)) return;
+	ShclPairLine w; w.line = line; w.at.parent = parent; w.at.name = s_dup(&d->arena, name); w.at.text = s_dup(&d->arena, v->els[0].text); w.with = emit_array(&d->arena, v->els, 1);
+	ShclVecPairLine_push(&d->arena, &q->wrote, w);
+	*v = list;
+}
+
 static size_t fold_pair(ShclParser *P, size_t parent, size_t kept, size_t gone, int apart) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order, kept before gone as in fold_node_into
 	shcl_doc *d = P->d;
 	hint_fold(P, parent, kept, gone, apart);
+	if (d->pairs) pair_fold(P, kept, gone);
 	size_t rl = reent_get(P, gone);
 	if (rl && !reent_get(P, kept)) reent_set(P, kept, rl);
 	ShclFoldRec f; f.node = kept; f.line = NODE(d, gone).line; f.blank = NODE(d, gone).blank_before;
@@ -7958,6 +8145,7 @@ static size_t array_under(ShclParser *P, size_t node) {
 	ShclArena *a = &d->arena;
 	ShclArrayMark mark; memset(&mark, 0, sizeof mark);
 	int marked = array_mark_pop(P, node, &mark);
+	if (d->pairs && marked && pair_node(P, node)->lists && !pair_wrote(d->pairs, mark.line)) pair_node(P, node)->lists--;
 	/* An earlier line under it took the bracket line, and what is left is the list's (2026122209534733). */
 	if (!marked && is_listed(P, node)) return open_beside(P, node, NODE(d, node).line);
 	size_t line = marked ? mark.line : NODE(d, node).line;
@@ -8017,6 +8205,7 @@ static int attach_index_seg(ShclParser *P, size_t *cur_io, const ShclSegment *se
 		nth++;
 	}
 	if (found != (size_t)-1) {
+		if (P->d->pairs && P->d->pairs->wrote.len && NODE(P->d, found).line >= P->d->pairs->wrote.data[0].line) P->d->pairs->index = 1;
 		/* A bare number picks by position, so where another instance
 		   has it as its value, that may be the one meant (H010). */
 		ShclSB nb = {0}; sb_put_u64(P->line, &nb, seg->sel.index);
@@ -8048,6 +8237,12 @@ static int attach_index_seg(ShclParser *P, size_t *cur_io, const ShclSegment *se
 	return 1;
 }
 
+/* A path step with no selector: the child of that name with the line's value, or for a step before the last, NULL, with none. */
+static SHCL_NOINLINE size_t bind_name(ShclParser *P, size_t parent, const ShclSegment *seg, const ShclValue *value, size_t line) {
+	ShclValue v = value ? *value : v_empty();
+	if (value && P->d->pairs) pair_line(P, parent, seg, &v, line);
+	return select_or_create(P, parent, seg->name, seg->name_src, v, line);
+}
 static int attach_path(ShclParser *P, size_t parent, ShclSegment *segs, size_t nsegs, ShclValue value, size_t line, ShclStr indent, size_t *out) {
 	ShclArena *a = &P->d->arena;
 	close_list(P);
@@ -8096,7 +8291,7 @@ static int attach_path(ShclParser *P, size_t parent, ShclSegment *segs, size_t n
 		case SEL_NONE: {
 			size_t seg_parent = cur;
 			size_t before = P->d->nodes.len;
-			cur = select_or_create(P, cur, seg->name, seg->name_src, is_last ? value : v_empty(), line);
+			cur = bind_name(P, cur, seg, is_last ? &value : NULL, line);
 			/* Two separately-written bindings just combined: legal (the
 			   merge rule), but only the parser can see it happened, so
 			   say so. Adjacent re-mentions (still the newest binding at
@@ -8502,7 +8697,10 @@ static size_t index_miss(ShclParser *P, size_t parent, const ShclSegment *segs, 
 	for (size_t i = 0; i < nsegs; i++) {
 		size_t found = node == (size_t)-1 ? (size_t)-1 : found_step(P, node, &segs[i]);
 		if (segs[i].sel.tag != SEL_INDEX) { node = found; continue; }
-		if (found == (size_t)-1) return i;
+		if (found == (size_t)-1) {
+			if (P->d->pairs && P->d->pairs->wrote.len) P->d->pairs->index = 1;
+			return i;
+		}
 		node = i + 1 < nsegs ? array_opens(P, found) : found;
 	}
 	return nsegs;
@@ -9258,6 +9456,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 			attach_trivia(&P, node, indent, comment);
 			ShclStackEnt se; se.indent = indent; se.node = node; ShclVecStack_push(P.tmp, &P.stack, se);
 			if (mark.note != NIL && triv_leading(&NODE(d, node)).len) mark.note = triv_leading(&NODE(d, node)).len - 1;
+			if (d->pairs) arrayed = pair_bound(&P, &mark, arrayed);
 			if (arrayed) array_mark_set(&P, mark);
 		}
 		i = next;
@@ -9307,7 +9506,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 	#pragma GCC diagnostic push
 	#pragma GCC diagnostic ignored "-Wclobbered"
 #endif
-static shcl_doc *do_parse(const char *text, size_t len, shcl_strictness strict, size_t max_nodes, size_t max_elements, size_t max_diags, int track_dropped, int late) { // NOLINT(bugprone-easily-swappable-parameters): the caps in shcl_parse_limited's order, then 2 flags
+static shcl_doc *do_parse(const char *text, size_t len, shcl_strictness strict, size_t max_nodes, size_t max_elements, size_t max_diags, int track_dropped, const ShclParseHow *how) { // NOLINT(bugprone-easily-swappable-parameters): the caps in shcl_parse_limited's order, then 2 flags
 	/* The two the unwind path has to reach. volatile because that path arrives
 	   by longjmp, which leaves an ordinary local indeterminate. */
 	SHCL_VOLATILE_OWNER_BEGIN
@@ -9336,7 +9535,7 @@ static shcl_doc *do_parse(const char *text, size_t len, shcl_strictness strict, 
 	arena_guard(&owned->line, &panic); arena_guard(&owned->hints, &panic);
 	doc->strictness = strict;
 	doc->track_dropped = track_dropped;
-	doc->late = late;
+	if (how) { doc->late = how->late; doc->pairs = how->pairs; }
 	parse_body(doc, owned, text, len, max_nodes, max_elements, max_diags);
 	/* The recovery point is this frame's; leaving it armed would send a later
 	   read or write jumping into a frame that is gone. */
@@ -13335,7 +13534,7 @@ static void push_kept(ShclEmit *e, ShclStr text, size_t pad) {
 }
 
 /* The node a field under node binds in on a reload, as the parser's array_opens finds it: under a bracket array, the instance of its name with no value among the parent's first upto children (all of them for -1). */
-static size_t written_opens(const shcl_doc *d, size_t node, size_t upto) {
+static size_t written_opens(const shcl_doc *d, size_t node, size_t upto) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	const ShclNode *nd = &d->nodes.data[node];
 	if (nd->value.kind != V_ARRAY || stacks(nd)) return node;
 	ShclVecSize ch = d->nodes.data[nd->parent].children;
@@ -14396,7 +14595,7 @@ static int keep_lines(shcl_doc *d, ShclKeepOwn *own, jmp_buf *panic, ShclStr *ou
 	if (d->source.n == 0) { *out = emit_canonical(d); return 1; }
 	ShclArena *a = &d->scratch;
 	ShclEmit now; emit_marked(d, &now);
-	shcl_doc *ld = own->loaded = do_parse(d->source.p, d->source.n, d->strictness, 0, 0, 0, 1, 0);
+	shcl_doc *ld = own->loaded = do_parse(d->source.p, d->source.n, d->strictness, 0, 0, 0, 1, NULL);
 	if (!ld) arena_panic(panic);
 	doc_guard(ld, panic);
 	ShclEmit was; emit_marked(ld, &was);
@@ -14712,7 +14911,7 @@ static int keep_lines(shcl_doc *d, ShclKeepOwn *own, jmp_buf *panic, ShclStr *ou
 	   the load dropped went out as written, and the reload has to drop each one
 	   again: one that now binds, even to the same document, reads differently
 	   from how the file had it. */
-	shcl_doc *back = own->back = do_parse(text.p, text.n, d->strictness, 0, 0, 0, 0, 0);
+	shcl_doc *back = own->back = do_parse(text.p, text.n, d->strictness, 0, 0, 0, 0, NULL);
 	if (!back) arena_panic(panic);
 	doc_guard(back, panic);
 	if (back->lost != ld->lost || !s_eq(emit_canonical(back), nowS) || !errors_within(a, back, ld)) return 0;
@@ -15114,8 +15313,8 @@ int shcl_strictness_from_arg(const char *s, size_t n, shcl_strictness *out) {
 	return 0;
 }
 
-shcl_doc *shcl_parse(const char *text, size_t len) { return do_parse(text, len, SHCL_STANDARD, 0, 0, 0, 0, 0); }
-shcl_doc *shcl_parse_with(const char *text, size_t len, shcl_strictness s) { return do_parse(text, len, s, 0, 0, 0, 0, 0); }
+shcl_doc *shcl_parse(const char *text, size_t len) { return do_parse(text, len, SHCL_STANDARD, 0, 0, 0, 0, NULL); }
+shcl_doc *shcl_parse_with(const char *text, size_t len, shcl_strictness s) { return do_parse(text, len, s, 0, 0, 0, 0, NULL); }
 /* Parse with resource caps beside the strictness, for input the consumer does
    not control: a document amplifies to many times its byte size in memory, so
    a size cap alone cannot bound what a load allocates. max_nodes stops the
@@ -15128,7 +15327,7 @@ shcl_doc *shcl_parse_with(const char *text, size_t len, shcl_strictness s) { ret
    Both caps are parse-time only; the write API is the consumer's own
    arithmetic. A cap diagnostic is an error, so shcl_error_count answers
    whether a Strict load would have failed; the parsed part stays readable. */
-shcl_doc *shcl_parse_limited(const char *text, size_t len, shcl_strictness s, size_t max_nodes, size_t max_elements, size_t max_diags) { return do_parse(text, len, s, max_nodes, max_elements, max_diags, 0, 0); }
+shcl_doc *shcl_parse_limited(const char *text, size_t len, shcl_strictness s, size_t max_nodes, size_t max_elements, size_t max_diags) { return do_parse(text, len, s, max_nodes, max_elements, max_diags, 0, NULL); }
 void shcl_free(shcl_doc *d) { if (!d) return; shcl_free(d->probe_doc); free(d->nodes.data); free(d->kept_near); free(d->read_text); free(d->saved_text); arena_free(&d->arena); arena_free(&d->scratch); arena_free(&d->reads); arena_free(&d->index_arena); arena_free(&d->gen_faults); free(d); }
 void shcl_reads_release(shcl_doc *d) { if (d) arena_reset(&d->reads); }
 void shcl_compact(shcl_doc *d) {

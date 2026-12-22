@@ -35,6 +35,38 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Upgrade and a load with migrate crash in Python and Go, and read before an array in C, where 2 late twins fold into one node
+	- ID: 2026122213403175
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-134031
+	- Opened by: me
+	- Related IDs: 2026122212024581, 2026122212024657
+	- Target OS: all
+	- Version and build: dec22 at 52c37620, the Go and Python CLIs and libraries. C and the C++ interface by reading, and Rust gives a wrong line only
+	- Steps to reproduce: `printf 'a.k: x\n\tk:\na: [x]\n\tk(x):\n\t\tk:\n\t\tk: [x]\n\t\t\tk:\n\t\t\t\t~~~\n' > f.shcl`, then `shcl upgrade --from=3.0-a37 f.shcl`.
+	- Incorrect behavior: Go panics with an index out of range and Python raises IndexError, so the CLI prints a trace. C reads the entry before a list's first. Rust and C then name line 7, which reads the same.
+	- Expected behavior: exit 7 with lines 3, 6 and 8 named, in all 4.
+	- Reproduced: Yes, 20261222, in the Go and Python CLIs. 24 of about 3,200 generated documents, kept as differing, crashed the old Go CLI, all in the same parse.
+	- Actual cause: the check for index lines reads the text with equal instances left apart, and joins them at the end. Only there can 2 equal siblings go into one node. That node then went on the fold's list twice, and its second turn found its own children in the map and folded a child into itself.
+	- Origin: f2481ffd (2026-12-22). Confirmed.
+	- Caused by: 2026122212024657
+	- Sweep: the fold in all 4 bindings, and any other parse that folds.
+	- Actual effort: Low
+	- Actual fix: a node goes on the fold's list once, and its first turn takes the children both brought. In all 4 bindings.
+	- Decisions:
+		- me, 20261222: fixed with 2026122212024581, since it crashed the CLIs its comparison needs. It has its own commit.
+		- me, 20261222: no changelog entry, since no release has the check.
+	- Swept: `remap_child` in Rust and C, `remapChild` in Go and `_remap_child` in Python, the only place a fold's list is built. A plain load joins equal instances as it reads them, so it never has 2 equal siblings to fold.
+	- Branch: dec22-2026122212024581
+	- Commit: 82acd03f
+	- Test case: cli-regress `dgzn4`, through the 4 CLIs. The old Go and Python CLIs crash on it, and the old Rust and C ones name line 7.
+	- Acceptance signoff: Self-closed: reproduced, the test failed on the old code in all 4 and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-141358
+	- Closed reason: Done
+
 - Upgrade moves the fields under a plain value to a raw block of its name, at exit 0, when a list of that value alone is beside them
 	- ID: 2026122213113739
 	- Type: Bug
@@ -103,7 +135,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - C's upgrade compares each scalar with every one-item list under its parent, so a crafted 1.9 MB file takes 42 s, where Rust takes 2
 	- ID: 2026122212024618
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-120246
@@ -121,11 +153,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: any other walk of a whole sibling list per sibling in C's migrate and upgrade code.
 	- Note: High by the reading of 2026121520180462, a C-only quadratic load on a crafted file. The other reading is Avg, since it takes tens of thousands of one-item lists and scalars under one parent in a file read as an older format.
 	- Note: 2026122212024581 is about the same function and has another cause. A fix to one leaves the other.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: the one-item lists under a parent are sorted by name and value, and each scalar is looked up in them.
+	- Decisions:
+		- me, 20261222: sorted rather than hashed, since C's child map takes a hash alone and each hit would need its own check. `folds_apart` sorts a parent's children the same way.
+		- me, 20261222: no changelog entry, since no release has the slow step.
+	- Swept: every loop over a node's children in `shcl.h`'s migrate and upgrade code. `folds_apart` sorts them, and the look for a child on the scalar's own line reads each child once. No other one walks siblings per sibling.
+	- Verified: 80,000 of each take 2.0 s of CPU, against 2.3 for the control. It was 42 s.
+	- Branch: dec22-2026122212024581
+	- Commit: c03ca2a3
+	- Test case: `dgzn3` (C), which failed on the old code. 40,000 of each stay under 3 times the CPU of the control.
+	- Acceptance signoff: Self-closed: reproduced, the test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-141358
+	- Closed reason: Done
 
 - Upgrade and a load with migrate read the whole file again for each level of a nested scalar and list pair, so a crafted 0.3 MB file takes 99 s in Python and a 4.6 MB one over 200 s in Rust, Go and C
 	- ID: 2026122212024581
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-120245
@@ -146,6 +192,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High by the reading of 2026121520180462 and 2026121611225671, a hang in a binding and a CLI on a crafted file, when README.md says shcl is safe on untrusted input. The other reading is Avg, since nobody nests a file that way by hand, and only an upgrade, a load with `migrate` or a save of an old file pays it.
 	- Note: C keeps each parse's work arrays until the upgrade ends, so memory goes up with the levels too: 639 MB at the peak on a 1.0 MB file with 400 levels, against 77 for the control. Rust and Go stay near 60 MB.
 	- Note: the regression test can count the parses, so load can't flake it.
+	- Incorrect behavior, flat: the depth cap isn't a bound. `k: x` many times beside one `k: [x]` took a parse for each line, so a 24 KB file with 4,000 of them took 10 s in Rust, 24 in Go and 14 in C.
+	- Actual effort: Avg
+	- Actual cause: as above, and for the flat file, a line of a scalar that had joined an earlier one only read apart once that one was written.
+	- Actual fix: the first 8 passes are as they were. A later one reads the text knowing the lists the pass before found, and takes each scalar with such a list at the same path as that list at once, so a whole chain or run is one pass. Where that could write what single passes wouldn't, it reads the text plainly instead. A scalar left after 16 passes is named and counts lost. So the step takes 24 parses at most. In all 4 bindings.
+	- Decisions:
+		- me, 20261222: the 8 plain passes are there so a file that needs no more converts byte for byte as before, with nothing to prove about the faster way.
+		- me, 20261222: past 8 passes the text can differ from before only in a file that was refused already. The pairs then come from lines under a rewritten scalar, which is `E028` and counts lost, so `upgrade` writes nothing either way. `migrate` can print other text at exit 7, and the lines named can differ. 1 of 1,000 generated documents nested 7 deep did.
+		- me, 20261222: more than 16 passes needs index lines among the pairs, or a file made for it. Such an upgrade refuses now where it may have converted before. The cost if it's wrong is that such a file needs a line fixed by hand.
+		- me, 20261222: the check for index lines, `folds_apart`, takes 2 parses whatever the nesting, and runs at most twice. It's left as it is.
+		- me, 20261222: no C parser frame grows with gcc 14 at -O1 or -O2. A path step with no selector binds in its own function for that, which adds a call between `attach_path` and `select_or_create`.
+		- me, 20261222: no changelog entry, since no release has the slow step.
+	- Swept: `v2_fold_scalars`, `v2FoldScalars` and `_v2_fold_scalars`, with both callers in each `migrate_text`. `unconverted_line` and a load with `migrate` reach the same function. The held lines Rust searched and Go sorted at each insert are sorted once now. `fields_beside_items` and `folds_apart` parse once or twice.
+	- Verified: the 0.28 MB file takes 3.2 s in Python, against 1.4 for its control, and `fmt --write` on it 0.15 s in Rust, 0.28 in Go and 0.13 in C. The 4.6 MB file takes 6.7 s in Rust, 11.7 in Go and 8.0 in C, against 3.2, 5.3 and 3.1. Python's load with `migrate` of 100 levels takes 2.9 s. C peaks at 141 MB on 400 levels and 1.8 MB. All CPU, at a load of 12 to 25.
+	- Verified: old and new Rust CLIs give the same bytes, messages and exit codes on the 695 corpus files in 7 eras and 8 forms of `--from` (77,840 runs), on `format-cli4-era-diff.py`'s 120 documents (36,960 runs), on 9,000 documents of `fold-passes-diff.py`, 4,000 of them dated, and on all but the one above of 1,000 deeper ones. The old one there has the fix of 2026122213403175. The new Go and C CLIs agree with the new Rust one on all of those but the corpus, and Python on 600.
+	- Verified: cli-regress, crosscheck, check-migrate (646 documents), perf-gate and sanitize-c pass.
+	- Branch: dec22-2026122212024581
+	- Commit: c03ca2a3
+	- Test case: `dgzmz` (Rust), `dgzn0` (Go) and `dgzn2` (C) hold a chain with the lists first, one with the scalars first, and a flat run, to 8 times the time of a file with no pair. `dgzn1` (Python) counts the parses. Each failed on the old code.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-141358
+	- Closed reason: Done
 
 - Python on Windows: a save that loses the race to make a file on a network share says access is denied, not that the file changed
 	- ID: 2026122211375172

@@ -3303,6 +3303,57 @@ func TestAFarKeptLineCostsAnEditNothing(t *testing.T) {
 	}
 }
 
+// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and C runners, and Python counts the parses.
+func TestAnOldFilesNestedPairsConvertInAFewParses(t *testing.T) {
+	defer testID(t, "dgzn0")
+	if raceOn {
+		t.Skip("not timed under -race")
+	}
+	text := func(kind, val string) string {
+		var lists, scalars, fill strings.Builder
+		for i := 0; i < 150; i++ {
+			pad := strings.Repeat("\t", i)
+			if kind == "flat" {
+				pad = ""
+			}
+			fmt.Fprintf(&lists, "%sk: [x]\n%sk:\n", pad, pad)
+			fmt.Fprintf(&scalars, "%sk: %s\n", pad, val)
+		}
+		if kind == "flat" {
+			lists.Reset()
+			lists.WriteString("k: [x]\n")
+		}
+		for i := 0; i < 3000; i++ {
+			fmt.Fprintf(&fill, "f%d: value %d\n", i, i)
+		}
+		if kind == "scalars first" {
+			return scalars.String() + lists.String() + fill.String()
+		}
+		return lists.String() + scalars.String() + fill.String()
+	}
+	for _, kind := range []string{"lists first", "scalars first", "flat"} {
+		both := []string{text(kind, "x"), text(kind, "y")}
+		var tries [][2]time.Duration
+		fine := false
+		for k := 0; k < 3 && !fine; k++ {
+			var took [2]time.Duration
+			for i, tx := range both {
+				start := time.Now()
+				m := Migrate(tx, "3.0-a37")
+				took[i] = time.Since(start)
+				if strings.Contains(m.Text, "k: x\n") {
+					t.Fatalf("%s: a pair is left", kind)
+				}
+			}
+			tries = append(tries, took)
+			fine = took[0] < 8*took[1]
+		}
+		if !fine {
+			t.Errorf("%s: pairs and plain took %v", kind, tries)
+		}
+	}
+}
+
 // A load that re-opens every block after a kept line looked for each
 // re-opened node in its parent's list, and walked the siblings between it and
 // the kept line, so the time went with the square of the blocks

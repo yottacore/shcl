@@ -10272,6 +10272,78 @@ int main(int argc, char **argv) {
 		free(lines);
 		shcl_free(doc);
 	}
+	test_id("dgzn2", "an_old_files_nested_pairs_convert_in_a_few_parses");
+	{
+		/* A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and Go runners, and Python counts the parses. */
+		enum { LEVELS = 150, FILL = 3000 };
+		static const char *const kinds[] = {"lists first", "scalars first", "flat"};
+		size_t cap = (size_t)LEVELS * (3 * LEVELS + 32) + (size_t)FILL * 32;
+		char *text[2] = {(char *)malloc(cap), (char *)malloc(cap)};
+		if (!text[0] || !text[1]) { fail("nested pairs", "malloc"); return 1; }
+		for (int kind = 0; kind < 3; kind++) {
+			size_t len[2];
+			for (int k = 0; k < 2; k++) {
+				char *t = text[k];
+				size_t n = 0;
+				for (int part = 0; part < 2; part++) {
+					int scalars = part == (kind != 1);
+					if (!scalars && kind == 2) { n += (size_t)snprintf(t + n, cap - n, "k: [x]\n"); continue; }
+					for (int i = 0; i < LEVELS; i++) {
+						int pad = kind == 2 ? 0 : i;
+						for (int line = 0; line < (scalars ? 1 : 2); line++) {
+							memset(t + n, '\t', (size_t)pad); n += (size_t)pad;
+							n += (size_t)snprintf(t + n, cap - n, "%s\n", scalars ? (k ? "k: y" : "k: x") : line ? "k:" : "k: [x]");
+						}
+					}
+				}
+				for (int i = 0; i < FILL; i++) n += (size_t)snprintf(t + n, cap - n, "f%d: value %d\n", i, i);
+				len[k] = n;
+			}
+			int fine = 0;
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				double took[2];
+				for (int k = 0; k < 2; k++) {
+					clock_t t0 = clock();
+					shcl_migration m = shcl_migrate(text[k], len[k], "3.0-a37");
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					if (!m.text || strstr(m.text, "k: x\n")) { fail("nested pairs", kinds[kind]); return 1; }
+					free(m.text);
+				}
+				fine = took[0] < 8 * took[1];
+			}
+			if (!fine) fail("nested pairs took over 8 times the CPU of plain lines", kinds[kind]);
+		}
+		free(text[0]); free(text[1]);
+	}
+	test_id("dgzn3", "scalars_beside_many_lists_of_one_convert_in_linear_time");
+	{
+		/* Each scalar was compared with every list of one under its parent, which C alone did (2026122212024618). 40,000 of each took about 9 times what the same file with no scalar did. */
+		enum { EACH = 40000 };
+		size_t cap = (size_t)EACH * 32;
+		char *text[2] = {(char *)malloc(cap), (char *)malloc(cap)};
+		if (!text[0] || !text[1]) { fail("many lists of one", "malloc"); return 1; }
+		size_t len[2];
+		for (int k = 0; k < 2; k++) {
+			size_t n = 0;
+			for (int i = 0; i < EACH; i++) n += (size_t)snprintf(text[k] + n, cap - n, "a%06d: [x]\n", i);
+			for (int i = 0; i < EACH; i++) n += (size_t)snprintf(text[k] + n, cap - n, "b%06d: %s\n", i, k ? "[y]" : "1");
+			len[k] = n;
+		}
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_migration m = shcl_migrate(text[k], len[k], "3.0-a37");
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!m.text) { fail("many lists of one", "migrate"); return 1; }
+				free(m.text);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("many lists of one", "over 3 times the CPU of the same lines with no scalar");
+		free(text[0]); free(text[1]);
+	}
 	test_id("dgzjq", "many_folds_in_one_block_cost_what_plain_lines_do");
 	{
 		/* A fold costs the same however long the list it is in: 80,000 of them took many times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Rust and Go runners, and Python counts the steps. */

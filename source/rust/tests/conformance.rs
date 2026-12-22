@@ -3482,6 +3482,59 @@ fn a_far_kept_line_costs_an_edit_nothing() {
 	);
 }
 
+/// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Go and C runners, and Python counts the parses.
+#[cfg_attr(
+	miri,
+	ignore = "times a ratio, which means nothing under Miri, and never finishes there (2026102106592600)"
+)]
+#[cfg_attr(
+	shcl_tsan,
+	ignore = "times a ratio, which means nothing under ThreadSanitizer"
+)]
+#[test]
+fn an_old_files_nested_pairs_convert_in_a_few_parses() {
+	let _id = test_id("dgzmz");
+	let text = |kind: &str, val: &str| {
+		let (mut lists, mut scalars) = (String::new(), String::new());
+		for i in 0..150 {
+			let pad = "\t".repeat(if kind == "flat" { 0 } else { i });
+			lists.push_str(&format!("{pad}k: [x]\n{pad}k:\n"));
+			scalars.push_str(&format!("{pad}k: {val}\n"));
+		}
+		if kind == "flat" {
+			lists = "k: [x]\n".to_string();
+		}
+		let fill: String = (0..3000).map(|i| format!("f{i}: value {i}\n")).collect();
+		if kind == "scalars first" {
+			format!("{scalars}{lists}{fill}")
+		} else {
+			format!("{lists}{scalars}{fill}")
+		}
+	};
+	for kind in ["lists first", "scalars first", "flat"] {
+		let (pairs, plain) = (text(kind, "x"), text(kind, "y"));
+		let mut tries = Vec::new();
+		for _ in 0..3 {
+			let took = [&pairs, &plain].map(|t| {
+				let t0 = std::time::Instant::now();
+				let m = shcl::migrate(t, Some("3.0-a37"));
+				let took = t0.elapsed();
+				assert!(!m.text.contains("k: x\n"), "{kind}: a pair is left");
+				took
+			});
+			tries.push(took);
+			if took[0] < took[1] * 8 {
+				break;
+			}
+		}
+		let last = tries[tries.len() - 1];
+		assert!(
+			last[0] < last[1] * 8,
+			"{kind}: pairs and plain took {tries:?}"
+		);
+	}
+}
+
 /// A load that re-opens every block after a kept line looked for each
 /// re-opened node in its parent's list, and walked the siblings between it
 /// and the kept line, so the time went with the square of the blocks

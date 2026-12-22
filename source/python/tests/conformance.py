@@ -7655,6 +7655,34 @@ def main():
 	if K2Counted.reads > 3 * 2 * k2_many:
 		raise SystemExit(f"kept_2_ways read {K2Counted.reads} lines for {k2_many} kept and {k2_many} diagnostics")
 
+	test_id("dgzn1", "an_old_files_nested_pairs_convert_in_a_few_parses")
+	# A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). Same files as in the other runners, but the parses are counted, so load can't flake it.
+	np_parse = shcl._Parser.parse
+	np_count = [0]
+
+	def np_counted(*args, **kwargs):
+		np_count[0] += 1
+		return np_parse(*args, **kwargs)
+
+	def np_text(kind: str) -> str:
+		pads = ["" if kind == "flat" else "\t" * i for i in range(150)]
+		lists = "k: [x]\n" if kind == "flat" else "".join(f"{pad}k: [x]\n{pad}k:\n" for pad in pads)
+		scalars = "".join(f"{pad}k: x\n" for pad in pads)
+		fill = "".join(f"f{i}: value {i}\n" for i in range(100))
+		return (scalars + lists if kind == "scalars first" else lists + scalars) + fill
+
+	for np_kind in ("lists first", "scalars first", "flat"):
+		np_count[0] = 0
+		shcl._Parser.parse = np_counted
+		try:
+			np_got = shcl.migrate(np_text(np_kind), "3.0-a37").text
+		finally:
+			shcl._Parser.parse = np_parse
+		if "k: x\n" in np_got:
+			raise SystemExit(f"nested pairs, {np_kind}: a pair is left")
+		if np_count[0] > 30:
+			raise SystemExit(f"nested pairs, {np_kind}: {np_count[0]} parses")
+
 	test_id("dgzjp", "many_folds_in_one_block_cost_what_plain_lines_do")
 	# A fold costs the same however long the list it is in: each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file as in the other runners, but smaller, and the list steps are counted, so load can't flake it.
 	class MfKids(list):

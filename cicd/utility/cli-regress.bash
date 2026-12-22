@@ -1629,6 +1629,8 @@ rows=(
 	'dgzjh|migrate-index-past-equal-blocks|migrate -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[1].extra: 5\n|7|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq(1).extra: 5\n##    Format   3.0\n##    Migrated from SHCL 2.x.\n|^-: 1 line'
 	'dgzjj|migrate-index-of-first-equal-block|migrate --from=2.0 -|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq[0].extra: 5\n|0|q:\n\t~~~\n\tx\n\t~~~\nq:\n\t~~~\n\tx\n\t~~~\nq: other\nq(0).extra: 5\n##    Format   3.0\n##    Migrated from SHCL 2.x.\n|-'
 	'dgzjk|upgrade-order-of-equal-blocks|upgrade --from=2.0 -|q:\n\t~~~\n\tx\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tx\n\t~~~\n\tport: 2\nq: ~~~\nx\n~~~\n\tport: 3\n|7||line\(s\) 14 would still have an error'
+	## Two late twins that fold into one node crashed Python and Go, and the other 2 named a line that reads the same.
+	'dgzn4|upgrade-2-late-twins-into-one|upgrade --from=3.0-a37 -|a.k: x\n\tk:\na: [x]\n\tk(x):\n\t\tk:\n\t\tk: [x]\n\t\t\tk:\n\t\t\t\t~~~\n|7||line\(s\) 3, 6, 8 would still have an error'
 	'dc44a|single-file-diags-unnamed|fmt %B%|-|0|-|^line 3: Error: E014'
 	## 2026-10-05: a line with no colon that is one name is E015 whatever its
 	## name, and binds the name it reads as. With a colon, the name rule still
@@ -3937,3 +3939,4 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		            at FILE failing for a moment.
 ##		2026-12-22  dgzam to dgzb1, an index and the order after equal blocks and lists.
 ##		2026-12-22  dgzj9 to dgzjk, comments and lists at an array line with fields, and old formats' index lines past equal blocks.
+##		2026-12-22  dgzn4, 2 late twins that fold into one node.

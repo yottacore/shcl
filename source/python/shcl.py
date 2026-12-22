@@ -3924,15 +3924,69 @@ def _v2_reads_body_otherwise(lines, ch, length):
 	)
 
 
+class _Pairs:
+	"""What the pass before read, for a parse in _v2_fold_scalars() that takes each scalar beside a list of it alone as that list. So a run of them, or one under another, is one pass rather than one each (2026122212024581)."""
+
+	def __init__(self, was):
+		# (parent, merge key) -> child, for each list of one and each node with children.
+		self.kids: dict[tuple[int, tuple], int] = {}
+		for p, nd in enumerate(was.arena):
+			for c in nd.children:
+				kid = was.arena[c]
+				if kid.children or (kid.value.kind == "array" and len(kid.value.els) == 1):
+					self.kids.setdefault((p, _merge_key(kid.name, kid.value)), c)
+		# A node of this parse, to where its parent was and where it was. Its value changing takes it out.
+		self.at: dict[int, tuple[int, int | None]] = {}
+		# The line at hand has one plain value.
+		self.plain = False
+		# The lines read as a list, to its parent, name and text, and what the value is written as.
+		self.wrote: dict[int, tuple[int, str, str, str]] = {}
+		self.first = 0
+		# How many lines that were a list already each list has, and where a folded node went.
+		self.lists: dict[int, int] = {}
+		self.into: dict[int, int] = {}
+		# An index line picked an instance after one of them, or none, which could differ pass by pass.
+		self.index = False
+
+	def end(self, n):
+		while n in self.into:
+			n = self.into[n]
+		return n
+
+	def kept(self, doc):
+		"""Whether each line read as a list still has one beside it that was a list already. A list can go once the lines under a scalar move, and passes one at a time would have stopped there."""
+		if self.index:
+			return False
+		there = set()
+		nodes = [n for n, nd in enumerate(doc.arena) if nd.star_list]
+		nodes += [n for n, lines in self.lists.items() if lines > 0]
+		for n in nodes:
+			nd = doc.arena[self.end(n)]
+			if nd.value.kind == "array" and len(nd.value.els) == 1:
+				there.add((self.end(nd.parent), nd.name, nd.value.els[0].text))
+		return all((self.end(parent), name, text) in there for parent, name, text, _ in self.wrote.values())
+
+
+def _one_plain(tok):
+	"""Whether a line's value is one the fold can write in brackets."""
+	return tok.fault is None and tok.sep is not None and tok.array is None and len(tok.elements) == 1
+
+
+# The first passes read the text alone, so what they settle comes out as it always did. After them each reads what the one before found too. With lines left after the last, those count as lost, and the upgrade writes nothing.
+_FOLD_PLAIN = 8
+_FOLD_PASSES = 16
+
+
 def _v2_fold_scalars(text):
 	"""1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a
 	list of `x` alone under the same parent were one instance, which a fold made
 	where the list closed. A list isn't a scalar now, so they read as 2. Each
 	such scalar is written as an array of one, and the text read again, since a
-	line of the same scalar that folded into it reads apart then. None when
-	nothing changes, else the text, the lines written, and the lines of each
-	such scalar left as it was because its line holds a child's value, as
-	`k[x].c: 1` does (2026120111534761)."""
+	line of the same scalar that folded into it reads apart then, and the lines
+	under it can make a new pair. None when nothing changes, else the text, the
+	lines written, and the lines of each such scalar left as it was because its
+	line holds a child's value, as `k[x].c: 1` does (2026120111534761), or
+	because _FOLD_PASSES ran out."""
 	# Only a stacked list or brackets make an array.
 	if "-" not in text and "[" not in text:
 		return None
@@ -3940,10 +3994,22 @@ def _v2_fold_scalars(text):
 	tok = Tokens()
 	wrote_at: list[int] = []
 	held: set[int] = set()
-	# Each pass writes at least one scalar, which is then an array, so the
-	# passes are fewer than the lines.
-	for _ in range(len(lines)):
-		arena = Document.parse("\n".join(lines)).arena
+	was = None
+	for turn in range(1, _FOLD_PASSES + 1):
+		joined = "\n".join(lines)
+		doc = None
+		folded: list[tuple[int, str]] = []
+		if was is not None and turn > _FOLD_PLAIN:
+			parser = _Parser()
+			pairs = parser.pairs = _Pairs(was)
+			doc = parser.parse(joined, Strictness.Standard)
+			if pairs.kept(doc):
+				folded = [(line, w[3]) for line, w in pairs.wrote.items()]
+			else:
+				doc = None
+		if doc is None:
+			doc = Document.parse(joined)
+		arena = doc.arena
 		hits = []
 		stack = [_ROOT]
 		while stack:
@@ -3963,27 +4029,43 @@ def _v2_fold_scalars(text):
 					if any(arena[k].line == nd.line for k in nd.children):
 						held.add(nd.line)
 					else:
-						hits.append((nd.line - 1, _emit_array(nd.value.els[:1])))
-		before = len(wrote_at)
-		for i, with_ in hits:
-			if i >= len(lines):
-				continue
-			line = lines[i]
-			bom = "\ufeff" if i == 0 and line.startswith("\ufeff") else ""
-			body = line[len(bom):].rstrip("\r")
-			indent = _leading_ws(body)
-			rest = _trim_wsp_end(body[len(indent):])
-			_lex_line(rest, ":", False, _Lex.Current, tok)
-			if tok.fault is not None or tok.sep is None or tok.array is not None or len(tok.elements) != 1:
-				continue
-			b = rest.encode("utf-8", "surrogatepass")
-			new = b[:tok.value[0]] + with_.encode("utf-8", "surrogatepass") + b[tok.value[1]:]
-			at = len(bom) + len(indent) + len(rest)
-			lines[i] = bom + indent + new.decode("utf-8", "surrogatepass") + line[at:]
-			wrote_at.append(i + 1)
-		if len(wrote_at) == before:
+						hits.append((nd.line, _emit_array(nd.value.els[:1])))
+		# The parse read these as written already, so only a hit needs another.
+		for at, with_ in folded:
+			if _write_folded(lines, at, with_, tok, True):
+				wrote_at.append(at)
+		again = False
+		last = turn == _FOLD_PASSES
+		for at, with_ in hits:
+			if _write_folded(lines, at, with_, tok, not last):
+				again = True
+				if last:
+					held.add(at)
+				else:
+					wrote_at.append(at)
+		if not again:
 			break
+		was = doc
 	return ("\n".join(lines), wrote_at, sorted(held)) if wrote_at or held else None
+
+
+def _write_folded(lines, at, with_, tok, write):
+	"""Writes with_ as the value of line at, or with write False only says whether it can be."""
+	if at < 1 or at > len(lines):
+		return False
+	line = lines[at - 1]
+	bom = "\ufeff" if at == 1 and line.startswith("\ufeff") else ""
+	body = line[len(bom):].rstrip("\r")
+	indent = _leading_ws(body)
+	rest = _trim_wsp_end(body[len(indent):])
+	_lex_line(rest, ":", False, _Lex.Current, tok)
+	if not _one_plain(tok):
+		return False
+	if write:
+		b = rest.encode("utf-8", "surrogatepass")
+		new = b[:tok.value[0]] + with_.encode("utf-8", "surrogatepass") + b[tok.value[1]:]
+		lines[at - 1] = bom + indent + new.decode("utf-8", "surrogatepass") + line[len(bom) + len(indent) + len(rest):]
+	return True
 
 
 def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, ambiguous_at=None):
@@ -5662,6 +5744,8 @@ class _Parser:
 		# Set to join equal blocks and lists at the end, as 1.1 to beta1 did, for _folds_apart(). late_twins has the ones left to join.
 		self.late = False
 		self.late_twins: list[int] = []
+		# Set for _v2_fold_scalars(), to read a scalar beside a list of it as that list.
+		self.pairs: _Pairs | None = None
 		# parse_limited's caps, 0 = uncapped: nodes counted against the arena
 		# (root excluded) plus held, elements against a single value's cell,
 		# diagnostics against the list. Past the diagnostic cap nothing is
@@ -5715,6 +5799,8 @@ class _Parser:
 		the same value, that one keeps its value and the field opens on its
 		own. Returns the field, which takes the level."""
 		mark = self.array_lines.pop(node, None)
+		if self.pairs is not None and mark is not None and self.pairs.lists.get(node) and mark[0] not in self.pairs.wrote:
+			self.pairs.lists[node] -= 1
 		if mark is None and node in self.listed:
 			# An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
 			return self._open_beside(node, self.arena[node].line)
@@ -5852,6 +5938,8 @@ class _Parser:
 		Returns the node that stays."""
 		nd = self.arena[node]
 		parent = nd.parent
+		if self.pairs is not None:
+			self.pairs.at.pop(node, None)
 		self._unkey_child(parent, old_key, old_disp, node)
 		key = _merge_key(nd.name, nd.value)
 		cmap = self.child_map[parent]
@@ -5877,8 +5965,10 @@ class _Parser:
 		# join the survivor's, where they can pair. An explicit stack, so depth
 		# can't blow Python's recursion limit.
 		grown = [(kept, self._fold_pair(parent, kept, gone, apart))]
+		opened = {kept}
 		while grown:
 			up, first = grown.pop()
+			opened.discard(up)
 			keep = self.arena[up].children
 			moved = keep[first:]
 			del keep[first:]
@@ -5887,7 +5977,11 @@ class _Parser:
 				cmap = self.child_map[up]
 				t = None if cmap is None else cmap.get(key)
 				if t is not None:
-					grown.append((t, self._fold_pair(up, t, c, keep[-1] != t)))
+					start = self._fold_pair(up, t, c, not keep or keep[-1] != t)
+					# Two late twins can go into one node, whose first turn takes both's children (2026122213403175).
+					if t not in opened:
+						opened.add(t)
+						grown.append((t, start))
 				else:
 					self._link_kid(up, c)
 					keep.append(c)
@@ -5958,6 +6052,9 @@ class _Parser:
 		under a hinted re-open (20260923 item 11). Returns where the loser's
 		children start among the survivor's, not keyed there yet."""
 		self._hint_fold(parent, kept, gone, apart)
+		if self.pairs is not None:
+			self.pairs.into[gone] = kept
+			self.pairs.lists[kept] = self.pairs.lists.get(kept, 0) + self.pairs.lists.pop(gone, 0)
 		line = self.reentered.pop(gone, None)
 		if line is not None:
 			self.reentered.setdefault(kept, line)
@@ -6488,6 +6585,8 @@ class _Parser:
 							break
 						seen += 1
 				if found is not None:
+					if self.pairs is not None and self.pairs.wrote and self.arena[found].line >= self.pairs.first:
+						self.pairs.index = True
 					# A bare number picks by position, so where another instance
 					# has it as its value, that may be the one meant (H010).
 					named = self._find_by_value(cur, seg.name, str(k))
@@ -6515,6 +6614,8 @@ class _Parser:
 			else:
 				parent = cur
 				before = len(self.arena)
+				if self.pairs is not None:
+					value = self._paired(cur, seg.name, value, line)
 				cur = self._select_or_create(cur, seg.name, seg.name_src, value, line)
 				# Two separately-written bindings just combined: legal (the
 				# merge rule), but only the parser can see it happened, so
@@ -6536,6 +6637,36 @@ class _Parser:
 							"H002"))
 						self.reentered[cur] = line
 		return cur
+
+	def _paired(self, parent, name, value, line):
+		"""The list a scalar line is read as, where the pass before had a list of it alone at the same path, else the value as it is. A scalar there already is one the fold can't write, and the line is part of it."""
+		pairs = self.pairs
+		if pairs is None or value.kind != "cell" or not pairs.plain:
+			return value
+		cmap = self.child_map[parent]
+		if cmap is not None and _merge_key(name, value) in cmap:
+			return value
+		path = []
+		up = parent
+		while up != _ROOT:
+			path.append(up)
+			up = self.arena[up].parent
+		at = _ROOT
+		for n in reversed(path):
+			was = pairs.at.get(n)
+			if was is None or was[0] != at:
+				was = pairs.at[n] = (at, pairs.kids.get((at, _merge_key(self.arena[n].name, self.arena[n].value))))
+			at = was[1]
+			if at is None:
+				return value
+		text = value.els[0].text
+		listed = _array(value.els[:1])
+		if (at, _merge_key(name, listed)) not in pairs.kids:
+			return value
+		if not pairs.wrote:
+			pairs.first = line
+		pairs.wrote[line] = (parent, name, text, _emit_array(value.els[:1]))
+		return listed
 
 	def _find_by_value(self, cur, name, text):
 		"""The child of `cur` named `name` whose one plain value is the selector
@@ -7047,6 +7178,8 @@ class _Parser:
 			# way, since an instance written above it later would make it bind.
 			miss = self._index_miss(parent, segments)
 			if miss is not None:
+				if self.pairs is not None and self.pairs.wrote:
+					self.pairs.index = True
 				msg = _no_instance(tok, segments, miss)
 				if _line_fence(tok) is not None:
 					self._refuse(lineno, "E003", msg, _OUT_DROPPED, indent)
@@ -7081,6 +7214,8 @@ class _Parser:
 			held_open = parent == _LAZY
 			parent = self._open_lazy(parent)
 			nsegs = len(segments)
+			if self.pairs is not None:
+				self.pairs.plain = _one_plain(tok)
 			node = self._attach_path(parent, segments, value, lineno, indent)
 			if node is not None:
 				if not held_open:
@@ -7129,7 +7264,9 @@ class _Parser:
 					self.folded.append([node, lineno, had_blank])
 				self._attach_trivia(node, indent, comment)
 				self.stack.append((indent, node))
-				if tok.array is not None:
+				if self.pairs is not None and tok.array is not None:
+					self.pairs.lists[node] = self.pairs.lists.get(node, 0) + 1
+				if tok.array is not None or (self.pairs is not None and lineno in self.pairs.wrote):
 					note = max(len(self.arena[node].leading()) - 1, 0) if second else None
 					self.array_lines[node] = (lineno, leads, note, had_blank, None)
 			i = nxt
