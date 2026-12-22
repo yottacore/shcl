@@ -13586,7 +13586,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: C core and C CLI
 	- ID: 2026122116485293
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164852
@@ -13606,6 +13606,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p24 on dec21b at bb2d274b, whose `source/c` is 9d6c78fa's, the last `shcl.h` change, so the code is what passes 17 to 23 read. The C CLI built with clang 19's ASan and UBSan at -O1, UBSan halting, with gcc 14 at -O2, and static against musl with zig 0.16, beside the Rust CLI (debug) from the same tree. The tools named below are in the private tools folder.
+		- Pass 23's Not covered lines: libFuzzer itself still can't run on vmDebARM64, which has gcc only. This pass's new property ran there instead, below. MSVC's C++ build stays with 2026113012554159. The other file tiers on Windows belong to their own areas, and a failed fread on Windows still can't be faked by the wrapper.
+		- New method, an interleaving property (`c-interleave-prop.c`, new). One mutated input is parsed twice and gets the same random edits and merges. One of the 2 documents also gets, in between, the calls the header says leave a document alone: `shcl_compact`, `shcl_reads_release`, both text writers, listings, typed reads and a validate. Each edit's status, both texts, the diagnostics, the lost count, the old-format line and every field's reads have to match, and a result handed out keeps its bytes until a release or a compact. The canonical text also has to parse back to the same fields.
+			- Under ASan, UBSan and `SHCL_ARENA_MALLOC`: 150,000 cases, 25,000 at each of 24200001 to 24700001 by 100,000, without the parse back, with 989,000 edits applied, 191,500 merges and 2,586,800 calls in between. 4,000 more at 24400001 with it. No find.
+			- Under libFuzzer with the parse back, 6 workers for 600 s at seeds 24500001 to 24500006: 901,875 runs over valid UTF-8 with no report and no find.
+			- Watched to fail: with `shcl_compact` not copying `kept`, `has_source` or the orphans, 1,500 cases give 4, 180 and 513 finds. Taking out its `settle_kept` call changes no answer, since the next edit settles a fresh copy anyway, so that one only costs time.
+		- New method, a read driven by line coverage (`c-cov/`, new). The C runner, `fs_property`, `oom_recover`, the property and its fuzz corpus, cli-regress and 13 of the CLI fuzzers and oracles ran on coverage builds, and what no run reached was read in place. 308 of 12,262 lines in `shcl.h` are left, and 28 of 2,030 in `main.c`.
+			- Read and found clean: `fold_node_into`, `notes_sort`, `settle_array_run`, `settle_arrays_once`, `insert_commented_body`, `settle_kept_once`, `near_sum`, `array_under`, the selectors after a wildcard in `resolve_slots` and `v_contexts`, `restamp_text`, `s_lines_apart`, the long-path cut in the validator's messages, `s_read_schema_file`, and in `main.c` the migrate write's failure arm, `write_back`'s refusals and `print_block`.
+			- What's left is mostly allocation and system call failure, which passes 2 to 22 injected, code no input can reach, such as the join 2026120516053993 names, and `allowed` on a duration or size, which the schema read refuses first.
+			- Hand cases for the lines that can be reached, C under ASan and UBSan beside Rust: selectors after a wildcard, `allowed`, `unit` and `decimal` on each type, name suggestions past the scan cap, items after their list closed, floats read as Loose ints, and merges of repeated names. 4,251 commands, none apart.
+		- Pass 24's spec oracles with the C CLI first, under ASan and UBSan, and Rust beside it: `cli-p24-schema-oracle.py` 900 pairs at 24110001, `cli-p24-value-oracle.py` 350 documents at 24120001, 19,976 lines, and `cli-p24-lookup-oracle.py` 700 documents at 24130001, 8,400 paths. No find. Each finds against C with `FAULT=1`.
+		- New here, musl: `cli-save-reload.py` with `STAMPS=1` on the static CLI, 2,500 documents at 24710001, where all 2,235 writes at exit 0 read back, and `cli-mutdiff.py` with `STAMPS=1` through the sanitized, the musl and the Rust CLIs, 750 documents at 24710001, 24720001 and 24730001, with no disagreement.
+		- On vmDebARM64, static musl builds (`c-box-review/interleave-drive.bash`, new): 4,000 cases of the property at 24600001 under UBSan, and 150 documents of `cli-save-reload.py`, 121 writes read back. No find.
+		- cli-regress on the C CLI alone passes its 1,062 checks. Under ASan and UBSan 4 fail, and none is the CLI's: `ddc52`, `dd517` and `dd518` cap the address space ASan needs, and `ddggf` runs under strace, where LeakSanitizer can't. `ddc52`'s command run by hand without the cap exits 8 as it should.
+		- Not covered: libFuzzer on arm64, MSVC's C++ build (2026113012554159), the other file tiers on Windows under faults, and a failed fread on Windows. Windows and macOS weren't run, since `source/c` hasn't changed since passes 20 and 21 ran there.
+		- Found: no Critical or High, and no new Bug.
+	- Progress log:
+		- 20261221: no Bug filed, and no Critical or High in this area.
+	- Branch: dec21b-2026122116485293
+	- Test case: n/a, a review. Its probes are `c-interleave-prop.c`, `c-cov/` and `c-box-review/interleave-drive.bash`, in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261221-194505
+	- Closed reason: Done
 
 - Whole-tree review pass 24: Rust write half and CLI
 	- ID: 2026122116485330
