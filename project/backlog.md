@@ -35,144 +35,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Python on Windows: under a 3.9 whose standard library is in a zip, the first saves from several threads at once can raise AttributeError
-	- ID: 2026122200495008
+- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
+	- ID: 2026120715485747
 	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261222-004950
-	- Opened by: me, in review pass 25 (2026122122482279)
-	- Related IDs: 2026122122482279
-	- Target OS: Windows
-	- Test environment: b29w, python.org's embeddable Python 3.9.13
-	- Version and build: dec21b at d9713716
-	- Steps to reproduce: `py-p25-probes/win-dir.bash OUT_DIR REPO import PYZIPS` in the private tools folder, then the drive.bash line in its header. A new interpreter starts 8 threads that each save their own document over its file at the same moment.
-	- Incorrect behavior: some saves raise `AttributeError: module 'ctypes' has no attribute 'Structure'` from `_win32`, which isn't a `SaveError`. Nothing is written, and a later save works.
-	- Expected behavior: the saves work, as with 3.10 and up.
-	- Reproduced: Yes, 20261222, in 7 of 40 new interpreters. None in 40 with the same 3.9.13 and its library unzipped, nor with 3.13.9 zipped or 3.14.7.
-	- Possible cause: by reading only. The library imports ctypes inside the save's functions, and 3.9 seems to let a second thread see a module from a zip before it has finished loading.
+	- Status: Stalled
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261207-154857
+	- Opened by:
+	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
+	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
+	- Expected behavior: every job on main passes.
+	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
 	- Estimated effort: Low
 	- Progress log:
-		- Note: Low, since it needs Python 3.9 from a zip and threads whose first saves meet. It fails with an error and loses nothing.
-
-- On Windows, a save that makes a new file fails, and leaves its temp file behind, when a virus scanner opens the temp file for a moment
-	- ID: 2026122200071376
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261222-000713
-	- Opened by: me, in review pass 25 (2026122122482247)
-	- Related IDs: 2026122122482247, 2026122121253805
-	- Target OS: Windows
-	- Test environment: b29w (Windows 11)
-	- Version and build: dec21b at bd6a7c43, the Rust and Go CLIs cross-built and the C CLI built with mingw gcc
-	- Steps to reproduce: `winbox-savetests/drive.bash DIR` with `run-2026122122482247-hold.ps1` as its run.ps1, through the host lock's `wrap b29w`. Both are in the private tools folder. `cli-win-scan-hold.py` opens each save's temp file for 10 ms without delete sharing, as a scanner does, while the CLI runs `set f.shcl --write --set=a=1`.
-	- Incorrect behavior: with no f.shcl there, the save exits 8 with "The process cannot access the file because it is being used by another process", makes no file, and leaves `.f.shcl.tmpPID.0` with the whole new text.
-	- Expected behavior: design.md's Saving a file, "A publish that's refused is tried again, 5 tries 50 ms apart". So the save goes through, as it does over a file already there.
-	- Reproduced: Yes, 20261222, on b29w. A new file failed in 40 of 40 runs through Rust, Go and C, and 39 of 40 through Python. With a hold of 1 ms it failed in 29 of 40 through Rust. The control is the same hold on a save over a file already there, which went through in 40 of 40 in each CLI.
-	- Possible cause: `publish_new_file` moves the temp file once, with no retry, where `publish_file` tries 5 times. Removing the temp file after the failure is refused too, since the scanner still has it open.
-	- Estimated effort: Low
-	- Decisions: me, 20261222: Avg. The save says it failed, nothing that was there is lost, and the save can be run again.
-	- Origin: 1982f8b1, which gave a new file its own publish. The retries in `publish_file` are from 9db870a1. The tests for a brief hold, `dcydq` in Rust, only cover a file already there. Confirmed.
-	- Sweep: the publish for a new file in the 4 libraries (Rust `publish_new_file`, Python `_publish_new_file`, Go `windowsPublishNewFile`, C `shcl_publish_new_file`), with the C++ interface over C, and each one's remove of the temp file after a failed publish. `write_backup` makes its file in place, so it has no publish.
-
-- spec.md leaves out which refused lines take their block with them, and the order init writes fields in
-	- ID: 2026122123101561
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261221-231015
-	- Opened by: me, in review pass 25 (2026122122482340)
-	- Related IDs: 2026122122482340, 2026100115403384
-	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `printf 'a:\n\t- x, y\n\t\tb: 1\n' | shcl check -`, `printf 'a: 1\na(0): "open\n\tb: 1\n' | shcl check -`, and `init` on a schema with `field: a.b`, `field: c` and `field: a`.
-	- Incorrect behavior: the `E018` row names `E007` to `E009`, `E011` and `E021` as the refused items whose lines go with them. The lines under an item refused with `E017`, `E019`, `E023` or `E025` to `E027` are `E018` too. The `E017`, `E019` and `E023` rows say the lines under a refused value still load, but under a path with an index, such as `a(0): "open`, they're `E018`, as 2026100115403384 decided. And the Schema-driven generation section says the fields come in schema order, but `init` writes a parent before its children and keeps a block's fields together.
-	- Expected behavior: the text says what the 4 bindings do.
-	- Reproduced: Yes, 20261221, in all 4 CLIs.
-	- Estimated effort: Low
-
-- init goes wrong when 2 schema fields write one line and the first is optional or has no default
-	- ID: 2026122123101522
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261221-231015
-	- Opened by: me, in review pass 25 (2026122122482340)
-	- Related IDs: 2026122122482340
-	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `printf 'field: a\nfield: a(*)\n\trequired: yes\n' > s.shcl`, then `shcl init --schema=s.shcl`. And `printf 'field: a\n\trequired: yes\nfield: a(*)\n\trequired: yes\n\tdefault: 7\nfield: a.b\n\trequired: yes\n' > t.shcl`, then `shcl init --schema=t.shcl`.
-	- Incorrect behavior: the first exits 6 with `V097`, "required path missing: a(*)", and works with its 2 fields swapped. The second exits 0 and writes `a:` and `a("7").b:`, so the starter has 2 instances of `a`. With `repeat: 2` in place of `required: yes`, the first exits 0 with `# a:` commented out.
-	- Expected behavior: a field that must exist gets a live line wherever it is in the schema. The children select the value of the line that's written, per spec.md's Schema-driven generation section: "the first is written, and its value is the instance the children select".
-	- Reproduced: Yes, 20261221, in all 4 CLIs.
-	- Possible cause: `generate` skips a path it already wrote without looking at whether that line is live, and `parent_values` takes the first field with a default rather than the first field of the line.
-	- Estimated effort: Low
-	- Origin: e783c4c8, 2026-09-19, for the skip, read only. No earlier pass saw it. Confirmed.
-	- Sweep: the skip, `parent_values` and `commented_values` in all 4 bindings. The skip compares the text of the path, so `a('7').b` and `a("7").b` are both written.
-	- Note: Avg. The refusal is loud, and swapping the fields gets past it.
-
-- A field put under an array through an index goes to a new instance when a later line named the same array
-	- ID: 2026122123101484
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261221-231014
-	- Opened by: me, in review pass 25 (2026122122482340)
-	- Related IDs: 2026122122482340, 2026102322270349
-	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `printf 'a: [x]\na: [x]\na(0).b: 1\n' > f.shcl`, then `shcl instances --json f.shcl a.b`. And the same with `printf 'a: [0]\na(0): [y]\n\tb: 1\n'`.
-	- Incorrect behavior: `b` is at `a(1).b`, under a new empty `a`, and `a(0)` keeps its array. The `E028` names line 2. In the second, line 2 has both `E002` and `E028`.
-	- Expected behavior: `b` is at `a(0).b` and the `E028` names line 1, as with `a: [0]` then `a(0).b: 1`, or `a(0): y` with `b: 1` under it. The array after a last selector is ignored (`E002`), so it can't be the line the fields are under.
-	- Reproduced: Yes, 20261221, in all 4 CLIs.
-	- Possible cause: the field arm sets `array_line` for the node a line ends at whenever the line has an array, a line that only selected the node included. `array_under` takes a mark from a later line as a line that joined an earlier binding, and opens a field of its own for it, even when the path got there by an index.
-	- Estimated effort: Low
-	- Origin: 7c90c42d, 2026-10-05, read only. No earlier pass saw it. Confirmed.
-	- Sweep: the field arm and `array_under` in all 4 parsers, from the block form and from `attach_path`'s index step.
-	- Note: Avg, since the load reports it as an error, on the wrong line in the first case.
-
-- A good line with an index is E003 after a refused line, when both are under another refused line
-	- ID: 2026122123101445
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261221-231014
-	- Opened by: me, in review pass 25 (2026122122482340)
-	- Related IDs: 2026122122482340, 2026102821334970
-	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `printf 'c.b: 1\nc: [x,, y]\n\tb: "open\n\tb(0).d: 1\n' > f.shcl`, then `shcl check f.shcl` and `shcl get f.shcl 'c.b(0).d'`.
-	- Incorrect behavior: line 4 is `E003`, and `d` doesn't load. Without line 3, or with `c:` in line 2, it loads.
-	- Expected behavior: `E019` on line 2 and `E017` on line 3 only, and `d` reads 1, since `c.b(0)` is there and the lines under a line refused for its value still load.
-	- Reproduced: Yes, 20261221, in all 4 CLIs. Any line refused for its value or its name does it in line 3's place.
-	- Possible cause: `held_node` walks every entry of `lazies` from its first level up. The entry of the refused sibling, already off the stack, is still there, since only `hold_open` drops old ones. So the index is looked up under the sibling.
-	- Estimated effort: Low
-	- Origin: 90870748, 2026-10-29. No earlier pass saw it. Confirmed.
-	- Sweep: every reader of `lazies` in all 4 parsers, among them `held_node`, `index_miss` and `through_items`, and `hold_open`'s depth. An index the sibling has and the parent doesn't passes the first check and is refused at the second, so the line is lost rather than kept: `printf 'c.b.k: 1\nc.q: 1\nc: "open\n\tb: "open\n\tk(0).d: 1\n'` makes `fmt --check` exit 7 in all 4 CLIs, and 6 without line 4.
-	- Note: Avg, since the line is kept and has an error, though the wrong one.
-
-- An item under a refused line with a value selector makes the instance the selector names, and can empty an array above it
-	- ID: 2026122123101395
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261221-231013
-	- Opened by: me, in review pass 25 (2026122122482340)
-	- Related IDs: 2026122122482340, 2026100115403384
-	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `printf 'c(p): "open\n\t- y\nz: 1\n' > f.shcl`, then `shcl instances f.shcl c` and `shcl fmt f.shcl`. And `printf 'a: [x, y]\n\tb(p): "open\n\t\t- 1\n' > g.shcl`, then `shcl get g.shcl a`.
-	- Incorrect behavior: the first has an instance `c: p`, though its line is `E017` and the item under it is `E011`, and `fmt` writes a `c: p` line. In the second, `a` loses its array to an `E028`, though nothing loads under it.
-	- Expected behavior: `c` is `NotFound` and `a` is `[x, y]`. The `E017` row says a read is `NotFound` when none of the lines under a refused one loads, and 2026100115403384 decided the key exists only when something under it loads.
-	- Reproduced: Yes, 20261221, in all 4 CLIs. Control: a refused field line in the item's place opens nothing.
-	- Possible cause: the item arm calls `open_lazy` before it checks for `E008` and `E011`, so a path that ends in a value selector is made and then refuses the item.
-	- Estimated effort: Low
-	- Origin: 3ef0bc8c, 2026-10-01. No earlier pass saw it. Confirmed.
-	- Sweep: the item arm in all 4 parsers, the fence arm, and the emitter's model of the reload.
-	- Note: Avg, since every line involved has its own error and is kept.
+		- Held for the beta.2 cut's push to main, whose hosted run closes it.
+	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
+	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
 - An index on a file line counts an equal raw block or list that is about to fold, so its fields go to another instance at exit 0
 	- ID: 2026122123101355
@@ -197,42 +76,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: `cli-p25-structure-oracle.py` in the private tools folder counts this class as `late fold`, and `LATE=0` lists its documents.
 	- Note: High by the severity rule, since a value is read under an instance its line doesn't name, with no error. It takes 2 equal blocks or lists of one name, so it's rare. The order and the `E001` halves alone would be Avg.
 	- Note: the same cause gives a false `E003` under an array line. `printf 'a:\n\tb: 1\na: []\n\tb(0).c: 2\n'` is `E003` on line 4 in all 4 CLIs, where `a:` on line 3 loads it, since the index is looked up under the array and not under the empty `a` it joins later.
-
-- C CLI on Windows: text typed at a console that isn't ASCII is refused as bad UTF-8
-	- ID: 2026122121512639
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261221-215126
-	- Opened by: me, while fixing 2026122118380600
-	- Related IDs: 2026122118380600
-	- Target OS: Windows
-	- Test environment: b29w
-	- Version and build: dec21b at 40a04265, the C CLI built with mingw gcc
-	- Steps to reproduce: run `shcl fmt -` with the C CLI at a console, type `a: h`, an e with an acute accent and `llo`, then Enter, Ctrl+Z and Enter. The console rows of `private/claude_simple/tools/py-p24-probes/win-stdin-shapes.py` do the same.
-	- Incorrect behavior: it exits 8 with "stdin: stream did not contain valid UTF-8".
-	- Expected behavior: it reads the line as typed, as the other 3 CLIs do.
-	- Reproduced: Yes, 20261221, on b29w, in a hidden console. Control: the Rust, Go and Python CLIs print the line back on the same console.
-	- Possible cause: by reading only. The C runtime reads a console in its input code page, where the other 3 read UTF-16 and convert it.
-	- Estimated effort: Low
-	- Note: Low by the severity rule. It says why, nothing is written, and the C CLI isn't distributed.
-
-- C CLI on Windows: `set --write f.shcl/` with a file at f.shcl says Invalid argument, where the other 3 say it's a directory
-	- ID: 2026122121271679
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261221-212716
-	- Opened by: me, while testing 2026122118092602 on b29w
-	- Related IDs: 2026122118092602
-	- Target OS: Windows
-	- Steps to reproduce: on b29w, `shcl set f.shcl/ --write --set=b=2` through the mingw C CLI.
-	- Incorrect behavior: `f.shcl/: Invalid argument`, exit 8. Nothing is written.
-	- Expected behavior: `Is a directory`, as cli-regress `df03r` says.
-	- Reproduced: Yes, 20261221, and the same before 2026122118092602's fix.
-	- Possible cause: `path_absent` in `main.c` takes only ENOENT and ENOTDIR as nothing there, and the open gives EINVAL, so the read's error is printed rather than the save's.
 
 - On Windows a create can still publish while another save has the file moved out of its path
 	- ID: 2026122121253805
@@ -259,321 +102,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- How it seems to go, by the times in the lost rounds: a load gets `Unreadable` or `NotFound` while another save has the file moved out, and its save makes a new file with only its own key, at Ok. Another writer loads that file as `Clean`. The first save's full file then goes back in, after the second writer's changed check but before its replace, which puts the short file over it.
 	- Controls on b29w: no loss in 70 rounds where only a `Clean` load is saved, none in 70 where Python's reads share delete, as Rust's do, and none in 300 through the Rust library. The library from before c23981d3 lost the file in 13 of 70, so that fix made it rarer and didn't bring it in. Linux and macOS lost nothing in 150 and 40 rounds.
 	- Possible cause in Python, by reading: `open` and `os.open` there don't share delete, so a load or a check in another writer makes `ReplaceFile` or the move after it fail, and the save waits 50 ms with nothing at the path. Go and C open files without it too, by reading, and weren't raced this way.
-
-- C conformance runner doesn't build on Windows: it calls lstat, which mingw doesn't have
-	- ID: 2026122121253773
-	- Type: Bug
-	- Status: Closed
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-212537
-	- Opened by: me, while testing 2026122118092602 on b29w
-	- Related IDs: 2026122118092602, 2026120110293451
-	- Target OS: Windows
-	- Version and build: dec21b at 2608e873
-	- Steps to reproduce: `x86_64-w64-mingw32-gcc -std=c11 -O2 -static -Isource/c source/c/tests/conformance.c -lm`
-	- Incorrect behavior: `conformance.c:10934: error: implicit declaration of function 'lstat'`, so no C test runs on Windows, and the hosted windows job would be red at the cut.
-	- Expected behavior: the runner builds and passes there.
-	- Reproduced: Yes, 20261221.
-	- Actual cause: 9d6c78fa's merge rows check that a refused save made no file with `lstat`, outside the POSIX guards the other calls sit in.
-	- Decisions: me, 20261221: Avg, a test build. It targets beta.2 because it turns a required gate red.
-	- Actual fix: `stat` there, since the path is never a link.
-	- Branch: dec21b-2026122118092602
-	- Swept: every `lstat` in `conformance.c` and `veneer_smoke.cpp`. The others are inside a POSIX branch, and the veneer smoke builds on b29w.
-	- Verified: the mingw build failed before and builds now, and the runner passed all 225 cases on b29w.
-	- Test case: `dgynj` on Windows, which only runs where the runner builds. win-runners' c step builds and runs it there.
-	- Acceptance signoff: Self-closed: mechanical.
-	- Closed: 20261221-212537
-	- Closed reason: Done
-	- Commit: `23db25d3`
-
-- install.bash never shows its "Proceed? [y/N]" question, so an install or uninstall without --yes prints its plan and then sits waiting
-	- ID: 2026122120524374
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261221-205243
-	- Opened by: me, in review pass 24 (2026122116485187)
-	- Related IDs: 2026122116485187
-	- Target OS: Linux, macOS, FreeBSD. Only Linux and macOS were run
-	- Test environment: b23 (Debian 13), an ubuntu:26.04 container (bash 5.3), and vmKt6m (macOS, /bin/bash 3.2)
-	- Version and build: dec21b at 42b3f22e, install.bash 1.7.5
-	- Steps to reproduce: on a terminal, run the documented one-liner without --yes, or `install.bash --uninstall` with an install there. `installer-prompt.py DIR install.bash`, in the private tools folder, runs the uninstall prompt on a pty and exits 1 when the question is missing.
-	- Incorrect behavior: the plan prints, then nothing. The run is waiting for an answer, but no question is on the screen, so it looks stuck. Enter gives "aborted" at exit 1. Typing y goes on as it should.
-	- Expected behavior: "Proceed? [y/N]" shows after the plan. With no terminal, the run still stops on its own line first, as it does now.
-	- Reproduced: Yes, 20261221, on all 3. The control, on b23, is the same `read -p` without `2>/dev/null`, which shows the question.
-	- Possible cause: `read -p` writes its question to stderr, and both prompts run `read ... 2>/dev/null </dev/tty`. The redirect hides the error from opening /dev/tty when there is no terminal, and it hides the question too.
-	- Estimated effort: Low
-	- Decisions: me, 20261221: Avg. Every interactive run hits it, but the run waits safely, does nothing without a y, and --yes gets around it.
-	- Origin: older than 25faefd8 (2026-08-29), which only swapped the order of the 2 redirects for the no-terminal line. The old order hid the question too, run on b23. Pass 18 read the prompt and missed it. Confirmed.
-	- Sweep: the 2 prompts in install.bash and the one in install-dev.bash. install.ps1 asks through Read-Host, which has no such redirect.
-	- Against: shell-regress `dd51s` requires the text `2>/dev/null </dev/tty` at all 3 prompts, so the fix has to change that check.
-	- Note: a copy with `{ exec 4</dev/tty; } 2>/dev/null` and then `read -u 4 -p` passes both halves of `installer-prompt.py` on b23. It was not run under bash 3.2.
-
-- C and C++ read a float one step off when the program has set a rounding mode other than nearest
-	- ID: 2026122120270769
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261221-202707
-	- Opened by: me, in review pass 24 (2026122116485224)
-	- Related IDs: 2026122116485224
-	- Target OS: all. Only Linux was run
-	- Test environment: b23 (Debian 13), glibc, g++ 14.2 with `-frounding-math`
-	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
-	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, its last part (`round.cpp`). In short: `fesetround(FE_UPWARD)`, then `set_float` and `read_float` on the same path.
-	- Incorrect behavior: about 61% of 200,000 floats read back one ulp off under each of `FE_UPWARD`, `FE_DOWNWARD` and `FE_TOWARDZERO`, and `set_float` still says Ok. The written text is right: every one reads back as the value set in the default mode, and none is longer than the default mode writes.
-	- Expected behavior: a float in a file reads as the nearest double whatever the mode, or the docs say the mode counts.
-	- Reproduced: Yes, 20261221, on b23, through the C++ interface, which wraps the C reads. Not run in Rust, Go or Python.
-	- Possible cause: `strtod_full` calls the C library's `strtod`, which rounds by the current mode. The writer checks its digits with integer arithmetic, so it isn't affected.
-	- Estimated effort: Low
-	- Origin: not traced. No earlier pass set a rounding mode. Confirmed.
-	- Sweep: each `strtod` call in `shcl.h`, which is only `strtod_full`, and the Loose, duration and size reads that go through it.
-	- Note: Low by the severity rule: rare, since a program has to change the mode, and the value is off by the smallest step.
-
-- With libc++, a C++ program that reads or saves a Document while it exits aborts, and the save is lost
-	- ID: 2026122120270729
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-202707
-	- Opened by: me, in review pass 24 (2026122116485224)
-	- Related IDs: 2026122116485224, 2026112509394527
-	- Target OS: any where the C++ library is libc++, such as Linux with `-stdlib=libc++`. By reading only: macOS and FreeBSD, whose default is libc++
-	- Test environment: b23 (Debian 13), clang 19.1.7 with Debian's libc++ in a debian:trixie container, and zig 0.16.0's own libc++. g++ 14.2 with libstdc++ as the control
-	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
-	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, the `excxx` rows of its exit part. In short: a config object with a function-local static instance loads the file in its constructor, `main` reads one value, and its destructor calls `set_int` and `save_file`. Build it with `clang++ -stdlib=libc++` and run it.
-	- Incorrect behavior: the program ends with `recursive_mutex lock failed: Invalid argument` from `std::terminate`, exit 134, and the file keeps its old text. The same comes from an `atexit` handler registered before the first read, and from a static whose destructor calls `validate`. Nothing in `shcl.hpp` says a Document stops working then.
-	- Expected behavior: the read and the save work until the Document itself is destroyed, as they do with libstdc++.
-	- Reproduced: Yes, 20261221, on b23, 4 of 8 cases (`meyers`, `lateopen`, `atexit`, `pair`) on both libc++ builds. All 8 pass with libstdc++. Not run on macOS, FreeBSD or MSVC.
-	- Possible cause: `detail::lock_for` keeps its 64 mutexes in a function-local static, made at the first call that takes a lock. A load takes none, so an object that loads in its constructor is finished before the locks are made, and they are destroyed before it. libc++'s mutex has a real destructor, and a lock after it throws. libstdc++'s has none. An object that also reads in its constructor is fine, which is the control. A copy of the header whose locks are made with `new` and never freed passes all 8 (`exheap` in run.bash).
-	- Estimated effort: Low
-	- Origin: 7b8f1a8e (2026-09-27, veneer locks), so it is in `v3.0.0-beta1`. No earlier pass looked at calls made while the program exits. Confirmed.
-	- Sweep: every static in `shcl.hpp` with a destructor, and any mutex a fix adds. The test needs a libc++ build, since libstdc++ passes either way. The pipeline's zig brings one.
-	- Note: High by the severity rule: a crash and a lost save, for a caller who breaks no documented rule. It needs libc++ and a call made during exit.
-	- Actual cause: as in Possible cause.
-	- Actual fix: the locks are made at the first lock, as before, and never destroyed. `lock_for` isn't `noexcept` now, so a failed allocation of them reaches the caller as `std::bad_alloc`, as any other in a read does, and the next call tries again.
-	- Actual effort: Low
-	- Swept: the locks were the only static in `shcl.hpp` with a destructor. The others are `string_view` constants and the `FORMAT_NAMES` array, which have none, and there is no `thread_local`. The fix adds no mutex.
-	- Decisions:
-		- me, 20261221: one block of 64 locks stays allocated until the process ends. A leak checker still sees a pointer to it, so it reports nothing. A plugin loaded and unloaded over and over leaves one block each time, 2.5 KB with libstdc++.
-		- me, 20261221: the smoke on libc++ goes in check-c-compilers, which already has zig for its musl build, rather than a gate of its own.
-	- Test case: `dgyqe` (veneer smoke), a_document_works_while_the_program_exits, and `dgyqf` (check-c-compilers), which builds and runs the whole smoke on zig's libc++, since `dgyqe` can't fail on libstdc++.
-	- Verified: 20261221, on b23. On zig's libc++ the smoke aborts at exit with the old header and passes with the new, and so do `dgyqf`'s run and the 8 cases of `cxx-p24-procenv`'s `exit.cpp`. With libstdc++ the smoke passes plain, under ASan, UBSan and LeakSanitizer, under TSan, and with file I/O compiled out. Not run on macOS or FreeBSD.
-	- Branch: dec21b-2026122120064110
-	- Commit: 412361a3
-	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
-	- Closed: 20261221-223022
-	- Closed reason: Done
-
-- On Windows, a Go save over an existing file can use its copy of the file's ACL after Go's garbage collector has freed it
-	- ID: 2026122120064110
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-200641
-	- Opened by: me, in review pass 24 (2026122116485259)
-	- Related IDs: 2026122116485259
-	- Target OS: Windows
-	- Test environment: b29w (Windows 11), go 1.26.2
-	- Version and build: dec21b at ff9a7d39
-	- Steps to reproduce: `private/claude_simple/tools/go-p24-probes/winsdgc/mkdir.bash OUT_DIR REPO`, then the drive.bash line in its header. It calls the save's temp-file create over a file whose ACL is marked auto-inherited, while 6 other goroutines collect garbage and take blocks of the same size.
-	- Incorrect behavior:
-		- Now and then the temp file comes out without the auto-inherited mark its source has. The save's own calls read a freed copy of the ACL.
-		- With a collection forced at that point, every create loses the mark once freed memory is overwritten (`GODEBUG=clobberfree=1`), and under the 6 goroutines the process dies of an access violation (0xc0000005), which Go code can't recover from.
-	- Expected behavior: the copy stays in memory until the last call that reads it returns.
-	- Reproduced: Yes, 20261221, on b29w.
-		- The library as it is lost the mark in 14 of 252,000 creates under the 6 goroutines. It never crashed there.
-		- Controls: none in 20,300 creates with no other goroutine, and none in 160,000 under the 6 goroutines with only a `runtime.KeepAlive(sd)` added after the last call.
-	- Possible cause: `windowsCreateTemp` in `shcl_windows.go` keeps the copy's address in `p`, a plain `uintptr`, which doesn't hold the memory. Nothing uses `sd` after that line, so the collector can free it before or during the 3 calls that take `p`. `SetSecurityDescriptorControl` also writes 2 bytes there, by reading only, so it could write into another goroutine's data.
-	- Estimated effort: Low
-	- Origin: 1f882e83, which added the ACL copy. No earlier pass checked how long the memory lives, and `go vet` doesn't report it. Confirmed.
-	- Sweep: every `uintptr(unsafe.Pointer(...))` in `source/go`. By reading, the others are all written inside the call that uses them, which Go allows. The address in `SecurityAttributes` is safe too, since `sd` is used after that create.
-	- Note: High by the severity rule, since a caller who follows the API can reach a crash or a stray write. It's rare. It needs a collection inside a gap of a few microseconds, so a long-running program that saves often is the likely place, and the Go CLI is a very unlikely one.
-	- Actual cause: as in Possible cause. Go keeps a block for an address only when the address is taken inside the call's own arguments.
-	- Actual fix: each of the 3 calls takes the copy's address in its own arguments, as the other calls in the file do.
-	- Actual effort: Low
-	- Swept: `grep -rn 'uintptr(unsafe.Pointer' source/go`. Every other one is inside its call: the 2 `GetFileSecurityW` calls and `ReplaceFileW` in `shcl_windows.go`, `term_linux.go`, `term_bsd.go`, and the test file's own. The one in `SecurityAttributes` is stored, and `sd` is used after that create.
-	- Decisions:
-		- me, 20261221: the address made in each call rather than one `runtime.KeepAlive(sd)` at the end, since it's what the rest of the file does and a call added later can't fall outside it.
-	- Test case: `dgyqd` (Go, Windows only), TestTheACLCopyOutlivesTheCallsThatReadIt. It stops the first of the 3 calls, collects, and takes the freed memory.
-	- Verified: 20261221, on b29w. `dgyqd` fails 5 of 5 over the old code, each time with the mark lost, and passes 50 of 50 over the new. `dc3vv`, `dcydr`, `dcyds`, `ddatf` and `dfz2e` pass there too.
-	- Branch: dec21b-2026122120064110
-	- Commit: 412361a3
-	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
-	- Closed: 20261221-223022
-	- Closed reason: Done
-
-- The Python CLI prints a traceback before its own message when a small write to stdout fails, on Python 3.13 and up
-	- ID: 2026122118380634
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261221-183806
-	- Opened by: me, in review pass 24 (2026122116485368)
-	- Related IDs: 2026122116485368, 2026122111521502
-	- Target OS: all
-	- Test environment: b23 (Debian 13) with Python 3.13.5, python:3.14-slim, and b29w with Python 3.14.7
-	- Version and build: dec21b at 58703ad5
-	- Steps to reproduce: `echo 'a: 1' > s.shcl`, then `python3 source/python/cmd/shcl/main.py fmt s.shcl > /dev/full`.
-	- Incorrect behavior: stderr gets "Exception ignored" and a traceback ending in "OSError: [Errno 28] No space left on device", then "stdout: No space left on device". The exit code is 8, as it should be. On Windows, a stdout pipe whose reader has left does the same with "Invalid argument".
-	- Expected behavior: only "stdout: No space left on device" at exit 8, as before 4f813197 and as with `-u`.
-	- Reproduced: Yes, 20261221, on all 3. Controls: the CLI from before 4f813197 prints only its own line on each, and so does the current one on Python 3.9 and 3.12, with `-u`, or on b23 with a 10,000-line document.
-	- Possible cause: `write_failed` puts a sink in `sys.stdout`, which drops the last reference to the stream `whole_writes` built. Python then closes that stream, which tries the write again and fails again. Since 3.13 a failed close at that point is printed. The old stream had a second reference in `sys.__stdout__`.
-	- Estimated effort: Low
-	- Caused by: 2026122111521502
-	- Origin: 4f813197. Confirmed.
-	- Note: Low by the severity rule: cosmetic. The exit code and the CLI's own message are right.
-
-- On Windows, the Python, Rust and C CLIs act on part of a non-blocking stdin pipe at exit 0
-	- ID: 2026122118380600
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-183806
-	- Opened by: me, in review pass 24 (2026122116485368)
-	- Related IDs: 2026122116485368, 2026122017440803, 2026122017441720
-	- Target OS: Windows
-	- Test environment: b29w, Python 3.14.7
-	- Version and build: dec21b at 58703ad5. The Rust debug CLI and the Go CLI cross-built from it, and the C CLI built with mingw gcc
-	- Steps to reproduce: `private/claude_simple/tools/py-p24-probes/win-dir.bash OUT_DIR REPO win-stdin`, then the drive.bash line in its header. It sets PIPE_NOWAIT, the Windows form of O_NONBLOCK, on a stdin pipe, writes the first op or line, starts the CLI, and writes the rest 1.5 s later. One case is `set --write f.shcl` of a file holding `a: 1` and `b: 2`, with the ops `int a 5` then `int b 6`.
-	- Incorrect behavior: all 3 write `a: 5` and leave `b: 2`, at exit 0 with nothing on stderr. `fmt -`, `set - --set` and `fmt --layer=-` drop the second line the same way. With nothing written yet, Rust and C take stdin as empty: `fmt -` and `set --write` exit 0, and `check -` says ok for a document with an error. Python throws an AttributeError traceback there and exits 1.
-	- Expected behavior: the CLI reads stdin to its end, or refuses with exit 8 and says why. It never acts on part of it.
-	- Reproduced: Yes, 20261221, on b29w, 8 cases for each CLI. Controls: the same 8 on a blocking pipe are right in all 4 CLIs, and the Go CLI on the non-blocking one exits 8 with "stdin: The pipe is being closed." and writes nothing.
-	- Possible cause: by reading only. Windows fails a read of an empty non-blocking pipe with ERROR_NO_DATA. Python's `read_stdin` keeps `sys.stdin.buffer.read()` on Windows, which gives back what came so far, or None. Rust's standard library seems to take that error as the end of the pipe. The C runtime gives EINVAL, which `read_stream` in the C `main.c` counts as a stdin that isn't attached.
-	- Estimated effort: Medium
-	- Origin: 2026122017440803's fix (90f995a9) left Windows as it was, by its Target OS row. C's EINVAL test is from cd2b527d. No earlier pass gave a CLI such a pipe on Windows. Confirmed.
-	- Sweep: every stdin read in the Python, Rust and C CLIs: `read_input` (the document, `--layer=-` and `--schema=-`) and the ops script in `set`. Python's `_stdin_unattached` and Rust's `stdin_unattached` too, since an error part way through a read isn't a stdin that was never attached.
-	- Note: High by the severity rule, as its twin 2026122017440803 was, since an edit is written short at exit 0 with no diagnostic. It should be rarer than the twin. A parent has to set PIPE_NOWAIT itself, as Python 3.12's `os.set_blocking` does on Windows. Git Bash and MSYS2 on b29w handed down blocking pipes in each case tried, and the 4 CLIs read those to the end.
-	- Actual cause:
-		- Windows fails a read of an empty PIPE_NOWAIT pipe with ERROR_NO_DATA. Rust's standard library takes that for the end of the pipe. The C runtime gives EINVAL, which the C CLI took for a stdin that isn't attached, and so did Python's before 3.12. From 3.12 on, Python's `read()` gives back what came so far, or None. In all 4 CLIs, an error that means a stdin was never attached was also believed after part of the text had come.
-	- Actual fix: each CLI reads stdin itself up to the end or an error, and asks whether it was ever attached only when nothing was read. Rust calls ReadFile on Windows and reads a copy of the descriptor elsewhere, since its standard stdin hides both errors. C asks for the system's own error number, and Python asks what kind of stream it is. A non-blocking pipe with nothing in it yet is exit 8, with nothing written.
-	- Swept: `read_input` (the document, `--layer=-`, `--schema=-`) and the ops read in `set`, in all 4 CLIs. Rust and Python have one `read_stdin` for both, C one `read_stream`, and Go's 2 reads each got the check. EINVAL no longer counts as unattached in C and Python off Windows, as in Rust and Go. No library reads stdin.
-	- Verified: `win-stdin.py` on b29w, 8 cases for each CLI: before, Python, Rust and C were wrong in all 8, and now Python and Rust exit 8 in each and leave the file alone. The same for Python 3.11. The log stopped before C's rows, so C rests on `dgypm`'s 6 cases, and `get -` and `check -` on such a pipe weren't seen for it. A file, a 3.9 MB pipe in one write and in pieces, NUL, an empty pipe, bad UTF-8 and a console give what they gave before, in all 4. win-runners `dc477` passes there.
-	- Decisions:
-		- me, 20261221: refuse with exit 8 on Windows rather than wait, as the Go CLI does there. Nothing on Windows waits on such a pipe but a sleep loop. If that's wrong, a later item adds the loop, and no file is harmed until then. Go's message stays the system's, "The pipe is being closed."
-	- Actual effort: Medium
-	- Branch: `dec21b-2026122118380600`
-	- Test case: win-runners `dgypm` (nowait stdin), 6 cases for each CLI on a pipe set PIPE_NOWAIT, and cli-regress `dgypk` (stdin-error-midway), a stdin read that fails after part of the text. `dgypm` failed on the old Python, Rust and C CLIs and `dgypk` on all 4 old ones, and both pass on the fixed ones.
-	- Acceptance signoff: Self-closed: reproduced, its tests failed before the fix and pass after.
-	- Closed: 20261221-215116
-	- Closed reason: Done
-	- Commit: 2b8ff641
-	- 20261221: the Sweep takes in Go too. `stdinUnattached` in `main.go` is asked after a read that already gave some bytes, so an error it lists part way through reads as an empty document in `readInput`, and `set` runs the ops that came. With such an error planted after the first 100 bytes, `fmt -`, `fmt --layer=-` and `set --write` exit 0 on Linux, macOS and Windows (`go-p24-probes/readfault/`, `UNATTACHED=1`). No real stream is known to give one there: Go's answer to a non-blocking pipe isn't on the list. The fix is to ask only when nothing was read (review pass 24, 2026122116485259).
-
-- `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
-	- ID: 2026122118092602
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-180926
-	- Opened by: me, in review pass 24 (2026122116485330)
-	- Related IDs: 2026122116485330, 2026122111280758, 2026113010332686, 2026110914412379
-	- Target OS: Windows for the lost file; all for the lost edit
-	- Test environment: b29w (Windows 11), b23 (Debian 13)
-	- Version and build: dec21b at 2608e873
-	- Steps to reproduce:
-		- On b29w, through the host lock's `wrap b29w`: `winbox-savetests/drive.bash DIR` with `run-2026122116485330.ps1` as its run.ps1, both in the private tools folder. 8 `set --write` and `fmt --write` runs start at once on a 20-key file (`cli-write-race.py`).
-		- On Linux, with the gap made by strace: `printf 'a: 1\nb: 2\nc: 3\n' > f.shcl; strace -f -o /dev/null -P f.shcl -e trace=statx -e inject=statx:error=ENOENT:when=1..3 shcl set f.shcl --write --set=d=4`. Go and Python need `newfstatat` in place of `statx`.
-		- On Linux, with nothing faked: `cli-create-race.py CLI WORK 1500 8`, 8 `set --write` runs that race to make one missing file.
-	- Incorrect behavior: a writer says `f.shcl: created` at exit 0, and the file has the info block, its key, and any key set after it. Every other key and comment is gone.
-	- Expected behavior: design.md's Save outcomes, "Anything that turns up before the publish is left alone and the save fails". So exit 8, and the file as the other writer left it.
-	- Reproduced: Yes, 20261221.
-		- On b29w with 8 writers on 20 keys, the file was lost in 32 of 1,400 rounds through Rust, 11 of 300 through Go and 15 of 300 through C. A 4,000-key file was lost too, in 1 of 40 rounds. Python lost none in 60 rounds, and 2 writers through Rust none in 700.
-		- The strace command loses the file through Rust, Go and Python, exit 0. It doesn't through C, whose checks make other calls.
-		- The create race on Linux: 2 writers both said created, and one's key was gone, in 18 of 1,500 rounds through Rust, 24 of 400 through Go, 2 of 400 through C and 2 of 60 through Python.
-		- Control: on Linux with the file there from the start, no round of `cli-write-race.py` lost it, since a rename has no gap.
-	- Possible cause: `ReplaceFile` moves the old file out and the new one in, so the path is empty for a moment. A `set --write` that looks then decides it's creating FILE and starts from the info block. Its second look, right before the save, can fall in the same gap. The CLI then saves with `force` and without `create`, and the library's write looks a third time. If the file is back by then, the write takes it for one to replace.
-	- Estimated effort: Low
-	- Origin: 1982f8b1, which added the second look and the publish that doesn't replace, and left the write's own look to pick between the 2. Pass 23 raced writers on Linux only, on a file that was already there. Confirmed.
-	- Sweep:
-		- The create path of `set --write` in the 4 CLIs: Rust `write_back`'s save with `read` None, Go `writeBack`, C `write_back` and Python's.
-		- The same calls when FILE is gone since the read (`gone_since_read` and its twins). One missed look there skips the changed check, and another writer's edit is lost at exit 0. Seen through Rust with `when=6` in the strace command and an edit made while `set` waits on stdin.
-		- The 4 libraries' saves, by reading only: the changed check takes nothing at the path as no change, and `write_file_how` looks again and replaces what it finds.
-	- Note: High by the severity rule, since a whole config is lost at exit 0. It needs several writers at once on Windows. "created" on stderr is the only sign.
-	- Note: a trial of one line, `create: read.is_none()` in the Rust CLI's `SaveOptions`, lost no file in 1,400 rounds on b29w and had no double create in 1,500 on Linux, beside the counts above. The gone-since-read path needs its own change.
-	- Actual cause:
-		- The save's checks and the write each looked at the path, and the last look decided. With nothing found, the CLI saved with `force`, and the library's write took a file that was back by then for one to replace. The CLIs of Rust, Go and Python also took any failed look for a missing file.
-	- Actual fix: the changed check's answer goes to the write. Where the check found no file, the write only makes a new one, and a file there by then is `Changed` and left alone. The CLIs save without `force` where they found nothing, for a create and for a FILE gone since the read. They take only a not-found answer as a new FILE. The publish without hard links renames only over a name that isn't there.
-	- Actual effort: Avg
-	- Swept: `write_back`, `gone_since_read` and the create looks in the 4 CLIs. `save_file_with`, `write_file_how` and `publish_new_file` in the 4 libraries, each binding's spelling, with the C++ interface over C. `migrate --write` and `upgrade_file` refuse a file gone since the read, so they needed nothing.
-	- Test case: `dgynf` (Rust lib unit test), `dgyng` (Go), `dgynh` (Python), `dgynj` (C runner) and `dgynk` (veneer smoke), a_save_that_found_no_file_does_not_replace_one. `dgynm` and `dgynn` (cli-regress), look-fault-set and look-fault-wait, which fail each run of looks in turn through strace.
-	- Branch: dec21b-2026122118092602
-	- Closed: 20261221-212717
-	- Closed reason: Done
-	- Acceptance signoff: Self-closed: each new test fails without the fix and passes with it, and no round on b29w lost the file.
-	- Verified: 20261221, on b29w. The CLI from before the fix lost the file in 3 of 200 rounds with 8 writers on 20 keys. The fixed ones lost it in none of 1,900 through Rust, 1,200 through Go, 600 through C and 60 through Python, nor in 40 on a 4,000-key file. `dgynf` to `dgynk` and `dg0qr` to `dg0qw` pass there. On Linux, `cli-look-fault.py` finds 44, 83, 15 and 106 of 1,044 cases through the old Rust, Go, C and Python CLIs, and none through the fixed ones.
-	- Decisions:
-		- me, 20261221: a save without `force` in the CLIs rather than the `create` option the trial used, since `create` refuses a link to nowhere, which `set --write` makes the file for.
-		- me, 20261221: a file that turns up at a save that found none is `Changed`, not a write failure as the publish gave it before. It's a file the document never read, which is `Changed` anywhere else.
-		- me, 20261221: a file gone at one look and back at the next is refused even when it has the bytes that were read. It costs a rerun.
-		- me, 20261221: on Windows a create can still publish in the moment another save has the file moved out. That lost one edit in 13 of 1,300 rounds of writers racing to make a missing file, never the whole file, and is 2026122121253805.
-	- Commit: c23981d3
-	- 20261221: any error from that look counts as no file, not only a missing one. The same strace command with EIO, ENOMEM or EACCES in place of ENOENT loses the file through Go at exit 0, and with EIO through Rust. So a network drive that fails for a moment could do it on any system. The fix should take only a not-found answer as a new file (review pass 24, 2026122116485259).
-	- 20261221: C loses the file the same way once `openat` is the call that fails, `when=1..2`, since it looks with an open.
-
-- Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
-	- ID: 2026120715485747
-	- Type: Bug
-	- Status: Stalled
-	- Severity: Avg
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261207-154857
-	- Opened by:
-	- Steps to reproduce: hosted ci.yml run 47918253207 on main 69dafb90 (Merge instsync8), the same in 47559256937 (instsync7) and 46318593707 (instsync6).
-	- Incorrect behavior: ci (tests) fails cli-regress dcnpd and dcvb4, exit 0 where 8 is expected in all 4 CLIs. ci (lint) fails the mingw cross build on every %zu in shcl.h and the C CLI (-Werror=format). ci (release) fails check-cpu-floor ddwpq to ddwpt, Penryn and Phenom. winarm, linux-arm, windows, setup and go-floor pass, and macos was canceled.
-	- Expected behavior: every job on main passes.
-	- Actual cause: main's cicd/ is older than dev's, on purpose until the beta.2 cut. The 3 failures are the ones closed on dev in 2026112307465452 (cli-regress wait rows), 2026112307465433 (mingw printf flags, 87c1a9b8, not on main) and 2026112307465471 (cpu-floor guests). The docs-only installer syncs bring no cicd/ change.
-	- Estimated effort: Low
-	- Progress log:
-		- Held for the beta.2 cut's push to main, whose hosted run closes it.
-	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
-	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
-
-- The Python CLI run unbuffered prints only the first 64 KB of a document to a non-blocking stdout pipe, at exit 0 with nothing said
-	- ID: 2026122111521502
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-115215
-	- Opened by: me, in review pass 23 (2026122110151416)
-	- Related IDs: 2026122110151416, 2026122111483743, 2026122017440803
-	- Target OS: all but Windows
-	- Test environment: b23 (Debian 13), Python 3.13, and Python 3.9.25 in python:3.9-slim
-	- Version and build: dec21 at d9508895
-	- Steps to reproduce: in a scratch folder, `PYTHONUNBUFFERED=1 private/claude_simple/tools/py-p23-probes/nonblock-out.py WORKDIR py=PY_CLI go=GO_CLI`. It runs `fmt FILE` and `set FILE --set k1=9` on a 40,000-line document, with stdout on a pipe set O_NONBLOCK and a reader that waits 0.5 s before it reads. A CLI started as `python3 -u main.py` does the same.
-	- Incorrect behavior: the reader gets the first 65,536 of 1,737,799 bytes from `fmt` and of 1,657,773 from `set`. With the reader waiting 4 s (`DELAY=4`), `paths` also stops at 65,485 of 268,890 bytes. The CLI exits 0 with nothing on stderr.
-	- Expected behavior: the whole document, as on a blocking pipe and from the Go CLI on the same pipe, or a non-zero exit that says why.
-	- Reproduced: Yes, 20261221, on b23 under Python 3.13 and 3.9.25. Control: the same CLI on a blocking pipe, the Go CLI on the non-blocking one, and the buffered Python CLI, which exits 8 (2026122111483743).
-	- Possible cause: unbuffered, stdout's text layer writes straight to a raw FileIO. On a non-blocking pipe its write stops at what fits and returns a short count, or None, and the text layer drops the rest without an error. `main()` then sees nothing to report.
-	- Estimated effort: Low
-	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdout. Confirmed.
-	- Sweep: every stdout write in `main.py` that can pass the pipe's size in one call, `fmt`, `set`, `migrate`, `upgrade`, `paths`, `get` and the help text included, and stderr's `_BestEffort`.
-	- Note: High by the severity rule, as 2026122017440803 was: the document a pipe gets is cut short at exit 0 with no diagnostic, such as `shcl set FILE --set k=v | sponge FILE`. It needs PYTHONUNBUFFERED or `-u`, which container images often set, and a stdout pipe a parent left non-blocking.
-	- Decisions:
-		- me, 20261221: kept High. A pipe gets part of the document at exit 0 with no diagnostic, which is wrong data under the severity rule, and least surprise says a CLI writes all its output or fails. It's the same call as its stdin twin 2026122017440803. The rare trigger, PYTHONUNBUFFERED or -u plus a parent that left stdout non-blocking, makes it rarer, not less wrong.
-		- me, 20261221: wait for the reader rather than exit 8, as the Go CLI does and as stdin does since 2026122017440803. The parent's flag stays as it was, since every process on the pipe shares it.
-		- me, 20261221: the 2 streams are always rebuilt, not only when unbuffered or non-blocking at the start, since another process can set the flag mid-run. That also fixes the Python half of Low 2026122111483743, stderr included, with no extra code.
-	- Actual effort: Low
-	- Actual cause:
-		- a raw write may take only part of what it's given, or nothing on a full non-blocking pipe, and says so only in its return value. Buffered, Python's buffer layer finishes the write or raises. Unbuffered, that layer is gone and the text layer ignores the count. A full disk or a file size limit cuts a file short the same way, on a blocking stdout, also at exit 0.
-	- Actual fix: `whole_writes()` in `main.py` rebuilds stdout and stderr over `_WholeWrites`, a raw layer that writes until all of it is taken, waits in `select` when the pipe is full, and lets any other error through to exit 8. Unbuffered output still goes out at once.
-	- Swept: every stdout and stderr write in `main.py`, help text, `print` and `_BestEffort` included, goes through the 2 streams `main()` rebuilds, and `grep -n 'os\.write(\|sys.__std\|fdopen' main.py` finds nothing around them. The 2 file writes in `shcl.py` use buffered files, which finish a short write or raise. Rust and C are Low 2026122111483743.
-	- Verified: `nonblock-out.py` gives the plain pipe's bytes and exit code in all 5 cases, stderr's 2 included, unbuffered by variable and by `-u`, buffered, with a 4 s reader, and under 3.9.25. A file at its size limit exits 8 with "File too large" under `-u`, where it was cut at exit 0. Full, closed and terminal streams answer as before. cli-regress passes over the 4 CLIs, and `--backlog-run-quick python cli` is clean.
-	- Branch: dec21b-2026122111521502
-	- Commit: 4f813197
-	- Test case: cli-regress `dgydv` (stdout-short-write): `fmt` to a non-blocking pipe with a slow reader, and to a file at a size limit, buffered and unbuffered. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs. The size limit half was also seen to fail alone.
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
-	- Closed: 20261221-171245
-	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
@@ -690,92 +218,251 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: pass 25 isn't clean. Its Rust read area filed High 2026122123101355 (an index on a line counts an equal block that is about to fold, so a field can go under the wrong instance at exit 0).
 	- 20261222: pass 25's Python area raised 2026122121253805 to High (on Windows, racing saves through the Python library can lose the whole file at Ok). Pass 25's first 3 areas are closed. Its format, C, Go, C++ and installers areas weren't reached in round dec21b. Next is a fix round for Highs 2026122123101355 and 2026122121253805, then pass 26 as the first of a new pair, with those 5 areas closed as Superseded by it.
 
-- Whole-tree review pass 23: installers
-	- ID: 2026122110151234
+- Whole-tree review pass 25: installers
+	- ID: 2026122122482122
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-101512
+	- Opened: 20261221-224821
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122015461436, 2026121912553508
-	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122116485187, 2026122015461436
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122116485187
-	- Test case: none, a review area
-	- Closed: 20261221-164902
-	- 20261221: not reached in round dec21. Pass 24's installers area takes it over.
 
-- Whole-tree review pass 23: C++ interface
-	- ID: 2026122110151270
+- Whole-tree review pass 25: C++ interface
+	- ID: 2026122122482153
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-101512
+	- Opened: 20261221-224821
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122015461467, 2026121912553540
-	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122116485224, 2026122015461467
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122116485224
-	- Test case: none, a review area
-	- Closed: 20261221-164902
-	- 20261221: not reached in round dec21. Pass 24's C++ area takes it over.
 
-- Whole-tree review pass 23: Go binding and CLI
-	- ID: 2026122110151306
+- Whole-tree review pass 25: Go binding and CLI
+	- ID: 2026122122482185
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-101513
+	- Opened: 20261221-224821
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122015461499, 2026121912553573
-	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122116485259, 2026122015461499
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122116485259
-	- Test case: none, a review area
-	- Closed: 20261221-164901
-	- 20261221: not reached in round dec21. Pass 24's Go area takes it over.
+
+- Whole-tree review pass 25: C core and C CLI
+	- ID: 2026122122482216
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224822
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485293, 2026122110151341
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: format detection, migrate and upgrade
+	- ID: 2026122122482309
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224823
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485404, 2026122110151451
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- On Windows, a save that makes a new file fails, and leaves its temp file behind, when a virus scanner opens the temp file for a moment
+	- ID: 2026122200071376
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-000713
+	- Opened by: me, in review pass 25 (2026122122482247)
+	- Related IDs: 2026122122482247, 2026122121253805
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Version and build: dec21b at bd6a7c43, the Rust and Go CLIs cross-built and the C CLI built with mingw gcc
+	- Steps to reproduce: `winbox-savetests/drive.bash DIR` with `run-2026122122482247-hold.ps1` as its run.ps1, through the host lock's `wrap b29w`. Both are in the private tools folder. `cli-win-scan-hold.py` opens each save's temp file for 10 ms without delete sharing, as a scanner does, while the CLI runs `set f.shcl --write --set=a=1`.
+	- Incorrect behavior: with no f.shcl there, the save exits 8 with "The process cannot access the file because it is being used by another process", makes no file, and leaves `.f.shcl.tmpPID.0` with the whole new text.
+	- Expected behavior: design.md's Saving a file, "A publish that's refused is tried again, 5 tries 50 ms apart". So the save goes through, as it does over a file already there.
+	- Reproduced: Yes, 20261222, on b29w. A new file failed in 40 of 40 runs through Rust, Go and C, and 39 of 40 through Python. With a hold of 1 ms it failed in 29 of 40 through Rust. The control is the same hold on a save over a file already there, which went through in 40 of 40 in each CLI.
+	- Possible cause: `publish_new_file` moves the temp file once, with no retry, where `publish_file` tries 5 times. Removing the temp file after the failure is refused too, since the scanner still has it open.
+	- Estimated effort: Low
+	- Decisions: me, 20261222: Avg. The save says it failed, nothing that was there is lost, and the save can be run again.
+	- Origin: 1982f8b1, which gave a new file its own publish. The retries in `publish_file` are from 9db870a1. The tests for a brief hold, `dcydq` in Rust, only cover a file already there. Confirmed.
+	- Sweep: the publish for a new file in the 4 libraries (Rust `publish_new_file`, Python `_publish_new_file`, Go `windowsPublishNewFile`, C `shcl_publish_new_file`), with the C++ interface over C, and each one's remove of the temp file after a failed publish. `write_backup` makes its file in place, so it has no publish.
+
+- init goes wrong when 2 schema fields write one line and the first is optional or has no default
+	- ID: 2026122123101522
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231015
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'field: a\nfield: a(*)\n\trequired: yes\n' > s.shcl`, then `shcl init --schema=s.shcl`. And `printf 'field: a\n\trequired: yes\nfield: a(*)\n\trequired: yes\n\tdefault: 7\nfield: a.b\n\trequired: yes\n' > t.shcl`, then `shcl init --schema=t.shcl`.
+	- Incorrect behavior: the first exits 6 with `V097`, "required path missing: a(*)", and works with its 2 fields swapped. The second exits 0 and writes `a:` and `a("7").b:`, so the starter has 2 instances of `a`. With `repeat: 2` in place of `required: yes`, the first exits 0 with `# a:` commented out.
+	- Expected behavior: a field that must exist gets a live line wherever it is in the schema. The children select the value of the line that's written, per spec.md's Schema-driven generation section: "the first is written, and its value is the instance the children select".
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Possible cause: `generate` skips a path it already wrote without looking at whether that line is live, and `parent_values` takes the first field with a default rather than the first field of the line.
+	- Estimated effort: Low
+	- Origin: e783c4c8, 2026-09-19, for the skip, read only. No earlier pass saw it. Confirmed.
+	- Sweep: the skip, `parent_values` and `commented_values` in all 4 bindings. The skip compares the text of the path, so `a('7').b` and `a("7").b` are both written.
+	- Note: Avg. The refusal is loud, and swapping the fields gets past it.
+
+- A field put under an array through an index goes to a new instance when a later line named the same array
+	- ID: 2026122123101484
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231014
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026102322270349
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a: [x]\na: [x]\na(0).b: 1\n' > f.shcl`, then `shcl instances --json f.shcl a.b`. And the same with `printf 'a: [0]\na(0): [y]\n\tb: 1\n'`.
+	- Incorrect behavior: `b` is at `a(1).b`, under a new empty `a`, and `a(0)` keeps its array. The `E028` names line 2. In the second, line 2 has both `E002` and `E028`.
+	- Expected behavior: `b` is at `a(0).b` and the `E028` names line 1, as with `a: [0]` then `a(0).b: 1`, or `a(0): y` with `b: 1` under it. The array after a last selector is ignored (`E002`), so it can't be the line the fields are under.
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Possible cause: the field arm sets `array_line` for the node a line ends at whenever the line has an array, a line that only selected the node included. `array_under` takes a mark from a later line as a line that joined an earlier binding, and opens a field of its own for it, even when the path got there by an index.
+	- Estimated effort: Low
+	- Origin: 7c90c42d, 2026-10-05, read only. No earlier pass saw it. Confirmed.
+	- Sweep: the field arm and `array_under` in all 4 parsers, from the block form and from `attach_path`'s index step.
+	- Note: Avg, since the load reports it as an error, on the wrong line in the first case.
+
+- A good line with an index is E003 after a refused line, when both are under another refused line
+	- ID: 2026122123101445
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231014
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026102821334970
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'c.b: 1\nc: [x,, y]\n\tb: "open\n\tb(0).d: 1\n' > f.shcl`, then `shcl check f.shcl` and `shcl get f.shcl 'c.b(0).d'`.
+	- Incorrect behavior: line 4 is `E003`, and `d` doesn't load. Without line 3, or with `c:` in line 2, it loads.
+	- Expected behavior: `E019` on line 2 and `E017` on line 3 only, and `d` reads 1, since `c.b(0)` is there and the lines under a line refused for its value still load.
+	- Reproduced: Yes, 20261221, in all 4 CLIs. Any line refused for its value or its name does it in line 3's place.
+	- Possible cause: `held_node` walks every entry of `lazies` from its first level up. The entry of the refused sibling, already off the stack, is still there, since only `hold_open` drops old ones. So the index is looked up under the sibling.
+	- Estimated effort: Low
+	- Origin: 90870748, 2026-10-29. No earlier pass saw it. Confirmed.
+	- Sweep: every reader of `lazies` in all 4 parsers, among them `held_node`, `index_miss` and `through_items`, and `hold_open`'s depth. An index the sibling has and the parent doesn't passes the first check and is refused at the second, so the line is lost rather than kept: `printf 'c.b.k: 1\nc.q: 1\nc: "open\n\tb: "open\n\tk(0).d: 1\n'` makes `fmt --check` exit 7 in all 4 CLIs, and 6 without line 4.
+	- Note: Avg, since the line is kept and has an error, though the wrong one.
+
+- An item under a refused line with a value selector makes the instance the selector names, and can empty an array above it
+	- ID: 2026122123101395
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231013
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026100115403384
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'c(p): "open\n\t- y\nz: 1\n' > f.shcl`, then `shcl instances f.shcl c` and `shcl fmt f.shcl`. And `printf 'a: [x, y]\n\tb(p): "open\n\t\t- 1\n' > g.shcl`, then `shcl get g.shcl a`.
+	- Incorrect behavior: the first has an instance `c: p`, though its line is `E017` and the item under it is `E011`, and `fmt` writes a `c: p` line. In the second, `a` loses its array to an `E028`, though nothing loads under it.
+	- Expected behavior: `c` is `NotFound` and `a` is `[x, y]`. The `E017` row says a read is `NotFound` when none of the lines under a refused one loads, and 2026100115403384 decided the key exists only when something under it loads.
+	- Reproduced: Yes, 20261221, in all 4 CLIs. Control: a refused field line in the item's place opens nothing.
+	- Possible cause: the item arm calls `open_lazy` before it checks for `E008` and `E011`, so a path that ends in a value selector is made and then refuses the item.
+	- Estimated effort: Low
+	- Origin: 3ef0bc8c, 2026-10-01. No earlier pass saw it. Confirmed.
+	- Sweep: the item arm in all 4 parsers, the fence arm, and the emitter's model of the reload.
+	- Note: Avg, since every line involved has its own error and is kept.
+
+- install.bash never shows its "Proceed? [y/N]" question, so an install or uninstall without --yes prints its plan and then sits waiting
+	- ID: 2026122120524374
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-205243
+	- Opened by: me, in review pass 24 (2026122116485187)
+	- Related IDs: 2026122116485187
+	- Target OS: Linux, macOS, FreeBSD. Only Linux and macOS were run
+	- Test environment: b23 (Debian 13), an ubuntu:26.04 container (bash 5.3), and vmKt6m (macOS, /bin/bash 3.2)
+	- Version and build: dec21b at 42b3f22e, install.bash 1.7.5
+	- Steps to reproduce: on a terminal, run the documented one-liner without --yes, or `install.bash --uninstall` with an install there. `installer-prompt.py DIR install.bash`, in the private tools folder, runs the uninstall prompt on a pty and exits 1 when the question is missing.
+	- Incorrect behavior: the plan prints, then nothing. The run is waiting for an answer, but no question is on the screen, so it looks stuck. Enter gives "aborted" at exit 1. Typing y goes on as it should.
+	- Expected behavior: "Proceed? [y/N]" shows after the plan. With no terminal, the run still stops on its own line first, as it does now.
+	- Reproduced: Yes, 20261221, on all 3. The control, on b23, is the same `read -p` without `2>/dev/null`, which shows the question.
+	- Possible cause: `read -p` writes its question to stderr, and both prompts run `read ... 2>/dev/null </dev/tty`. The redirect hides the error from opening /dev/tty when there is no terminal, and it hides the question too.
+	- Estimated effort: Low
+	- Decisions: me, 20261221: Avg. Every interactive run hits it, but the run waits safely, does nothing without a y, and --yes gets around it.
+	- Origin: older than 25faefd8 (2026-08-29), which only swapped the order of the 2 redirects for the no-terminal line. The old order hid the question too, run on b23. Pass 18 read the prompt and missed it. Confirmed.
+	- Sweep: the 2 prompts in install.bash and the one in install-dev.bash. install.ps1 asks through Read-Host, which has no such redirect.
+	- Against: shell-regress `dd51s` requires the text `2>/dev/null </dev/tty` at all 3 prompts, so the fix has to change that check.
+	- Note: a copy with `{ exec 4</dev/tty; } 2>/dev/null` and then `read -u 4 -p` passes both halves of `installer-prompt.py` on b23. It was not run under bash 3.2.
 
 - Python CLI: under a GB18030 locale, some valid UTF-8 arguments stop the interpreter before the CLI runs, at exit 1 with a fatal error
 	- ID: 2026121714145632
@@ -1302,6 +989,123 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python on Windows: under a 3.9 whose standard library is in a zip, the first saves from several threads at once can raise AttributeError
+	- ID: 2026122200495008
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-004950
+	- Opened by: me, in review pass 25 (2026122122482279)
+	- Related IDs: 2026122122482279
+	- Target OS: Windows
+	- Test environment: b29w, python.org's embeddable Python 3.9.13
+	- Version and build: dec21b at d9713716
+	- Steps to reproduce: `py-p25-probes/win-dir.bash OUT_DIR REPO import PYZIPS` in the private tools folder, then the drive.bash line in its header. A new interpreter starts 8 threads that each save their own document over its file at the same moment.
+	- Incorrect behavior: some saves raise `AttributeError: module 'ctypes' has no attribute 'Structure'` from `_win32`, which isn't a `SaveError`. Nothing is written, and a later save works.
+	- Expected behavior: the saves work, as with 3.10 and up.
+	- Reproduced: Yes, 20261222, in 7 of 40 new interpreters. None in 40 with the same 3.9.13 and its library unzipped, nor with 3.13.9 zipped or 3.14.7.
+	- Possible cause: by reading only. The library imports ctypes inside the save's functions, and 3.9 seems to let a second thread see a module from a zip before it has finished loading.
+	- Estimated effort: Low
+	- Progress log:
+		- Note: Low, since it needs Python 3.9 from a zip and threads whose first saves meet. It fails with an error and loses nothing.
+
+- spec.md leaves out which refused lines take their block with them, and the order init writes fields in
+	- ID: 2026122123101561
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-231015
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026100115403384
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a:\n\t- x, y\n\t\tb: 1\n' | shcl check -`, `printf 'a: 1\na(0): "open\n\tb: 1\n' | shcl check -`, and `init` on a schema with `field: a.b`, `field: c` and `field: a`.
+	- Incorrect behavior: the `E018` row names `E007` to `E009`, `E011` and `E021` as the refused items whose lines go with them. The lines under an item refused with `E017`, `E019`, `E023` or `E025` to `E027` are `E018` too. The `E017`, `E019` and `E023` rows say the lines under a refused value still load, but under a path with an index, such as `a(0): "open`, they're `E018`, as 2026100115403384 decided. And the Schema-driven generation section says the fields come in schema order, but `init` writes a parent before its children and keeps a block's fields together.
+	- Expected behavior: the text says what the 4 bindings do.
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Estimated effort: Low
+
+- C CLI on Windows: text typed at a console that isn't ASCII is refused as bad UTF-8
+	- ID: 2026122121512639
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-215126
+	- Opened by: me, while fixing 2026122118380600
+	- Related IDs: 2026122118380600
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: dec21b at 40a04265, the C CLI built with mingw gcc
+	- Steps to reproduce: run `shcl fmt -` with the C CLI at a console, type `a: h`, an e with an acute accent and `llo`, then Enter, Ctrl+Z and Enter. The console rows of `private/claude_simple/tools/py-p24-probes/win-stdin-shapes.py` do the same.
+	- Incorrect behavior: it exits 8 with "stdin: stream did not contain valid UTF-8".
+	- Expected behavior: it reads the line as typed, as the other 3 CLIs do.
+	- Reproduced: Yes, 20261221, on b29w, in a hidden console. Control: the Rust, Go and Python CLIs print the line back on the same console.
+	- Possible cause: by reading only. The C runtime reads a console in its input code page, where the other 3 read UTF-16 and convert it.
+	- Estimated effort: Low
+	- Note: Low by the severity rule. It says why, nothing is written, and the C CLI isn't distributed.
+
+- C CLI on Windows: `set --write f.shcl/` with a file at f.shcl says Invalid argument, where the other 3 say it's a directory
+	- ID: 2026122121271679
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-212716
+	- Opened by: me, while testing 2026122118092602 on b29w
+	- Related IDs: 2026122118092602
+	- Target OS: Windows
+	- Steps to reproduce: on b29w, `shcl set f.shcl/ --write --set=b=2` through the mingw C CLI.
+	- Incorrect behavior: `f.shcl/: Invalid argument`, exit 8. Nothing is written.
+	- Expected behavior: `Is a directory`, as cli-regress `df03r` says.
+	- Reproduced: Yes, 20261221, and the same before 2026122118092602's fix.
+	- Possible cause: `path_absent` in `main.c` takes only ENOENT and ENOTDIR as nothing there, and the open gives EINVAL, so the read's error is printed rather than the save's.
+
+- C and C++ read a float one step off when the program has set a rounding mode other than nearest
+	- ID: 2026122120270769
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-202707
+	- Opened by: me, in review pass 24 (2026122116485224)
+	- Related IDs: 2026122116485224
+	- Target OS: all. Only Linux was run
+	- Test environment: b23 (Debian 13), glibc, g++ 14.2 with `-frounding-math`
+	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, its last part (`round.cpp`). In short: `fesetround(FE_UPWARD)`, then `set_float` and `read_float` on the same path.
+	- Incorrect behavior: about 61% of 200,000 floats read back one ulp off under each of `FE_UPWARD`, `FE_DOWNWARD` and `FE_TOWARDZERO`, and `set_float` still says Ok. The written text is right: every one reads back as the value set in the default mode, and none is longer than the default mode writes.
+	- Expected behavior: a float in a file reads as the nearest double whatever the mode, or the docs say the mode counts.
+	- Reproduced: Yes, 20261221, on b23, through the C++ interface, which wraps the C reads. Not run in Rust, Go or Python.
+	- Possible cause: `strtod_full` calls the C library's `strtod`, which rounds by the current mode. The writer checks its digits with integer arithmetic, so it isn't affected.
+	- Estimated effort: Low
+	- Origin: not traced. No earlier pass set a rounding mode. Confirmed.
+	- Sweep: each `strtod` call in `shcl.h`, which is only `strtod_full`, and the Loose, duration and size reads that go through it.
+	- Note: Low by the severity rule: rare, since a program has to change the mode, and the value is off by the smallest step.
+
+- The Python CLI prints a traceback before its own message when a small write to stdout fails, on Python 3.13 and up
+	- ID: 2026122118380634
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-183806
+	- Opened by: me, in review pass 24 (2026122116485368)
+	- Related IDs: 2026122116485368, 2026122111521502
+	- Target OS: all
+	- Test environment: b23 (Debian 13) with Python 3.13.5, python:3.14-slim, and b29w with Python 3.14.7
+	- Version and build: dec21b at 58703ad5
+	- Steps to reproduce: `echo 'a: 1' > s.shcl`, then `python3 source/python/cmd/shcl/main.py fmt s.shcl > /dev/full`.
+	- Incorrect behavior: stderr gets "Exception ignored" and a traceback ending in "OSError: [Errno 28] No space left on device", then "stdout: No space left on device". The exit code is 8, as it should be. On Windows, a stdout pipe whose reader has left does the same with "Invalid argument".
+	- Expected behavior: only "stdout: No space left on device" at exit 8, as before 4f813197 and as with `-u`.
+	- Reproduced: Yes, 20261221, on all 3. Controls: the CLI from before 4f813197 prints only its own line on each, and so does the current one on Python 3.9 and 3.12, with `-u`, or on b23 with a 10,000-line document.
+	- Possible cause: `write_failed` puts a sink in `sys.stdout`, which drops the last reference to the stream `whole_writes` built. Python then closes that stream, which tries the write again and fails again. Since 3.13 a failed close at that point is printed. The old stream had a second reference in `sys.__stdout__`.
+	- Estimated effort: Low
+	- Caused by: 2026122111521502
+	- Origin: 4f813197. Confirmed.
+	- Note: Low by the severity rule: cosmetic. The exit code and the CLI's own message are right.
 
 - The Python CLI prints a KeyboardInterrupt traceback on Ctrl+C, where the other CLIs stop quietly
 	- ID: 2026122111485968
@@ -3864,6 +3668,322 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- C conformance runner doesn't build on Windows: it calls lstat, which mingw doesn't have
+	- ID: 2026122121253773
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-212537
+	- Opened by: me, while testing 2026122118092602 on b29w
+	- Related IDs: 2026122118092602, 2026120110293451
+	- Target OS: Windows
+	- Version and build: dec21b at 2608e873
+	- Steps to reproduce: `x86_64-w64-mingw32-gcc -std=c11 -O2 -static -Isource/c source/c/tests/conformance.c -lm`
+	- Incorrect behavior: `conformance.c:10934: error: implicit declaration of function 'lstat'`, so no C test runs on Windows, and the hosted windows job would be red at the cut.
+	- Expected behavior: the runner builds and passes there.
+	- Reproduced: Yes, 20261221.
+	- Actual cause: 9d6c78fa's merge rows check that a refused save made no file with `lstat`, outside the POSIX guards the other calls sit in.
+	- Decisions: me, 20261221: Avg, a test build. It targets beta.2 because it turns a required gate red.
+	- Actual fix: `stat` there, since the path is never a link.
+	- Branch: dec21b-2026122118092602
+	- Swept: every `lstat` in `conformance.c` and `veneer_smoke.cpp`. The others are inside a POSIX branch, and the veneer smoke builds on b29w.
+	- Verified: the mingw build failed before and builds now, and the runner passed all 225 cases on b29w.
+	- Test case: `dgynj` on Windows, which only runs where the runner builds. win-runners' c step builds and runs it there.
+	- Acceptance signoff: Self-closed: mechanical.
+	- Closed: 20261221-212537
+	- Closed reason: Done
+	- Commit: `23db25d3`
+
+- With libc++, a C++ program that reads or saves a Document while it exits aborts, and the save is lost
+	- ID: 2026122120270729
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-202707
+	- Opened by: me, in review pass 24 (2026122116485224)
+	- Related IDs: 2026122116485224, 2026112509394527
+	- Target OS: any where the C++ library is libc++, such as Linux with `-stdlib=libc++`. By reading only: macOS and FreeBSD, whose default is libc++
+	- Test environment: b23 (Debian 13), clang 19.1.7 with Debian's libc++ in a debian:trixie container, and zig 0.16.0's own libc++. g++ 14.2 with libstdc++ as the control
+	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, the `excxx` rows of its exit part. In short: a config object with a function-local static instance loads the file in its constructor, `main` reads one value, and its destructor calls `set_int` and `save_file`. Build it with `clang++ -stdlib=libc++` and run it.
+	- Incorrect behavior: the program ends with `recursive_mutex lock failed: Invalid argument` from `std::terminate`, exit 134, and the file keeps its old text. The same comes from an `atexit` handler registered before the first read, and from a static whose destructor calls `validate`. Nothing in `shcl.hpp` says a Document stops working then.
+	- Expected behavior: the read and the save work until the Document itself is destroyed, as they do with libstdc++.
+	- Reproduced: Yes, 20261221, on b23, 4 of 8 cases (`meyers`, `lateopen`, `atexit`, `pair`) on both libc++ builds. All 8 pass with libstdc++. Not run on macOS, FreeBSD or MSVC.
+	- Possible cause: `detail::lock_for` keeps its 64 mutexes in a function-local static, made at the first call that takes a lock. A load takes none, so an object that loads in its constructor is finished before the locks are made, and they are destroyed before it. libc++'s mutex has a real destructor, and a lock after it throws. libstdc++'s has none. An object that also reads in its constructor is fine, which is the control. A copy of the header whose locks are made with `new` and never freed passes all 8 (`exheap` in run.bash).
+	- Estimated effort: Low
+	- Origin: 7b8f1a8e (2026-09-27, veneer locks), so it is in `v3.0.0-beta1`. No earlier pass looked at calls made while the program exits. Confirmed.
+	- Sweep: every static in `shcl.hpp` with a destructor, and any mutex a fix adds. The test needs a libc++ build, since libstdc++ passes either way. The pipeline's zig brings one.
+	- Note: High by the severity rule: a crash and a lost save, for a caller who breaks no documented rule. It needs libc++ and a call made during exit.
+	- Actual cause: as in Possible cause.
+	- Actual fix: the locks are made at the first lock, as before, and never destroyed. `lock_for` isn't `noexcept` now, so a failed allocation of them reaches the caller as `std::bad_alloc`, as any other in a read does, and the next call tries again.
+	- Actual effort: Low
+	- Swept: the locks were the only static in `shcl.hpp` with a destructor. The others are `string_view` constants and the `FORMAT_NAMES` array, which have none, and there is no `thread_local`. The fix adds no mutex.
+	- Decisions:
+		- me, 20261221: one block of 64 locks stays allocated until the process ends. A leak checker still sees a pointer to it, so it reports nothing. A plugin loaded and unloaded over and over leaves one block each time, 2.5 KB with libstdc++.
+		- me, 20261221: the smoke on libc++ goes in check-c-compilers, which already has zig for its musl build, rather than a gate of its own.
+	- Test case: `dgyqe` (veneer smoke), a_document_works_while_the_program_exits, and `dgyqf` (check-c-compilers), which builds and runs the whole smoke on zig's libc++, since `dgyqe` can't fail on libstdc++.
+	- Verified: 20261221, on b23. On zig's libc++ the smoke aborts at exit with the old header and passes with the new, and so do `dgyqf`'s run and the 8 cases of `cxx-p24-procenv`'s `exit.cpp`. With libstdc++ the smoke passes plain, under ASan, UBSan and LeakSanitizer, under TSan, and with file I/O compiled out. Not run on macOS or FreeBSD.
+	- Branch: dec21b-2026122120064110
+	- Commit: 412361a3
+	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
+	- Closed: 20261221-223022
+	- Closed reason: Done
+
+- On Windows, a Go save over an existing file can use its copy of the file's ACL after Go's garbage collector has freed it
+	- ID: 2026122120064110
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-200641
+	- Opened by: me, in review pass 24 (2026122116485259)
+	- Related IDs: 2026122116485259
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11), go 1.26.2
+	- Version and build: dec21b at ff9a7d39
+	- Steps to reproduce: `private/claude_simple/tools/go-p24-probes/winsdgc/mkdir.bash OUT_DIR REPO`, then the drive.bash line in its header. It calls the save's temp-file create over a file whose ACL is marked auto-inherited, while 6 other goroutines collect garbage and take blocks of the same size.
+	- Incorrect behavior:
+		- Now and then the temp file comes out without the auto-inherited mark its source has. The save's own calls read a freed copy of the ACL.
+		- With a collection forced at that point, every create loses the mark once freed memory is overwritten (`GODEBUG=clobberfree=1`), and under the 6 goroutines the process dies of an access violation (0xc0000005), which Go code can't recover from.
+	- Expected behavior: the copy stays in memory until the last call that reads it returns.
+	- Reproduced: Yes, 20261221, on b29w.
+		- The library as it is lost the mark in 14 of 252,000 creates under the 6 goroutines. It never crashed there.
+		- Controls: none in 20,300 creates with no other goroutine, and none in 160,000 under the 6 goroutines with only a `runtime.KeepAlive(sd)` added after the last call.
+	- Possible cause: `windowsCreateTemp` in `shcl_windows.go` keeps the copy's address in `p`, a plain `uintptr`, which doesn't hold the memory. Nothing uses `sd` after that line, so the collector can free it before or during the 3 calls that take `p`. `SetSecurityDescriptorControl` also writes 2 bytes there, by reading only, so it could write into another goroutine's data.
+	- Estimated effort: Low
+	- Origin: 1f882e83, which added the ACL copy. No earlier pass checked how long the memory lives, and `go vet` doesn't report it. Confirmed.
+	- Sweep: every `uintptr(unsafe.Pointer(...))` in `source/go`. By reading, the others are all written inside the call that uses them, which Go allows. The address in `SecurityAttributes` is safe too, since `sd` is used after that create.
+	- Note: High by the severity rule, since a caller who follows the API can reach a crash or a stray write. It's rare. It needs a collection inside a gap of a few microseconds, so a long-running program that saves often is the likely place, and the Go CLI is a very unlikely one.
+	- Actual cause: as in Possible cause. Go keeps a block for an address only when the address is taken inside the call's own arguments.
+	- Actual fix: each of the 3 calls takes the copy's address in its own arguments, as the other calls in the file do.
+	- Actual effort: Low
+	- Swept: `grep -rn 'uintptr(unsafe.Pointer' source/go`. Every other one is inside its call: the 2 `GetFileSecurityW` calls and `ReplaceFileW` in `shcl_windows.go`, `term_linux.go`, `term_bsd.go`, and the test file's own. The one in `SecurityAttributes` is stored, and `sd` is used after that create.
+	- Decisions:
+		- me, 20261221: the address made in each call rather than one `runtime.KeepAlive(sd)` at the end, since it's what the rest of the file does and a call added later can't fall outside it.
+	- Test case: `dgyqd` (Go, Windows only), TestTheACLCopyOutlivesTheCallsThatReadIt. It stops the first of the 3 calls, collects, and takes the freed memory.
+	- Verified: 20261221, on b29w. `dgyqd` fails 5 of 5 over the old code, each time with the mark lost, and passes 50 of 50 over the new. `dc3vv`, `dcydr`, `dcyds`, `ddatf` and `dfz2e` pass there too.
+	- Branch: dec21b-2026122120064110
+	- Commit: 412361a3
+	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
+	- Closed: 20261221-223022
+	- Closed reason: Done
+
+- On Windows, the Python, Rust and C CLIs act on part of a non-blocking stdin pipe at exit 0
+	- ID: 2026122118380600
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-183806
+	- Opened by: me, in review pass 24 (2026122116485368)
+	- Related IDs: 2026122116485368, 2026122017440803, 2026122017441720
+	- Target OS: Windows
+	- Test environment: b29w, Python 3.14.7
+	- Version and build: dec21b at 58703ad5. The Rust debug CLI and the Go CLI cross-built from it, and the C CLI built with mingw gcc
+	- Steps to reproduce: `private/claude_simple/tools/py-p24-probes/win-dir.bash OUT_DIR REPO win-stdin`, then the drive.bash line in its header. It sets PIPE_NOWAIT, the Windows form of O_NONBLOCK, on a stdin pipe, writes the first op or line, starts the CLI, and writes the rest 1.5 s later. One case is `set --write f.shcl` of a file holding `a: 1` and `b: 2`, with the ops `int a 5` then `int b 6`.
+	- Incorrect behavior: all 3 write `a: 5` and leave `b: 2`, at exit 0 with nothing on stderr. `fmt -`, `set - --set` and `fmt --layer=-` drop the second line the same way. With nothing written yet, Rust and C take stdin as empty: `fmt -` and `set --write` exit 0, and `check -` says ok for a document with an error. Python throws an AttributeError traceback there and exits 1.
+	- Expected behavior: the CLI reads stdin to its end, or refuses with exit 8 and says why. It never acts on part of it.
+	- Reproduced: Yes, 20261221, on b29w, 8 cases for each CLI. Controls: the same 8 on a blocking pipe are right in all 4 CLIs, and the Go CLI on the non-blocking one exits 8 with "stdin: The pipe is being closed." and writes nothing.
+	- Possible cause: by reading only. Windows fails a read of an empty non-blocking pipe with ERROR_NO_DATA. Python's `read_stdin` keeps `sys.stdin.buffer.read()` on Windows, which gives back what came so far, or None. Rust's standard library seems to take that error as the end of the pipe. The C runtime gives EINVAL, which `read_stream` in the C `main.c` counts as a stdin that isn't attached.
+	- Estimated effort: Medium
+	- Origin: 2026122017440803's fix (90f995a9) left Windows as it was, by its Target OS row. C's EINVAL test is from cd2b527d. No earlier pass gave a CLI such a pipe on Windows. Confirmed.
+	- Sweep: every stdin read in the Python, Rust and C CLIs: `read_input` (the document, `--layer=-` and `--schema=-`) and the ops script in `set`. Python's `_stdin_unattached` and Rust's `stdin_unattached` too, since an error part way through a read isn't a stdin that was never attached.
+	- Note: High by the severity rule, as its twin 2026122017440803 was, since an edit is written short at exit 0 with no diagnostic. It should be rarer than the twin. A parent has to set PIPE_NOWAIT itself, as Python 3.12's `os.set_blocking` does on Windows. Git Bash and MSYS2 on b29w handed down blocking pipes in each case tried, and the 4 CLIs read those to the end.
+	- Actual cause:
+		- Windows fails a read of an empty PIPE_NOWAIT pipe with ERROR_NO_DATA. Rust's standard library takes that for the end of the pipe. The C runtime gives EINVAL, which the C CLI took for a stdin that isn't attached, and so did Python's before 3.12. From 3.12 on, Python's `read()` gives back what came so far, or None. In all 4 CLIs, an error that means a stdin was never attached was also believed after part of the text had come.
+	- Actual fix: each CLI reads stdin itself up to the end or an error, and asks whether it was ever attached only when nothing was read. Rust calls ReadFile on Windows and reads a copy of the descriptor elsewhere, since its standard stdin hides both errors. C asks for the system's own error number, and Python asks what kind of stream it is. A non-blocking pipe with nothing in it yet is exit 8, with nothing written.
+	- Swept: `read_input` (the document, `--layer=-`, `--schema=-`) and the ops read in `set`, in all 4 CLIs. Rust and Python have one `read_stdin` for both, C one `read_stream`, and Go's 2 reads each got the check. EINVAL no longer counts as unattached in C and Python off Windows, as in Rust and Go. No library reads stdin.
+	- Verified: `win-stdin.py` on b29w, 8 cases for each CLI: before, Python, Rust and C were wrong in all 8, and now Python and Rust exit 8 in each and leave the file alone. The same for Python 3.11. The log stopped before C's rows, so C rests on `dgypm`'s 6 cases, and `get -` and `check -` on such a pipe weren't seen for it. A file, a 3.9 MB pipe in one write and in pieces, NUL, an empty pipe, bad UTF-8 and a console give what they gave before, in all 4. win-runners `dc477` passes there.
+	- Decisions:
+		- me, 20261221: refuse with exit 8 on Windows rather than wait, as the Go CLI does there. Nothing on Windows waits on such a pipe but a sleep loop. If that's wrong, a later item adds the loop, and no file is harmed until then. Go's message stays the system's, "The pipe is being closed."
+	- Actual effort: Medium
+	- Branch: `dec21b-2026122118380600`
+	- Test case: win-runners `dgypm` (nowait stdin), 6 cases for each CLI on a pipe set PIPE_NOWAIT, and cli-regress `dgypk` (stdin-error-midway), a stdin read that fails after part of the text. `dgypm` failed on the old Python, Rust and C CLIs and `dgypk` on all 4 old ones, and both pass on the fixed ones.
+	- Acceptance signoff: Self-closed: reproduced, its tests failed before the fix and pass after.
+	- Closed: 20261221-215116
+	- Closed reason: Done
+	- Commit: 2b8ff641
+	- 20261221: the Sweep takes in Go too. `stdinUnattached` in `main.go` is asked after a read that already gave some bytes, so an error it lists part way through reads as an empty document in `readInput`, and `set` runs the ops that came. With such an error planted after the first 100 bytes, `fmt -`, `fmt --layer=-` and `set --write` exit 0 on Linux, macOS and Windows (`go-p24-probes/readfault/`, `UNATTACHED=1`). No real stream is known to give one there: Go's answer to a non-blocking pipe isn't on the list. The fix is to ask only when nothing was read (review pass 24, 2026122116485259).
+
+- `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
+	- ID: 2026122118092602
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-180926
+	- Opened by: me, in review pass 24 (2026122116485330)
+	- Related IDs: 2026122116485330, 2026122111280758, 2026113010332686, 2026110914412379
+	- Target OS: Windows for the lost file; all for the lost edit
+	- Test environment: b29w (Windows 11), b23 (Debian 13)
+	- Version and build: dec21b at 2608e873
+	- Steps to reproduce:
+		- On b29w, through the host lock's `wrap b29w`: `winbox-savetests/drive.bash DIR` with `run-2026122116485330.ps1` as its run.ps1, both in the private tools folder. 8 `set --write` and `fmt --write` runs start at once on a 20-key file (`cli-write-race.py`).
+		- On Linux, with the gap made by strace: `printf 'a: 1\nb: 2\nc: 3\n' > f.shcl; strace -f -o /dev/null -P f.shcl -e trace=statx -e inject=statx:error=ENOENT:when=1..3 shcl set f.shcl --write --set=d=4`. Go and Python need `newfstatat` in place of `statx`.
+		- On Linux, with nothing faked: `cli-create-race.py CLI WORK 1500 8`, 8 `set --write` runs that race to make one missing file.
+	- Incorrect behavior: a writer says `f.shcl: created` at exit 0, and the file has the info block, its key, and any key set after it. Every other key and comment is gone.
+	- Expected behavior: design.md's Save outcomes, "Anything that turns up before the publish is left alone and the save fails". So exit 8, and the file as the other writer left it.
+	- Reproduced: Yes, 20261221.
+		- On b29w with 8 writers on 20 keys, the file was lost in 32 of 1,400 rounds through Rust, 11 of 300 through Go and 15 of 300 through C. A 4,000-key file was lost too, in 1 of 40 rounds. Python lost none in 60 rounds, and 2 writers through Rust none in 700.
+		- The strace command loses the file through Rust, Go and Python, exit 0. It doesn't through C, whose checks make other calls.
+		- The create race on Linux: 2 writers both said created, and one's key was gone, in 18 of 1,500 rounds through Rust, 24 of 400 through Go, 2 of 400 through C and 2 of 60 through Python.
+		- Control: on Linux with the file there from the start, no round of `cli-write-race.py` lost it, since a rename has no gap.
+	- Possible cause: `ReplaceFile` moves the old file out and the new one in, so the path is empty for a moment. A `set --write` that looks then decides it's creating FILE and starts from the info block. Its second look, right before the save, can fall in the same gap. The CLI then saves with `force` and without `create`, and the library's write looks a third time. If the file is back by then, the write takes it for one to replace.
+	- Estimated effort: Low
+	- Origin: 1982f8b1, which added the second look and the publish that doesn't replace, and left the write's own look to pick between the 2. Pass 23 raced writers on Linux only, on a file that was already there. Confirmed.
+	- Sweep:
+		- The create path of `set --write` in the 4 CLIs: Rust `write_back`'s save with `read` None, Go `writeBack`, C `write_back` and Python's.
+		- The same calls when FILE is gone since the read (`gone_since_read` and its twins). One missed look there skips the changed check, and another writer's edit is lost at exit 0. Seen through Rust with `when=6` in the strace command and an edit made while `set` waits on stdin.
+		- The 4 libraries' saves, by reading only: the changed check takes nothing at the path as no change, and `write_file_how` looks again and replaces what it finds.
+	- Note: High by the severity rule, since a whole config is lost at exit 0. It needs several writers at once on Windows. "created" on stderr is the only sign.
+	- Note: a trial of one line, `create: read.is_none()` in the Rust CLI's `SaveOptions`, lost no file in 1,400 rounds on b29w and had no double create in 1,500 on Linux, beside the counts above. The gone-since-read path needs its own change.
+	- Actual cause:
+		- The save's checks and the write each looked at the path, and the last look decided. With nothing found, the CLI saved with `force`, and the library's write took a file that was back by then for one to replace. The CLIs of Rust, Go and Python also took any failed look for a missing file.
+	- Actual fix: the changed check's answer goes to the write. Where the check found no file, the write only makes a new one, and a file there by then is `Changed` and left alone. The CLIs save without `force` where they found nothing, for a create and for a FILE gone since the read. They take only a not-found answer as a new FILE. The publish without hard links renames only over a name that isn't there.
+	- Actual effort: Avg
+	- Swept: `write_back`, `gone_since_read` and the create looks in the 4 CLIs. `save_file_with`, `write_file_how` and `publish_new_file` in the 4 libraries, each binding's spelling, with the C++ interface over C. `migrate --write` and `upgrade_file` refuse a file gone since the read, so they needed nothing.
+	- Test case: `dgynf` (Rust lib unit test), `dgyng` (Go), `dgynh` (Python), `dgynj` (C runner) and `dgynk` (veneer smoke), a_save_that_found_no_file_does_not_replace_one. `dgynm` and `dgynn` (cli-regress), look-fault-set and look-fault-wait, which fail each run of looks in turn through strace.
+	- Branch: dec21b-2026122118092602
+	- Closed: 20261221-212717
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: each new test fails without the fix and passes with it, and no round on b29w lost the file.
+	- Verified: 20261221, on b29w. The CLI from before the fix lost the file in 3 of 200 rounds with 8 writers on 20 keys. The fixed ones lost it in none of 1,900 through Rust, 1,200 through Go, 600 through C and 60 through Python, nor in 40 on a 4,000-key file. `dgynf` to `dgynk` and `dg0qr` to `dg0qw` pass there. On Linux, `cli-look-fault.py` finds 44, 83, 15 and 106 of 1,044 cases through the old Rust, Go, C and Python CLIs, and none through the fixed ones.
+	- Decisions:
+		- me, 20261221: a save without `force` in the CLIs rather than the `create` option the trial used, since `create` refuses a link to nowhere, which `set --write` makes the file for.
+		- me, 20261221: a file that turns up at a save that found none is `Changed`, not a write failure as the publish gave it before. It's a file the document never read, which is `Changed` anywhere else.
+		- me, 20261221: a file gone at one look and back at the next is refused even when it has the bytes that were read. It costs a rerun.
+		- me, 20261221: on Windows a create can still publish in the moment another save has the file moved out. That lost one edit in 13 of 1,300 rounds of writers racing to make a missing file, never the whole file, and is 2026122121253805.
+	- Commit: c23981d3
+	- 20261221: any error from that look counts as no file, not only a missing one. The same strace command with EIO, ENOMEM or EACCES in place of ENOENT loses the file through Go at exit 0, and with EIO through Rust. So a network drive that fails for a moment could do it on any system. The fix should take only a not-found answer as a new file (review pass 24, 2026122116485259).
+	- 20261221: C loses the file the same way once `openat` is the call that fails, `when=1..2`, since it looks with an open.
+
+- The Python CLI run unbuffered prints only the first 64 KB of a document to a non-blocking stdout pipe, at exit 0 with nothing said
+	- ID: 2026122111521502
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-115215
+	- Opened by: me, in review pass 23 (2026122110151416)
+	- Related IDs: 2026122110151416, 2026122111483743, 2026122017440803
+	- Target OS: all but Windows
+	- Test environment: b23 (Debian 13), Python 3.13, and Python 3.9.25 in python:3.9-slim
+	- Version and build: dec21 at d9508895
+	- Steps to reproduce: in a scratch folder, `PYTHONUNBUFFERED=1 private/claude_simple/tools/py-p23-probes/nonblock-out.py WORKDIR py=PY_CLI go=GO_CLI`. It runs `fmt FILE` and `set FILE --set k1=9` on a 40,000-line document, with stdout on a pipe set O_NONBLOCK and a reader that waits 0.5 s before it reads. A CLI started as `python3 -u main.py` does the same.
+	- Incorrect behavior: the reader gets the first 65,536 of 1,737,799 bytes from `fmt` and of 1,657,773 from `set`. With the reader waiting 4 s (`DELAY=4`), `paths` also stops at 65,485 of 268,890 bytes. The CLI exits 0 with nothing on stderr.
+	- Expected behavior: the whole document, as on a blocking pipe and from the Go CLI on the same pipe, or a non-zero exit that says why.
+	- Reproduced: Yes, 20261221, on b23 under Python 3.13 and 3.9.25. Control: the same CLI on a blocking pipe, the Go CLI on the non-blocking one, and the buffered Python CLI, which exits 8 (2026122111483743).
+	- Possible cause: unbuffered, stdout's text layer writes straight to a raw FileIO. On a non-blocking pipe its write stops at what fits and returns a short count, or None, and the text layer drops the rest without an error. `main()` then sees nothing to report.
+	- Estimated effort: Low
+	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdout. Confirmed.
+	- Sweep: every stdout write in `main.py` that can pass the pipe's size in one call, `fmt`, `set`, `migrate`, `upgrade`, `paths`, `get` and the help text included, and stderr's `_BestEffort`.
+	- Note: High by the severity rule, as 2026122017440803 was: the document a pipe gets is cut short at exit 0 with no diagnostic, such as `shcl set FILE --set k=v | sponge FILE`. It needs PYTHONUNBUFFERED or `-u`, which container images often set, and a stdout pipe a parent left non-blocking.
+	- Decisions:
+		- me, 20261221: kept High. A pipe gets part of the document at exit 0 with no diagnostic, which is wrong data under the severity rule, and least surprise says a CLI writes all its output or fails. It's the same call as its stdin twin 2026122017440803. The rare trigger, PYTHONUNBUFFERED or -u plus a parent that left stdout non-blocking, makes it rarer, not less wrong.
+		- me, 20261221: wait for the reader rather than exit 8, as the Go CLI does and as stdin does since 2026122017440803. The parent's flag stays as it was, since every process on the pipe shares it.
+		- me, 20261221: the 2 streams are always rebuilt, not only when unbuffered or non-blocking at the start, since another process can set the flag mid-run. That also fixes the Python half of Low 2026122111483743, stderr included, with no extra code.
+	- Actual effort: Low
+	- Actual cause:
+		- a raw write may take only part of what it's given, or nothing on a full non-blocking pipe, and says so only in its return value. Buffered, Python's buffer layer finishes the write or raises. Unbuffered, that layer is gone and the text layer ignores the count. A full disk or a file size limit cuts a file short the same way, on a blocking stdout, also at exit 0.
+	- Actual fix: `whole_writes()` in `main.py` rebuilds stdout and stderr over `_WholeWrites`, a raw layer that writes until all of it is taken, waits in `select` when the pipe is full, and lets any other error through to exit 8. Unbuffered output still goes out at once.
+	- Swept: every stdout and stderr write in `main.py`, help text, `print` and `_BestEffort` included, goes through the 2 streams `main()` rebuilds, and `grep -n 'os\.write(\|sys.__std\|fdopen' main.py` finds nothing around them. The 2 file writes in `shcl.py` use buffered files, which finish a short write or raise. Rust and C are Low 2026122111483743.
+	- Verified: `nonblock-out.py` gives the plain pipe's bytes and exit code in all 5 cases, stderr's 2 included, unbuffered by variable and by `-u`, buffered, with a 4 s reader, and under 3.9.25. A file at its size limit exits 8 with "File too large" under `-u`, where it was cut at exit 0. Full, closed and terminal streams answer as before. cli-regress passes over the 4 CLIs, and `--backlog-run-quick python cli` is clean.
+	- Branch: dec21b-2026122111521502
+	- Commit: 4f813197
+	- Test case: cli-regress `dgydv` (stdout-short-write): `fmt` to a non-blocking pipe with a slow reader, and to a file at a size limit, buffered and unbuffered. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs. The size limit half was also seen to fail alone.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261221-171245
+	- Closed reason: Done
+
+- Whole-tree review pass 23: installers
+	- ID: 2026122110151234
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-101512
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122015461436, 2026121912553508
+	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122116485187
+	- Test case: none, a review area
+	- Closed: 20261221-164902
+	- 20261221: not reached in round dec21. Pass 24's installers area takes it over.
+
+- Whole-tree review pass 23: C++ interface
+	- ID: 2026122110151270
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-101512
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122015461467, 2026121912553540
+	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122116485224
+	- Test case: none, a review area
+	- Closed: 20261221-164902
+	- 20261221: not reached in round dec21. Pass 24's C++ area takes it over.
+
+- Whole-tree review pass 23: Go binding and CLI
+	- ID: 2026122110151306
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-101513
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122015461499, 2026121912553573
+	- Problem description: one area of the twenty-third whole-tree review 2026112509394527. Pass 22 filed Highs 2026122017440803 and 2026122018212791, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec21's branch, which starts from dev as round dec20 merged it, plus this round's fixes for Highs 2026122018212791 and 2026122017440803. The 2M release fuzz ran on round dec16b's last fix commit, and the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High waits for the next fix round.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122116485259
+	- Test case: none, a review area
+	- Closed: 20261221-164901
+	- 20261221: not reached in round dec21. Pass 24's Go area takes it over.
 
 - A system install under a umask such as 077 leaves /usr/local/bin and man1 root-only for good when a first run made them and then stopped, since the rerun widens only the folders it makes itself
 	- ID: 2026122018212791
@@ -14279,102 +14399,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261221-173250
 	- Commit: 782da564
 
-- Whole-tree review pass 25: installers
-	- ID: 2026122122482122
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-224821
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485187, 2026122015461436
-	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 25: C++ interface
-	- ID: 2026122122482153
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-224821
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485224, 2026122015461467
-	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 25: Go binding and CLI
-	- ID: 2026122122482185
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-224821
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485259, 2026122015461499
-	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 25: C core and C CLI
-	- ID: 2026122122482216
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-224822
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485293, 2026122110151341
-	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
 - Whole-tree review pass 25: Rust write half and CLI
 	- ID: 2026122122482247
 	- Type: Task
@@ -14464,30 +14488,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed: 20261222-005256
 	- Closed reason: Done
 	- Commit: aaf097a2
-
-- Whole-tree review pass 25: format detection, migrate and upgrade
-	- ID: 2026122122482309
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261221-224823
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485404, 2026122110151451
-	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
 
 - Whole-tree review pass 25: Rust parse and read half
 	- ID: 2026122122482340
