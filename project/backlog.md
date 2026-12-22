@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C and C++ read a float one step off when the program has set a rounding mode other than nearest
+	- ID: 2026122120270769
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-202707
+	- Opened by: me, in review pass 24 (2026122116485224)
+	- Related IDs: 2026122116485224
+	- Target OS: all. Only Linux was run
+	- Test environment: b23 (Debian 13), glibc, g++ 14.2 with `-frounding-math`
+	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, its last part (`round.cpp`). In short: `fesetround(FE_UPWARD)`, then `set_float` and `read_float` on the same path.
+	- Incorrect behavior: about 61% of 200,000 floats read back one ulp off under each of `FE_UPWARD`, `FE_DOWNWARD` and `FE_TOWARDZERO`, and `set_float` still says Ok. The written text is right: every one reads back as the value set in the default mode, and none is longer than the default mode writes.
+	- Expected behavior: a float in a file reads as the nearest double whatever the mode, or the docs say the mode counts.
+	- Reproduced: Yes, 20261221, on b23, through the C++ interface, which wraps the C reads. Not run in Rust, Go or Python.
+	- Possible cause: `strtod_full` calls the C library's `strtod`, which rounds by the current mode. The writer checks its digits with integer arithmetic, so it isn't affected.
+	- Estimated effort: Low
+	- Origin: not traced. No earlier pass set a rounding mode. Confirmed.
+	- Sweep: each `strtod` call in `shcl.h`, which is only `strtod_full`, and the Loose, duration and size reads that go through it.
+	- Note: Low by the severity rule: rare, since a program has to change the mode, and the value is off by the smallest step.
+
+- With libc++, a C++ program that reads or saves a Document while it exits aborts, and the save is lost
+	- ID: 2026122120270729
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-202707
+	- Opened by: me, in review pass 24 (2026122116485224)
+	- Related IDs: 2026122116485224, 2026112509394527
+	- Target OS: any where the C++ library is libc++, such as Linux with `-stdlib=libc++`. By reading only: macOS and FreeBSD, whose default is libc++
+	- Test environment: b23 (Debian 13), clang 19.1.7 with Debian's libc++ in a debian:trixie container, and zig 0.16.0's own libc++. g++ 14.2 with libstdc++ as the control
+	- Version and build: dec21b at 564a8234, whose source/c is 9d6c78fa's
+	- Steps to reproduce: `private/claude_simple/tools/cxx-p24-procenv/run.bash REPO WORK`, the `excxx` rows of its exit part. In short: a config object with a function-local static instance loads the file in its constructor, `main` reads one value, and its destructor calls `set_int` and `save_file`. Build it with `clang++ -stdlib=libc++` and run it.
+	- Incorrect behavior: the program ends with `recursive_mutex lock failed: Invalid argument` from `std::terminate`, exit 134, and the file keeps its old text. The same comes from an `atexit` handler registered before the first read, and from a static whose destructor calls `validate`. Nothing in `shcl.hpp` says a Document stops working then.
+	- Expected behavior: the read and the save work until the Document itself is destroyed, as they do with libstdc++.
+	- Reproduced: Yes, 20261221, on b23, 4 of 8 cases (`meyers`, `lateopen`, `atexit`, `pair`) on both libc++ builds. All 8 pass with libstdc++. Not run on macOS, FreeBSD or MSVC.
+	- Possible cause: `detail::lock_for` keeps its 64 mutexes in a function-local static, made at the first call that takes a lock. A load takes none, so an object that loads in its constructor is finished before the locks are made, and they are destroyed before it. libc++'s mutex has a real destructor, and a lock after it throws. libstdc++'s has none. An object that also reads in its constructor is fine, which is the control. A copy of the header whose locks are made with `new` and never freed passes all 8 (`exheap` in run.bash).
+	- Estimated effort: Low
+	- Origin: 7b8f1a8e (2026-09-27, veneer locks), so it is in `v3.0.0-beta1`. No earlier pass looked at calls made while the program exits. Confirmed.
+	- Sweep: every static in `shcl.hpp` with a destructor, and any mutex a fix adds. The test needs a libc++ build, since libstdc++ passes either way. The pipeline's zig brings one.
+	- Note: High by the severity rule: a crash and a lost save, for a caller who breaks no documented rule. It needs libc++ and a call made during exit.
+
 - On Windows, a Go save over an existing file can use its copy of the file's ACL after Go's garbage collector has freed it
 	- ID: 2026122120064110
 	- Type: Bug
@@ -13567,7 +13611,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: C++ interface
 	- ID: 2026122116485224
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164852
@@ -13587,6 +13631,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p24 on dec21b at 564a8234, whose `source/c` is still 9d6c78fa's. g++ 14.2, clang 19.1.7 with Debian's libc++, and zig 0.16.0 with its own libc++. The tool is in the private tools folder, `cxx-p24-procenv/` (new), whose run.bash builds and runs every part but the Debian one, `run-in.bash`.
+		- Method no earlier pass used here: the C++ calls under a changed process. Documents used after `main` returns, on 2 libc++ builds and libstdc++. Every read, the saves, a backup and an upgrade under other locales, closed stdio and umask 0777. Floats under the 4 rounding modes.
+		- Exit: 8 cases. A config object that loads in its constructor and saves in its destructor, one that opens late, one that also reads in its constructor, an `atexit` handler, a static that validates, and 2 thread-local ones. All 8 pass with libstdc++. With libc++, 4 abort: High 2026122120270729.
+		- Process state: 125,625 answers over the corpus inputs and 60,000 floats. A comma locale through `setlocale`, `std::locale::global` and `uselocale`, a locale with a 2-byte decimal point, fds 0 to 2 closed, only fd 0 closed, and umask 0777 all give the plain run's answers. No Turkish locale was run, since its source isn't on this box.
+		- Rounding modes: the written text is right in all 4. Reads are off by one ulp in 3 of them: Low 2026122120270769.
+		- The reload property at new seeds: 150,000 documents (seed 124000001), 10,000 under ASan and UBSan (124900001), and 24,000 with `MIGRATE GATE FROM TWICE`, half of them with `PINS` (from 125510001 and 125610001), with 6,911 second loads. 1,500 more under ASan and UBSan (125300001). No find. The veneer smoke passes under ASan and UBSan.
+		- Watched to fail: a copy whose locks are never destroyed clears the 4 aborts, a copy that doesn't translate the decimal point differs under the comma locale, and `TWICEFAULT=1` gives 95 finds in 500 documents.
+		- Read line by line and found clean apart from the lock set's lifetime: all of `shcl.hpp`. That is the lock and pair lock, each wrapped call's copy out of the read arena, the owned C buffers, the NUL checks on paths, and the file calls.
+		- Not covered: pass 22's NFS, FUSE and quota mounts, which need root here. The exit cases on macOS, FreeBSD and MSVC. Windows and aarch64, since no platform code changed since pass 9. MSVC's build is still open as 2026113012554159.
+		- Found: one High, 2026122120270729, and one Low, 2026122120270769. So this pass isn't clean.
+	- Progress log:
+		- 20261221: one High filed, 2026122120270729, and one Low, 2026122120270769.
+	- Actual effort: Avg
+	- Branch: `dec21b-2026122116485224`
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, one High and one Low filed.
+	- Closed: 20261221-203730
+	- Closed reason: Done
+	- Commit: a0903b25
 
 - Whole-tree review pass 24: Go binding and CLI
 	- ID: 2026122116485259
