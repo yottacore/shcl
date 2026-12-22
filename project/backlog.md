@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - sanitize-c fails on dev: the C runner's 16 KB stack test overflows under ASan
 	- ID: 2026122201121995
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-011219
@@ -74,6 +74,18 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 2fe39df2. Of the 16 commits to `shcl.h` and the runner from 5c504e66 on, every one before it passes and it and every later one fail. Confirmed.
 	- Sweep: every check the quick run skips that hasn't run on dev's code since the full run on 2026-12-06: `sanitize-c.bash --glibcxx-debug`, `sanitize-rust.bash`, the soak and race steps.
 	- Note: High by the severity rule, since it blocks a release: the merge gate runs this step, so the cut's push to main would be refused. Main's own gate runs main's older C code, which passes.
+	- Needs local test suite run?: the Sweep row's checks on the fixed tree: `sanitize-c.bash --glibcxx-debug`, `sanitize-rust.bash`, the 4 soaks (`soak-c.bash`, Rust `--test soak`, Go `TestSoakHeapSettles`, Python `soak.py`) and Go's `-race` suite. This item's own test passes.
+	- Actual cause:
+		- `v_diag_path` kept the pieces of a cut path's tail in an array of 201 strings, 3.2 KB. The compiler inlined it into `shcl_validate`, so every validate used that much more stack, a clean document's too. At -O2 a validate went from 9,096 bytes of thread stack to 12,488, and under ASan from 15,232 to 17,384, past the test's 16,384. So a real program was affected, though it still fit 16 KB.
+	- Actual effort: Low
+	- Actual fix: `v_diag_path` walks back to where the tail starts, then writes forward from there, with no array. A validate is back to 9,288 bytes at -O2 and 15,232 under ASan. The messages are the same.
+	- Decisions:
+		- the test keeps its 16 KB under ASan too (me). A bigger stack there would also turn it green, but the sanitizer build is what caught this, and the plain build passed all along. The cost is a thin margin: a parse alone uses 16,112 of the 16,384 bytes under ASan, so a larger parser frame can turn it red again.
+	- Branch: dec22-2026122201121995
+	- Commit: 7a36ed66
+	- Test case: sanitize-c `dbxj4`, which runs the C runner's `dc0b4` under ASan. `dbxj4` failed before the fix and passes after. `dgp93` in mem_bounds pins the cut messages.
+	- Verified: `sanitize-c.bash` before the fix (exit 1, `dbxj4` alone failing) and after (all 8 pass). The quick run's c area and `analyze-c.bash --ctu` pass. The old and new code gave the same text on 400,000 random paths, 258,436 of them cut, with invalid UTF-8 and empty names among them.
+	- Swept: Rust, Go and Python keep the tail's pieces on the heap. gcc's frame sizes over 1 KB in `shcl.h` show no other one from 2fe39df2. The Sweep row's checks haven't run yet.
 
 - An index on a file line counts an equal raw block or list that is about to fold, so its fields go to another instance at exit 0
 	- ID: 2026122123101355

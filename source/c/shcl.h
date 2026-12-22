@@ -16264,23 +16264,27 @@ static void v_diag_path(ShclArena *a, ShclSB *o, const ShclVecS *segs, const Shc
 		}
 	}
 	sb_puts(a, o, "...");
-	/* The tail's pieces, last first, as slices of the names. */
-	ShclStr tail[2 * (SHCL_DIAG_TEXT_MAX / 2) + 1];
-	size_t nt = 0;
+	/* Back to where the tail starts, then forward. An array of its pieces was 3 KB of stack, inlined into every validate (2026122201121995). */
+	size_t first = segs->len, at = 0;
+	int dot = 0;
 	need = half;
-	for (size_t i = segs->len; i > 0 && need; i--) {
-		ShclStr sg = segs->data[i - 1];
-		if (counts->data[i - 1] <= need) { if (sg.n) tail[nt++] = sg; need -= counts->data[i - 1]; }
+	while (first > 0 && need) {
+		ShclStr sg = segs->data[--first];
+		at = 0; dot = 0;
+		if (counts->data[first] <= need) need -= counts->data[first];
 		else {
 			/* From the end, so a long name costs only what is kept. */
-			size_t at = sg.n;
+			at = sg.n;
 			for (size_t n = 0; n < need; n++) at = utf8_back(sg, at);
-			tail[nt++] = s_slice(sg, at, sg.n);
 			need = 0;
 		}
-		if (i > 1 && need) { tail[nt++] = s_lit("."); need--; }
+		if (first > 0 && need) { dot = 1; need--; }
 	}
-	while (nt) sb_putS(a, o, tail[--nt]);
+	if (dot) sb_putc(a, o, '.');
+	for (size_t i = first; i < segs->len; i++) {
+		if (i > first) sb_putc(a, o, '.');
+		sb_putS(a, o, s_slice(segs->data[i], i == first ? at : 0, segs->data[i].n));
+	}
 	sb_puts(a, o, "' (");
 	sb_put_u64(a, o, total);
 	sb_puts(a, o, " chars)");
