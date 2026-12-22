@@ -94,7 +94,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: `format-late-fold-index.py`, new in the private tools folder, holds each upgrade that exits 0 to the era's own CLI, for 1.1, 2.0, 3.0-1f8, 3.0-b10 and 3.0-a37: 5,000 documents at 200001 in Rust, no find. 1,000 at 100001 through the 4 CLIs agree, and its one find is older Bug 2026122213113739.
 	- Verified: check-migrate passes (646 documents).
 	- Branch: dec22-2026122210391128
-	- Commit: c71c689d
+	- Commit: f2481ffd
 	- Test case: cli-regress `dgzje`, `dgzjf`, `dgzjg`, `dgzjh` and `dgzjk`, each of which failed on the old CLIs. `dgzjj` guards an index that picks the same instance either way.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-131235
@@ -266,7 +266,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: user CPU for `fmt`, at a load of 18 to 26 on 32 cores. The 4.1 MB file takes 0.5 s in Rust, 0.7 in C, 1.0 in Go and 11.8 in Python. The 15.3 MB one takes 1.9, 2.9 and 3.2 s, and its `plain` control 1.0 in Rust. The 320,000 raw blocks with no reorder take 1.6, 1.9 and 3.9 s.
 	- Verified: perf-gate passes in all 4.
 	- Branch: dec22-2026122210391128
-	- Commit: ef61747b
+	- Commit: f2481ffd
 	- Test case: `dgzjm` (Rust), `dgzjn` (Go), `dgzjp` (Python), `dgzjq` (C). 80,000 folds take under 3 times the CPU of as many plain lines, and Python counts list steps on 1,000. Each failed on the old parser: Go took 12.5 s against 0.6, and Python 16,515,509 steps against a bound of 100,000.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-131235
@@ -300,7 +300,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: `array_under` and `array_opens` in all 4. `written_opens` in the emitters needed no change: the saved text has the kept array line above its field, and an index there finds the same open field.
 	- Verified: the updated `cli-p26-raw-structure-oracle.py`, which no longer excuses this class: 12,000 documents at 31000001 in Rust and 1,800 at 31500001 in all 4, no find.
 	- Branch: dec22-2026122210391128
-	- Commit: ef61747b
+	- Commit: f2481ffd
 	- Test case: cli-regress `dgzjc` and `dgzjd`. Both failed on the old CLIs.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-131235
@@ -339,7 +339,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: both arms of `array_under`, and `fold_pair`, in all 4. The `set --write` case has the same cause and keeps its comment now.
 	- Verified: `cli-array-under-fuzz.py`, new in the private tools folder: 15,000 documents at seed 1 in Rust and 1,200 at 500001 in all 4 CLIs, no find. The build before the fix had 96 in 4,000. `rust-oldnew-diff` with `PROPS=1`, 400,000 at 43000001: 17 lost comments before, none after.
 	- Branch: dec22-2026122210391128
-	- Commit: ef61747b
+	- Commit: f2481ffd
 	- Test case: cli-regress `dgzj9`, `dgzja` and `dgzjb`. Each failed on the old CLIs.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-131235
