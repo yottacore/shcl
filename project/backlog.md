@@ -82,7 +82,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- the test keeps its 16 KB under ASan too (me). A bigger stack there would also turn it green, but the sanitizer build is what caught this, and the plain build passed all along. The cost is a thin margin: a parse alone uses 16,112 of the 16,384 bytes under ASan, so a larger parser frame can turn it red again.
 	- Branch: dec22-2026122201121995
-	- Commit: 7a36ed66
+	- Commit: 6b6adf21
 	- Test case: sanitize-c `dbxj4`, which runs the C runner's `dc0b4` under ASan. `dbxj4` failed before the fix and passes after. `dgp93` in mem_bounds pins the cut messages.
 	- Verified: `sanitize-c.bash` before the fix (exit 1, `dbxj4` alone failing) and after (all 8 pass). The quick run's c area and `analyze-c.bash --ctu` pass. The old and new code gave the same text on 400,000 random paths, 258,436 of them cut, with invalid UTF-8 and empty names among them.
 	- Swept: Rust, Go and Python keep the tail's pieces on the heap. gcc's frame sizes over 1 KB in `shcl.h` show no other one from 2fe39df2. The Sweep row's checks haven't run yet.
