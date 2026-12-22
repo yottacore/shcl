@@ -317,28 +317,47 @@ impl Seen {
 		(at != 0).then_some(at)
 	}
 
-	/// PATH, as given and read now, holds nothing, or what the load read or
-	/// the last save wrote. Nothing there means no bytes to lose, so a save-as
-	/// to a new name and a file removed since the load are written, as an
-	/// editor writes them. Content only, so a touch alone is no change.
+	/// What the write may find at PATH, as given and read now, or None when
+	/// its bytes are neither what the load read nor what the last save wrote.
+	/// Nothing there means no bytes to lose, so a save-as to a new name and a
+	/// file removed since the load are written, as an editor writes them, but
+	/// only as a new file. Content only, so a touch alone is no change.
 	/// Something that isn't a regular file is left to the write, which
 	/// refuses it, and so is a path the write can't reach a file through:
 	/// part of it a file, a folder not there, or a link cycle. A file that
 	/// can't be read is a change, since the rename that replaces it needs no
 	/// read access.
-	fn holds(&self, path: &str) -> bool {
+	fn expects(&self, path: &str) -> Option<Expect> {
 		use std::io::ErrorKind;
 		match read_regular(path) {
 			Ok(Some(now)) => [&self.read, &self.saved]
 				.into_iter()
 				.flatten()
-				.any(|t| t.as_bytes() == now),
-			Ok(None) => true,
-			Err(e) if e.kind() == ErrorKind::NotFound => true,
-			Err(e) if e.kind() == ErrorKind::NotADirectory || e.raw_os_error() == ELOOP => true,
-			Err(_) => false,
+				.any(|t| t.as_bytes() == now)
+				.then_some(Expect::Any),
+			Ok(None) => Some(Expect::NoFile),
+			Err(e)
+				if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+					|| e.raw_os_error() == ELOOP =>
+			{
+				Some(Expect::NoFile)
+			}
+			Err(_) => None,
 		}
 	}
+}
+
+/// What `write_file_how` may find at its path. It looks again for itself, and
+/// a file another save had moved out for a moment can be back by then
+/// (2026122118092602).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+	/// A regular file is replaced.
+	Any,
+	/// The changed check found no file, so one there now is `Changed`.
+	NoFile,
+	/// A create-only save: anything there is `Exists`, a link to nowhere too.
+	Nothing,
 }
 
 /// A link cycle on the path, which the write refuses by name. std has no
@@ -9242,7 +9261,12 @@ impl Document {
 		// The bytes at the path have to be ones this document has seen there,
 		// whatever file the path names now. That's a check and not a lock: an
 		// edit between it and the rename is still lost.
-		if !opts.force && !self.seen.holds(path) {
+		let expect = if opts.force {
+			Some(Expect::Any)
+		} else {
+			self.seen.expects(path)
+		};
+		let Some(expect) = expect else {
 			// A create whose check found nothing, meeting a file here, lost the race to whatever made it, so it gets the create's refusal, as the order above says (2026113010332686).
 			if opts.create && something_at() {
 				return Err(exists());
@@ -9250,8 +9274,13 @@ impl Document {
 			return Err(SaveError::Changed {
 				path: path.to_string(),
 			});
+		};
+		#[cfg(test)]
+		if expect == Expect::NoFile && !opts.create {
+			create_race::after_create_check(path);
 		}
-		write_file_how(path, &text, opts.create, opts.mode)?;
+		let expect = if opts.create { Expect::Nothing } else { expect };
+		write_file_how(path, &text, expect, opts.mode)?;
 		self.seen.saved = Some(text);
 		Ok(kept)
 	}
@@ -12088,16 +12117,19 @@ fn read_schema_file(path: &str) -> Result<String, (SchemaStatus, String)> {
 /// (otherwise a 600 config comes back at whatever the umask allows). Other hard
 /// links to the old inode cannot survive a rename and keep the old content.
 pub fn write_file_atomic(file: &str, data: &str) -> Result<(), WriteError> {
-	write_file_how(file, data, false, 0).map_err(|e| match e {
+	write_file_how(file, data, Expect::Any, 0).map_err(|e| match e {
 		SaveError::Io(w) => w,
 		e => WriteError::new(WriteStatus::Other, e.to_string()),
 	})
 }
 
-/// write_file_atomic, plus SaveOptions' create and mode. Only `Io` and
-/// `Exists` come back.
-fn write_file_how(file: &str, data: &str, new_only: bool, mode: u32) -> Result<(), SaveError> {
+/// write_file_atomic, plus what may be at the path and SaveOptions' mode. Only
+/// `Io`, `Exists` and `Changed` come back.
+fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(), SaveError> {
 	use std::io::Write;
+	let changed = || SaveError::Changed {
+		path: file.to_string(),
+	};
 	let exists = || SaveError::Exists {
 		path: file.to_string(),
 	};
@@ -12138,7 +12170,7 @@ fn write_file_how(file: &str, data: &str, new_only: bool, mode: u32) -> Result<(
 	// the umask, like every other file the user's tools produce, unless the
 	// caller gave one.
 	let existing = std::fs::metadata(&target).ok();
-	if new_only
+	if expect == Expect::Nothing
 		&& (existing.is_some() || link_at(file) || std::fs::symlink_metadata(&target).is_ok())
 	{
 		return Err(exists());
@@ -12162,6 +12194,9 @@ fn write_file_how(file: &str, data: &str, new_only: bool, mode: u32) -> Result<(
 	#[cfg(windows)]
 	if not_a_disk_file(&target) {
 		return Err(SaveError::Io(not_regular(file)));
+	}
+	if expect == Expect::NoFile && existing.is_some() {
+		return Err(changed());
 	}
 	// Windows: a read-only file cannot be replaced, and a read-only temp cannot
 	// be removed after a failure, so the attribute comes off the target for the
@@ -12276,12 +12311,10 @@ fn write_file_how(file: &str, data: &str, new_only: bool, mode: u32) -> Result<(
 	if read_only {
 		set_read_only(&target, true); // whether or not the publish went through
 	}
-	published.map_err(|e| {
-		if new_only && e.kind() == std::io::ErrorKind::AlreadyExists {
-			exists()
-		} else {
-			SaveError::Io(WriteError::io(file, &e))
-		}
+	published.map_err(|e| match expect {
+		Expect::Nothing if e.kind() == std::io::ErrorKind::AlreadyExists => exists(),
+		Expect::NoFile if e.kind() == std::io::ErrorKind::AlreadyExists => changed(),
+		_ => SaveError::Io(WriteError::io(file, &e)),
 	})?;
 	sync_dir(dir);
 	Ok(())
@@ -13291,10 +13324,12 @@ fn publish_new_file(tmp: &std::path::Path, target: &std::path::Path) -> std::io:
 			Ok(())
 		}
 		Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-		Err(_) if std::fs::symlink_metadata(target).is_ok() => {
-			Err(std::io::ErrorKind::AlreadyExists.into())
-		}
-		Err(_) => std::fs::rename(tmp, target),
+		// Any other answer from the look isn't a free name, so no rename.
+		Err(_) => match std::fs::symlink_metadata(target) {
+			Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::rename(tmp, target),
+			Err(e) => Err(e),
+		},
 	}
 }
 
@@ -21263,7 +21298,7 @@ mod create_race {
 		static HOOK: RefCell<Hook> = const { RefCell::new(None) };
 	}
 
-	// Runs when a create-only save's check finds nothing at the path, so a test can make the file there as a racing save would.
+	// Runs when a save's check finds nothing at the path, a create-only save's create check or another's changed check, so a test can make the file there as a racing save would.
 	pub(super) fn after_create_check(path: &str) {
 		HOOK.with(|h| {
 			if let Some(f) = h.borrow().as_ref() {
@@ -21377,6 +21412,71 @@ mod create_race {
 		let p = at("alone.shcl");
 		let mut doc = Document::parse("a: 1\n");
 		assert_eq!(doc.save_file_with(&p, &create), Ok(false));
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	// A save whose changed check found no file only makes a new one: the file another save makes right after the check stays as it is, and the save is Changed. The write's own look used to take it for one to replace (2026122118092602).
+	#[test]
+	fn a_save_that_found_no_file_does_not_replace_one() {
+		let _id = test_id("dgynf");
+		let dir = std::env::temp_dir().join(format!("shcl-found-none-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir_all(&dir).unwrap();
+		let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+		let read = |p: &str| std::fs::read_to_string(p).unwrap();
+		let plant = |text: &'static str| {
+			HOOK.with(|h| {
+				*h.borrow_mut() = Some(Box::new(move |p: &str| std::fs::write(p, text).unwrap()));
+			});
+		};
+		let changed = |p: &str| {
+			Err(SaveError::Changed {
+				path: p.to_string(),
+			})
+		};
+		let plain = SaveOptions::default();
+		let kept = SaveOptions {
+			keep_lines: true,
+			lossy: true,
+			..plain
+		};
+		for (name, opts) in [("plain.shcl", plain), ("kept.shcl", kept)] {
+			let p = at(name);
+			let mut doc = Document::parse_keep_lines("a: 1\n", Strictness::Standard).unwrap();
+			plant("b: 2\n");
+			assert_eq!(doc.save_file_with(&p, &opts), changed(&p), "{name}");
+			assert_eq!(read(&p), "b: 2\n", "{name}");
+		}
+
+		// A file removed since the load and back again, with the bytes it had.
+		let p = at("back.shcl");
+		std::fs::write(&p, "a: 1\n").unwrap();
+		let (mut doc, _) = Document::load_file(&p);
+		std::fs::remove_file(&p).unwrap();
+		plant("a: 1\n");
+		assert_eq!(doc.save_file_with(&p, &plain), changed(&p));
+		assert_eq!(read(&p), "a: 1\n");
+
+		// Through a link to nowhere, which a plain save makes the file for.
+		#[cfg(unix)]
+		{
+			let (p, to) = (at("link.shcl"), at("to.shcl"));
+			std::os::unix::fs::symlink(&to, &p).unwrap();
+			let mut doc = Document::parse("a: 1\n");
+			plant("b: 2\n");
+			assert_eq!(doc.save_file_with(&p, &plain), changed(&p));
+			assert_eq!(read(&to), "b: 2\n");
+			HOOK.with(|h| *h.borrow_mut() = None);
+			std::fs::remove_file(&to).unwrap();
+			assert_eq!(doc.save_file_with(&p, &plain), Ok(false));
+			assert!(read(&to).starts_with("a: 1\n"));
+			assert!(std::fs::symlink_metadata(&p).unwrap().is_symlink());
+		}
+
+		// The control: with nothing made, the same save writes.
+		HOOK.with(|h| *h.borrow_mut() = None);
+		let mut doc = Document::parse("a: 1\n");
+		assert_eq!(doc.save_file_with(&at("alone.shcl"), &plain), Ok(false));
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

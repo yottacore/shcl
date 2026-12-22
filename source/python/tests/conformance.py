@@ -6884,6 +6884,67 @@ def main():
 		finally:
 			shcl._after_create_check = rhook
 
+	test_id("dgynh", "a_save_that_found_no_file_does_not_replace_one")
+	# A save whose changed check found no file only makes a new one: the file another save makes right after the check stays as it is, and the save is Changed. The write's own look used to take it for one to replace (2026122118092602). Same rows in every runner.
+	with tempfile.TemporaryDirectory() as fnd:
+		def fnput(p, text):
+			with open(p, "w", encoding="utf-8", newline="") as fh:
+				fh.write(text)
+
+		def fnhas(what, p, want):
+			with open(p, encoding="utf-8", newline="") as fh:
+				got = fh.read()
+			if got != want:
+				raise SystemExit(f"{what}: {got!r}, want {want!r}")
+
+		def fnchanged(what, call, p):
+			try:
+				call()
+			except shcl.SaveChanged as e:
+				if e.path != p:
+					raise SystemExit(f"{what}: path {e.path!r}") from None
+				return
+			except shcl.SaveError as e:
+				raise SystemExit(f"{what}: {e}, want SaveChanged") from None
+			raise SystemExit(f"{what}: saved")
+
+		fnhook = shcl._after_create_check
+		try:
+			for name, opts in (("plain.shcl", shcl.SaveOptions()), ("kept.shcl", shcl.SaveOptions(keep_lines=True, lossy=True))):
+				fnp = os.path.join(fnd, name)
+				fndoc = shcl.Document.parse_keep_lines("a: 1\n", shcl.Strictness.Standard)
+				shcl._after_create_check = lambda p: fnput(p, "b: 2\n")
+				fnchanged(name, lambda d=fndoc, p=fnp, o=opts: d.save_file_with(p, o), fnp)
+				fnhas(name, fnp, "b: 2\n")
+
+			# A file removed since the load and back again, with the bytes it had.
+			fnp = os.path.join(fnd, "back.shcl")
+			fnput(fnp, "a: 1\n")
+			fnback, _ = shcl.Document.load_file(fnp)
+			os.remove(fnp)
+			shcl._after_create_check = lambda p: fnput(p, "a: 1\n")
+			fnchanged("back", lambda: fnback.save_file(fnp), fnp)
+			fnhas("back", fnp, "a: 1\n")
+
+			# Through a link to nowhere, which a plain save makes the file for.
+			if os.name != "nt":
+				fnlink, fnto = os.path.join(fnd, "link.shcl"), os.path.join(fnd, "to.shcl")
+				os.symlink(fnto, fnlink)
+				fndoc = shcl.Document.parse("a: 1\n")
+				shcl._after_create_check = lambda p: fnput(p, "b: 2\n")
+				fnchanged("link", lambda: fndoc.save_file(fnlink), fnlink)
+				fnhas("link", fnto, "b: 2\n")
+				shcl._after_create_check = fnhook
+				os.remove(fnto)
+				fndoc.save_file(fnlink)
+				fnhas("link", fnto, "a: 1\n" + shcl.STAMP_LINE + "\n")
+
+			# The control: with nothing made, the same save writes.
+			shcl._after_create_check = fnhook
+			shcl.Document.parse("a: 1\n").save_file(os.path.join(fnd, "alone.shcl"))
+		finally:
+			shcl._after_create_check = fnhook
+
 	test_id("dekvv", "a_newer_format_document_saves_nowhere")
 	# A document from a newer format reads and edits as usual, and every save
 	# of it is refused with nothing written, whatever the options, before any

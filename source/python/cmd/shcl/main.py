@@ -1323,6 +1323,7 @@ def write_back(doc, file, o, read=None, keep=False):
 		return 7
 	# A file removed since the read is written as a new one, as the library's
 	# save and an editor write it (2026110914412379).
+	was = read
 	if read is not None and gone_since_read(file):
 		read = None
 	if read is not None and not unchanged_since_read(file, read):
@@ -1344,9 +1345,13 @@ def write_back(doc, file, o, read=None, keep=False):
 	# The text is already built, so the line-keeping save writes it rather than
 	# building it again, with the same refusal save_file_keep_lines makes
 	# (20260926 idea 3). The check above is this write's changed check. The
-	# library's would refuse every file, since the parse read none.
+	# library's would refuse every file, since the parse read none. With nothing
+	# at FILE that is what's wanted: one that turns up by now was another save's,
+	# moved out for a moment when this command looked (2026122118092602).
 	try:
-		if o.lossy and keep:
+		if read is None:
+			doc.save_file_with(file, shcl.SaveOptions(lossy=o.lossy, keep_lines=keep))
+		elif o.lossy and keep:
 			shcl.write_file_atomic(file, text)
 		elif o.lossy:
 			doc.save_file_with(file, shcl.SaveOptions(lossy=True, force=True))
@@ -1371,9 +1376,28 @@ def write_back(doc, file, o, read=None, keep=False):
 	except shcl.SaveRefused as e:
 		sys.stderr.write(f"{file}: refusing to rewrite: this write would delete {e.lost} line(s) or value(s) from the file (--lossy overrides)\n")
 		return 7
+	except shcl.SaveChanged:
+		sys.stderr.write(f"{file}: {'changed since it was read; nothing written' if was is not None else APPEARED}\n")
 	except (shcl.SaveError, shcl.WriteError) as e:
 		sys.stderr.write(str(e) + "\n")
 	return EXIT_IO
+
+
+# What a create says about a FILE that wasn't there when it looked.
+APPEARED = "file exists (it appeared while the edits were read)"
+
+
+def path_absent(file):
+	# Nothing is at FILE, so `set --write` creates it. A look that fails any
+	# other way isn't an answer, and a disk that failed for a moment got a new
+	# file written over a good one (2026122118092602).
+	try:
+		os.stat(file)
+	except (FileNotFoundError, NotADirectoryError):
+		return True
+	except (OSError, ValueError):
+		return False
+	return False
 
 
 def load_layered(o, file):
@@ -2619,7 +2643,7 @@ def do_set(o):
 	# through the library's save gate.
 	# The --layer files sit under it and --set overrides sit on top, before
 	# ops, through the same fold every other subcommand uses.
-	creating = o.write and file != "-" and not os.path.exists(file)
+	creating = o.write and file != "-" and path_absent(file)
 	given = None
 	if creating:
 		given = "" if o.no_banner else shcl.GEN_BANNER
@@ -2687,8 +2711,8 @@ def do_set(o):
 	if o.write:
 		# "Create" was decided before the wait on stdin, so a file that turned
 		# up meanwhile is refused rather than replaced.
-		if creating and os.path.exists(file):
-			sys.stderr.write(f"{file}: file exists (it appeared while the edits were read)\n")
+		if creating and not path_absent(file):
+			sys.stderr.write(f"{file}: {APPEARED}\n")
 			return EXIT_IO
 		# The banner seeded an empty document, so the blank line above it was
 		# the document's first and the parse drops those on purpose. Put it

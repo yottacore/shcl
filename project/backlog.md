@@ -35,6 +35,67 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C CLI on Windows: `set --write f.shcl/` with a file at f.shcl says Invalid argument, where the other 3 say it's a directory
+	- ID: 2026122121271679
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-212716
+	- Opened by: me, while testing 2026122118092602 on b29w
+	- Related IDs: 2026122118092602
+	- Target OS: Windows
+	- Steps to reproduce: on b29w, `shcl set f.shcl/ --write --set=b=2` through the mingw C CLI.
+	- Incorrect behavior: `f.shcl/: Invalid argument`, exit 8. Nothing is written.
+	- Expected behavior: `Is a directory`, as cli-regress `df03r` says.
+	- Reproduced: Yes, 20261221, and the same before 2026122118092602's fix.
+	- Possible cause: `path_absent` in `main.c` takes only ENOENT and ENOTDIR as nothing there, and the open gives EINVAL, so the read's error is printed rather than the save's.
+
+- On Windows a create can still publish while another save has the file moved out of its path
+	- ID: 2026122121253805
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-212538
+	- Opened by: me, from 2026122118092602
+	- Related IDs: 2026122118092602, 2026122111280758
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Steps to reproduce: `cli-create-race.py CLI WORK 500 8` on b29w, through `winbox-savetests/drive.bash`.
+	- Incorrect behavior: 2 writers both say `created` at exit 0, and one's key is gone. Every other key is there.
+	- Expected behavior: design.md's Save outcomes, one file and a refusal for the other.
+	- Reproduced: Yes for the lost edit, 20261221: 5 of 500 rounds through Rust, 7 of 500 through Go, none of 500 through C.
+	- Possible cause: `ReplaceFile` leaves the path empty for a moment, and the publish that doesn't replace succeeds if it runs right then. No look can rule that out. By reading only, a `ReplaceFile` that fails between its 2 moves leaves the path empty for up to a fifth of a second, long enough for a whole `set --write` to take FILE for a new one.
+	- Decisions: me, 20261221: Avg. What was seen is one lost edit between writers at once, as spec.md's save rules accept for the check. A whole file lost this way was never seen, in 3,800 rounds of 8 writers on a file already there, so it stays Plausible. If it's seen, this is High.
+
+- C conformance runner doesn't build on Windows: it calls lstat, which mingw doesn't have
+	- ID: 2026122121253773
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-212537
+	- Opened by: me, while testing 2026122118092602 on b29w
+	- Related IDs: 2026122118092602, 2026120110293451
+	- Target OS: Windows
+	- Version and build: dec21b at 2608e873
+	- Steps to reproduce: `x86_64-w64-mingw32-gcc -std=c11 -O2 -static -Isource/c source/c/tests/conformance.c -lm`
+	- Incorrect behavior: `conformance.c:10934: error: implicit declaration of function 'lstat'`, so no C test runs on Windows, and the hosted windows job would be red at the cut.
+	- Expected behavior: the runner builds and passes there.
+	- Reproduced: Yes, 20261221.
+	- Actual cause: 9d6c78fa's merge rows check that a refused save made no file with `lstat`, outside the POSIX guards the other calls sit in.
+	- Decisions: me, 20261221: Avg, a test build. It targets beta.2 because it turns a required gate red.
+	- Actual fix: `stat` there, since the path is never a link.
+	- Branch: dec21b-2026122118092602
+	- Swept: every `lstat` in `conformance.c` and `veneer_smoke.cpp`. The others are inside a POSIX branch, and the veneer smoke builds on b29w.
+	- Verified: the mingw build failed before and builds now, and the runner passed all 225 cases on b29w.
+	- Test case: `dgynj` on Windows, which only runs where the runner builds. win-runners' c step builds and runs it there.
+	- Acceptance signoff: Self-closed: mechanical.
+	- Closed: 20261221-212537
+	- Closed reason: Done
+	- Commit: `23db25d3`
+
 - install.bash never shows its "Proceed? [y/N]" question, so an install or uninstall without --yes prints its plan and then sits waiting
 	- ID: 2026122120524374
 	- Type: Bug
@@ -177,7 +238,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows
 	- ID: 2026122118092602
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-180926
@@ -206,7 +267,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The 4 libraries' saves, by reading only: the changed check takes nothing at the path as no change, and `write_file_how` looks again and replaces what it finds.
 	- Note: High by the severity rule, since a whole config is lost at exit 0. It needs several writers at once on Windows. "created" on stderr is the only sign.
 	- Note: a trial of one line, `create: read.is_none()` in the Rust CLI's `SaveOptions`, lost no file in 1,400 rounds on b29w and had no double create in 1,500 on Linux, beside the counts above. The gone-since-read path needs its own change.
+	- Actual cause:
+		- The save's checks and the write each looked at the path, and the last look decided. With nothing found, the CLI saved with `force`, and the library's write took a file that was back by then for one to replace. The CLIs of Rust, Go and Python also took any failed look for a missing file.
+	- Actual fix: the changed check's answer goes to the write. Where the check found no file, the write only makes a new one, and a file there by then is `Changed` and left alone. The CLIs save without `force` where they found nothing, for a create and for a FILE gone since the read. They take only a not-found answer as a new FILE. The publish without hard links renames only over a name that isn't there.
+	- Actual effort: Avg
+	- Swept: `write_back`, `gone_since_read` and the create looks in the 4 CLIs. `save_file_with`, `write_file_how` and `publish_new_file` in the 4 libraries, each binding's spelling, with the C++ interface over C. `migrate --write` and `upgrade_file` refuse a file gone since the read, so they needed nothing.
+	- Test case: `dgynf` (Rust lib unit test), `dgyng` (Go), `dgynh` (Python), `dgynj` (C runner) and `dgynk` (veneer smoke), a_save_that_found_no_file_does_not_replace_one. `dgynm` and `dgynn` (cli-regress), look-fault-set and look-fault-wait, which fail each run of looks in turn through strace.
+	- Branch: dec21b-2026122118092602
+	- Closed: 20261221-212717
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: each new test fails without the fix and passes with it, and no round on b29w lost the file.
+	- Verified: 20261221, on b29w. The CLI from before the fix lost the file in 3 of 200 rounds with 8 writers on 20 keys. The fixed ones lost it in none of 1,900 through Rust, 1,200 through Go, 600 through C and 60 through Python, nor in 40 on a 4,000-key file. `dgynf` to `dgynk` and `dg0qr` to `dg0qw` pass there. On Linux, `cli-look-fault.py` finds 44, 83, 15 and 106 of 1,044 cases through the old Rust, Go, C and Python CLIs, and none through the fixed ones.
+	- Decisions:
+		- me, 20261221: a save without `force` in the CLIs rather than the `create` option the trial used, since `create` refuses a link to nowhere, which `set --write` makes the file for.
+		- me, 20261221: a file that turns up at a save that found none is `Changed`, not a write failure as the publish gave it before. It's a file the document never read, which is `Changed` anywhere else.
+		- me, 20261221: a file gone at one look and back at the next is refused even when it has the bytes that were read. It costs a rerun.
+		- me, 20261221: on Windows a create can still publish in the moment another save has the file moved out. That lost one edit in 13 of 1,300 rounds of writers racing to make a missing file, never the whole file, and is 2026122121253805.
+	- Commit: `899200a4`
 	- 20261221: any error from that look counts as no file, not only a missing one. The same strace command with EIO, ENOMEM or EACCES in place of ENOENT loses the file through Go at exit 0, and with EIO through Rust. So a network drive that fails for a moment could do it on any system. The fix should take only a not-found answer as a new file (review pass 24, 2026122116485259).
+	- 20261221: C loses the file the same way once `openat` is the call that fails, `when=1..2`, since it looks with an open.
 
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747

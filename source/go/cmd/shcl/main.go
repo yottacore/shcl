@@ -2032,6 +2032,7 @@ func writeBack(doc *shcl.Document, file string, o *opts, read *string, keep bool
 	}
 	// A file removed since the read is written as a new one, as the library's
 	// save and an editor write it (2026110914412379).
+	was := read
 	if read != nil && goneSinceRead(file) {
 		read = nil
 	}
@@ -2062,9 +2063,14 @@ func writeBack(doc *shcl.Document, file string, o *opts, read *string, keep bool
 	// The text is already built, so the line-keeping save writes it rather
 	// than building it again, with the same refusal SaveFileKeepLines makes
 	// (20260926 idea 3). The check above is this write's changed check. The
-	// library's would refuse every file, since the parse read none.
+	// library's would refuse every file, since the parse read none. With
+	// nothing at FILE that is what's wanted: one that turns up by now was
+	// another save's, moved out for a moment when this command looked
+	// (2026122118092602).
 	var werr error
 	switch {
+	case read == nil:
+		_, werr = doc.SaveFileWith(file, shcl.SaveOptions{Lossy: o.lossy, KeepLines: keep})
 	case o.lossy && keep:
 		werr = shcl.WriteFileAtomic(file, text)
 	case o.lossy:
@@ -2098,8 +2104,29 @@ func writeBack(doc *shcl.Document, file string, o *opts, read *string, keep bool
 			"from the file (--lossy overrides)\n", file, refused.Lost)
 		return 7
 	}
+	var changed *shcl.SaveChanged
+	if errors.As(werr, &changed) {
+		if was != nil {
+			fmt.Fprintf(os.Stderr, "%s: changed since it was read; nothing written\n", file)
+		} else {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", file, appeared)
+		}
+		return exitIO
+	}
 	fmt.Fprintln(os.Stderr, werr)
 	return exitIO
+}
+
+// appeared is what a create says about a FILE that wasn't there when it looked.
+const appeared = "file exists (it appeared while the edits were read)"
+
+// pathAbsent says nothing is at FILE, so `set --write` creates it. A look that
+// fails any other way isn't an answer, and a disk that failed for a moment got
+// a new file written over a good one (2026122118092602).
+func pathAbsent(file string) bool {
+	_, err := os.Stat(file)
+	// 267 is windows' answer for `f/` with a file at f, which ENOTDIR doesn't match there.
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(267))
 }
 
 // loadLayered loads file with o's lower-priority --layer files underneath and
@@ -3566,12 +3593,7 @@ func doSet(o *opts) int {
 	// through the library's save gate.
 	// The --layer files sit under it and --set overrides sit on top, before
 	// ops, through the same fold every other subcommand uses.
-	creating := false
-	if o.write && file != "-" {
-		if _, serr := os.Stat(file); serr != nil {
-			creating = true
-		}
-	}
+	creating := o.write && file != "-" && pathAbsent(file)
 	var given *string
 	if creating {
 		banner := ""
@@ -3637,8 +3659,8 @@ func doSet(o *opts) int {
 	if o.write {
 		// "Create" was decided before the wait on stdin, so a file that turned
 		// up meanwhile is refused rather than replaced.
-		if _, serr := os.Stat(file); creating && serr == nil {
-			fmt.Fprintf(os.Stderr, "%s: file exists (it appeared while the edits were read)\n", file)
+		if creating && !pathAbsent(file) {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", file, appeared)
 			return exitIO
 		}
 		// The banner seeded an empty document, so the blank line above it was

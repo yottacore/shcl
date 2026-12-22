@@ -1992,6 +1992,7 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 	// `read` is the bytes FILE held when the command read it, and None when
 	// this write is creating FILE. A file removed since the read is written as
 	// a new one, as the library's save and an editor write it (2026110914412379).
+	let was = read;
 	let read = read.filter(|_| !gone_since_read(file));
 	if let Some(before) = read
 		&& !unchanged_since_read(file, before)
@@ -2026,16 +2027,20 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 	// than building it again, with the same refusal save_file_keep_lines
 	// makes (20260926 idea 3).
 	// The check above is this write's changed check. The library's would
-	// refuse every file, since the parse read none.
+	// refuse every file, since the parse read none. With nothing at FILE that
+	// is what's wanted: one that turns up by now was another save's, moved out
+	// for a moment when this command looked (2026122118092602).
 	let save = |doc: &mut Document, lossy| {
 		let opts = SaveOptions {
 			lossy,
-			force: true,
+			keep_lines: keep,
+			force: read.is_some(),
 			..SaveOptions::default()
 		};
 		doc.save_file_with(file, &opts).map(|_| ())
 	};
 	let r = match (o.lossy, keep) {
+		(lossy, _) if read.is_none() => save(doc, lossy),
 		(true, true) => write_file_atomic(file, &text).map_err(SaveError::Io),
 		(true, false) => save(doc, true),
 		(false, true) if !kept && doc.lost_count() > 0 => Err(SaveError::Refused {
@@ -2073,11 +2078,29 @@ fn write_back(doc: &mut Document, file: &str, o: &Opts, read: Option<&str>, keep
 			);
 			7
 		}
+		Err(SaveError::Changed { .. }) => {
+			match was {
+				Some(_) => errln!("{}: changed since it was read; nothing written", file),
+				None => errln!("{}: {}", file, APPEARED),
+			}
+			EXIT_IO
+		}
 		Err(e) => {
 			errln!("{}", e);
 			EXIT_IO
 		}
 	}
+}
+
+/// What a create says about a FILE that wasn't there when it looked.
+const APPEARED: &str = "file exists (it appeared while the edits were read)";
+
+/// Nothing is at FILE, so `set --write` creates it. A look that fails any other
+/// way isn't an answer, and a disk that failed for a moment got a new file
+/// written over a good one (2026122118092602).
+fn path_absent(file: &str) -> bool {
+	use std::io::ErrorKind;
+	matches!(std::fs::metadata(file), Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
 }
 
 /// FILE still holds the bytes the load read. `set` waits on stdin between the
@@ -3509,7 +3532,7 @@ fn do_set(o: &Opts) -> u8 {
 	// still goes through the library's save gate.
 	// The --layer files sit under it and --set overrides sit on top, before
 	// ops, through the same fold every other subcommand uses.
-	let creating = o.write && file != "-" && !std::path::Path::new(file).exists();
+	let creating = o.write && file != "-" && path_absent(file);
 	let base = if creating {
 		Some(if o.no_banner {
 			String::new()
@@ -3577,11 +3600,8 @@ fn do_set(o: &Opts) -> u8 {
 	if o.write {
 		// "Create" was decided before the wait on stdin, so a file that turned
 		// up meanwhile is refused rather than replaced.
-		if creating && std::path::Path::new(file).exists() {
-			errln!(
-				"{}: file exists (it appeared while the edits were read)",
-				file
-			);
+		if creating && !path_absent(file) {
+			errln!("{}: {}", file, APPEARED);
 			return EXIT_IO;
 		}
 		// The banner seeded an empty document, so the blank line above it was

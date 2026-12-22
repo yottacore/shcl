@@ -8827,6 +8827,55 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(rdir);
 	}
+	test_id("dgynj", "a_save_that_found_no_file_does_not_replace_one");
+	{
+		/* A save whose changed check found no file only makes a new one: the file another save makes right after the check stays as it is, and the save is Changed. The write's own look used to take it for one to replace (2026122118092602). Same rows in every runner. */
+		const char *at = "found_none";
+		char rdir[256], p[320];
+		up_dir(rdir, sizeof rdir, "foundnone");
+		shcl_save_options rows[2];
+		memset(rows, 0, sizeof rows);
+		rows[1].keep_lines = rows[1].lossy = 1;
+		static const char *const rnames[2] = { "plain", "kept" };
+		for (int i = 0; i < 2; i++) {
+			snprintf(p, sizeof p, "%s/%s.shcl", rdir, rnames[i]);
+			shcl_doc *doc = shcl_parse_keep_lines("a: 1\n", 5, SHCL_STANDARD);
+			plant_text = "b: 2\n";
+			if (shcl_save_file_with(doc, p, rows[i], NULL, NULL) != SHCL_SAVE_CHANGED) fail(at, rnames[i]);
+			if (!file_is(p, "b: 2\n")) fail(at, "a save that found no file wrote over one");
+			shcl_free(doc);
+		}
+		/* A file removed since the load and back again, with the bytes it had. */
+		snprintf(p, sizeof p, "%s/back.shcl", rdir);
+		plant_text = NULL;
+		put_file(p, "a: 1\n");
+		shcl_doc *back = shcl_load_file(p, NULL);
+		if (remove(p) != 0) fail(at, "remove failed");
+		plant_text = "a: 1\n";
+		if (shcl_save_file(back, p, NULL) != SHCL_SAVE_CHANGED) fail(at, "back");
+		if (!file_is(p, "a: 1\n")) fail(at, "a save wrote over a file that came back");
+		shcl_free(back);
+		plant_text = NULL;
+		shcl_doc *doc = shcl_parse("a: 1\n", 5);
+#ifndef _WIN32
+		/* Through a link to nowhere, which a plain save makes the file for. */
+		char to[320];
+		snprintf(p, sizeof p, "%s/link.shcl", rdir);
+		snprintf(to, sizeof to, "%s/to.shcl", rdir);
+		if (symlink(to, p) != 0) fail(at, "symlink failed");
+		plant_text = "b: 2\n";
+		if (shcl_save_file(doc, p, NULL) != SHCL_SAVE_CHANGED) fail(at, "link");
+		if (!file_is(to, "b: 2\n")) fail(at, "a save through a link wrote over a file");
+		plant_text = NULL;
+		if (remove(to) != 0) fail(at, "remove failed");
+		if (shcl_save_file(doc, p, NULL) != SHCL_SAVE_OK || !file_is(to, "a: 1\n" SHCL_STAMP_LINE "\n")) fail(at, "a save through a link to nowhere");
+#endif
+		/* The control: with nothing made, the same save writes. */
+		snprintf(p, sizeof p, "%s/alone.shcl", rdir);
+		if (shcl_save_file(doc, p, NULL) != SHCL_SAVE_OK) fail(at, "alone");
+		shcl_free(doc);
+		dir_clear(rdir);
+	}
 	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
 	{
 		/* Windows can't spell a name that isn't UTF-8, so every save to one fails with EINVAL, create-only too, where it used to end the process as out of memory (2026112811091721). Elsewhere the bytes are the name. */
@@ -10882,7 +10931,7 @@ int main(int argc, char **argv) {
 				if (!file_is(f, rows[i].btext)) fail(at, "a refused save wrote the file");
 				if (shcl_save_file(parsed, fresh, NULL) != SHCL_SAVE_OLD_FORMAT || shcl_save_file(twice, fresh, NULL) != SHCL_SAVE_OLD_FORMAT) fail(at, rows[i].otext);
 				struct stat sb;
-				if (lstat(fresh, &sb) == 0) fail(at, "a refused save made the file");
+				if (stat(fresh, &sb) == 0) fail(at, "a refused save made the file");
 			}
 			shcl_free(doc); shcl_free(over); shcl_free(parsed); shcl_free(twice);
 		}

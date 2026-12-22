@@ -2916,6 +2916,76 @@ else
 	fSchemaSwap
 fi
 
+## 2026122118092602: on Windows a file being saved is gone from its path for a
+## moment, and a disk can fail a look too. A `set --write` whose looks hit that
+## took FILE for a new one and wrote only its own edit over it, at exit 0. Each
+## run of looks fails here in turn. At exit 0 every key has to be there, the one
+## written during the wait on stdin too, and at any other the file is as it was.
+## strace counts when= for each call by itself, so the opens go apart from the
+## stats: C asks with an open.
+fLookFault(){
+	local mode="$1" d calls err lo hi rc was got fifoFd pid
+	local -i nLost nRefused
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="$(realpath -- "${b#*|}")"
+		d="${tmpDir}/look-${mode}-${name}"; mkdir -p "${d}"; mkfifo "${d}/in"
+		nLost=0; nRefused=0
+		for calls in '%%stat' 'openat,open'; do for err in ENOENT EIO; do for lo in {1..7}; do for hi in {1..7}; do
+			((hi >= lo && hi <= lo + 2)) || continue
+			## The wait's own looks come after the read, and only a missing file is let through there.
+			if [[ "${mode}" == wait ]]; then [[ "${err}" == ENOENT && "${lo}" -ge 3 ]] || continue; else ((lo <= 3)) || continue; fi
+			was=$'a:   1\nb: 2\n'; printf '%s' "${was}" > "${d}/f.shcl"
+			local run=(strace -f -qq -o /dev/null -P f.shcl -e trace="${calls}" -e inject="${calls}:error=${err}:when=${lo}..${hi}" timeout -s KILL "${rowSecs}" "${cli}" set f.shcl --write)
+			rc=0
+			if [[ "${mode}" == wait ]]; then
+				(cd "${d}" && exec "${run[@]}" >/dev/null 2>"${tmpDir}/err" <"${d}/in") & pid=$!
+				exec {fifoFd}>"${d}/in"
+				## As @change does: the write returns once the ops are being read.
+				if ( printf '%s' "${opsFill}" >&"${fifoFd}" ) 2>/dev/null; then was+=$'c: 3\n'; printf '%s' "${was}" > "${d}/f.shcl"; fi
+				( printf 'int\td\t4\n' >&"${fifoFd}" ) 2>/dev/null || true
+				exec {fifoFd}>&-
+				wait "${pid}" || rc=$?
+			else
+				(cd "${d}" && "${run[@]}" --set=d=4 >/dev/null 2>"${tmpDir}/err" </dev/null) || rc=$?
+			fi
+			got=""; IFS= read -r -d '' got < "${d}/f.shcl" || true
+			if [[ "${rc}" == 0 ]]; then
+				[[ $'\n'"${got}" == *$'\n'a:* && "${got}" == *$'\n'b:* && ( "${was}" != *c:* || "${got}" == *$'\n'c:* ) ]] || nLost+=1
+			elif [[ "${rc}" == 8 ]]; then
+				[[ "${got}" == "${was}" ]] || nLost+=1
+				nRefused+=1
+			else
+				nLost+=1
+			fi
+		done; done; done; done
+		nRun+=1
+		if ((nLost)); then
+			echo "cli-regress: look-fault-${mode} [${name}]: ${nLost} run(s) lost what FILE had" >&2; nBad+=1
+		elif ((nRefused == 0)); then
+			echo "cli-regress: look-fault-${mode} [${name}]: no look failed, so nothing was tested" >&2; nBad+=1
+		fi
+	done
+}
+fLookRow(){
+	if [[ "${onWindows}" == 1 ]]; then
+		echo "cli-regress: skipping look-fault-$1 (strace fixture)"
+		fTestSkip
+	elif ! command -v strace >/dev/null 2>&1; then
+		if [[ -n "${SHCL_GATE_STRICT:-}" && "$(uname -s)" == Linux ]]; then
+			echo "cli-regress: look-fault-$1: no strace here and the gate requires it" >&2; nBad+=1
+		fi
+		echo "cli-regress: skipping look-fault-$1 (no strace here)"
+		echo "cli-regress look-fault-$1" >> "${SHCL_GATE_SKIPS:-/dev/null}"
+		fTestSkip
+	else
+		fLookFault "$1"
+	fi
+}
+fTest dgynm look-fault-set
+fLookRow set
+fTest dgynn look-fault-wait
+fLookRow wait
+
 ## What a save does with each thing it can find at the path, one case per row of
 ## the Save outcomes table in design.md, which is the rule. A FIFO, a link whose
 ## text names a directory and a clean of `lnk/..` were each a site fix away from
@@ -3786,3 +3856,5 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		            grows the pipe to hold all of it.
 ##		2026-11-23  A row with an argument that isn't UTF-8 passes its argv to
 ##		            timeout in a file, since uutils timeout refuses it.
+##		2026-12-21  look-fault-set and look-fault-wait, set --write with its looks
+##		            at FILE failing for a moment.

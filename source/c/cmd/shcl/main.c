@@ -1456,6 +1456,9 @@ static int gone_since_read(const char *file) {
 #endif
 }
 
+// What a create says about a FILE that wasn't there when it looked.
+#define APPEARED "file exists (it appeared while the edits were read)"
+
 // read is the bytes FILE held when the command read it, and NULL when this
 // write is creating FILE.
 static size_t older_line(const char *file, const char *text, size_t len);
@@ -1474,6 +1477,7 @@ static int write_back(shcl_doc *d, const char *file, Opts *o, const char *read, 
 	}
 	// A file removed since the read is written as a new one, as the library's
 	// save and an editor write it (2026110914412379).
+	const char *was = read;
 	if (read && gone_since_read(file)) read = NULL;
 	if (read && !unchanged_since_read(file, read, read_len)) return EXIT_IO;
 	// Nothing to write: what the save would publish is already on disk. A
@@ -1495,12 +1499,17 @@ static int write_back(shcl_doc *d, const char *file, Opts *o, const char *read, 
 	// The text is already built, so the line-keeping save writes it rather
 	// than building it again, with the same refusal shcl_save_file_keep_lines
 	// makes (20260926 idea 3). The check above is this write's changed check.
-	// The library's would refuse every file, since the parse read none.
+	// The library's would refuse every file, since the parse read none. With
+	// nothing at FILE that is what's wanted: one that turns up by now was
+	// another save's, moved out for a moment when this command looked
+	// (2026122118092602).
 	shcl_save_options so = {0};
-	so.force = 1;
+	so.force = read != NULL;
 	so.lossy = o->lossy;
+	so.keep_lines = keep;
 	shcl_save_result r;
-	if (o->lossy && keep) r = shcl_write_file_atomic(file, c.p, c.n, NULL) ? SHCL_SAVE_OK : SHCL_SAVE_FAILED;
+	if (!read) r = shcl_save_file_with(d, file, so, NULL, NULL);
+	else if (o->lossy && keep) r = shcl_write_file_atomic(file, c.p, c.n, NULL) ? SHCL_SAVE_OK : SHCL_SAVE_FAILED;
 	else if (o->lossy) r = shcl_save_file_with(d, file, so, NULL, NULL);
 	else if (keep && !kept && shcl_lost_count(d) > 0) r = SHCL_SAVE_REFUSED;
 	else if (keep) r = shcl_write_file_atomic(file, c.p, c.n, NULL) ? SHCL_SAVE_OK : SHCL_SAVE_FAILED;
@@ -1520,6 +1529,10 @@ static int write_back(shcl_doc *d, const char *file, Opts *o, const char *read, 
 	if (r == SHCL_SAVE_REFUSED) {
 		fprintf(stderr, "%s: refusing to rewrite: this write would delete %zu line(s) or value(s) from the file (--lossy overrides)\n", file, shcl_lost_count(d));
 		return 7;
+	}
+	if (r == SHCL_SAVE_CHANGED) {
+		fprintf(stderr, "%s: %s\n", file, was ? "changed since it was read; nothing written" : APPEARED);
+		return EXIT_IO;
 	}
 	// The library reports a failed save through errno alone; the phase worth
 	// naming is the temp-file create, which is what failed when the target's
@@ -2276,7 +2289,7 @@ static int do_set(Opts *o) {
 		// "Create" was decided before the wait on stdin, so a file that turned up
 		// meanwhile is refused rather than replaced.
 		if (o->write && creating && !path_absent(file)) {
-			fprintf(stderr, "%s: file exists (it appeared while the edits were read)\n", file);
+			fprintf(stderr, "%s: %s\n", file, APPEARED);
 			rc = EXIT_IO;
 		}
 		else if (o->write) {
