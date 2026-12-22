@@ -240,6 +240,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: pass 25 isn't clean. Its Rust read area filed High 2026122123101355 (an index on a line counts an equal block that is about to fold, so a field can go under the wrong instance at exit 0).
 	- 20261222: pass 25's Python area raised 2026122121253805 to High (on Windows, racing saves through the Python library can lose the whole file at Ok). Pass 25's first 3 areas are closed. Its format, C, Go, C++ and installers areas weren't reached in round dec21b. Next is a fix round for Highs 2026122123101355 and 2026122121253805, then pass 26 as the first of a new pair, with those 5 areas closed as Superseded by it.
 	- 20261222: High 2026122201121995 is open too. It came from the round's checks, not a pass: sanitize-c has been red on dev since 2fe39df2, and only a full run shows it.
+	- 20261222 (JC): silent wrong data or data loss is High only when a normal setup can trigger it. The template notes have the rule. It applies from pass 26 on, and the 3 open Highs are still fixed first.
 
 - Whole-tree review pass 25: installers
 	- ID: 2026122122482122
@@ -42431,6 +42432,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Critical or High: wrong data, data loss, a crash or hang, a security hole, or a broken install, in a binding, a CLI, the C++ interface or an installer. Critical when it's common or silent.
 		- Avg: wrong behavior with a diagnostic or an easy workaround. Tooling, CI, docs and test gaps go no higher than Avg, unless they block a release: a required release gate is red, or the release can't be built, signed or installed.
 		- Low: cosmetic, slow, or rare and harmless.
+		- Silent wrong data or data loss is High only when a normal setup can trigger it. Anything rarer is Avg, with target v3.0.0, such as one that needs a parent process to set `PIPE_NOWAIT` on a pipe itself (JC, 2026-12-22). Bugs already rated High before that date stay High.
 		- No release goes out with an open Critical or High bug anywhere in the code base.
 
 	- How the severity rule is read, from 2026-11-29 (me):
