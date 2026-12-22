@@ -193,7 +193,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: `dgyqe` (veneer smoke), a_document_works_while_the_program_exits, and `dgyqf` (check-c-compilers), which builds and runs the whole smoke on zig's libc++, since `dgyqe` can't fail on libstdc++.
 	- Verified: 20261221, on b23. On zig's libc++ the smoke aborts at exit with the old header and passes with the new, and so do `dgyqf`'s run and the 8 cases of `cxx-p24-procenv`'s `exit.cpp`. With libstdc++ the smoke passes plain, under ASan, UBSan and LeakSanitizer, under TSan, and with file I/O compiled out. Not run on macOS or FreeBSD.
 	- Branch: dec21b-2026122120064110
-	- Commit: 6fb63517
+	- Commit: 412361a3
 	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
 	- Closed: 20261221-223022
 	- Closed reason: Done
@@ -232,7 +232,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: `dgyqd` (Go, Windows only), TestTheACLCopyOutlivesTheCallsThatReadIt. It stops the first of the 3 calls, collects, and takes the freed memory.
 	- Verified: 20261221, on b29w. `dgyqd` fails 5 of 5 over the old code, each time with the mark lost, and passes 50 of 50 over the new. `dc3vv`, `dcydr`, `dcyds`, `ddatf` and `dfz2e` pass there too.
 	- Branch: dec21b-2026122120064110
-	- Commit: b7ba8428
+	- Commit: 412361a3
 	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
 	- Closed: 20261221-223022
 	- Closed reason: Done
@@ -515,6 +515,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261221: pass 24's Go area filed High 2026122120064110 (the Go library on Windows passes the address of memory the garbage collector can free), fixed with the other 2 after the last area.
 	- 20261221: pass 24's C++ area filed High 2026122120270729 (with libc++, a Document used while the program exits aborts and its save is lost), fixed with the other 3 after the last area.
 	- 20261221: pass 24 closed all 8 areas. It filed 4 Highs, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729, so it isn't clean. They're fixed next, then pass 25 is the first of a new pair.
+	- 20261222: pass 24's 4 Highs are fixed in round dec21b. Pass 25, the first of a new pair, is filed in 8 areas.
 
 - Whole-tree review pass 23: installers
 	- ID: 2026122110151234
@@ -14104,6 +14105,198 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed reason: Done
 	- Closed: 20261221-173250
 	- Commit: 782da564
+
+- Whole-tree review pass 25: installers
+	- ID: 2026122122482122
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224821
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485187, 2026122015461436
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: C++ interface
+	- ID: 2026122122482153
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224821
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485224, 2026122015461467
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: Go binding and CLI
+	- ID: 2026122122482185
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224821
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485259, 2026122015461499
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: C core and C CLI
+	- ID: 2026122122482216
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224822
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485293, 2026122110151341
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: Rust write half and CLI
+	- ID: 2026122122482247
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224822
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485330, 2026122110151374
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: Python binding and CLI
+	- ID: 2026122122482279
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224822
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485368, 2026122110151416
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: format detection, migrate and upgrade
+	- ID: 2026122122482309
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224823
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485404, 2026122110151451
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 25: Rust parse and read half
+	- ID: 2026122122482340
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-224823
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485440, 2026122110151486
+	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec21b's branch after its fixes for Highs 2026122111521502, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
