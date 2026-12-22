@@ -374,6 +374,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261221: pass 24's Python area filed High 2026122118380600 (on Windows the Python, Rust and C CLIs act on part of a non-blocking stdin at exit 0), fixed with 2026122118092602 after the last area.
 	- 20261221: pass 24's Go area filed High 2026122120064110 (the Go library on Windows passes the address of memory the garbage collector can free), fixed with the other 2 after the last area.
 	- 20261221: pass 24's C++ area filed High 2026122120270729 (with libc++, a Document used while the program exits aborts and its save is lost), fixed with the other 3 after the last area.
+	- 20261221: pass 24 closed all 8 areas. It filed 4 Highs, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729, so it isn't clean. They're fixed next, then pass 25 is the first of a new pair.
 
 - Whole-tree review pass 23: installers
 	- ID: 2026122110151234
@@ -13651,6 +13652,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its findings filed as an Avg or noted on their open item.
 	- Closed: 20261221-205427
 	- Closed reason: Done
+	- Commit: b9abf495
 
 - Whole-tree review pass 24: C++ interface
 	- ID: 2026122116485224
