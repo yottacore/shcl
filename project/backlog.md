@@ -302,7 +302,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -349,6 +349,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261221: pass 24 isn't clean. Its Rust write area filed High 2026122118092602 (racing writers on Windows can replace a whole config with one edit at exit 0). It's fixed after the pass's last area, then pass 25 is the first of a new pair.
 	- 20261221: pass 24's Python area filed High 2026122118380600 (on Windows the Python, Rust and C CLIs act on part of a non-blocking stdin at exit 0), fixed with 2026122118092602 after the last area.
 	- 20261221: pass 24's Go area filed High 2026122120064110 (the Go library on Windows passes the address of memory the garbage collector can free), fixed with the other 2 after the last area.
+	- 20261221: pass 24's C++ area filed High 2026122120270729 (with libc++, a Document used while the program exits aborts and its save is lost), fixed with the other 3 after the last area.
 
 - Whole-tree review pass 23: installers
 	- ID: 2026122110151234
@@ -13649,7 +13650,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, one High and one Low filed.
 	- Closed: 20261221-203730
 	- Closed reason: Done
-	- Commit: a0903b25
+	- Commit: 5d331785
 
 - Whole-tree review pass 24: Go binding and CLI
 	- ID: 2026122116485259
