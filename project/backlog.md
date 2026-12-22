@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- On Windows, a save that makes a new file fails, and leaves its temp file behind, when a virus scanner opens the temp file for a moment
+	- ID: 2026122200071376
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-000713
+	- Opened by: me, in review pass 25 (2026122122482247)
+	- Related IDs: 2026122122482247, 2026122121253805
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11)
+	- Version and build: dec21b at bd6a7c43, the Rust and Go CLIs cross-built and the C CLI built with mingw gcc
+	- Steps to reproduce: `winbox-savetests/drive.bash DIR` with `run-2026122122482247-hold.ps1` as its run.ps1, through the host lock's `wrap b29w`. Both are in the private tools folder. `cli-win-scan-hold.py` opens each save's temp file for 10 ms without delete sharing, as a scanner does, while the CLI runs `set f.shcl --write --set=a=1`.
+	- Incorrect behavior: with no f.shcl there, the save exits 8 with "The process cannot access the file because it is being used by another process", makes no file, and leaves `.f.shcl.tmpPID.0` with the whole new text.
+	- Expected behavior: design.md's Saving a file, "A publish that's refused is tried again, 5 tries 50 ms apart". So the save goes through, as it does over a file already there.
+	- Reproduced: Yes, 20261222, on b29w. A new file failed in 40 of 40 runs through Rust, Go and C, and 39 of 40 through Python. With a hold of 1 ms it failed in 29 of 40 through Rust. The control is the same hold on a save over a file already there, which went through in 40 of 40 in each CLI.
+	- Possible cause: `publish_new_file` moves the temp file once, with no retry, where `publish_file` tries 5 times. Removing the temp file after the failure is refused too, since the scanner still has it open.
+	- Estimated effort: Low
+	- Decisions: me, 20261222: Avg. The save says it failed, nothing that was there is lost, and the save can be run again.
+	- Origin: 1982f8b1, which gave a new file its own publish. The retries in `publish_file` are from 9db870a1. The tests for a brief hold, `dcydq` in Rust, only cover a file already there. Confirmed.
+	- Sweep: the publish for a new file in the 4 libraries (Rust `publish_new_file`, Python `_publish_new_file`, Go `windowsPublishNewFile`, C `shcl_publish_new_file`), with the C++ interface over C, and each one's remove of the temp file after a failed publish. `write_backup` makes its file in place, so it has no publish.
+
 - spec.md leaves out which refused lines take their block with them, and the order init writes fields in
 	- ID: 2026122123101561
 	- Type: Bug
@@ -208,6 +230,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes for the lost edit, 20261221: 5 of 500 rounds through Rust, 7 of 500 through Go, none of 500 through C.
 	- Possible cause: `ReplaceFile` leaves the path empty for a moment, and the publish that doesn't replace succeeds if it runs right then. No look can rule that out. By reading only, a `ReplaceFile` that fails between its 2 moves leaves the path empty for up to a fifth of a second, long enough for a whole `set --write` to take FILE for a new one.
 	- Decisions: me, 20261221: Avg. What was seen is one lost edit between writers at once, as spec.md's save rules accept for the check. A whole file lost this way was never seen, in 3,800 rounds of 8 writers on a file already there, so it stays Plausible. If it's seen, this is High.
+	- 20261222, review pass 25 (2026122122482247): seen through the Rust library too, with threads that load, set and save one file on b29w (`rust-save-model race`). With no file at the start, 149 of 400 rounds of 8 threads had 2 or more saves that each made the file at Ok. With a file of 3 or 20 keys there and 1 to 4 threads that write a first config when their load finds none, 850 of those first configs were saved at Ok while another save had the file moved out. For a moment the file then had only the new key, and about 1,800 loads read it like that, with a clean status. All 19 saves from such a load, in the runs that counted them, were refused as `Changed`, and none of 740 rounds ended with a key lost, 120 of them with a scanner on the temp files. So a whole file lost for good still hasn't been seen, and it stays Avg.
 
 - C conformance runner doesn't build on Windows: it calls lstat, which mingw doesn't have
 	- ID: 2026122121253773
@@ -14326,13 +14349,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 25: Rust write half and CLI
 	- ID: 2026122122482247
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-224822
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485330, 2026122110151374
+	- Related IDs: 2026122116485330, 2026122110151374, 2026122200071376
 	- Problem description: one area of the twenty-fifth whole-tree review 2026112509394527. Pass 24 filed 4 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
@@ -14346,6 +14369,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p25 on dec21b at bd6a7c43. Since pass 24, `lib.rs` and `main.rs` changed in c23981d3, the save that doesn't replace a file it never saw, and 2b8ff641, the stdin read. The rest is the tree passes 17 to 24 read. Release builds of the Rust, Go and C CLIs from `git archive` of that tree, C with cc -O2, the 3 cross-built for Windows, and 2 release drivers over the Rust library. The tools named below are in the private tools folder.
+		- Pass 24's Not covered line names racing saves through the 4 libraries on Windows, and the other file calls on b29w. This pass took both for the Rust library.
+		- Found: Avg 2026122200071376. On Windows a save that makes a new file moves its temp file once, with no retry. A scanner that has the temp file open for 10 ms fails the save and leaves the temp file, in all 4 CLIs. A save over a file already there waits the hold out.
+		- New method, the Rust library's saves held to a model of design.md's Save outcomes (`rust-save-model/`, new). Each run is 24 random steps: loads, parses, edits, clones, saves with every option, and another program's writes, removals, links, folders, FIFOs, modes and old mtimes. Each save's answer, bytes and mode have to be the table's, and nothing else in the folder may change. No find in 150,000 runs at 25300001, about 1,000,000 saves, nor in 12,000 under umasks 000, 027 and 077, nor in 6,000 with every hard link refused. On b29w, with other-case names, `\`, a last dot or blank, and read-only and hidden files, no find in 1,500 runs at 25610001 and 700 at 25620001 under a short-name path. Watched to fail: `FAULT=1`, a model that forgets what a save wrote, gives 499 finds in 3,000.
+		- New method, threads racing load, set and save on one file through the Rust library (`rust-save-model race`), 740 rounds on b29w on a file that was there and 400 on one that wasn't, some with a scanner on the temp files. No round ended with a key from the start lost. What it saw between saves is on open Avg 2026122121253805. On Linux, 460 rounds had no find.
+		- New method, an edit and its undo with the lines kept (`rust-undo-prop/`, new): a value set and set back, a field added and removed, a comment added and cleared, on the same document and with a reload between. 600,000 cases at 25500001 on corpus documents with a few lines changed. The start's text or its meaning came back, but for 270 cases and the kinds the tool counts apart. A sample of each kind was read, and each follows design.md's Kept lines under edits or Lines an edit takes from their node, or is open Avg 2026121713441778. Watched to fail: `FAULT=1` gives 181 finds in 6,000, against 2.
+		- Read line by line, the code the 2 commits changed: `Seen::expects`, `Expect`, `save_file_with`, `write_file_how`, both `publish_new_file`, `write_back`, `path_absent`, `gone_since_read`, `do_set`, both `drain_stdin` and `read_stdin`. Read again: the Windows `publish_file` and `backup_name`, for threads that share a process id. Only the one try in the Windows `publish_new_file` looked wrong.
+		- The changed code again under the older tools: `cli-look-fault.py` (1,044 cases), `c-syscall-fault.py` on the Rust CLI (699 single and 398 steering) and on the library with `LIB=1` (477 and 240), `cli-create-race.py` (300 rounds) and `cli-write-race.py` (100). The fault sweeps flagged only what pass 23 did: a failed fchmod, a failed unlink after the hard link, and a readlink that fails with EINVAL.
+		- Hand cases through the 4 CLIs: stdin closed, write-only, a folder, part read already, in pieces, not UTF-8, and with a byte order mark, and `set --write` on a missing file, a dangling link, a link cycle, a path under a file, a folder with no search permission and a name too long. They agree but for Python's message on a folder as stdin, which has its own item.
+		- Older checks at new seeds, with no new find: `cli-hand-edit-oracle.py` (3,000 at 25220001), `cli-save-reload.py` (1,200 at 25210001), `cli-write-outcomes-grid.py` (39 cases) and `cli-path-spelling-cases.py` (210) through the 4 CLIs, `cli-write-difffuzz-allops.py` through the 4 (300 at 25700001), `cli-adopt-compose.py` with `STAMP=1` (400 at 25720001) and `cli-merge-edit-compose.py` (300 at 25710001) through Rust, Go and C. The last gave 1 case in the class of open Low 2026112818362981, seed 25710149, as in passes 21 to 23.
+		- Not covered: racing saves and the save model through the Go, C and Python libraries on Windows.
+	- Progress log:
+		- 20261222: filed Avg 2026122200071376. No Critical or High in this area.
+	- Branch: dec21b-2026122122482247
+	- Test case: n/a, a review. Its probes are `private/claude_simple/tools/rust-save-model/`, `rust-undo-prop/` and `cli-win-scan-hold.py`.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261222-000800
+	- Closed reason: Done
 
 - Whole-tree review pass 25: Python binding and CLI
 	- ID: 2026122122482279
