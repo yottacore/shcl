@@ -74,6 +74,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. No earlier pass gave a CLI a non-blocking stdout. Confirmed.
 	- Sweep: every stdout write in `main.py` that can pass the pipe's size in one call, `fmt`, `set`, `migrate`, `upgrade`, `paths`, `get` and the help text included, and stderr's `_BestEffort`.
 	- Note: High by the severity rule, as 2026122017440803 was: the document a pipe gets is cut short at exit 0 with no diagnostic, such as `shcl set FILE --set k=v | sponge FILE`. It needs PYTHONUNBUFFERED or `-u`, which container images often set, and a stdout pipe a parent left non-blocking.
+	- Decisions:
+		- me, 20261221: kept High. A pipe gets part of the document at exit 0 with no diagnostic, which is wrong data under the severity rule, and least surprise says a CLI writes all its output or fails. It's the same call as its stdin twin 2026122017440803. The rare trigger, PYTHONUNBUFFERED or -u plus a parent that left stdout non-blocking, makes it rarer, not less wrong.
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
