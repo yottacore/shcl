@@ -637,7 +637,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -688,6 +688,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261221: pass 24 closed all 8 areas. It filed 4 Highs, 2026122118092602, 2026122118380600, 2026122120064110 and 2026122120270729, so it isn't clean. They're fixed next, then pass 25 is the first of a new pair.
 	- 20261222: pass 24's 4 Highs are fixed in round dec21b. Pass 25, the first of a new pair, is filed in 8 areas.
 	- 20261222: pass 25 isn't clean. Its Rust read area filed High 2026122123101355 (an index on a line counts an equal block that is about to fold, so a field can go under the wrong instance at exit 0).
+	- 20261222: pass 25's Python area raised 2026122121253805 to High (on Windows, racing saves through the Python library can lose the whole file at Ok). Pass 25's first 3 areas are closed. Its format, C, Go, C++ and installers areas weren't reached in round dec21b. Next is a fix round for Highs 2026122123101355 and 2026122121253805, then pass 26 as the first of a new pair, with those 5 areas closed as Superseded by it.
 
 - Whole-tree review pass 23: installers
 	- ID: 2026122110151234
@@ -14462,6 +14463,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, open 2026122121253805 raised to High and 1 Low filed.
 	- Closed: 20261222-005256
 	- Closed reason: Done
+	- Commit: aaf097a2
 
 - Whole-tree review pass 25: format detection, migrate and upgrade
 	- ID: 2026122122482309
