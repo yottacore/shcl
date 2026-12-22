@@ -35,6 +35,126 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- spec.md leaves out which refused lines take their block with them, and the order init writes fields in
+	- ID: 2026122123101561
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-231015
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026100115403384
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a:\n\t- x, y\n\t\tb: 1\n' | shcl check -`, `printf 'a: 1\na(0): "open\n\tb: 1\n' | shcl check -`, and `init` on a schema with `field: a.b`, `field: c` and `field: a`.
+	- Incorrect behavior: the `E018` row names `E007` to `E009`, `E011` and `E021` as the refused items whose lines go with them. The lines under an item refused with `E017`, `E019`, `E023` or `E025` to `E027` are `E018` too. The `E017`, `E019` and `E023` rows say the lines under a refused value still load, but under a path with an index, such as `a(0): "open`, they're `E018`, as 2026100115403384 decided. And the Schema-driven generation section says the fields come in schema order, but `init` writes a parent before its children and keeps a block's fields together.
+	- Expected behavior: the text says what the 4 bindings do.
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Estimated effort: Low
+
+- init goes wrong when 2 schema fields write one line and the first is optional or has no default
+	- ID: 2026122123101522
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231015
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'field: a\nfield: a(*)\n\trequired: yes\n' > s.shcl`, then `shcl init --schema=s.shcl`. And `printf 'field: a\n\trequired: yes\nfield: a(*)\n\trequired: yes\n\tdefault: 7\nfield: a.b\n\trequired: yes\n' > t.shcl`, then `shcl init --schema=t.shcl`.
+	- Incorrect behavior: the first exits 6 with `V097`, "required path missing: a(*)", and works with its 2 fields swapped. The second exits 0 and writes `a:` and `a("7").b:`, so the starter has 2 instances of `a`. With `repeat: 2` in place of `required: yes`, the first exits 0 with `# a:` commented out.
+	- Expected behavior: a field that must exist gets a live line wherever it is in the schema. The children select the value of the line that's written, per spec.md's Schema-driven generation section: "the first is written, and its value is the instance the children select".
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Possible cause: `generate` skips a path it already wrote without looking at whether that line is live, and `parent_values` takes the first field with a default rather than the first field of the line.
+	- Estimated effort: Low
+	- Origin: e783c4c8, 2026-09-19, for the skip, read only. No earlier pass saw it. Confirmed.
+	- Sweep: the skip, `parent_values` and `commented_values` in all 4 bindings. The skip compares the text of the path, so `a('7').b` and `a("7").b` are both written.
+	- Note: Avg. The refusal is loud, and swapping the fields gets past it.
+
+- A field put under an array through an index goes to a new instance when a later line named the same array
+	- ID: 2026122123101484
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231014
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026102322270349
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a: [x]\na: [x]\na(0).b: 1\n' > f.shcl`, then `shcl instances --json f.shcl a.b`. And the same with `printf 'a: [0]\na(0): [y]\n\tb: 1\n'`.
+	- Incorrect behavior: `b` is at `a(1).b`, under a new empty `a`, and `a(0)` keeps its array. The `E028` names line 2. In the second, line 2 has both `E002` and `E028`.
+	- Expected behavior: `b` is at `a(0).b` and the `E028` names line 1, as with `a: [0]` then `a(0).b: 1`, or `a(0): y` with `b: 1` under it. The array after a last selector is ignored (`E002`), so it can't be the line the fields are under.
+	- Reproduced: Yes, 20261221, in all 4 CLIs.
+	- Possible cause: the field arm sets `array_line` for the node a line ends at whenever the line has an array, a line that only selected the node included. `array_under` takes a mark from a later line as a line that joined an earlier binding, and opens a field of its own for it, even when the path got there by an index.
+	- Estimated effort: Low
+	- Origin: 7c90c42d, 2026-10-05, read only. No earlier pass saw it. Confirmed.
+	- Sweep: the field arm and `array_under` in all 4 parsers, from the block form and from `attach_path`'s index step.
+	- Note: Avg, since the load reports it as an error, on the wrong line in the first case.
+
+- A good line with an index is E003 after a refused line, when both are under another refused line
+	- ID: 2026122123101445
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231014
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026102821334970
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'c.b: 1\nc: [x,, y]\n\tb: "open\n\tb(0).d: 1\n' > f.shcl`, then `shcl check f.shcl` and `shcl get f.shcl 'c.b(0).d'`.
+	- Incorrect behavior: line 4 is `E003`, and `d` doesn't load. Without line 3, or with `c:` in line 2, it loads.
+	- Expected behavior: `E019` on line 2 and `E017` on line 3 only, and `d` reads 1, since `c.b(0)` is there and the lines under a line refused for its value still load.
+	- Reproduced: Yes, 20261221, in all 4 CLIs. Any line refused for its value or its name does it in line 3's place.
+	- Possible cause: `held_node` walks every entry of `lazies` from its first level up. The entry of the refused sibling, already off the stack, is still there, since only `hold_open` drops old ones. So the index is looked up under the sibling.
+	- Estimated effort: Low
+	- Origin: 90870748, 2026-10-29. No earlier pass saw it. Confirmed.
+	- Sweep: every reader of `lazies` in all 4 parsers, among them `held_node`, `index_miss` and `through_items`, and `hold_open`'s depth. An index the sibling has and the parent doesn't passes the first check and is refused at the second, so the line is lost rather than kept: `printf 'c.b.k: 1\nc.q: 1\nc: "open\n\tb: "open\n\tk(0).d: 1\n'` makes `fmt --check` exit 7 in all 4 CLIs, and 6 without line 4.
+	- Note: Avg, since the line is kept and has an error, though the wrong one.
+
+- An item under a refused line with a value selector makes the instance the selector names, and can empty an array above it
+	- ID: 2026122123101395
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-231013
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026100115403384
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'c(p): "open\n\t- y\nz: 1\n' > f.shcl`, then `shcl instances f.shcl c` and `shcl fmt f.shcl`. And `printf 'a: [x, y]\n\tb(p): "open\n\t\t- 1\n' > g.shcl`, then `shcl get g.shcl a`.
+	- Incorrect behavior: the first has an instance `c: p`, though its line is `E017` and the item under it is `E011`, and `fmt` writes a `c: p` line. In the second, `a` loses its array to an `E028`, though nothing loads under it.
+	- Expected behavior: `c` is `NotFound` and `a` is `[x, y]`. The `E017` row says a read is `NotFound` when none of the lines under a refused one loads, and 2026100115403384 decided the key exists only when something under it loads.
+	- Reproduced: Yes, 20261221, in all 4 CLIs. Control: a refused field line in the item's place opens nothing.
+	- Possible cause: the item arm calls `open_lazy` before it checks for `E008` and `E011`, so a path that ends in a value selector is made and then refuses the item.
+	- Estimated effort: Low
+	- Origin: 3ef0bc8c, 2026-10-01. No earlier pass saw it. Confirmed.
+	- Sweep: the item arm in all 4 parsers, the fence arm, and the emitter's model of the reload.
+	- Note: Avg, since every line involved has its own error and is kept.
+
+- An index on a file line counts an equal raw block or list that is about to fold, so its fields go to another instance at exit 0
+	- ID: 2026122123101355
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261221-231013
+	- Opened by: me, in review pass 25 (2026122122482340)
+	- Related IDs: 2026122122482340, 2026112818381427
+	- Version and build: dec21b at 6685bcce. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tbody\n\t~~~\n\tport: 2\nq: other\n\tport: 3\nq(1).extra: 5\n' > f.shcl`, then `shcl instances --json f.shcl q` and `shcl instances --json f.shcl q.extra`.
+	- Incorrect behavior: the document has 2 instances of `q`, the block and `other`, so `q(1)` is `other`. But `extra` is under `q(0)`, `get 'q(1).extra'` finds nothing, and `fmt --write` makes it permanent. `check` exits 0 with one `H001` about `port`. With each fence on its field's own line, as `q: ~~~`, the same document puts `extra` under `other`.
+	- Expected behavior: 2 instances with one name and value are one instance from the line that makes them equal (spec.md, Merging and instances), instances stay in file order, and the 2 spellings of a list or a block give the same tree.
+	- Reproduced: Yes, 20261221, each case in all 4 CLIs, with the same answer. The control is the same-line or bracket spelling, which reads right.
+	- Possible cause: a value that changes after its line was keyed, an empty field filled by a fence, a list that closed, or an array line emptied by `E028`, is only noted in `late_dups`. `fold_late_dups` joins the pairs at the end of the parse, so until then a later index counts both, and a later line's fields go in before the second one's.
+	- Estimated effort: Avg
+	- Incorrect behavior, lists: `printf 'a:\n\t- x\na:\n\t- x\na: y\na(1).b: 1\n'` gives `E001` and `b` doesn't load, and with `a(2).b: 1` it binds to `y` with no diagnostic. Written as `a: [x]`, the first binds to `y` and the second is `E003`.
+	- Incorrect behavior, order: `printf 'q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tbody\n\t~~~\n\tport: 2\nq: ~~~\nbody\n~~~\n\tport: 3\n'` reads `q.port` as 1, 3, 2, so `q.port(1)` is 3, with hints only. `printf 'srv:\n\tport: 1\nsrv: [x]\n\tport: 2\nsrv:\n\tport: 3\n'` gives the same order, beside its `E028`.
+	- Origin: the late fold, 2026-08-03, not blamed further. No earlier pass saw it. Confirmed.
+	- Sweep: the fence fill, the list close and `array_under` in all 4 parsers, `index_miss`, `through_items` and `attach_path`'s index step, `H010`'s lookup, and the emitter's model of the reload.
+	- Note: `cli-p25-structure-oracle.py` in the private tools folder counts this class as `late fold`, and `LATE=0` lists its documents.
+	- Note: High by the severity rule, since a value is read under an instance its line doesn't name, with no error. It takes 2 equal blocks or lists of one name, so it's rare. The order and the `E001` halves alone would be Avg.
+	- Note: the same cause gives a false `E003` under an array line. `printf 'a:\n\tb: 1\na: []\n\tb(0).c: 2\n'` is `E003` on line 4 in all 4 CLIs, where `a:` on line 3 loads it, since the index is looked up under the array and not under the empty `a` it joins later.
+
 - C CLI on Windows: text typed at a console that isn't ASCII is refused as bad UTF-8
 	- ID: 2026122121512639
 	- Type: Bug
@@ -14277,7 +14397,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 25: Rust parse and read half
 	- ID: 2026122122482340
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-224823
@@ -14297,6 +14417,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p25 on dec21b at 6685bcce. Since pass 24's 3f901880, `lib.rs` changed only on the save side (c23981d3) and `main.rs` in the save and the stdin read, so this area's code is the tree passes 17 to 24 read. Release builds of the Rust, Go and C CLIs and of `rust-read-probe`, with the Python CLI from source. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 23 and 24 name Windows, the upgrade and save steps, and `V096`, `V097` and `V099`. The last 3 are below. The rest isn't this area's, as before.
+		- New method, an oracle for a whole file's structure from spec.md's Indentation, Dot and paren, Merging and instances, and Arrays sections and the load code table, not from a binding (`cli-p25-structure-oracle.py`, new). A document mixes field lines at good and bad columns, dotted paths with value, index and wildcard selectors, bracket and stacked arrays, refused lines, values and items, and comments, over 1 to 3 names, so most lines merge or collide. The script builds the tree and works out every `E` line and `H010`. `check` and `instances --json` at each depth have to match, line numbers and order included. Its rules were corrected as finds showed them wrong, each against the spec, design.md or a recorded decision. The final version ran 50,000 documents in the Rust CLI at 26600001, 227,563 errors and `H010` hints and 228,038 instances: 188 differ, all in the classes of the Bugs below. With `FMT=1`, the 16,488 of them that lose no line read the same after `fmt`, which is a fixpoint. All 4 CLIs: 5,000 at 25600001 on an earlier version, 16 in those classes and no other find, and the 4 agree. Watched to fail with `FAULT=1`, which merges values by folded case, 12 finds in 1,000, and `FAULT=2`, which changes a value in the text of `fmt`, 61 in 1,000.
+		- New method, the same for `init` from the Schema-driven generation section (`cli-p25-init-oracle.py`, new). It works out each block's comments, annotation, live or commented line, selector and value, their order, the trailing note, and the footer, and that `check --schema` of the output is clean but for a `repeat` of 2 or more. A `V097` has to have a reason from a list the script keeps. Rust CLI: 24,000 schemas at 26000001, 8,566 of them refused. 168 are in the class of Bug 2026122123101522, and 2 more differ since `a('7').b` and `a("7").b` are both written, which is noted on it. All 4: 600 at 26100001, and the 4 agree. Watched to fail with `FAULT=1`, which leaves the selector out under a valued parent: 63 finds in 1,000.
+		- Hand cases for the generation faults through the 4 CLIs: `V099` on a schema with an error, `V096` on fragments that double at 24 levels, and `V097` for an array-valued parent, a default out of bounds, a default naming another instance, and `*` and index paths. The 4 agree, and each answer matches its row.
+		- Read line by line against the finds: `hold_open`, `open_lazy`, `under_items`, `held_node`, `index_miss`, `array_opens`, `array_under`, `attach_path`, the item arm of the parse, `fold_late_dups`, `fold_dups_from`, `hint_fold` and `generate`. Earlier passes read most of them and found nothing.
+		- Reload properties at new seeds (`rust-read-probe`): `api` 500,000 at 45110001, `inline` 300,000 at 45120001, `meta` 300,000 at 45130001, `caps` 300,000 at 45140001, `validate` 300,000 at 45150001, `schema` 300,000 at 45160001, `slots` 100,000 at 45170001, `fieldpaths` 100,000 at 45180001 and `qsel` with `ODD=1` 500,000 at 45190001. No finding.
+		- Looked at and left alone, the 4 alike: a schema with a required path through `(*)` beside a required path that selects one instance of the same parent, as `b(*).b.a` beside `b(x-y).a.a`, is refused with `V097`, though a person could write the file. The refusal is loud, and spec.md allows it.
+		- Found: 2026122123101355 (High), 2026122123101395, 2026122123101445, 2026122123101484 and 2026122123101522 (Avg), and 2026122123101561 (Low). So pass 25 isn't clean.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above. The structure oracle has no fences, so the raw block half of the High was found by hand, and it doesn't work out `H001`, `H002` or `H009`. The init oracle has no fragments.
+	- Progress log:
+		- 20261221: filed High 2026122123101355, an index on a file line counts an equal block or list that is about to fold, plus 4 Avgs and a Low.
+	- Branch: dec21b-2026122122482340
+	- Test case: n/a, a review. Its 2 oracles are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed reason: Done
+	- Closed: 20261221-232405
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
