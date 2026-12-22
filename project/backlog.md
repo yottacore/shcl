@@ -61,7 +61,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261222: no changelog entry, since no release has the check.
 	- Swept: `remap_child` in Rust and C, `remapChild` in Go and `_remap_child` in Python, the only place a fold's list is built. A plain load joins equal instances as it reads them, so it never has 2 equal siblings to fold.
 	- Branch: dec22-2026122212024581
-	- Commit: 82acd03f
+	- Commit: e12dfae3
 	- Test case: cli-regress `dgzn4`, through the 4 CLIs. The old Go and Python CLIs crash on it, and the old Rust and C ones name line 7.
 	- Acceptance signoff: Self-closed: reproduced, the test failed on the old code in all 4 and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-141358
@@ -162,7 +162,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every loop over a node's children in `shcl.h`'s migrate and upgrade code. `folds_apart` sorts them, and the look for a child on the scalar's own line reads each child once. No other one walks siblings per sibling.
 	- Verified: 80,000 of each take 2.0 s of CPU, against 2.3 for the control. It was 42 s.
 	- Branch: dec22-2026122212024581
-	- Commit: c03ca2a3
+	- Commit: e12dfae3
 	- Test case: `dgzn3` (C), which failed on the old code. 40,000 of each stay under 3 times the CPU of the control.
 	- Acceptance signoff: Self-closed: reproduced, the test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-141358
@@ -208,7 +208,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: old and new Rust CLIs give the same bytes, messages and exit codes on the 695 corpus files in 7 eras and 8 forms of `--from` (77,840 runs), on `format-cli4-era-diff.py`'s 120 documents (36,960 runs), on 9,000 documents of `fold-passes-diff.py`, 4,000 of them dated, and on all but the one above of 1,000 deeper ones. The old one there has the fix of 2026122213403175. The new Go and C CLIs agree with the new Rust one on all of those but the corpus, and Python on 600.
 	- Verified: cli-regress, crosscheck, check-migrate (646 documents), perf-gate and sanitize-c pass.
 	- Branch: dec22-2026122212024581
-	- Commit: c03ca2a3
+	- Commit: e12dfae3
 	- Test case: `dgzmz` (Rust), `dgzn0` (Go) and `dgzn2` (C) hold a chain with the lists first, one with the scalars first, and a flat run, to 8 times the time of a file with no pair. `dgzn1` (Python) counts the parses. Each failed on the old code.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-141358
