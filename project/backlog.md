@@ -150,7 +150,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - On Windows a create can still publish while another save has the file moved out of its path
 	- ID: 2026122121253805
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-212538
@@ -167,11 +167,33 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261221: Avg. What was seen is one lost edit between writers at once, as spec.md's save rules accept for the check. A whole file lost this way was never seen, in 3,800 rounds of 8 writers on a file already there, so it stays Plausible. If it's seen, this is High.
 		- me, 20261222: still Avg. The new b29w numbers show a load that briefly reads the file without its keys, and no key lost at the end of any round.
 		- me, 20261222: High, by the first line here, since a whole file lost this way is seen now. The fix goes before beta.2.
+		- me, 20261222, the rule: on Windows, nothing at the path proves nothing while another save is publishing the file. A create goes by the answer it gets while it holds the file's lock. A load says `NotFound` or `Unreadable` only once no save holds that lock.
+		- me, 20261222: a lock file beside the target, `.NAME.tmplock`, held open with no sharing and removed by Windows when it closes. A replacing move has no gap, but it drops the ACLs and streams that `ReplaceFile` keeps, against design.md's Saving a file. A named mutex needs one spelling of every path to a file.
+		- me, 20261222: a save waits 10 seconds for the lock, then fails and names it, except in C, where the header does. If that's wrong, a save stuck behind a hung program fails where it used to go through. A load waits a second, then says what it found.
+		- me, 20261222: the library's save makes its changed check again once it holds the lock. Without that, the wait for the lock made the gap longer, and no racing save through the Rust library was `Changed` any more. The CLIs' own check comes before the lock. Their lost edits at exit 0 didn't move, 515 before and 499 after in 150 rounds of 8 writers through Rust. The rest is 2026122111280758.
+		- me, 20261222: the CLIs' first looks at FILE stay as they are. One that falls in the gap still ends in a refusal, never a lost file.
 	- 20261222, review pass 25 (2026122122482247): seen through the Rust library too, with threads that load, set and save one file on b29w (`rust-save-model race`). With no file at the start, 149 of 400 rounds of 8 threads had 2 or more saves that each made the file at Ok. With a file of 3 or 20 keys there and 1 to 4 threads that write a first config when their load finds none, 850 of those first configs were saved at Ok while another save had the file moved out. For a moment the file then had only the new key, and about 1,800 loads read it like that, with a clean status. All 19 saves from such a load, in the runs that counted them, were refused as `Changed`, and none of 740 rounds ended with a key lost, 120 of them with a scanner on the temp files. So a whole file lost for good still hasn't been seen, and it stays Avg.
 	- 20261222, review pass 25 (2026122122482279): a whole file is lost for good through the Python library on b29w, with every save concerned at Ok. Writers that each load one 20-key file, set a key and save it, over and over, ended with none of the 20 keys in 15 of 250 rounds of 6 or 8 threads, on Python 3.13 and 3.14, and in 1 of 60 rounds of 4 separate processes. Reproduce with `py-p25-probes/win-dir.bash OUT_DIR REPO race` in the private tools folder, then the drive.bash line in its header.
 	- How it seems to go, by the times in the lost rounds: a load gets `Unreadable` or `NotFound` while another save has the file moved out, and its save makes a new file with only its own key, at Ok. Another writer loads that file as `Clean`. The first save's full file then goes back in, after the second writer's changed check but before its replace, which puts the short file over it.
 	- Controls on b29w: no loss in 70 rounds where only a `Clean` load is saved, none in 70 where Python's reads share delete, as Rust's do, and none in 300 through the Rust library. The library from before c23981d3 lost the file in 13 of 70, so that fix made it rarer and didn't bring it in. Linux and macOS lost nothing in 150 and 40 rounds.
 	- Possible cause in Python, by reading: `open` and `os.open` there don't share delete, so a load or a check in another writer makes `ReplaceFile` or the move after it fail, and the save waits 50 ms with nothing at the path. Go and C open files without it too, by reading, and weren't raced this way.
+	- Actual cause: `ReplaceFile` moves the old file out before the new one goes in, and nothing kept another save from making a file in between. When a reader held the file open without delete sharing, the gap lasted through the retries, up to a fifth of a second. The save with the file out then replaced the new file, or another writer loaded the short one and saved it over the whole one.
+	- Actual fix: on Windows, one save at a time publishes a file, under a lock file that every binding names the same way. A load that can't open the file waits while a save holds the lock. The library's changed check runs again under the lock. POSIX code paths are the same: the file calls of a create, a replace and a missing file through the 4 CLIs match the ones before.
+	- Actual effort: Avg
+	- Verified: on b29w, before and after, 20261222.
+		- `cli-create-race.py`, 8 writers, rounds where 2 said created: Rust 1 of 500, then 0 of 2,000. Go 2 of 500, then 0 of 1,500. C 0 of 500, then 0 of 1,000. Python 0 of 60, then 0 of 60.
+		- The Python library, 8 threads: a whole file lost in 5 of 100 rounds, then 0 of 350. 4 processes: 0 of 60, then 0 of 180.
+		- The Rust library, 8 threads with no file at the start: 2 or more saves made the file in 53 of 100 rounds, then 0 of 200.
+		- The last 150 thread rounds and 60 process rounds ran on the final Python code. The Rust, Go and C code last ran with the last 500 create rounds each.
+	- Note: a load through a link, in the C binding, still says the file is missing in the gap, since C doesn't follow a link to nowhere for a read. Its save is refused. By reading only.
+	- Note: `shcl.go` copied without `shcl_windows.go` takes no lock, and neither does an older version.
+	- Note: 2026122200071376 stays open. The publish of a new file still tries once.
+	- Swept: the publish in Rust `write_file_how`, Go `writeFileHow`, Python `_write_file_how` and C `s_write_file_atomic`, which every save, `write_file_atomic` and `upgrade_file` go through, with the C++ interface over C. The load in `read_file` and its twins. `write_backup` makes its file in place, so it has no gap.
+	- Test case: `dgzbq` (Rust lib unit test), `dgzbr` (Go), `dgzbs` (Python) and `dgzbt` (C runner), a_file_moved_out_by_a_save_is_not_a_missing_one. Windows only. On b29w each fails with the lock and the wait taken out, and passes with them. The race rows are `winbox-savetests/run-2026122121253805.ps1` in the private tools folder.
+	- Branch: dec22-2026122121253805
+	- Acceptance signoff: Self-closed: each test fails without the fix and passes with it on b29w, and no round there lost a file.
+	- Closed: 20261222-093255
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

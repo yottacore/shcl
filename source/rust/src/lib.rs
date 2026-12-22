@@ -9290,7 +9290,8 @@ impl Document {
 			create_race::after_create_check(path);
 		}
 		let expect = if opts.create { Expect::Nothing } else { expect };
-		write_file_how(path, &text, expect, opts.mode)?;
+		let seen = (expect == Expect::Any && !opts.force).then_some(&*self.seen);
+		write_file_how(path, &text, expect, opts.mode, seen)?;
 		self.seen.saved = Some(text);
 		Ok(kept)
 	}
@@ -11849,7 +11850,7 @@ pub fn quote_segment(name: &str) -> String {
 /// calls this and parses the text itself.
 pub fn read_file(path: &str, max_bytes: usize) -> Result<String, FileStatus> {
 	use std::io::Read;
-	let f = std::fs::File::open(path).map_err(|e| {
+	let f = open_to_load(path).map_err(|e| {
 		if e.kind() == std::io::ErrorKind::NotFound {
 			FileStatus::NotFound
 		} else {
@@ -11871,6 +11872,33 @@ pub fn read_file(path: &str, max_bytes: usize) -> Result<String, FileStatus> {
 		return Err(FileStatus::Unreadable);
 	}
 	String::from_utf8(bytes).map_err(|_| FileStatus::Unreadable)
+}
+
+#[cfg(not(windows))]
+fn open_to_load(path: &str) -> std::io::Result<std::fs::File> {
+	std::fs::File::open(path)
+}
+
+/// A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+#[cfg(windows)]
+fn open_to_load(path: &str) -> std::io::Result<std::fs::File> {
+	let from = std::time::Instant::now();
+	let mut quiet = 0;
+	loop {
+		let r = std::fs::File::open(path);
+		if r.is_ok() || from.elapsed() >= LOAD_WAIT {
+			return r;
+		}
+		if being_saved(path) {
+			quiet = 0;
+			std::thread::sleep(LOCK_PAUSE);
+			continue;
+		}
+		quiet += 1;
+		if quiet == 2 {
+			return r;
+		}
+	}
 }
 
 /// PATH's mtime in Unix seconds, or None when it can't be read or is before
@@ -12147,15 +12175,20 @@ fn read_schema_file(path: &str) -> Result<String, (SchemaStatus, String)> {
 /// (otherwise a 600 config comes back at whatever the umask allows). Other hard
 /// links to the old inode cannot survive a rename and keep the old content.
 pub fn write_file_atomic(file: &str, data: &str) -> Result<(), WriteError> {
-	write_file_how(file, data, Expect::Any, 0).map_err(|e| match e {
+	write_file_how(file, data, Expect::Any, 0, None).map_err(|e| match e {
 		SaveError::Io(w) => w,
 		e => WriteError::new(WriteStatus::Other, e.to_string()),
 	})
 }
 
-/// write_file_atomic, plus what may be at the path and SaveOptions' mode. Only
-/// `Io`, `Exists` and `Changed` come back.
-fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(), SaveError> {
+/// write_file_atomic, plus what may be at the path, SaveOptions' mode, and what the save's changed check went by, when it made one. Only `Io`, `Exists` and `Changed` come back.
+fn write_file_how(
+	file: &str,
+	data: &str,
+	expect: Expect,
+	mode: u32,
+	seen: Option<&Seen>,
+) -> Result<(), SaveError> {
 	use std::io::Write;
 	let changed = || SaveError::Changed {
 		path: file.to_string(),
@@ -12184,11 +12217,7 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	// machine and failed on another. Bytes, not characters: 64 characters of four
 	// bytes each put it back over. A truncated name can collide; the exclusive
 	// create and the eight attempts already answer that.
-	let mut cut = base.len().min(TMP_NAME_BYTES);
-	while !base.is_char_boundary(cut) {
-		cut -= 1;
-	}
-	let base = &base[..cut];
+	let base = tmp_base(&base);
 	// Exclusive create: the name is predictable, so anything already sitting
 	// there - including a symlink someone else planted - must make this fail
 	// rather than be written through. Retry past a stale collision, then give
@@ -12208,6 +12237,8 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	let mode = mode & 0o777;
 	#[cfg(windows)]
 	let _ = mode;
+	#[cfg(not(windows))]
+	let _ = seen;
 	// Only a regular file is replaced. A rename over a FIFO or a device node
 	// swaps it for a regular file at exit 0. Save outcomes in design.md is the
 	// rule for what a save does with each thing it can find at the path.
@@ -12319,6 +12350,21 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 		return Err(SaveError::Io(WriteError::io(file, &e)));
 	}
 	drop(f);
+	// Held until this returns, so past the publish and the attributes after it.
+	#[cfg(windows)]
+	let _lock = match hold_save_lock(&target) {
+		Ok(lock) => lock,
+		Err(e) => {
+			let _ = std::fs::remove_file(&tmp);
+			return Err(SaveError::Io(WriteError::io(file, &e)));
+		}
+	};
+	// The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+	#[cfg(windows)]
+	if seen.is_some_and(|seen| seen.expects(file).is_none()) {
+		let _ = std::fs::remove_file(&tmp);
+		return Err(changed());
+	}
 	#[cfg(windows)]
 	if read_only {
 		set_read_only(&target, false);
@@ -12348,6 +12394,14 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	})?;
 	sync_dir(dir);
 	Ok(())
+}
+
+fn tmp_base(name: &str) -> &str {
+	let mut cut = name.len().min(TMP_NAME_BYTES);
+	while !name.is_char_boundary(cut) {
+		cut -= 1;
+	}
+	&name[..cut]
 }
 
 fn not_regular(file: &str) -> WriteError {
@@ -12952,6 +13006,76 @@ fn publish_file(tmp: &std::path::Path, target: &std::path::Path) -> std::io::Res
 	})
 }
 
+/// How long a save waits for the others publishing the same file, how long a load does, and the pause between looks.
+#[cfg(windows)]
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(windows)]
+const LOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+#[cfg(windows)]
+const LOCK_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+#[cfg(windows)]
+const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(windows)]
+const ERROR_SHARING_VIOLATION: i32 = 32;
+
+/// The file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock.
+#[cfg(windows)]
+fn save_lock_name(target: &std::path::Path) -> std::path::PathBuf {
+	let name = target
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	let name = name.split(':').next().unwrap_or_default();
+	let name = tmp_base(name.trim_end_matches([' ', '.']));
+	target.with_file_name(format!(".{}.tmplock", name))
+}
+
+/// ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. None where the volume can't do this, and the save goes on without, as it did before there was a lock.
+#[cfg(windows)]
+fn hold_save_lock(target: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+	use std::os::windows::fs::OpenOptionsExt;
+	const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+	// a link someone put there is opened itself, never what it points to
+	const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+	let lock = save_lock_name(target);
+	let from = std::time::Instant::now();
+	loop {
+		let e = match std::fs::OpenOptions::new()
+			.write(true)
+			.create(true)
+			.truncate(false)
+			.share_mode(0)
+			.custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
+			.open(&lock)
+		{
+			Ok(f) => return Ok(Some(f)),
+			Err(e) => e,
+		};
+		if !matches!(
+			e.raw_os_error(),
+			Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+		) {
+			return Ok(None);
+		}
+		if from.elapsed() >= SAVE_WAIT {
+			return Err(std::io::Error::new(
+				e.kind(),
+				format!("another save still has it locked, at {}", lock.display()),
+			));
+		}
+		std::thread::sleep(LOCK_PAUSE);
+	}
+}
+
+/// A save is publishing the file at PATH now. A lock file nobody holds, left by a power cut, opens, and isn't one.
+#[cfg(windows)]
+fn being_saved(path: &str) -> bool {
+	resolve_target(path).is_ok_and(|target| {
+		std::fs::File::open(save_lock_name(&target))
+			.is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+	})
+}
+
 /// A scanner or an indexer that opens the fresh temp file blocks the replace and
 /// the rename both, for a moment, and one try made that a failed save.
 #[cfg(windows)]
@@ -13149,6 +13273,85 @@ mod windows_publish {
 		assert_eq!(text(&target).as_deref(), Some("new\n"));
 		assert!(!tmp.exists());
 		assert!(!root.join(".t.shcl.bak1.0").exists());
+		let _ = std::fs::remove_dir_all(&root);
+	}
+
+	// A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. A load waits for it, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner.
+	#[test]
+	fn a_file_moved_out_by_a_save_is_not_a_missing_one() {
+		let _id = test_id("dgzbq");
+		use std::os::windows::fs::OpenOptionsExt;
+		let root = scratch("moved");
+		let (target, away) = (root.join("t.shcl"), root.join(".t.shcl.bak1.0"));
+		let lock = root.join(".t.shcl.tmplock");
+		let p = target.to_string_lossy().into_owned();
+		std::fs::write(&target, "a: 1\nb: 2\n").unwrap();
+		let take_lock = || {
+			std::fs::OpenOptions::new()
+				.write(true)
+				.create(true)
+				.truncate(false)
+				.share_mode(0)
+				.custom_flags(0x0400_0000) // FILE_FLAG_DELETE_ON_CLOSE
+				.open(&lock)
+				.unwrap()
+		};
+		let move_out = || {
+			let held = take_lock();
+			std::fs::rename(&target, &away).unwrap();
+			let (target, away) = (target.clone(), away.clone());
+			std::thread::spawn(move || {
+				std::thread::sleep(std::time::Duration::from_millis(100));
+				// Without the replace flag, so a file made meanwhile stays to be seen.
+				let back = super::publish_new_file(&away, &target);
+				drop(held);
+				back
+			})
+		};
+
+		let back = move_out();
+		let (doc, st) = crate::Document::load_file(&p);
+		back.join().unwrap().unwrap();
+		assert_eq!(st, crate::FileStatus::Clean);
+		assert_eq!(doc.get_int("b"), Ok(2));
+
+		let back = move_out();
+		let mut fresh = crate::Document::parse("c: 3\n");
+		let saved = fresh.save_file(&p);
+		let back = back.join().unwrap();
+		assert_eq!(saved, Err(crate::SaveError::Changed { path: p.clone() }));
+		back.unwrap();
+		assert_eq!(text(&target).as_deref(), Some("a: 1\nb: 2\n"));
+
+		// A save that waited for one that wrote its own text is Changed too.
+		let (mut doc, _) = crate::Document::load_file(&p);
+		let held = take_lock();
+		let other = target.clone();
+		let wrote = std::thread::spawn(move || {
+			std::thread::sleep(std::time::Duration::from_millis(100));
+			std::fs::write(&other, "a: 9\n").unwrap();
+			drop(held);
+		});
+		let saved = doc.save_file(&p);
+		wrote.join().unwrap();
+		assert_eq!(saved, Err(crate::SaveError::Changed { path: p.clone() }));
+		assert_eq!(text(&target).as_deref(), Some("a: 9\n"));
+
+		// A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over.
+		std::fs::remove_file(&target).unwrap();
+		std::fs::write(&lock, "").unwrap();
+		let from = std::time::Instant::now();
+		assert_eq!(
+			crate::Document::load_file(&p).1,
+			crate::FileStatus::NotFound
+		);
+		assert!(from.elapsed() < super::LOAD_WAIT, "waited for a stale lock");
+		fresh.save_file(&p).unwrap();
+		let left: Vec<_> = std::fs::read_dir(&root)
+			.unwrap()
+			.map(|e| e.unwrap().file_name())
+			.collect();
+		assert_eq!(left, ["t.shcl"], "left behind");
 		let _ = std::fs::remove_dir_all(&root);
 	}
 

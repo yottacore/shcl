@@ -8689,7 +8689,7 @@ class Document:
 			want = _Expect.NOTHING
 		elif want is _Expect.NO_FILE:
 			_after_create_check(path)
-		_save_text(path, text, want, opts.mode)
+		_save_text(path, text, want, opts.mode, self._file if want is _Expect.ANY and not opts.force else None)
 		self._file.saved = text
 		return kept
 
@@ -12453,11 +12453,11 @@ def _failed(file, e: BaseException) -> WriteError:
 	return WriteError(f"{file}: {getattr(e, 'strerror', None) or e}", _write_status_of(e))
 
 
-def _save_text(path, text, want=_Expect.ANY, mode=0):
+def _save_text(path, text, want=_Expect.ANY, mode=0, seen=None):
 	"""write_file_atomic for a save, which raises SaveFailed, or what want
 	says."""
 	try:
-		_write_file_how(path, text, want, mode)
+		_write_file_how(path, text, want, mode, seen)
 	except WriteError as e:
 		raise SaveFailed(str(e), e.status) from None
 
@@ -12628,6 +12628,96 @@ _PUBLISH_TRIES = 5
 _PUBLISH_PAUSE_MS = 50
 
 
+def _tmp_base(name):
+	raw = os.fsencode(name)
+	cut = min(len(raw), _TMP_NAME_BYTES)
+	while 0 < cut < len(raw) and (raw[cut] & 0xC0) == 0x80:
+		cut -= 1
+	return os.fsdecode(raw[:cut])
+
+
+# How long a save waits for the others publishing the same file, how long a load does, and the pause between looks, in seconds. Windows only.
+_SAVE_WAIT = 10
+_LOAD_WAIT = 1
+_LOCK_PAUSE = 0.005
+_ERROR_ACCESS_DENIED = 5
+_ERROR_SHARING_VIOLATION = 32
+
+
+def _save_lock_name(target):
+	# The file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock.
+	d, name = os.path.split(target)
+	name = _tmp_base(name.split(":", 1)[0].rstrip(" ."))
+	return os.path.join(d, f".{name}.tmplock")
+
+
+def _hold_save_lock(target):
+	# ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. The handle to close, or None where the volume can't do this, and the save goes on without, as it did before there was a lock. POSIX needs none, since a rename never has the file out.
+	if os.name != "nt":
+		return None
+	import ctypes
+
+	GENERIC_WRITE = 0x40000000
+	OPEN_ALWAYS = 4
+	FILE_FLAG_DELETE_ON_CLOSE = 0x04000000
+	# a link someone put there is opened itself, never what it points to
+	FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+	k32 = _win32().k32
+	lock = _save_lock_name(target)
+	end = time.monotonic() + _SAVE_WAIT
+	while True:
+		h = k32.CreateFileW(lock, GENERIC_WRITE, 0, None, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, None)
+		if h is not None and h != ctypes.c_void_p(-1).value:
+			return h
+		code = ctypes.get_last_error()  # type: ignore[attr-defined]
+		if code not in (_ERROR_ACCESS_DENIED, _ERROR_SHARING_VIOLATION):
+			return None
+		if time.monotonic() >= end:
+			raise PermissionError(errno.EACCES, f"another save still has it locked, at {lock}")
+		time.sleep(_LOCK_PAUSE)
+
+
+def _being_saved(path):
+	# A save is publishing the file at path now. A lock file nobody holds, left by a power cut, opens, and isn't one. Not through open(), whose error doesn't say a sharing violation from any other refusal.
+	import ctypes
+
+	GENERIC_READ = 0x80000000
+	FILE_SHARE_ALL = 0x7
+	OPEN_EXISTING = 3
+	try:
+		lock = _save_lock_name(_resolve_target(path))
+	except (OSError, ValueError):
+		return False
+	k32 = _win32().k32
+	h = k32.CreateFileW(lock, GENERIC_READ, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
+	if h is None or h == ctypes.c_void_p(-1).value:
+		return ctypes.get_last_error() == _ERROR_SHARING_VIOLATION  # type: ignore[attr-defined]
+	k32.CloseHandle(h)
+	return False
+
+
+def _open_to_load(path):
+	# A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+	if os.name != "nt":
+		return open(path, "rb")
+	end = time.monotonic() + _LOAD_WAIT
+	quiet = 0
+	while True:
+		try:
+			return open(path, "rb")
+		except OSError:
+			if time.monotonic() >= end:
+				raise
+			if _being_saved(path):
+				quiet = 0
+			else:
+				quiet += 1
+				if quiet == 2:
+					raise
+		if not quiet:
+			time.sleep(_LOCK_PAUSE)
+
+
 def _windows_publish_file(tmp, target):
 	# ReplaceFile is given a backup name, because without one a failure between
 	# its two moves deletes the old file (1176) or leaves it under a name nobody
@@ -12781,7 +12871,7 @@ def read_file(path: str | os.PathLike[str], max_bytes: int = 0) -> tuple[str | N
 	# it.
 	path = os.fspath(path)
 	try:
-		with open(path, "rb") as f:
+		with _open_to_load(path) as f:
 			# One byte past the cap is read, so a file exactly at it passes and
 			# one over is caught without trusting a length from stat.
 			data = _read_capped(f, max_bytes + 1) if max_bytes > 0 else f.read()
@@ -12968,8 +13058,9 @@ def write_file_atomic(file: str | os.PathLike[str], data: str) -> None:
 	_write_file_how(file, data, _Expect.ANY, 0)
 
 
-def _write_file_how(file, data, want, mode):
-	"""write_file_atomic, plus what may be at the path and SaveOptions' mode."""
+def _write_file_how(file, data, want, mode, seen=None):
+	"""write_file_atomic, plus what may be at the path, SaveOptions' mode, and
+	what the save's changed check went by, when it made one."""
 	# The data is synced before the rename so a crash cannot publish an empty
 	# file.
 	#
@@ -13007,13 +13098,9 @@ def _write_file_how(file, data, want, mode):
 	# machine and failed on another. Bytes, not characters: 64 characters of four
 	# bytes each put it back over. A truncated name can collide; the exclusive
 	# create and the eight attempts already answer that.
-	raw = os.fsencode(base)
-	cut = min(len(raw), _TMP_NAME_BYTES)
-	while 0 < cut < len(raw) and (raw[cut] & 0xC0) == 0x80:
-		cut -= 1
 	# A cut that backs off to nothing leaves nothing, as in the other three: the
 	# empty-name fallback above is for a name that was never there.
-	base = os.fsdecode(raw[:cut])
+	base = _tmp_base(base)
 	# Exclusive create: the name is predictable, so anything already sitting
 	# there - including a symlink someone else planted - must make this fail
 	# rather than be written through. Retry past a stale collision, then give
@@ -13117,33 +13204,44 @@ def _write_file_how(file, data, want, mode):
 	except (OSError, ValueError) as e:
 		_remove_quietly(tmp)
 		raise _failed(file, e) from None
-	if read_only:
-		_set_read_only(target, False)
+	lock = None
 	try:
-		# Nothing was at the path when the save started, so nothing that turns
-		# up before the publish is written over. A failed replace decides for
-		# itself whether the temp file can go, since on windows it may be all
-		# that is left.
-		if existing is None:
-			_publish_new_file(tmp, target)
-		else:
-			_publish_file(tmp, target)
-	except OSError as e:
+		try:
+			lock = _hold_save_lock(target)
+		except OSError as e:
+			_remove_quietly(tmp)
+			raise _failed(file, e) from None
+		# The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+		if os.name == "nt" and seen is not None and seen.expects(file) is None:
+			_remove_quietly(tmp)
+			raise SaveChanged(file)
+		if read_only:
+			_set_read_only(target, False)
+		try:
+			# Nothing was at the path when the save started, so nothing that turns up before the publish is written over. A failed replace decides for itself whether the temp file can go, since on windows it may be all that is left.
+			if existing is None:
+				_publish_new_file(tmp, target)
+			else:
+				_publish_file(tmp, target)
+		except OSError as e:
+			if carried:
+				_restore_attrs(target, carried)
+			if read_only:
+				_set_read_only(target, True)
+			if existing is None:
+				_remove_quietly(tmp)
+			if want is _Expect.NOTHING and isinstance(e, FileExistsError):
+				raise SaveExists(file) from None
+			if want is _Expect.NO_FILE and isinstance(e, FileExistsError):
+				raise SaveChanged(file) from None
+			raise _failed(file, e) from None
 		if carried:
 			_restore_attrs(target, carried)
 		if read_only:
 			_set_read_only(target, True)
-		if existing is None:
-			_remove_quietly(tmp)
-		if want is _Expect.NOTHING and isinstance(e, FileExistsError):
-			raise SaveExists(file) from None
-		if want is _Expect.NO_FILE and isinstance(e, FileExistsError):
-			raise SaveChanged(file) from None
-		raise _failed(file, e) from None
-	if carried:
-		_restore_attrs(target, carried)
-	if read_only:
-		_set_read_only(target, True)
+	finally:
+		if lock is not None:
+			_win32().k32.CloseHandle(lock)
 	_sync_dir(d)
 
 

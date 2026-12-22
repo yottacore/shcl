@@ -644,6 +644,8 @@ def windows_publish_failures(td):
 	_failed_publish_loses_neither_file(td)
 	test_id("dcyed", "a_brief_hold_is_waited_out")
 	_brief_hold_is_waited_out(td)
+	test_id("dgzbs", "a_file_moved_out_by_a_save_is_not_a_missing_one")
+	_moved_out_is_not_missing(td)
 	test_id_end()
 
 
@@ -690,6 +692,96 @@ def _failed_publish_loses_neither_file(td):
 		raise SystemExit(f"a failed publish lost a file: {msg}")
 	if backup not in msg or tmp not in msg:
 		raise SystemExit(f"the error does not name both files: {msg}")
+
+
+def _moved_out_is_not_missing(td):
+	import ctypes
+	import threading
+
+	# A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. A load waits for it, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner.
+	at = "a file moved out by a save"
+	d = os.path.join(td, "pm")
+	os.makedirs(d)
+	target, away, lock = os.path.join(d, "t.shcl"), os.path.join(d, ".t.shcl.bak1.0"), os.path.join(d, ".t.shcl.tmplock")
+	text = "a: 1\nb: 2\n"
+	with open(target, "w", encoding="utf-8", newline="") as fh:
+		fh.write(text)
+	k32 = shcl._win32().k32
+	bad = ctypes.c_void_p(-1).value
+
+	def take_lock():
+		# GENERIC_WRITE, no sharing, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE
+		held = k32.CreateFileW(lock, 0x40000000, 0, None, 4, 0x04000000, None)
+		if held in (None, bad):
+			raise SystemExit(f"{at}: could not take the lock")
+		return held
+
+	def move_out():
+		held = take_lock()
+		os.rename(target, away)
+		failed = []
+
+		def put_back():
+			time.sleep(0.1)
+			# os.rename refuses a target that's there, so a file made meanwhile stays to be seen.
+			try:
+				os.rename(away, target)
+			except OSError as e:
+				failed.append(e)
+			k32.CloseHandle(held)
+
+		th = threading.Thread(target=put_back)
+		th.start()
+		return th, failed
+
+	th, failed = move_out()
+	doc, st = shcl.Document.load_file(target)
+	th.join()
+	if failed or st is not shcl.FileStatus.Clean or doc.get_int("b") != 2:
+		raise SystemExit(f"{at}: a load gave {st}, {failed}")
+	th, failed = move_out()
+	fresh = shcl.Document.parse("c: 3\n")
+	try:
+		fresh.save_file(target)
+		raise SystemExit(f"{at}: a save of a new file went through")
+	except shcl.SaveChanged:
+		pass
+	finally:
+		th.join()
+	if failed or _read(target) != text:
+		raise SystemExit(f"{at}: the file holds {_read(target)!r}, {failed}")
+	# A save that waited for one that wrote its own text is Changed too.
+	doc, _ = shcl.Document.load_file(target)
+	held = take_lock()
+
+	def write_other():
+		time.sleep(0.1)
+		with open(target, "w", encoding="utf-8", newline="") as fh:
+			fh.write("a: 9\n")
+		k32.CloseHandle(held)
+
+	th = threading.Thread(target=write_other)
+	th.start()
+	try:
+		doc.save_file(target)
+		raise SystemExit(f"{at}: a save wrote over the one it waited for")
+	except shcl.SaveChanged:
+		pass
+	finally:
+		th.join()
+	if _read(target) != "a: 9\n":
+		raise SystemExit(f"{at}: the file holds {_read(target)!r}")
+	# A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over.
+	os.remove(target)
+	with open(lock, "wb"):
+		pass
+	begun = time.monotonic()
+	st = shcl.Document.load_file(target)[1]
+	if st is not shcl.FileStatus.NotFound or time.monotonic() - begun >= shcl._LOAD_WAIT:
+		raise SystemExit(f"{at}: a missing file beside a stale lock gave {st}")
+	fresh.save_file(target)
+	if os.listdir(d) != ["t.shcl"]:
+		raise SystemExit(f"{at}: left behind {os.listdir(d)}")
 
 
 def _brief_hold_is_waited_out(td):

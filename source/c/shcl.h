@@ -337,7 +337,9 @@ shcl_doc *shcl_load_and_validate_with(const char *text, size_t len, shcl_doc *sc
 // On windows a failed save can leave nothing at the path, when the old file was
 // moved aside and could not be put back. The other bindings' errors name the
 // two files then; here errno is all there is, so: the old file is
-// .NAME.bakPID.N and the new text .NAME.tmpPID.N, beside the target.
+// .NAME.bakPID.N and the new text .NAME.tmpPID.N, beside the target. A save
+// that waited 10 seconds for another one to publish the same file fails with
+// EACCES, and .NAME.tmplock is that one's lock.
 #ifndef SHCL_NO_FILE_IO
 typedef enum {
 	SHCL_FILE_CLEAN,      /* read and parsed, no error diagnostics (hints allowed) */
@@ -17398,7 +17400,61 @@ typedef enum {
 	SHCL_EXPECT_CHANGED  /* s_file_expects only: bytes nobody here has seen, so no write */
 } ShclExpect;
 
-static int s_write_file_atomic(const char *path, const char *data, size_t n, ShclExpect want, unsigned mode, int *not_regular, int *exists) { // NOLINT(bugprone-easily-swappable-parameters): path, then data, as in shcl_write_file_atomic; see 2026101807501110
+#ifdef _WIN32
+// How long a save waits for the others publishing the same file, how long a load does, and the pause between looks.
+#define SHCL_SAVE_WAIT_MS 10000
+#define SHCL_LOAD_WAIT_MS 1000
+#define SHCL_LOCK_PAUSE_MS 5
+
+// The file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock. Malloc'd and the caller frees it; NULL with errno set.
+static wchar_t *shcl_save_lock_name(const char *target) {
+	const char *sep = shcl_last_sep(target), *base = sep ? sep + 1 : target;
+	size_t n = strcspn(base, ":"), cut = s_tmp_base(base), cap = strlen(target) + 16;
+	while (n && (base[n - 1] == ' ' || base[n - 1] == '.')) n--;
+	if (n > cut) n = cut;
+	char *name = (char *)malloc(cap);
+	if (!name) return NULL;
+	snprintf(name, cap, "%.*s.%.*s.tmplock", (int)(base - target), target, (int)n, base);
+	wchar_t *w = shcl_widen(name);
+	free(name);
+	return w;
+}
+
+// ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. 1 with the handle in *LOCK, which is INVALID_HANDLE_VALUE where the volume can't do this, and the save goes on without, as it did before there was a lock. 0 with errno set when the wait ran out.
+static int shcl_hold_save_lock(const char *target, HANDLE *lock) {
+	*lock = INVALID_HANDLE_VALUE;
+	wchar_t *w = shcl_save_lock_name(target);
+	if (!w) return 0;
+	ULONGLONG from = GetTickCount64();
+	for (;;) {
+		// a link someone put there is opened itself, never what it points to
+		*lock = CreateFileW(w, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+		DWORD e = *lock == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+		if (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION) break;
+		if (GetTickCount64() - from >= SHCL_SAVE_WAIT_MS) { free(w); errno = shcl_errno_from_win32(e); return 0; }
+		Sleep(SHCL_LOCK_PAUSE_MS);
+	}
+	free(w);
+	return 1;
+}
+
+// A save is publishing the file at PATH now. A lock file nobody holds, left by a power cut, opens, and isn't one. A link to a file moved out isn't followed, so a load through one is told it's missing, and its save is still refused.
+static int shcl_being_saved(const char *path) {
+	char *real = shcl_resolve_path(path, 0);
+	wchar_t *w = real ? shcl_save_lock_name(real) : NULL;
+	free(real);
+	if (!w) return 0;
+	HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	int held = h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION;
+	free(w);
+	if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+	return held;
+}
+#endif
+
+// checked is the document whose changed check let the save through, or NULL when none was made.
+static ShclExpect s_file_expects(const shcl_doc *d, const char *path);
+static int s_write_file_atomic(const char *path, const char *data, size_t n, ShclExpect want, unsigned mode, const shcl_doc *checked, int *not_regular, int *exists) { // NOLINT(bugprone-easily-swappable-parameters): path, then data, as in shcl_write_file_atomic; see 2026101807501110
 	if (shcl_names_a_directory(path)) { errno = EISDIR; return 0; }
 #ifndef _WIN32
 	char *real = shcl_resolve_target(path);
@@ -17440,6 +17496,7 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, Shc
 	// caller gave one.
 	mode &= 0777;
 #ifndef _WIN32
+	(void)checked;
 	struct stat st;
 	int have_st = (stat(target, &st) == 0);
 	if (want == SHCL_EXPECT_NOTHING && (have_st || lstat(target, &st) == 0 || s_link_at(path))) {
@@ -17526,6 +17583,11 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, Shc
 	// whether the temp file can go, since on windows it may be all that is left.
 	int replacing = 0;
 #ifdef _WIN32
+	// Held past the publish and the attributes after it.
+	HANDLE lock = INVALID_HANDLE_VALUE;
+	ok = ok && shcl_hold_save_lock(target, &lock);
+	// The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+	if (ok && checked && s_file_expects(checked, path) == SHCL_EXPECT_CHANGED) { ok = 0; errno = EEXIST; *exists = 1; }
 	if (read_only) SetFileAttributesW(wtarget, attrs & ~(DWORD)FILE_ATTRIBUTE_READONLY);
 	if (ok) {
 		replacing = attrs != INVALID_FILE_ATTRIBUTES;
@@ -17537,6 +17599,7 @@ static int s_write_file_atomic(const char *path, const char *data, size_t n, Shc
 		if (now != INVALID_FILE_ATTRIBUTES)
 			SetFileAttributesW(wtarget, now | carried | (read_only ? (DWORD)FILE_ATTRIBUTE_READONLY : 0));
 	}
+	if (lock != INVALID_HANDLE_VALUE) { int e = errno; CloseHandle(lock); errno = e; }
 	#undef SHCL_CARRIED_ATTRS
 #else
 	if (ok) {
@@ -17574,7 +17637,7 @@ static shcl_write_status s_write_status_of(int e) {
 
 int shcl_write_file_atomic(const char *path, const char *data, size_t n, shcl_write_status *why) {
 	int not_regular = 0, exists = 0;
-	int ok = s_write_file_atomic(path, data, n, SHCL_EXPECT_ANY, 0, &not_regular, &exists);
+	int ok = s_write_file_atomic(path, data, n, SHCL_EXPECT_ANY, 0, NULL, &not_regular, &exists);
 	if (why) *why = ok ? SHCL_WRITE_OK : not_regular ? SHCL_WRITE_NOT_REGULAR : s_write_status_of(errno);
 	return ok;
 }
@@ -17700,7 +17763,19 @@ static char *s_read_file(const char *path, size_t max_bytes, size_t *len, shcl_f
 
 char *shcl_read_file(const char *path, size_t max_bytes, size_t *len, shcl_file_status *status) {
 	int err;
+#ifdef _WIN32
+	// A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+	ULONGLONG from = GetTickCount64();
+	for (int quiet = 0; quiet < 2;) {
+		char *buf = s_read_file(path, max_bytes, len, status, &err, NULL);
+		if (buf || !err || err == ENOMEM || GetTickCount64() - from >= SHCL_LOAD_WAIT_MS) return buf;
+		if (shcl_being_saved(path)) { quiet = 0; Sleep(SHCL_LOCK_PAUSE_MS); }
+		else quiet++;
+	}
+	return NULL;
+#else
 	return s_read_file(path, max_bytes, len, status, &err, NULL);
+#endif
 }
 
 const char *shcl_schema_status_name(shcl_schema_status s) {
@@ -18213,7 +18288,7 @@ shcl_save_result shcl_save_file_with(shcl_doc *d, const char *path, shcl_save_op
 	if (!wrote) { SHCL_OOM(); abort(); }
 	if (kept) *kept = k;
 	int not_regular = 0, exists = 0;
-	if (!s_write_file_atomic(path, t.p, t.n, want, opts.mode, &not_regular, &exists)) {
+	if (!s_write_file_atomic(path, t.p, t.n, want, opts.mode, want == SHCL_EXPECT_ANY && !opts.force ? d : NULL, &not_regular, &exists)) {
 		free(wrote);
 		if (exists) return opts.create ? SHCL_SAVE_EXISTS : SHCL_SAVE_CHANGED;
 		if (why) *why = not_regular ? SHCL_WRITE_NOT_REGULAR : s_write_status_of(errno);

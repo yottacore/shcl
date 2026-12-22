@@ -11776,7 +11776,7 @@ func fileMtime(path string) *int64 {
 // negative maxBytes panics, as ParseLimited's caps do.
 func ReadFile(path string, maxBytes int) (string, FileStatus) {
 	mustCount("ReadFile", "maxBytes", maxBytes)
-	f, err := os.Open(path)
+	f, err := openToLoad(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", FileNotFound
@@ -12074,12 +12074,11 @@ func readSchemaFile(path string) (string, SchemaStatus, error) {
 // A failure is a *WriteError, whose Status says why. The i/o failures wrap
 // rather than flatten, so errors.Is still reaches the OS error.
 func WriteFileAtomic(file, data string) error {
-	return writeFileHow(file, data, expectAny, 0)
+	return writeFileHow(file, data, expectAny, 0, nil)
 }
 
-// writeFileHow is WriteFileAtomic, plus what may be at the path and
-// SaveOptions' Mode.
-func writeFileHow(file, data string, want expect, mode os.FileMode) error {
+// writeFileHow is WriteFileAtomic, plus what may be at the path, SaveOptions' Mode, and what the save's changed check went by, when it made one.
+func writeFileHow(file, data string, want expect, mode os.FileMode, seen *seenBytes) error {
 	if namesADirectory(file) {
 		return &WriteError{Status: WriteIsDirectory, Err: fmt.Errorf("%s: is a directory", file)}
 	}
@@ -12098,13 +12097,7 @@ func writeFileHow(file, data string, want expect, mode os.FileMode) error {
 	// machine and failed on another. Bytes, not characters: 64 characters of four
 	// bytes each put it back over. A truncated name can collide; the exclusive
 	// create and the eight attempts already answer that.
-	if len(base) > tmpNameBytes {
-		cut := tmpNameBytes
-		for cut > 0 && !utf8.RuneStart(base[cut]) {
-			cut--
-		}
-		base = base[:cut]
-	}
+	base = tmpBase(base)
 	// Exclusive create: the name is predictable, so anything already sitting
 	// there - including a symlink someone else planted - must make this fail
 	// rather than be written through. Retry past a stale collision, then give
@@ -12208,6 +12201,20 @@ func writeFileHow(file, data string, want expect, mode os.FileMode) error {
 	if err != nil {
 		_ = os.Remove(tmp) // the write error is the one to report
 		return writeFailed(err, "%s: %w", file, osReason(err))
+	}
+	// Held until this returns, so past the publish and the attributes after it.
+	unlock, lerr := holdSaveLock(target)
+	if lerr != nil {
+		_ = os.Remove(tmp) // the lock error is the one to report
+		return writeFailed(lerr, "%s: %w", file, osReason(lerr))
+	}
+	defer unlock()
+	// The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+	if runtime.GOOS == "windows" && seen != nil {
+		if _, same := seen.expects(file); !same {
+			_ = os.Remove(tmp) // Changed is the one to report
+			return &SaveChanged{Path: file}
+		}
 	}
 	if readOnly {
 		setReadOnly(target, false)
@@ -12630,6 +12637,22 @@ func setReadOnly(path string, on bool) {
 		_ = os.Chmod(path, mode)
 	}
 }
+
+func tmpBase(name string) string {
+	if len(name) <= tmpNameBytes {
+		return name
+	}
+	cut := tmpNameBytes
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut]
+}
+
+// holdSaveLock keeps another save from publishing target until the func it gives is called, and openToLoad opens a file to load. Only windows needs either: its replace has the file out of its path for a moment, where a rename never does (shcl_windows.go).
+var holdSaveLock = func(string) (func(), error) { return func() {}, nil }
+
+var openToLoad = os.Open
 
 // publishFile moves the finished temp file over the target. Rename is atomic
 // within a filesystem, which is all POSIX needs. The windows build swaps this
@@ -13183,7 +13206,11 @@ func (d *Document) SaveFileWith(path string, opts SaveOptions) (bool, error) {
 	} else if want == expectNoFile {
 		afterCreateCheck(path)
 	}
-	if err := writeFileHow(path, text, want, opts.Mode); err != nil {
+	var seen *seenBytes
+	if want == expectAny && !opts.Force {
+		seen = d.file
+	}
+	if err := writeFileHow(path, text, want, opts.Mode, seen); err != nil {
 		return false, err
 	}
 	d.file.saved = &text

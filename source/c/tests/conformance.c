@@ -1857,6 +1857,44 @@ static void *create_once(void *arg) {
 }
 #endif
 
+#ifdef _WIN32
+/* A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. */
+typedef struct { char target[320], away[320], lock[320]; HANDLE held, thread; int back; } MovedOut;
+static DWORD WINAPI put_back(void *arg) {
+	MovedOut *m = arg;
+	Sleep(100);
+	/* Without the replace flag, so a file made meanwhile stays to be seen. */
+	m->back = MoveFileExA(m->away, m->target, 0) != 0;
+	CloseHandle(m->held);
+	return 0;
+}
+/* Another save's own text, in place of its move. */
+static DWORD WINAPI write_other(void *arg) {
+	MovedOut *m = arg;
+	Sleep(100);
+	put_file(m->target, "a: 9\n");
+	m->back = 1;
+	CloseHandle(m->held);
+	return 0;
+}
+static void take_lock(const char *at, MovedOut *m) {
+	m->back = 0;
+	m->held = CreateFileA(m->lock, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+	if (m->held == INVALID_HANDLE_VALUE) fail(at, "could not take the lock");
+}
+static void move_out(const char *at, MovedOut *m) {
+	take_lock(at, m);
+	if (!MoveFileExA(m->target, m->away, 0)) fail(at, "setup failed");
+	m->thread = CreateThread(NULL, 0, put_back, m, 0, NULL);
+	if (!m->thread) fail(at, "CreateThread failed");
+}
+static void came_back(const char *at, MovedOut *m) {
+	WaitForSingleObject(m->thread, INFINITE);
+	CloseHandle(m->thread);
+	if (!m->back) fail(at, "the file could not go back");
+}
+#endif
+
 int main(int argc, char **argv) {
 	setlocale(LC_ALL, "C");
 	/* The library has to format and read floats the same whatever locale the
@@ -8876,6 +8914,51 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(rdir);
 	}
+#ifdef _WIN32
+	test_id("dgzbt", "a_file_moved_out_by_a_save_is_not_a_missing_one");
+	{
+		/* A load waits for the save that has the file out, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner. */
+		const char *at = "moved_out", *text = "a: 1\nb: 2\n";
+		char rdir[256];
+		MovedOut m;
+		up_dir(rdir, sizeof rdir, "movedout");
+		snprintf(m.target, sizeof m.target, "%s/t.shcl", rdir);
+		snprintf(m.away, sizeof m.away, "%s/.t.shcl.bak1.0", rdir);
+		snprintf(m.lock, sizeof m.lock, "%s/.t.shcl.tmplock", rdir);
+		put_file(m.target, text);
+		move_out(at, &m);
+		shcl_file_status st;
+		shcl_doc *d = shcl_load_file(m.target, &st);
+		came_back(at, &m);
+		if (st != SHCL_FILE_CLEAN || shcl_get_int_or(d, "b", 1, 0) != 2) fail(at, "a load took the file for a missing one");
+		shcl_free(d);
+		move_out(at, &m);
+		d = shcl_parse("c: 3\n", 5);
+		shcl_save_result r = shcl_save_file(d, m.target, NULL);
+		came_back(at, &m);
+		if (r != SHCL_SAVE_CHANGED) fail(at, "a save made the file while another had it out");
+		if (!file_is(m.target, text)) fail(at, "the file lost its text");
+		/* A save that waited for one that wrote its own text is Changed too. */
+		shcl_doc *old = shcl_load_file(m.target, NULL);
+		take_lock(at, &m);
+		m.thread = CreateThread(NULL, 0, write_other, &m, 0, NULL);
+		if (!m.thread) fail(at, "CreateThread failed");
+		r = shcl_save_file(old, m.target, NULL);
+		came_back(at, &m);
+		if (r != SHCL_SAVE_CHANGED || !file_is(m.target, "a: 9\n")) fail(at, "a save wrote over the one it waited for");
+		shcl_free(old);
+		/* A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over. */
+		if (remove(m.target) != 0) fail(at, "remove failed");
+		put_file(m.lock, "");
+		ULONGLONG from = GetTickCount64();
+		shcl_free(shcl_load_file(m.target, &st));
+		if (st != SHCL_FILE_NOT_FOUND || GetTickCount64() - from >= SHCL_LOAD_WAIT_MS) fail(at, "a missing file beside a stale lock");
+		if (shcl_save_file(d, m.target, NULL) != SHCL_SAVE_OK) fail(at, "a save beside a stale lock");
+		if (dir_entries(rdir) != 1) fail(at, "left something behind");
+		shcl_free(d);
+		dir_clear(rdir);
+	}
+#endif
 	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
 	{
 		/* Windows can't spell a name that isn't UTF-8, so every save to one fails with EINVAL, create-only too, where it used to end the process as out of memory (2026112811091721). Elsewhere the bytes are the name. */

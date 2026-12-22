@@ -31,6 +31,8 @@ func init() {
 	notADiskFile = windowsNotADiskFile
 	createTemp = windowsCreateTemp
 	osWriteStatus = windowsWriteStatus
+	holdSaveLock = windowsHoldSaveLock
+	openToLoad = windowsOpenToLoad
 }
 
 // The system's own code, from the table every binding shares: Go files a
@@ -207,6 +209,82 @@ const (
 	publishTries   = 5
 	publishPauseMs = 50
 )
+
+// How long a save waits for the others publishing the same file, how long a load does, and the pause between looks.
+const (
+	saveWait  = 10 * time.Second
+	loadWait  = time.Second
+	lockPause = 5 * time.Millisecond
+
+	errorAccessDenied     = syscall.Errno(5)
+	errorSharingViolation = syscall.Errno(32)
+)
+
+// saveLockName is the file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock.
+func saveLockName(target string) string {
+	name, _, _ := strings.Cut(filepath.Base(target), ":")
+	return rawJoin(rawDir(target), "."+tmpBase(strings.TrimRight(name, " ."))+".tmplock")
+}
+
+// ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. Where the volume can't do this the save goes on without, as it did before there was a lock.
+func windowsHoldSaveLock(target string) (func(), error) {
+	const fileFlagDeleteOnClose = 0x04000000
+	lock := saveLockName(target)
+	p, perr := syscall.UTF16PtrFromString(lock)
+	if perr != nil {
+		return nil, perr
+	}
+	from := time.Now()
+	for {
+		// a link someone put there is opened itself, never what it points to
+		h, err := syscall.CreateFile(p, syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_ALWAYS,
+			syscall.FILE_ATTRIBUTE_NORMAL|fileFlagDeleteOnClose|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err == nil {
+			return func() { _ = syscall.CloseHandle(h) }, nil // the save is done either way
+		}
+		if !errors.Is(err, errorAccessDenied) && !errors.Is(err, errorSharingViolation) {
+			return func() {}, nil
+		}
+		if time.Since(from) >= saveWait {
+			return nil, fmt.Errorf("another save still has it locked, at %s: %w", lock, err)
+		}
+		time.Sleep(lockPause)
+	}
+}
+
+// beingSaved says whether a save is publishing the file at path now. A lock file nobody holds, left by a power cut, opens, and isn't one.
+func beingSaved(path string) bool {
+	target, err := resolveTarget(path)
+	if err != nil {
+		return false
+	}
+	f, err := os.Open(saveLockName(target))
+	if err != nil {
+		return errors.Is(err, errorSharingViolation)
+	}
+	_ = f.Close() // only looked at
+	return false
+}
+
+// A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+func windowsOpenToLoad(path string) (*os.File, error) {
+	from := time.Now()
+	quiet := 0
+	for {
+		f, err := os.Open(path)
+		if err == nil || time.Since(from) >= loadWait {
+			return f, err
+		}
+		if beingSaved(path) {
+			quiet = 0
+			time.Sleep(lockPause)
+			continue
+		}
+		if quiet++; quiet == 2 {
+			return nil, err
+		}
+	}
+}
 
 // ReplaceFile needs the destination to exist, and it fails rather than skip a
 // merge it cannot do (no WRITE_DAC, say), so a create and any failure fall back
