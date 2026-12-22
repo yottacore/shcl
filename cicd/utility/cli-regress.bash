@@ -2619,6 +2619,49 @@ for case, argv, first, rest in (
 	done
 fi
 
+## 2026122118380600: a stdin that gave some bytes was attached, so an error after them is a failed read, exit 8 with nothing done. EBADF there read as the end or as an empty document, at exit 0. EBADF on the first read is still a stdin that was never attached, and EINVAL never is.
+fTest dgypk stdin-error-midway
+if [[ "${onWindows}" == 1 ]]; then
+	echo "cli-regress: skipping stdin-error-midway (strace fixture)"
+	fTestSkip
+elif ! command -v strace >/dev/null 2>&1; then
+	if [[ -n "${SHCL_GATE_STRICT:-}" && "$(uname -s)" == Linux ]]; then
+		echo "cli-regress: stdin-error-midway: no strace here and the gate requires it" >&2; nBad+=1
+	fi
+	echo "cli-regress: skipping stdin-error-midway (no strace here)"
+	echo "cli-regress stdin-error-midway" >> "${SHCL_GATE_SKIPS:-/dev/null}"
+	fTestSkip
+else
+	midDir="${tmpDir}/midway"; mkdir "${midDir}"
+	for ((i = 0; i < 9000; i++)); do printf 'key_%05d: value_%05d\n' "${i}" "${i}"; done > "${midDir}/doc"
+	for ((i = 0; i < 9000; i++)); do printf 'int\tkey_%05d\t%d\n' "${i}" "${i}"; done > "${midDir}/ops"
+	## fMidway STDIN ERROR WHEN ARG...   strace fails that read of stdin.
+	fMidway(){
+		local in="$1" err="$2" when="$3"; shift 3
+		printf 'a: 1\n' > "${midDir}/f.shcl"
+		rc=0
+		# shellcheck disable=SC2094  ## -P names the file for strace, which doesn't write it
+		(cd -- "${midDir}" && strace -f -qq -o /dev/null -P "${midDir}/${in}" -e trace=read -e inject="read:error=${err}:when=${when}" \
+			timeout -s KILL 60 "${cli}" "$@" < "${midDir}/${in}" > "${midDir}/out" 2> "${midDir}/err") || rc=$?
+	}
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="$(realpath -- "${b#*|}")"
+		for run in "doc EBADF 2 fmt -" "doc EBADF 2 fmt --layer=- f.shcl" "ops EBADF 2 set --write f.shcl" "doc EINVAL 1 fmt -" "ops EINVAL 1 set --write f.shcl"; do
+			# shellcheck disable=SC2086  ## the words are meant to split
+			fMidway ${run}
+			nRun+=1
+			if [[ "${rc}" != 8 || -s "${midDir}/out" || "$(cat -- "${midDir}/f.shcl")" != "a: 1" || "$(head -c 7 "${midDir}/err")" != "stdin: " ]]; then
+				echo "cli-regress: stdin-error-midway [${name}]: ${run}: exit ${rc}, $(wc -c < "${midDir}/out") bytes out, stderr $(head -c 200 "${midDir}/err")" >&2; nBad+=1
+			fi
+		done
+		fMidway doc EBADF 1+ fmt -
+		nRun+=1
+		if [[ "${rc}" != 0 || "$(cat -- "${midDir}/out")" != "## SHCL format 3.0" || -s "${midDir}/err" ]]; then
+			echo "cli-regress: stdin-error-midway [${name}]: a stdin that was never attached: exit ${rc}, stderr $(head -c 200 "${midDir}/err")" >&2; nBad+=1
+		fi
+	done
+fi
+
 ## 2026122111521502: unbuffered, Python dropped what a short stdout write left over, at exit 0. A pipe a parent set O_NONBLOCK on cuts a write short, and so does a full disk, which the size limit stands in for. Writing it all or exit 8 with a reason both pass on the pipe, since Rust and C refuse (2026122111483743). The limit may kill the others by signal.
 fTest dgydv stdout-short-write
 if [[ "${onWindows}" == 1 ]] || ! command -v python3 >/dev/null 2>&1; then
@@ -3856,5 +3899,6 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		            grows the pipe to hold all of it.
 ##		2026-11-23  A row with an argument that isn't UTF-8 passes its argv to
 ##		            timeout in a file, since uutils timeout refuses it.
+##		2026-12-21  stdin-error-midway, an error after part of stdin was read.
 ##		2026-12-21  look-fault-set and look-fault-wait, set --write with its looks
 ##		            at FILE failing for a moment.

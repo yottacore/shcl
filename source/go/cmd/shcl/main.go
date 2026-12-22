@@ -1950,8 +1950,9 @@ func readInput(file string) (string, error) {
 		b, err = io.ReadAll(os.Stdin)
 		if err != nil {
 			// A stdin that is not attached at all reads as an empty document.
-			// POSIX gives EOF for that; windows answers "invalid handle".
-			if !stdinUnattached(err) {
+			// POSIX gives EOF for that; windows answers "invalid handle". One
+			// that gave some bytes was attached (2026122118380600).
+			if len(b) > 0 || !stdinUnattached(err) {
 				return "", fmt.Errorf("stdin: %w", pathErrReason(err))
 			}
 			b = nil
@@ -3625,8 +3626,8 @@ func doSet(o *opts) int {
 		}
 		ops, err = io.ReadAll(os.Stdin)
 		// Nothing attached is an empty script, as it's an empty document
-		// (2026101514324710).
-		if err != nil && !stdinUnattached(err) {
+		// (2026101514324710), but not when some of it came first.
+		if err != nil && (len(ops) > 0 || !stdinUnattached(err)) {
 			fmt.Fprintf(os.Stderr, "stdin: %s\n", pathErrReason(err))
 			return exitIO
 		}

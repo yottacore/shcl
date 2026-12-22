@@ -836,6 +836,19 @@ static char *read_input(const char *file, size_t *len) {
 	return read_stream(f, is_stdin, who, len);
 }
 
+// Asked of the errno a read of stdin left. POSIX says EBADF; windows reports a
+// handle a shell closed as an invalid handle or an invalid function, and the C
+// runtime has no code of its own for the second. It says EINVAL there, as it
+// does for every other error it doesn't know, so the system's number decides.
+static int stdin_unattached(void) {
+	if (errno == EBADF) return 1;
+#ifdef _WIN32
+	return errno == EINVAL && _doserrno == ERROR_INVALID_FUNCTION;
+#else
+	return 0;
+#endif
+}
+
 // The rest of read_input, once FILE is open. It closes f unless it is stdin.
 static char *read_stream(FILE *f, int is_stdin, const char *who, size_t *len) {
 	char *buf = NULL; size_t cap = 0, n = 0;
@@ -849,10 +862,13 @@ static char *read_stream(FILE *f, int is_stdin, const char *who, size_t *len) {
 	}
 	int ferr = ferror(f);
 	// A stdin that is not attached at all reads as an empty document, the way
-	// every binding treats it. POSIX says EBADF; windows reports a handle a
-	// shell closed as an invalid handle or an invalid function, which the C
-	// runtime hands back as EINVAL.
-	if (ferr && is_stdin && (errno == EBADF || errno == EINVAL)) ferr = 0;
+	// every binding treats it. One that gave some bytes was attached, so its
+	// error is a failed read (2026122118380600).
+	if (ferr && is_stdin && n == 0 && stdin_unattached()) ferr = 0;
+#ifdef _WIN32
+	// A pipe set PIPE_NOWAIT with nothing in it yet, which is EAGAIN elsewhere.
+	if (ferr && errno == EINVAL && _doserrno == ERROR_NO_DATA) errno = EAGAIN;
+#endif
 	if (!is_stdin) fclose(f);
 	if (ferr) { fprintf(stderr, "%s: %s\n", who, strerror(errno)); free(buf); return NULL; }
 	if (!buf) { buf = (char *)xrealloc(NULL, 1); }

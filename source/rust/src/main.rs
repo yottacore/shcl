@@ -2293,19 +2293,84 @@ fn stdin_unattached(e: &std::io::Error) -> bool {
 	}
 }
 
+/// Stdin to its end, onto `got`. The standard library's own stdin takes an EBADF for the end, and on Windows a non-blocking pipe with nothing in it yet, and either one cut the text short at exit 0 (2026122118380600).
+#[cfg(not(windows))]
+fn drain_stdin(got: &mut Vec<u8>) -> std::io::Result<()> {
+	use std::io::Read;
+	use std::os::fd::AsFd;
+	let fd = std::io::stdin().as_fd().try_clone_to_owned()?;
+	std::fs::File::from(fd).read_to_end(got).map(|_| ())
+}
+#[cfg(windows)]
+fn drain_stdin(got: &mut Vec<u8>) -> std::io::Result<()> {
+	use std::ffi::c_void;
+	use std::io::Read;
+	use std::os::windows::io::AsRawHandle;
+	unsafe extern "system" {
+		fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+		fn ReadFile(
+			handle: *mut c_void,
+			buf: *mut u8,
+			len: u32,
+			got: *mut u32,
+			overlapped: *mut c_void,
+		) -> i32;
+	}
+	const ERROR_BROKEN_PIPE: i32 = 109;
+	const ERROR_NO_DATA: i32 = 232;
+	let stdin = std::io::stdin();
+	let handle = stdin.as_raw_handle();
+	let mut mode = 0u32;
+	// SAFETY: it only writes mode, and a handle that is no console, or none at all, fails the call.
+	if unsafe { GetConsoleMode(handle, &mut mode) } != 0 {
+		// A console gives UTF-16, which the standard library converts.
+		return stdin.lock().read_to_end(got).map(|_| ());
+	}
+	let mut chunk = vec![0u8; 1 << 16];
+	loop {
+		let mut n = 0u32;
+		// SAFETY: chunk is as long as the length given and outlives the call, which waits for the read since there is no overlapped.
+		let ok = unsafe {
+			ReadFile(
+				handle,
+				chunk.as_mut_ptr(),
+				chunk.len() as u32,
+				&mut n,
+				std::ptr::null_mut(),
+			)
+		};
+		if ok == 0 {
+			let e = std::io::Error::last_os_error();
+			return match e.raw_os_error() {
+				Some(ERROR_BROKEN_PIPE) => Ok(()),
+				// The system's text for it is "The pipe is being closed", which it isn't.
+				Some(ERROR_NO_DATA) => Err(std::io::ErrorKind::WouldBlock.into()),
+				_ => Err(e),
+			};
+		}
+		if n == 0 {
+			return Ok(());
+		}
+		got.extend_from_slice(&chunk[..n as usize]);
+	}
+}
+
+fn read_stdin() -> Result<String, String> {
+	let mut got = Vec::new();
+	if let Err(e) = drain_stdin(&mut got) {
+		// A stdin that is not attached at all reads as empty. POSIX gives EOF
+		// for that; windows answers "invalid handle". One that gave some bytes
+		// was attached, so its error is a failed read.
+		if !got.is_empty() || !stdin_unattached(&e) {
+			return Err(format!("stdin: {}", e));
+		}
+	}
+	String::from_utf8(got).map_err(|_| "stdin: stream did not contain valid UTF-8".to_string())
+}
+
 fn read_input(file: &str) -> Result<String, String> {
 	if file == "-" {
-		let mut s = String::new();
-		use std::io::Read;
-		if let Err(e) = std::io::stdin().read_to_string(&mut s) {
-			// A stdin that is not attached at all reads as an empty document.
-			// POSIX gives EOF for that; windows answers "invalid handle".
-			if !stdin_unattached(&e) {
-				return Err(format!("stdin: {}", e));
-			}
-			s.clear();
-		}
-		Ok(s)
+		read_stdin()
 	} else {
 		// The message for reading a directory is the platform's, and windows
 		// puts it four different ways depending on the binding, so all four
@@ -3554,7 +3619,7 @@ fn do_set(o: &Opts) -> u8 {
 	// block on the console for anyone who passed edits as options.
 	let mut ops = String::new();
 	if o.sets.is_empty() {
-		use std::io::{IsTerminal, Read};
+		use std::io::IsTerminal;
 		// Say so before blocking at a terminal, where nothing on stdin used to
 		// read as a hang. A pipe gets no note, since a script piping ops in
 		// knows (2026100717500018). The program-name prefix marks it as a
@@ -3566,13 +3631,13 @@ fn do_set(o: &Opts) -> u8 {
 		}
 		// Nothing attached is an empty script, as it's an empty document
 		// (2026101514324710).
-		if let Err(e) = std::io::stdin().read_to_string(&mut ops) {
-			if !stdin_unattached(&e) {
-				errln!("stdin: {}", e);
+		ops = match read_stdin() {
+			Ok(s) => s,
+			Err(e) => {
+				errln!("{}", e);
 				return EXIT_IO;
 			}
-			ops.clear();
-		}
+		};
 	}
 	// Byte order marks off the front: Windows PowerShell 5.1 puts one or more
 	// before text it pipes to a program (20260924 item 7), and the first op

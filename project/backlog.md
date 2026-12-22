@@ -35,6 +35,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C CLI on Windows: text typed at a console that isn't ASCII is refused as bad UTF-8
+	- ID: 2026122121512639
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261221-215126
+	- Opened by: me, while fixing 2026122118380600
+	- Related IDs: 2026122118380600
+	- Target OS: Windows
+	- Test environment: b29w
+	- Version and build: dec21b at 40a04265, the C CLI built with mingw gcc
+	- Steps to reproduce: run `shcl fmt -` with the C CLI at a console, type `a: h`, an e with an acute accent and `llo`, then Enter, Ctrl+Z and Enter. The console rows of `private/claude_simple/tools/py-p24-probes/win-stdin-shapes.py` do the same.
+	- Incorrect behavior: it exits 8 with "stdin: stream did not contain valid UTF-8".
+	- Expected behavior: it reads the line as typed, as the other 3 CLIs do.
+	- Reproduced: Yes, 20261221, on b29w, in a hidden console. Control: the Rust, Go and Python CLIs print the line back on the same console.
+	- Possible cause: by reading only. The C runtime reads a console in its input code page, where the other 3 read UTF-16 and convert it.
+	- Estimated effort: Low
+	- Note: Low by the severity rule. It says why, nothing is written, and the C CLI isn't distributed.
+
 - C CLI on Windows: `set --write f.shcl/` with a file at f.shcl says Invalid argument, where the other 3 say it's a directory
 	- ID: 2026122121271679
 	- Type: Bug
@@ -215,7 +235,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - On Windows, the Python, Rust and C CLIs act on part of a non-blocking stdin pipe at exit 0
 	- ID: 2026122118380600
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-183806
@@ -233,6 +253,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 2026122017440803's fix (90f995a9) left Windows as it was, by its Target OS row. C's EINVAL test is from cd2b527d. No earlier pass gave a CLI such a pipe on Windows. Confirmed.
 	- Sweep: every stdin read in the Python, Rust and C CLIs: `read_input` (the document, `--layer=-` and `--schema=-`) and the ops script in `set`. Python's `_stdin_unattached` and Rust's `stdin_unattached` too, since an error part way through a read isn't a stdin that was never attached.
 	- Note: High by the severity rule, as its twin 2026122017440803 was, since an edit is written short at exit 0 with no diagnostic. It should be rarer than the twin. A parent has to set PIPE_NOWAIT itself, as Python 3.12's `os.set_blocking` does on Windows. Git Bash and MSYS2 on b29w handed down blocking pipes in each case tried, and the 4 CLIs read those to the end.
+	- Actual cause:
+		- Windows fails a read of an empty PIPE_NOWAIT pipe with ERROR_NO_DATA. Rust's standard library takes that for the end of the pipe. The C runtime gives EINVAL, which the C CLI took for a stdin that isn't attached, and so did Python's before 3.12. From 3.12 on, Python's `read()` gives back what came so far, or None. In all 4 CLIs, an error that means a stdin was never attached was also believed after part of the text had come.
+	- Actual fix: each CLI reads stdin itself up to the end or an error, and asks whether it was ever attached only when nothing was read. Rust calls ReadFile on Windows and reads a copy of the descriptor elsewhere, since its standard stdin hides both errors. C asks for the system's own error number, and Python asks what kind of stream it is. A non-blocking pipe with nothing in it yet is exit 8, with nothing written.
+	- Swept: `read_input` (the document, `--layer=-`, `--schema=-`) and the ops read in `set`, in all 4 CLIs. Rust and Python have one `read_stdin` for both, C one `read_stream`, and Go's 2 reads each got the check. EINVAL no longer counts as unattached in C and Python off Windows, as in Rust and Go. No library reads stdin.
+	- Verified: `win-stdin.py` on b29w, 8 cases for each CLI: before, Python, Rust and C were wrong in all 8, and now each exits 8 and leaves the file alone. The same for Python 3.11. A file, a 3.9 MB pipe in one write and in pieces, NUL, an empty pipe, bad UTF-8 and a console give what they gave before, in all 4. win-runners `dc477` passes there.
+	- Decisions:
+		- me, 20261221: refuse with exit 8 on Windows rather than wait, as the Go CLI does there. Nothing on Windows waits on such a pipe but a sleep loop. If that's wrong, a later item adds the loop, and no file is harmed until then. Go's message stays the system's, "The pipe is being closed."
+	- Actual effort: Medium
+	- Branch: `dec21b-2026122118380600`
+	- Test case: win-runners `dgypm` (nowait stdin), 6 cases for each CLI on a pipe set PIPE_NOWAIT, and cli-regress `dgypk` (stdin-error-midway), a stdin read that fails after part of the text. `dgypm` failed on the old Python, Rust and C CLIs and `dgypk` on all 4 old ones, and both pass on the fixed ones.
+	- Acceptance signoff: Self-closed: reproduced, its tests failed before the fix and pass after.
+	- Closed: 20261221-215116
+	- Closed reason: Done
+	- Commit: 20b60451
 	- 20261221: the Sweep takes in Go too. `stdinUnattached` in `main.go` is asked after a read that already gave some bytes, so an error it lists part way through reads as an empty document in `readInput`, and `set` runs the ops that came. With such an error planted after the first 100 bytes, `fmt -`, `fmt --layer=-` and `set --write` exit 0 on Linux, macOS and Windows (`go-p24-probes/readfault/`, `UNATTACHED=1`). No real stream is known to give one there: Go's answer to a non-blocking pipe isn't on the list. The fix is to ask only when nothing was read (review pass 24, 2026122116485259).
 
 - `set --write` that finds no FILE for a moment replaces the whole file with only its own edit, at exit 0, when other writers save the same file on Windows

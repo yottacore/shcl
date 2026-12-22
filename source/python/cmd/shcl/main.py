@@ -1182,27 +1182,45 @@ def write_target_ok(file):
 	return True
 
 
-def _stdin_unattached(e):
+def _stdin_unattached(e, fd):
 	# POSIX says EBADF; windows answers invalid handle or invalid function
 	# depending on how the shell closed it.
-	return e.errno in (errno.EBADF, errno.EINVAL) or getattr(e, "winerror", None) in (1, 6)
+	if e.errno == errno.EBADF or getattr(e, "winerror", None) in (1, 6):
+		return True
+	if os.name != "nt" or e.errno != errno.EINVAL:
+		return False
+	# The C runtime there says EINVAL for every error it has no code for, so on a pipe or a file it's a failed read. Before 3.12 that's also what an empty non-blocking pipe gives.
+	try:
+		mode = os.fstat(fd).st_mode
+	except OSError:
+		return True
+	return not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode))
 
 
 def read_stdin():
-	# A parent can hand down a pipe it set O_NONBLOCK on, which every child shares, and read() then gives back only what has arrived, or None. Wait for the rest, as Go's poller does (2026122017440803).
 	fd = sys.stdin.fileno()
-	if os.name == "nt" or os.get_blocking(fd):
-		return sys.stdin.buffer.read()
 	chunks: list[bytes] = []
-	while True:
-		try:
-			chunk = os.read(fd, 1 << 16)
-		except BlockingIOError:
-			select.select([fd], [], [])
-			continue
-		if not chunk:
-			return b"".join(chunks)
-		chunks.append(chunk)
+	try:
+		# A windows console gives UTF-16, which only the stream converts.
+		if os.name == "nt" and sys.stdin.isatty():
+			return sys.stdin.buffer.read()
+		while True:
+			try:
+				chunk = os.read(fd, 1 << 16)
+			except BlockingIOError:
+				# A parent can hand down a pipe it set O_NONBLOCK on, which every child shares, and the stream's own read() then gives back only what has arrived, or None. Wait for the rest, as Go's poller does (2026122017440803). Windows has nothing to wait on such a pipe with, so it's an error there, as in the other three.
+				if os.name == "nt":
+					raise
+				select.select([fd], [], [])
+				continue
+			if not chunk:
+				return b"".join(chunks)
+			chunks.append(chunk)
+	except OSError as e:
+		# A stdin that is not attached at all reads as empty. One that gave some bytes was attached, so its error is a failed read (2026122118380600).
+		if chunks or not _stdin_unattached(e, fd):
+			raise
+		return b""
 
 
 def read_input(file):
@@ -1210,10 +1228,7 @@ def read_input(file):
 		try:
 			data = read_stdin()
 		except OSError as e:
-			# A stdin that is not attached at all reads as an empty document.
-			if not _stdin_unattached(e):
-				raise OSError(f"stdin: {e.strerror or e}") from e
-			data = b""
+			raise OSError(f"stdin: {e.strerror or e}") from e
 	else:
 		# The message for reading a directory is the platform's, and windows
 		# puts it four different ways depending on the binding, so all four
@@ -2677,10 +2692,8 @@ def do_set(o):
 		try:
 			raw = read_stdin()
 		except OSError as e:
-			if not _stdin_unattached(e):
-				sys.stderr.write(f"stdin: {e.strerror or e}\n")
-				return EXIT_IO
-			raw = b""
+			sys.stderr.write(f"stdin: {e.strerror or e}\n")
+			return EXIT_IO
 		try:
 			ops = raw.decode("utf-8")
 		except UnicodeDecodeError:

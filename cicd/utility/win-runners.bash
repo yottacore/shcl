@@ -231,6 +231,79 @@ fRunClosedStdin() {
 	((bad == 0))
 }
 
+## 2026122118380600: a parent can hand down a stdin pipe it set PIPE_NOWAIT on, the Windows form of O_NONBLOCK, and the Python, Rust and C CLIs acted on the part that had arrived at exit 0. Reading it all or exit 8 with nothing done both pass, as in cli-regress dgy20. The rest is written once the CLI has quit or had 2 s to read the first part.
+fRunNowaitStdin() {
+	fBuildCcli || return 1
+	local dir="${work}"
+	if command -v cygpath >/dev/null 2>&1; then dir="$(cygpath -m "${work}")"; fi
+	local clis=("c=${dir}/shcl-c${exe}" "python=source/python/cmd/shcl/main.py")
+	if fHave cargo; then
+		cargo build --quiet --manifest-path source/rust/Cargo.toml || return 1
+		clis+=("rust=source/rust/target/debug/shcl${exe}")
+	fi
+	if fHave go; then
+		go -C source/go/cmd build -o "${work}/shcl-go${exe}" ./shcl || return 1
+		clis+=("go=${dir}/shcl-go${exe}")
+	fi
+	cat > "${work}/nowait.py" <<'PYEOF'
+import os, subprocess, sys
+f = sys.argv[1]
+old = b"a: 1\nb: 2\n"
+if os.name == "nt":
+	import ctypes, msvcrt
+	k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	def nowait(fd):
+		if not k32.SetNamedPipeHandleState(ctypes.c_void_p(msvcrt.get_osfhandle(fd)), ctypes.byref(ctypes.c_ulong(1)), None, None):
+			raise ctypes.WinError(ctypes.get_last_error())
+else:
+	def nowait(fd):
+		os.set_blocking(fd, False)
+bad = 0
+for cli in sys.argv[2:]:
+	name, exe = cli.split("=", 1)
+	run = [sys.executable, exe] if exe.endswith(".py") else [exe]
+	for case, argv, first, rest in (
+		("fmt", ["fmt", "-"], b"a: 1\n", b"z: two\n"),
+		("fmt-late", ["fmt", "-"], b"", b"a: 1\nz: two\n"),
+		("layer", ["fmt", "--layer=-", f], b"c: 1\n", b"z: two\n"),
+		("set-doc", ["set", "-", "--set", "c=1"], b"a: 1\n", b"z: two\n"),
+		("set-write", ["set", "--write", f], b"int\ta\t5\n", b"int\tb\t6\n"),
+		("set-write-late", ["set", "--write", f], b"", b"int\ta\t5\nint\tb\t6\n"),
+	):
+		with open(f, "wb") as h:
+			h.write(old)
+		r, w = os.pipe()
+		nowait(r)
+		if first:
+			os.write(w, first)
+		p = subprocess.Popen(run + argv, stdin=r, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+		os.close(r)
+		try:
+			p.wait(timeout=2)
+		except subprocess.TimeoutExpired:
+			pass
+		try:
+			os.write(w, rest)
+		except OSError:
+			pass
+		os.close(w)
+		try:
+			out, err = p.communicate(timeout=60)
+		except subprocess.TimeoutExpired:
+			p.kill()
+			out, err = p.communicate()
+		with open(f, "rb") as h:
+			got = h.read()
+		whole = b"a: 5" in got and b"b: 6" in got if "--write" in argv else b"z: two" in out
+		refused = p.returncode == 8 and got == old and not out and err.startswith(b"stdin: ")
+		if not (p.returncode == 0 and whole or refused):
+			print("win-runners: nowait stdin: %s %s: exit %s, stdout %r, file %r, stderr %r" % (name, case, p.returncode, out[:80], got, err[-200:]), file=sys.stderr)
+			bad = 1
+sys.exit(bad)
+PYEOF
+	"${py}" "${work}/nowait.py" "${dir}/nowait.shcl" "${clis[@]}"
+}
+
 ## The CLI rows the corpus cannot reach - closed streams, a bare CR ending an
 ## ops line, the message a failed write names. One of them pins a windows-only
 ## fix, and until now no cli-regress ran here at all. Python's CLI is a script
@@ -515,6 +588,7 @@ fRun "c oom recover" "${cc}"        fRunOomSweep oom_recover
 fRun "c mem bounds" "${cc}"         fRunMemBounds
 fRun --id dc3b1 "c cli argv"  "${cc}"          fRunCcli
 fRun --id dc477 "closed stdin" "${cc}"         fRunClosedStdin
+fRun --id dgypm "nowait stdin" "${cc} ${py}"   fRunNowaitStdin
 fRun --id dcvk4 "c long path" "${cc}"          fRunLongPath
 fRun "cli regress"  "${cc}"         fRunCliRegress
 fRun --id dcwwc "devices c"   "${cc}"          fDevicesC
@@ -570,4 +644,5 @@ fi
 ##		- 20261031: Runs on the b29w test box too, through check-boxes.bash.
 ##		- 20261031: The guard under 5.1, for 2026103114555334.
 ##		- 20261107: install.ps1 unpacks through the System32 tar, with a tar ahead of it on PATH (2026110613470317).
+##		- 20261221: A stdin pipe set PIPE_NOWAIT, through each CLI (2026122118380600).
 ##		- 20261123: The veneer smoke runs with its compiler's folder first on PATH (2026110710374327).
