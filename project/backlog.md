@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python on Windows: under a 3.9 whose standard library is in a zip, the first saves from several threads at once can raise AttributeError
+	- ID: 2026122200495008
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-004950
+	- Opened by: me, in review pass 25 (2026122122482279)
+	- Related IDs: 2026122122482279
+	- Target OS: Windows
+	- Test environment: b29w, python.org's embeddable Python 3.9.13
+	- Version and build: dec21b at d9713716
+	- Steps to reproduce: `py-p25-probes/win-dir.bash OUT_DIR REPO import PYZIPS` in the private tools folder, then the drive.bash line in its header. A new interpreter starts 8 threads that each save their own document over its file at the same moment.
+	- Incorrect behavior: some saves raise `AttributeError: module 'ctypes' has no attribute 'Structure'` from `_win32`, which isn't a `SaveError`. Nothing is written, and a later save works.
+	- Expected behavior: the saves work, as with 3.10 and up.
+	- Reproduced: Yes, 20261222, in 7 of 40 new interpreters. None in 40 with the same 3.9.13 and its library unzipped, nor with 3.13.9 zipped or 3.14.7.
+	- Possible cause: by reading only. The library imports ctypes inside the save's functions, and 3.9 seems to let a second thread see a module from a zip before it has finished loading.
+	- Estimated effort: Low
+	- Progress log:
+		- Note: Low, since it needs Python 3.9 from a zip and threads whose first saves meet. It fails with an error and loses nothing.
+
 - On Windows, a save that makes a new file fails, and leaves its temp file behind, when a virus scanner opens the temp file for a moment
 	- ID: 2026122200071376
 	- Type: Bug
@@ -217,11 +238,11 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- ID: 2026122121253805
 	- Type: Bug
 	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
+	- Severity: High
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-212538
 	- Opened by: me, from 2026122118092602
-	- Related IDs: 2026122118092602, 2026122111280758
+	- Related IDs: 2026122118092602, 2026122111280758, 2026122122482279
 	- Target OS: Windows
 	- Test environment: b29w (Windows 11)
 	- Steps to reproduce: `cli-create-race.py CLI WORK 500 8` on b29w, through `winbox-savetests/drive.bash`.
@@ -232,7 +253,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261221: Avg. What was seen is one lost edit between writers at once, as spec.md's save rules accept for the check. A whole file lost this way was never seen, in 3,800 rounds of 8 writers on a file already there, so it stays Plausible. If it's seen, this is High.
 		- me, 20261222: still Avg. The new b29w numbers show a load that briefly reads the file without its keys, and no key lost at the end of any round.
+		- me, 20261222: High, by the first line here, since a whole file lost this way is seen now. The fix goes before beta.2.
 	- 20261222, review pass 25 (2026122122482247): seen through the Rust library too, with threads that load, set and save one file on b29w (`rust-save-model race`). With no file at the start, 149 of 400 rounds of 8 threads had 2 or more saves that each made the file at Ok. With a file of 3 or 20 keys there and 1 to 4 threads that write a first config when their load finds none, 850 of those first configs were saved at Ok while another save had the file moved out. For a moment the file then had only the new key, and about 1,800 loads read it like that, with a clean status. All 19 saves from such a load, in the runs that counted them, were refused as `Changed`, and none of 740 rounds ended with a key lost, 120 of them with a scanner on the temp files. So a whole file lost for good still hasn't been seen, and it stays Avg.
+	- 20261222, review pass 25 (2026122122482279): a whole file is lost for good through the Python library on b29w, with every save concerned at Ok. Writers that each load one 20-key file, set a key and save it, over and over, ended with none of the 20 keys in 15 of 250 rounds of 6 or 8 threads, on Python 3.13 and 3.14, and in 1 of 60 rounds of 4 separate processes. Reproduce with `py-p25-probes/win-dir.bash OUT_DIR REPO race` in the private tools folder, then the drive.bash line in its header.
+	- How it seems to go, by the times in the lost rounds: a load gets `Unreadable` or `NotFound` while another save has the file moved out, and its save makes a new file with only its own key, at Ok. Another writer loads that file as `Clean`. The first save's full file then goes back in, after the second writer's changed check but before its replace, which puts the short file over it.
+	- Controls on b29w: no loss in 70 rounds where only a `Clean` load is saved, none in 70 where Python's reads share delete, as Rust's do, and none in 300 through the Rust library. The library from before c23981d3 lost the file in 13 of 70, so that fix made it rarer and didn't bring it in. Linux and macOS lost nothing in 150 and 40 rounds.
+	- Possible cause in Python, by reading: `open` and `os.open` there don't share delete, so a load or a check in another writer makes `ReplaceFile` or the move after it fail, and the save waits 50 ms with nothing at the path. Go and C open files without it too, by reading, and weren't raced this way.
 
 - C conformance runner doesn't build on Windows: it calls lstat, which mingw doesn't have
 	- ID: 2026122121253773
@@ -14395,7 +14421,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 25: Python binding and CLI
 	- ID: 2026122122482279
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-224822
@@ -14415,6 +14441,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p25 on dec21b at d9713716. Since pass 24, `shcl.py` changed only in c23981d3, the save that doesn't replace a file it never saw, and `main.py` in that and 2b8ff641, the stdin read. The Python CLI and library from `git archive` of that tree, beside the Rust debug, Go and C CLIs built from it. The tools named below are in the private tools folder, under `py-p25-probes/` (new) unless a pass is named.
+		- Pass 24's Not covered line, Windows: `win-stdin.py` on b29w under python.org's embeddable 3.9.13, 3.10.11, 3.12.10 and 3.13.9, and the installed 3.14.7. A non-blocking stdin gives exit 8 and leaves the file alone in all 8 cases on each. The conformance suite passes on all 5 under a short-name TEMP, 225 cases.
+		- Pass 24's Not covered line, macOS: `box.bash` on vmKt6m (Darwin 24.6, Python 3.9.6). The conformance suite, pass 23's and 24's stdin and stdout probes, buffered and unbuffered, the save model and the races. Every non-blocking case matches the blocking one but the hung-up pty pass 23 left alone.
+		- New method, the Python library's saves held to a model of design.md's Save outcomes (`save-model.py model`): loads with and without kept lines and `migrate`, merges, copies and every save option, against another program's writes, links, folders, FIFOs, modes and old mtimes. No find in 24,000 runs at 25910001, 12,000 at 25930001 under umask 077, 2,000 at 25920001 with `pathlib` paths, 4,000 each on PyPy 3.11 and the no-GIL 3.14, 3,000 on macOS, and 300 on b29w under each of the 5 Pythons. Watched to fail: `FAULT=1` gives 163 finds in 1,000.
+		- New method, writers racing load, set and save on one file (`save-model.py race` and `procs`). On b29w a whole file was lost for good, which is on open 2026122121253805, now High. No loss on Linux in 150 rounds, 150 on the no-GIL 3.14, and 40 on macOS.
+		- New method, another program's whole act run between 2 lines of a save or an upgrade, at every line of the file code (`interleave.py`): 47 pairs, 5,088 interleavings on Linux. An act in place before the save's check read is never lost, and one that makes a missing file is never replaced. After the check it's the gap design.md gives. Watched to fail with the check taken out.
+		- New method, Ctrl+C or a MemoryError at the lines of a save, an upgrade, a backup and a load (`interrupt.py`), every line for the short ones and every fifth for the rest. The file always had its old bytes or the new ones, whole. Looked at and left alone: a save cut off that way leaves its temp file beside FILE, as a killed CLI does, and an upgrade its backup, which the next one then refuses over.
+		- New method, builds of Python with no GIL, 3.13.18 and 3.14.11, and PyPy 3.11. The conformance suite passes on 3.14 and PyPy with its memory checks stubbed out. On both no-GIL builds the only failure with them in is `dfrg8`, a memory cap that build's bigger objects go over, and the suite stops there. `shared-reads.py`: 72 read calls from 4 and 6 threads on one Document nothing had read yet, 9.1 million reads, give what one thread gives, as spec.md says. Watched to fail with one writer.
+		- Read line by line: `_Expect`, `expects`, `save_file_with`, `_save_text`, `_write_file_how`, `_publish_new_file`, `_windows_publish_file`, `_create_like`, `write_backup`, `upgrade_file`, `_stdin_unattached`, `read_stdin`, `read_input`, `write_back`, `path_absent`, `gone_since_read` and `do_set`. Looked at and left alone: a FIFO swapped in between `upgrade_file`'s look and its open makes it wait.
+		- 31 hand cases of stdin and of what `set --write` finds at FILE, through the 4 CLIs (`stdin-hand.bash`): they agree but for the system's wording and open Lows 2026121913592153 and 2026122118380634.
+		- Older checks at new seeds, with no find: `cli-look-fault.py` (1,044 cases) and `cli-save-reload.py` (700 at 25980001) on the Python CLI, `cli-write-difffuzz-allops.py` (350 at 25990001) and `cli-write-outcomes-grid.py` (39) through the 4 CLIs, `cli-print-write-diff.py` (200 at 25995001), `py-merge-reload-fuzz.py` (60,000 at 25910001 and 25920001), `py-limited-fuzz.py` (6,000 at 25996001), `py-api-exc-fuzz.py` (4,000 at 25997001), `py-spec-file-cases.py` and `py-file-calls-probe.py`.
+		- Found: High 2026122121253805, an open Avg until now, and Low 2026122200495008, the first saves of several threads under a zipped 3.9 on Windows.
+		- Not covered: racing saves through the Go and C libraries on Windows, which open files to read the way Python does, and the interleavings on Windows.
+	- Progress log:
+		- 20261222: raised open 2026122121253805 to High for beta.2 and filed Low 2026122200495008. The High means pass 25's Python area isn't clean.
+	- Branch: dec21b-2026122122482279
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p25-probes/`.
+	- Acceptance signoff: Self-closed: review done, open 2026122121253805 raised to High and 1 Low filed.
+	- Closed: 20261222-005256
+	- Closed reason: Done
 
 - Whole-tree review pass 25: format detection, migrate and upgrade
 	- ID: 2026122122482309
