@@ -35,6 +35,51 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A second index line onto an array line that a stacked list joined empties the list with no word about it
+	- ID: 2026122209534733
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261222-095347
+	- Opened by: me, in review pass 26 (2026122209395999)
+	- Related IDs: 2026122209395999, 2026122123101355
+	- Version and build: dec22 at ed78121c. The Rust, Go and C release CLIs and the Python CLI, with the same answer
+	- Steps to reproduce: `printf 'tags: [web]\ntags:\n\t- web\ntags(0).x: 1\ntags(0).y: 2\n' > f.shcl`, then `shcl instances --json f.shcl tags` and `shcl check f.shcl`.
+	- Incorrect behavior: `tags` has one instance, with no value, and `E028` is reported twice on line 1. Nothing names the stacked list, whose value is gone. `fmt --write` then drops its lines, and any comments on them, at exit 0.
+	- Expected behavior: the list keeps its value and the field opens beside it, as design.md says (Kept lines under edits) and as the same file does with the last line left out.
+	- Reproduced: Yes, 20261222, in all 4 CLIs. The control is the build before 664a0faa, which reads 2 instances, the empty one with `x` and `y`, and `[web]`.
+	- Possible cause: the first index line takes the array line's mark away, and with it the note that a list joined there. The second one finds no mark, so `array_under` takes the value for the array line's own and empties it.
+	- Estimated effort: Low
+	- Origin: 664a0faa. Confirmed.
+	- Caused by: 2026122123101355
+	- Sweep: `array_under` and `array_opens` in all 4 parsers, and `written_opens` in the emitters.
+	- Note: Avg, since the file already fails with an `E028` on that field, and it takes an array, an equal stacked list of the same name and 2 index lines onto it, which nobody writes by accident.
+
+- A comment on or above an index line onto an array line is dropped by `fmt --write` when the field has lines under it
+	- ID: 2026122209534589
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-095345
+	- Opened by: me, in review pass 26 (2026122209395999)
+	- Related IDs: 2026122209395999, 2026122123101355
+	- Version and build: dec22 at ed78121c. The Rust, Go and C release CLIs and the Python CLI, which write the same bytes
+	- Steps to reproduce: `printf 'route: [GET, POST]\nroute(0):  # the api\n\tpath: /v1\n' > f.shcl`, then `shcl fmt --write f.shcl` and `cat f.shcl`.
+	- Incorrect behavior: `# the api` is gone from the file, at exit 0. The only message is the `E028` about line 1, which the file has anyway.
+	- Expected behavior: spec.md says comments are never discarded. The `E028` line comes back as written, and every other comment stays with the field.
+	- Reproduced: Yes, 20261222, each case in all 4 CLIs. The control is an array line with a comment of its own, `route: [GET, POST]  # one`, where `# the api` comes out above it.
+	- Possible cause: `array_under` takes the array line's own comment off the field, since the kept text has it, but it takes whichever comment is there. With the array on the field's first line it clears the trailing comment, which can be a later line's. With the array on a later line it takes the last line moved, which can be one read after the array line.
+	- Estimated effort: Low
+	- Incorrect behavior, a whole line: `printf 'a: [1]  # one\na: [1]  # two\n# lead\na(0):\n\tb: 1\n'` loses `# lead` and writes `# two` twice. With `a(0):  # three` in place of the last 2 comment lines, `# three` is lost the same way.
+	- Incorrect behavior, 2 array lines: `printf 'a: [1]\na: [1]  # note\na: [1]\n\tb: 1\na(0).c: 2\n'` loses `# note`, with no comment on an index line.
+	- Origin: 7c90c42d (2026-10-05), so v3.0.0-beta1 has it. No earlier pass saw it. Confirmed.
+	- Sweep: both arms of `array_under` in all 4 parsers, and `fold_pair`, which moves the array line's mark.
+	- Note: High by the severity reading notes, since a save drops a comment, with one ordinary command and in a file a person could write. The file has to have an array line with fields put under it through an index, which is already an error, so there is a case for Avg.
+	- Note: a `set` that keeps lines leaves the comment in place. Only the canonical text drops it.
+	- Note: `cli-p26-raw-structure-oracle.py` in the private tools folder counts this class apart, and `LATE=0` lists its documents.
+
 - cli-regress can fail set-option-skips-stdin with exit 141 when the CLI exits before the row's stdin is written
 	- ID: 2026122208373951
 	- Type: Bug
@@ -3100,6 +3145,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261129, on b2a at cd1fa979, in all 4 CLIs, which give the same bytes. Found by `private/claude_simple/tools/rust-read-probe/` in `diags` mode.
 	- Estimated effort: Avg
 	- 20261202: a third shape, from review pass 5 (2026120214033140): `printf 'srv: x\nsrv:\n\t- a\nsrv(1).tls: on\nsrv(0).tls: off\n' > h.shcl`, then the same. The `E001` line `srv(1).tls: on` goes to the top of the file, above `srv: x`, since the next line adds a child to `srv(0)`, and there it's `E003`. The same under a parent, as `p.srv(1).tls: on`. Every value reads the same, and the line is still there. In all 4 CLIs.
+	- 20261222: a fourth shape, from review pass 26 (2026122209395999): `printf 'srv:\n\ttls(1).on: yes\nsrv:\n\t- a\n' > k.shcl`, then the same. The `E003` line goes below the item, where it's `E001`. Every value reads the same, and the line is still there. In all 4 CLIs.
 
 - Python and Go: a negative Tokens cap caps every array
 	- ID: 2026112910012664
@@ -14818,7 +14864,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 26: Rust parse and read half
 	- ID: 2026122209395999
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-093959
@@ -14838,6 +14884,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p26 on dec22 at ed78121c. Since pass 25's 6685bcce, `lib.rs` changed in this area only in 664a0faa, the fold of equal instances on the line that makes them equal. Release builds of the Rust, Go and C CLIs and of `rust-read-probe`, a Rust CLI with overflow checks, a control CLI from before 664a0faa, and the Python CLI from source. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 24 and 25 name Windows and the upgrade and save steps, which aren't this area's. Pass 25's structure oracle had no raw blocks, which is below.
+		- Read line by line: 664a0faa's Rust half, which is `array_under`, `close_list`, `twin_of`, `key_child`, `unkey_child`, `remap_child`, `fold_pair`, `hint_fold`, `array_opens`, `held_node`, `through_items`, `bind_block`, `add_star_element`, the fence and field arms of the parse, the end of the parse, and `index_refuses`, `written_opens` and `written_step` in the emitter. Also `attach_path`, `open_lazy`, `fold_node_into` and `adopt_folded`, which it calls or feeds. Both Bugs are in `array_under`.
+		- New method, the structure oracle with raw blocks (`cli-p26-raw-structure-oracle.py`, new), from spec.md's Raw blocks and Merging and instances sections. Fences go on the field's line and under it, below fields, lists, arrays and refused lines. A second generator writes whole blocks whose fence, list or array comes before, between or after their fields, with index lines back into them, so equal ones fold with fields to join. It checks every `E` line, `H010`, and `instances --json` at each depth. With `FMT=1`, `fmt` has to be a fixpoint, read the same, and keep each comment once.
+			- Rust CLI: 50,000 documents at 28800001, 80,000 at 29100001 and 25,000 at 29500001. All 4: 2,000 at 28900001 and 3,000 at 29300001, and the 4 agree. With overflow checks: 5,000 at 28950001, no panic.
+			- The 6 finds that weren't the comment Bug's were the script's own mistakes, in what a second `E028` names and in a list that fills an earlier empty field. Each was checked against design.md and fixed, and those documents pass. The last 25,000 ran on the final version, with no find outside the filed classes.
+			- Watched to fail with `FAULT=1`, which leaves the label out of a block's identity, `FAULT=2`, which drops a comment, and `FAULT=3`, which folds without joining the fields.
+		- New method, spelling twins with the hints counted: 2,900 documents with each raw block on its field's line and under it, and 2,500 with each list in brackets and stacked. The tree, the hints and their lines match. No finding.
+		- New method, `rust-read-probe` over 800 of the new documents, mutated, in place of the corpus: `api`, `meta` and `caps` 60,000 each, and `diags` 40,000. No read changes and no fixpoint breaks. Its error code changes are in filed classes, and one new shape is noted on 2026112911231065.
+		- The earlier oracles at new seeds, Rust CLI: `cli-p25-structure-oracle.py` 30,000 at 28600001 with `FMT=1` and 6,000 at 29600001, `cli-p25-init-oracle.py` 8,000 at 28610001, `cli-fence-spelling-diff.py` 2,500 at 28620001, `cli-p24-value-oracle.py` 4,000 at 30200001, `cli-p24-lookup-oracle.py` 1,500 at 30300001 and `cli-p24-schema-oracle.py` 12,000 at 30400001. No finding outside the filed classes.
+		- Reload properties at new seeds (`rust-read-probe`, on the corpus): `api` 400,000 at 46110001, `inline` 250,000 at 46120001, `meta` 250,000 at 46130001, `caps` 250,000 at 46140001, `diags` 100,000 at 46150001, `validate` 250,000 at 46160001, `schema` 250,000 at 46170001, `slots` 100,000 at 46180001, `fieldpaths` 100,000 at 46190001 and `qsel` with `ODD=1` 400,000 at 46200001. No finding.
+		- CPU time of 8 folding files at 4,000, 8,000 and 16,000 blocks: a fold costs the same however many there are. A file of kept index lines grows with the square of its lines, with arrays and with plain values alike, so it isn't from the fold.
+		- Looked at and left alone: `H009` on an `E028` array line that joins an empty field says both lines open it with no value. The line has an array on it, but the `E028` beside it says that value doesn't count.
+		- Found: 2026122209534589 (High) and 2026122209534733 (Avg). So pass 26 isn't clean.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above. Miri wasn't run, since the fold has no unsafe code.
+	- Branch: dec22-2026122209395999
+	- Test case: n/a, a review. Its oracle is in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed reason: Done
+	- Closed: 20261222-095930
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
