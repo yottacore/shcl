@@ -35,6 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash never shows its "Proceed? [y/N]" question, so an install or uninstall without --yes prints its plan and then sits waiting
+	- ID: 2026122120524374
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261221-205243
+	- Opened by: me, in review pass 24 (2026122116485187)
+	- Related IDs: 2026122116485187
+	- Target OS: Linux, macOS, FreeBSD. Only Linux and macOS were run
+	- Test environment: b23 (Debian 13), an ubuntu:26.04 container (bash 5.3), and vmKt6m (macOS, /bin/bash 3.2)
+	- Version and build: dec21b at 42b3f22e, install.bash 1.7.5
+	- Steps to reproduce: on a terminal, run the documented one-liner without --yes, or `install.bash --uninstall` with an install there. `installer-prompt.py DIR install.bash`, in the private tools folder, runs the uninstall prompt on a pty and exits 1 when the question is missing.
+	- Incorrect behavior: the plan prints, then nothing. The run is waiting for an answer, but no question is on the screen, so it looks stuck. Enter gives "aborted" at exit 1. Typing y goes on as it should.
+	- Expected behavior: "Proceed? [y/N]" shows after the plan. With no terminal, the run still stops on its own line first, as it does now.
+	- Reproduced: Yes, 20261221, on all 3. The control, on b23, is the same `read -p` without `2>/dev/null`, which shows the question.
+	- Possible cause: `read -p` writes its question to stderr, and both prompts run `read ... 2>/dev/null </dev/tty`. The redirect hides the error from opening /dev/tty when there is no terminal, and it hides the question too.
+	- Estimated effort: Low
+	- Decisions: me, 20261221: Avg. Every interactive run hits it, but the run waits safely, does nothing without a y, and --yes gets around it.
+	- Origin: older than 25faefd8 (2026-08-29), which only swapped the order of the 2 redirects for the no-terminal line. The old order hid the question too, run on b23. Pass 18 read the prompt and missed it. Confirmed.
+	- Sweep: the 2 prompts in install.bash and the one in install-dev.bash. install.ps1 asks through Read-Host, which has no such redirect.
+	- Against: shell-regress `dd51s` requires the text `2>/dev/null </dev/tty` at all 3 prompts, so the fix has to change that check.
+	- Note: a copy with `{ exec 4</dev/tty; } 2>/dev/null` and then `read -u 4 -p` passes both halves of `installer-prompt.py` on b23. It was not run under bash 3.2.
+
 - C and C++ read a float one step off when the program has set a rounding mode other than nearest
 	- ID: 2026122120270769
 	- Type: Bug
@@ -2690,6 +2714,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261129: Low. It takes a dropped connection during a 30 KB download, it fails safe, and an install already there isn't touched. The exit 0 is what's wrong.
 	- 20261204 (review pass 8, 2026120414001892): install.bash 1.7.0 cut after each of its 782 lines and fed to `bash -s`, as `curl | bash -s --` hands it on, in a new install, an update, an update to a release without drop-ins and the uninstall, 3128 runs (`installer-cut.bash`). Every run left the old tree or the uncut one, and 291 of each install set's 782 exit 0 with nothing installed. A cut after line 397 and before line 416 also leaves the empty temp folder, since `mktemp -d` runs before the EXIT trap is set. The fix in Expected behavior covers both.
+	- 20261221: pass 24 (2026122116485187) got the same exit 0 with no installed line from a whole script. With `Defaults log_input` in sudoers, the C sudo 1.9.17 reads its stdin, so in `cat install.bash | bash -s -- --target=system --yes` it takes the rest of the script. The install itself is whole, since fLayDown is already read by then, but the receipt and its notes never print. The uninstall and a run from a file are fine, and so is sudo-rs, which does not have that setting. Run in an ubuntu:26.04 container. The fix in Expected behavior covers this too.
 
 - C++: a std::bad_alloc while read_named_schema or generate copies its answer leaks the C buffers or leaves a fault on the schema
 	- ID: 2026112918244223
@@ -13588,7 +13613,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 24: installers
 	- ID: 2026122116485187
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-164851
@@ -13608,6 +13633,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p24 on dec21b at 42b3f22e, `install.bash` 1.7.5 and `install.ps1` 1.4.3. The only installer change after pass 22 is bcc71507, the umask 022 mkdir for 2026122018212791. Methods no earlier pass used here: install.bash under Ubuntu 26.04, whose coreutils are uutils and whose sudo is sudo-rs, with a password typed on a terminal (`installer-sudors-ctr.bash`, new). And install.ps1 end to end in the 32-bit Windows PowerShell 5.1 on b29w (`51x86` in `installer-fixture/win-run.ps1`, new). The tools are in the private tools folder.
+		- Ubuntu 26.04, tools: uutils 0.10.0 has sort, ln, mkdir, chmod, readlink and the rest, but cp, mv and rm there are GNU 9.7. The tag pick gave the same answer as GNU sort on 1,500 random lists, and the older-than test on 1,500 pairs. `chmod -R` with a trailing slash follows a linked folder there too.
+		- Ubuntu 26.04, sudo-rs 0.2.13: it keeps the caller's umask 077, where Ubuntu 24.04's C sudo gives 022 through PAM, by `installer-faults-sudo.bash`'s notes. A new install, a rerun, a move to dev and the uninstall, from a file and piped into bash, were whole under 077, and from a file under 022. 3 wrong passwords, a Ctrl+C at the password and a user not in sudoers each left nothing behind, and a rerun was whole. The C sudo on the same image was the control for the piped and Ctrl+C cases.
+		- Ubuntu 26.04, the real releases: 2.0.0 and 3.0.0-beta1, as root and through sudo-rs under umask 077. All 10 steps of `sys-container.bash` were as they should be.
+		- Ubuntu 26.04, a file command failed, stopped with Ctrl+C or killed at each step through sudo-rs under umask 077, then a rerun: 210 runs, not every mode in every scenario. 2 differ. A failed rmdir of an empty code, or of man and completions, leaves the empty folder, in the class of 2026120221233589.
+		- 1.7.5 on real boxes under umask 077, a failure at each step: a new install and the move from /opt/shcl on vmFreeBSD as root, where only the 3 steps of 2026120221241964 differ. A new install on vmKt6m through sudo, where 6 reruns of 40 stop on 2026120117321263.
+		- 32-bit Windows PowerShell 5.1 on b29w, user and system target: installs, moves both ways, bad hashes, a bad signature, cut-off downloads, a short TEMP and the uninstall. The files went into the 64-bit Program Files, each failed run left the old install whole, and both PATHs were back as found. Its one stop is 2026112918473628.
+		- Read line by line, both files whole: bcc71507 covers both `mkdir -p` calls in fLayDown, and the user target keeps the umask. Clean apart from the prompt, 2026122120524374, which a real terminal showed and every earlier read missed.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 22. A real logon as another user on b29w. sudo-rs with 2 runs at once.
+		- Filed: 2026122120524374 (Avg). A note on 2026112918471358. No Critical or High.
+	- Actual effort: Low
+	- Progress log:
+		- 20261221: one Avg filed, 2026122120524374, and one open item noted. No Critical or High.
+	- Branch: dec21b-2026122116485187
+	- Test case: n/a, a review. The Bug it filed and the open item it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as an Avg or noted on their open item.
+	- Closed: 20261221-205427
+	- Closed reason: Done
 
 - Whole-tree review pass 24: C++ interface
 	- ID: 2026122116485224
