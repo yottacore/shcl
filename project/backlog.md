@@ -15226,6 +15226,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, its findings filed.
 	- Closed: 20261222-150406
 	- Closed reason: Done
+	- Commit: 38f28f6e
 
 - Whole-tree review pass 26: format detection, migrate and upgrade
 	- ID: 2026122209395894
