@@ -13738,6 +13738,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: review done, no new Bug.
 	- Closed: 20261221-191429
 	- Closed reason: Done
+	- Commit: 8dd96c4c
 
 - Whole-tree review pass 24: Rust parse and read half
 	- ID: 2026122116485440
