@@ -165,7 +165,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - With libc++, a C++ program that reads or saves a Document while it exits aborts, and the save is lost
 	- ID: 2026122120270729
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-202707
@@ -183,11 +183,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 7b8f1a8e (2026-09-27, veneer locks), so it is in `v3.0.0-beta1`. No earlier pass looked at calls made while the program exits. Confirmed.
 	- Sweep: every static in `shcl.hpp` with a destructor, and any mutex a fix adds. The test needs a libc++ build, since libstdc++ passes either way. The pipeline's zig brings one.
 	- Note: High by the severity rule: a crash and a lost save, for a caller who breaks no documented rule. It needs libc++ and a call made during exit.
+	- Actual cause: as in Possible cause.
+	- Actual fix: the locks are made at the first lock, as before, and never destroyed. `lock_for` isn't `noexcept` now, so a failed allocation of them reaches the caller as `std::bad_alloc`, as any other in a read does, and the next call tries again.
+	- Actual effort: Low
+	- Swept: the locks were the only static in `shcl.hpp` with a destructor. The others are `string_view` constants and the `FORMAT_NAMES` array, which have none, and there is no `thread_local`. The fix adds no mutex.
+	- Decisions:
+		- me, 20261221: one block of 64 locks stays allocated until the process ends. A leak checker still sees a pointer to it, so it reports nothing. A plugin loaded and unloaded over and over leaves one block each time, 2.5 KB with libstdc++.
+		- me, 20261221: the smoke on libc++ goes in check-c-compilers, which already has zig for its musl build, rather than a gate of its own.
+	- Test case: `dgyqe` (veneer smoke), a_document_works_while_the_program_exits, and `dgyqf` (check-c-compilers), which builds and runs the whole smoke on zig's libc++, since `dgyqe` can't fail on libstdc++.
+	- Verified: 20261221, on b23. On zig's libc++ the smoke aborts at exit with the old header and passes with the new, and so do `dgyqf`'s run and the 8 cases of `cxx-p24-procenv`'s `exit.cpp`. With libstdc++ the smoke passes plain, under ASan, UBSan and LeakSanitizer, under TSan, and with file I/O compiled out. Not run on macOS or FreeBSD.
+	- Branch: dec21b-2026122120064110
+	- Commit: 6fb63517
+	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
+	- Closed: 20261221-223022
+	- Closed reason: Done
 
 - On Windows, a Go save over an existing file can use its copy of the file's ACL after Go's garbage collector has freed it
 	- ID: 2026122120064110
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-200641
@@ -209,6 +223,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 1f882e83, which added the ACL copy. No earlier pass checked how long the memory lives, and `go vet` doesn't report it. Confirmed.
 	- Sweep: every `uintptr(unsafe.Pointer(...))` in `source/go`. By reading, the others are all written inside the call that uses them, which Go allows. The address in `SecurityAttributes` is safe too, since `sd` is used after that create.
 	- Note: High by the severity rule, since a caller who follows the API can reach a crash or a stray write. It's rare. It needs a collection inside a gap of a few microseconds, so a long-running program that saves often is the likely place, and the Go CLI is a very unlikely one.
+	- Actual cause: as in Possible cause. Go keeps a block for an address only when the address is taken inside the call's own arguments.
+	- Actual fix: each of the 3 calls takes the copy's address in its own arguments, as the other calls in the file do.
+	- Actual effort: Low
+	- Swept: `grep -rn 'uintptr(unsafe.Pointer' source/go`. Every other one is inside its call: the 2 `GetFileSecurityW` calls and `ReplaceFileW` in `shcl_windows.go`, `term_linux.go`, `term_bsd.go`, and the test file's own. The one in `SecurityAttributes` is stored, and `sd` is used after that create.
+	- Decisions:
+		- me, 20261221: the address made in each call rather than one `runtime.KeepAlive(sd)` at the end, since it's what the rest of the file does and a call added later can't fall outside it.
+	- Test case: `dgyqd` (Go, Windows only), TestTheACLCopyOutlivesTheCallsThatReadIt. It stops the first of the 3 calls, collects, and takes the freed memory.
+	- Verified: 20261221, on b29w. `dgyqd` fails 5 of 5 over the old code, each time with the mark lost, and passes 50 of 50 over the new. `dc3vv`, `dcydr`, `dcyds`, `ddatf` and `dfz2e` pass there too.
+	- Branch: dec21b-2026122120064110
+	- Commit: b7ba8428
+	- Acceptance signoff: Self-closed: reproduced, and its test fails without the fix and passes with it.
+	- Closed: 20261221-223022
+	- Closed reason: Done
 
 - The Python CLI prints a traceback before its own message when a small write to stdout fails, on Python 3.13 and up
 	- ID: 2026122118380634

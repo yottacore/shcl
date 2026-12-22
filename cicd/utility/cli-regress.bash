@@ -2635,13 +2635,13 @@ else
 	midDir="${tmpDir}/midway"; mkdir "${midDir}"
 	for ((i = 0; i < 9000; i++)); do printf 'key_%05d: value_%05d\n' "${i}" "${i}"; done > "${midDir}/doc"
 	for ((i = 0; i < 9000; i++)); do printf 'int\tkey_%05d\t%d\n' "${i}" "${i}"; done > "${midDir}/ops"
-	## fMidway STDIN ERROR WHEN ARG...   strace fails that read of stdin.
+	## fMidway STDIN ERROR WHEN ARG...   strace fails that read of stdin. musl's stdio reads through readv.
 	fMidway(){
 		local in="$1" err="$2" when="$3"; shift 3
 		printf 'a: 1\n' > "${midDir}/f.shcl"
 		rc=0
 		# shellcheck disable=SC2094  ## -P names the file for strace, which doesn't write it
-		(cd -- "${midDir}" && strace -f -qq -o /dev/null -P "${midDir}/${in}" -e trace=read -e inject="read:error=${err}:when=${when}" \
+		(cd -- "${midDir}" && strace -f -qq -o /dev/null -P "${midDir}/${in}" -e trace=read,readv -e inject="read,readv:error=${err}:when=${when}" \
 			timeout -s KILL 60 "${cli}" "$@" < "${midDir}/${in}" > "${midDir}/out" 2> "${midDir}/err") || rc=$?
 	}
 	for b in "${bindings[@]}"; do

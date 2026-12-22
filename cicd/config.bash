@@ -86,7 +86,7 @@ TOOL_PINS=(
 	## never reaches a published file, and check-pins leaves it out.
 	"makensis|3.11|makensis -VERSION"
 	## Only check-readme (the Zig example) and check-c-compilers (the musl
-	## build) need zig, and only shell-regress needs Pillow (the demo gif's
+	## and libc++ builds) need zig, and only shell-regress needs Pillow (the demo gif's
 	## output order). Both fail a skip in a run mode.
 	"zig|0.16.0|zig version"
 	"pillow|11.1.0|python3 -c 'import PIL; print(PIL.__version__)'"

@@ -1046,15 +1046,10 @@ static void copy_tokens(const shcl_tokens &t, Tokens &out) {
 
 static shcl_doc *doc(const Document &d) noexcept { return Access::doc(d); }
 
-// Every call on the core writes to the document behind it, const or not: the
-// read arena, the scratch arena, the index it builds on first use. A const
-// member is safe from several threads at once, as a C++ reader expects of
-// const, because each holds its document's lock for the whole call (20260926
-// item 7). The locks are a fixed set picked by address, and recursive, since
-// a const member can call another and two documents can share one. A write is
-// not const and is the caller's to keep to one thread, as with any std type.
-static std::recursive_mutex &lock_for(const shcl_doc *p) noexcept {
-	static std::recursive_mutex locks[64];
+// Every call on the core writes to the document behind it, const or not: the read arena, the scratch arena, the index it builds on first use. A const member is safe from several threads at once, as a C++ reader expects of const, because each holds its document's lock for the whole call (20260926 item 7). The locks are a fixed set picked by address, and recursive, since a const member can call another and two documents can share one. A write is not const and is the caller's to keep to one thread, as with any std type.
+// Never freed, since a static made before the first lock is destroyed after them and can still save (2026122120270729).
+static std::recursive_mutex &lock_for(const shcl_doc *p) {
+	static std::recursive_mutex *const locks = new std::recursive_mutex[64];
 	return locks[(reinterpret_cast<std::uintptr_t>(p) >> 4) % 64];
 }
 struct Held {

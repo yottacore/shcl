@@ -7,7 +7,8 @@
 ##		green here and red there, because gcc 13 saw a maybe-uninitialized the
 ##		local gcc 14 and 15 both missed. Cheap enough to run every time.
 ##		On Linux it also builds the C CLI against musl with zig, and runs
-##		cli-regress over that build.
+##		cli-regress over that build, and builds and runs the veneer smoke
+##		on zig's libc++.
 ##	Syntax:
 ##		check-c-compilers.bash [ROOT]
 ##	Exit: 0 = every compiler present is happy, 1 = one refused, 2 = usage.
@@ -127,6 +128,24 @@ fMusl(){  ## fMusl - build the C CLI against musl and run cli-regress over it
 	fi
 }
 
+## g++ here uses libstdc++, whose mutex has no destructor, so a fault that needs one passed every run (2026122120270729). zig brings libc++, the default on macOS and FreeBSD.
+fLibcxx(){  ## fLibcxx - build the veneer smoke with zig's libc++ and run it
+	local bin="${tmpDir}/veneer-libcxx" out rc=0
+	if ! out="$(zig c++ -std=c++17 -O2 -Wall -Wextra -Wshadow -Wvla -Wconversion -Wsign-conversion -Werror \
+		-I"${repoDir}/source/c" "${repoDir}/source/c/tests/veneer_smoke.cpp" -o "${bin}" -lm -lpthread 2>&1)"; then
+		echo "check-c-compilers: zig's libc++ refuses source/c/tests/veneer_smoke.cpp:" >&2
+		head -n 8 <<< "${out}" >&2
+		return 1
+	fi
+	out="$("${bin}" 2>&1)" || rc=$?
+	if ((rc)) || ! grep -q '^PASS dgyqe ' <<< "${out}"; then
+		## Its PASS and FAIL lines are left out, since they'd read as this script's.
+		echo "check-c-compilers: the veneer smoke fails on libc++ (exit ${rc}):" >&2
+		{ grep -vE '^(PASS|FAIL|SKIP) ' <<< "${out}" || true; } | tail -n 8 >&2
+		return 1
+	fi
+}
+
 ## A job counts as passed only if it wrote its ok file, so one that dies
 ## without a word is a failure rather than a silent pass.
 cap="${CPU_CAP:-}"
@@ -167,8 +186,9 @@ muslRun=0
 if [[ "$(uname -s)" == Linux ]]; then
 	if command -v zig >/dev/null 2>&1; then
 		muslRun=1; kind=musl; fJob fMusl
+		kind=libcxx; fJob fLibcxx
 	elif [[ -n "${SHCL_GATE_STRICT:-}" ]]; then
-		echo "check-c-compilers: zig is missing, and the gate needs it for the musl build" >&2
+		echo "check-c-compilers: zig is missing, and the gate needs it for the musl and libc++ builds" >&2
 		muslRun=2
 	else
 		echo zig >> "${SHCL_GATE_SKIPS:-/dev/null}"
@@ -211,7 +231,7 @@ done
 
 wait
 declare -A kindBad=()
-if ((muslRun == 2)); then kindBad[musl]=1; nBad+=1; fi
+if ((muslRun == 2)); then kindBad[musl]=1; kindBad[libcxx]=1; nBad+=2; fi
 for ((i = 1; i <= nRun; i++)); do
 	if [[ ! -e "${tmpDir}/${i}.ok" ]]; then
 		kindBad[${jobKind[i]}]=$(( ${kindBad[${jobKind[i]}]:-0} + 1 ))
@@ -242,6 +262,8 @@ fTest dc112 oom_recover.c builds at every optimization level
 nKindBad+=${kindBad[oom_recover.c]:-0}
 fTest de1aa the C CLI built against musl passes cli-regress
 if ((muslRun)); then nKindBad+=${kindBad[musl]:-0}; else fTestSkip; fi
+fTest dgyqf the veneer smoke passes on libc++
+if ((muslRun)); then nKindBad+=${kindBad[libcxx]:-0}; else fTestSkip; fi
 fTestEnd
 
 if ((nBad)); then
@@ -265,3 +287,4 @@ echo "check-c-compilers: OK: ${nRun} build(s) across ${#compilers[@]} compiler(s
 ##		            that resolves to a compiler already listed is built once.
 ##		2026-10-05  main.c builds at every level, not just -O2.
 ##		2026-10-16  The C CLI built against musl with zig, through cli-regress.
+##		2026-12-21  The veneer smoke on zig's libc++.

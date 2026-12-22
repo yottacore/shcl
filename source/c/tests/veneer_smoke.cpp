@@ -1841,7 +1841,29 @@ static int a_path_holding_a_nul_is_refused() {
 }
 #endif
 
+// Registered before the first call that takes a lock, so it runs after whatever that call made with a destructor is gone, as the destructor of a static config object does. The locks were such a thing, and libc++'s abort when used after it, so a save made there was lost (2026122120270729). libstdc++'s have none, so only a libc++ build can fail this.
+static void used_while_the_program_exits() {
+	test_id("dgyqe", "a_document_works_while_the_program_exits");
+	fails = 0;
+	auto d = shcl::Document::parse("runs: 1\n");
+	const auto schema = shcl::Document::parse("field: runs\n\ttype: int\n");
+	CHECK(d.get_or<std::int64_t>("runs", 0) == 1 && d.validate(schema).empty());
+	CHECK(d.set_int("runs", 2) == shcl::SetStatus::Ok && d.to_canonical().rfind("runs: 2\n", 0) == 0);
+#ifndef SHCL_NO_FILE_IO
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) tmp = std::getenv("TEMP");
+	if (!tmp || !*tmp) tmp = std::getenv("TMP");
+	const std::string f = std::string(tmp && *tmp ? tmp : "/tmp") + "/shcl-veneer-exit-" + std::to_string(static_cast<long>(getpid())) + ".shcl";
+	CHECK(d.save_file(f) == shcl::SaveResult::Ok);
+	auto [back, how] = shcl::Document::load_file(f);
+	CHECK(how == shcl::FileStatus::Clean && back.get_or<std::int64_t>("runs", 0) == 2);
+	std::remove(f.c_str());
+#endif
+	if (test_id_end(fails)) std::_Exit(1);
+}
+
 int main() {
+	const int late = std::atexit(used_while_the_program_exits);
 	test_id("d9v59", "veneer_smoke");
 	// The clock every runner pins, as conformance.c does.
 #ifdef _WIN32
@@ -2613,6 +2635,7 @@ int main() {
 		CHECK(std::string(shcl::to_string(K::Empty)) == "Empty" && std::string(shcl::to_string(K::Raw)) == "Raw");
 	}
 
+	CHECK(late == 0);
 	if (fails) std::fprintf(stderr, "veneer: %d failure(s)\n", fails);
 	else std::printf("veneer: ok\n");
 	const int smoke = test_id_end(fails);

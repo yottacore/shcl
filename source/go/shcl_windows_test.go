@@ -9,8 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -320,6 +323,67 @@ func TestTempFileTakesTargetsDACL(t *testing.T) {
 	_ = cf.Close() // only its DACL is checked
 	if got, _ := sddl(copied); got != born {
 		t.Errorf("a temp file with no DACL to copy has %s, want %s", got, born)
+	}
+}
+
+// The create's copy of the source's ACL was named by a plain uintptr, so a collection before the last call that reads it could free it, and the temp came out without its auto-inherited mark or the process died (2026122120064110).
+// The first of those calls is stopped on its proc's own lock while the collection runs and zeroed blocks take whatever it freed.
+func TestTheACLCopyOutlivesTheCallsThatReadIt(t *testing.T) {
+	defer testID(t, "dgyqd")
+	if underWine() {
+		t.Skip("wine keeps no ACLs")
+	}
+	root := t.TempDir()
+	target, tmp := filepath.Join(root, "t.shcl"), filepath.Join(root, ".t.shcl.tmp1.0")
+	if err := os.WriteFile(target, []byte("a: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	icaclsOK(t, target, "/grant", "*S-1-5-19:(R)")
+	want, _ := sddl(target)
+	if !strings.HasPrefix(want, "D:AI") {
+		t.Fatalf("the fixture did not take: %s", want)
+	}
+	stalled := advapi32.NewProc("GetSecurityDescriptorControl")
+	field, ok := reflect.TypeOf(stalled).Elem().FieldByName("mu")
+	if !ok || field.Type != reflect.TypeOf((*sync.Mutex)(nil)).Elem() {
+		t.Fatal("a LazyProc has no lock named mu any more, so nothing stops the call")
+	}
+	mu := (*sync.Mutex)(unsafe.Add(unsafe.Pointer(stalled), field.Offset))
+	old := procGetSecurityDescriptorControl
+	defer func() { procGetSecurityDescriptorControl = old }()
+	procGetSecurityDescriptorControl = stalled
+	mu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		f, err := windowsCreateTemp(target, tmp, 0o600)
+		if err == nil {
+			err = f.Close()
+		}
+		done <- err
+	}()
+	stacks, waiting := make([]byte, 1<<20), false
+	for end := time.Now().Add(20 * time.Second); !waiting && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		waiting = strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "syscall.(*LazyProc).Find")
+	}
+	runtime.GC()
+	runtime.GC()
+	var taken [][]uint64
+	for words := 1; words <= 128; words++ {
+		for i := 0; i < 512; i++ {
+			taken = append(taken, make([]uint64, words))
+		}
+	}
+	mu.Unlock()
+	err := <-done
+	runtime.KeepAlive(taken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waiting {
+		t.Fatal("the create never waited on the proc's lock")
+	}
+	if got, _ := sddl(tmp); got != want {
+		t.Errorf("the temp file's DACL is %s, want %s", got, want)
 	}
 }
 
