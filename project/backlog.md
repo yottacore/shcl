@@ -194,6 +194,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: each test fails without the fix and passes with it on b29w, and no round there lost a file.
 	- Closed: 20261222-093255
 	- Closed reason: Done
+	- Commit: 778bd577
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
