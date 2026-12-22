@@ -268,6 +268,7 @@ Hierarchy is expressed in 2 interchangeable ways, and both produce identical tre
 ### Merging and instances
 
 - Occurrences with the same `(field-name, value)` merge, and their children combine. This is how redundant paths collapse and how you add fields to an existing instance later in the file. Identity uses the *resolved* value, with escapes applied, so `a: "q◉DOUBLE_QUOTE◉uote"` and `a: 'q"uote'` are one instance. That's the same text a `(value)` selector matches on, and the rule names follow it too. Quoting isn't part of identity, so `a: x` and `a: "x"` are one instance.
+	- A value written on the lines under its field counts from where it's whole: a raw block at its closing fence, and a stacked list once a line leaves its level. A field whose array line is `E028` has no value from the line under it on. When that makes it equal to an instance beside it, the 2 are one from there, and the earlier one keeps its place. So an index on a later line counts them once, the same as when the block or the list is written on the field's own line.
 
 - Occurrences of a field with **different** values are distinct instances, kept in file order.
 

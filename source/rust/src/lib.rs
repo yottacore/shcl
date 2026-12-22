@@ -858,6 +858,15 @@ struct ArrayLine {
 	trailing: bool,
 	// The blank above the line, which a re-mention owes the line after it.
 	blank: bool,
+	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. usize::MAX with none.
+	upto: usize,
+}
+
+impl ArrayLine {
+	/// True when another line gave `nd` this line's value too, so a field under this one opens beside it.
+	fn beside(&self, nd: &NodeData) -> bool {
+		self.line != nd.line || self.upto != usize::MAX
+	}
 }
 
 /// A pending whole-line comment during parse: text, source indent (used only
@@ -1141,6 +1150,13 @@ impl NameIndex {
 		}
 		self.next_same[node] = NIL;
 	}
+}
+
+/// Where a child is in its parent's list. Children are in the order they were made but where a fold moved some, so the search is nearly always the quick one.
+fn place_of(kids: &[usize], node: usize) -> Option<usize> {
+	kids.binary_search(&node)
+		.ok()
+		.or_else(|| kids.iter().position(|&c| c == node))
 }
 
 fn name_key(parent: usize, name: &str) -> u64 {
@@ -6452,13 +6468,8 @@ struct Parser<'a> {
 	// line and a plain text file parses in quadratic time.
 	pend_marks: Vec<(usize, usize)>,
 	saw_blank: bool, // a blank line waits to become the next bound node's blank_before
-	// An open stacked list defers its merge-key remap (rebuilding the key per
-	// element is O(list^2) time); (node, key hash, display hash) at deferral
-	// start, flushed before any map lookup and at end of parse.
+	// An open stacked list, with its key and display hashes from before its first item. close_list() rekeys it once no more items can join, since the key of a list half read could match another's.
 	star_open: Option<(usize, u64, u64)>,
-	// Parents where a remap ended up on a key a sibling already held: the only
-	// places a duplicate can survive the keyed lookup, so the fold starts here.
-	late_dups: Vec<usize>,
 	// Each fold or re-mention, for adopt_folded(): the node a later line
 	// joined, that line, and the blank above it.
 	folded: Vec<(usize, usize, bool)>,
@@ -6594,7 +6605,6 @@ impl<'a> Parser<'a> {
 			pend_marks: Vec::new(),
 			saw_blank: false,
 			star_open: None,
-			late_dups: Vec::new(),
 			folded: Vec::new(),
 			reentered: HashMap::new(),
 			lost: 0,
@@ -6736,7 +6746,7 @@ impl<'a> Parser<'a> {
 		);
 		self.kept_owed += 1;
 		self.kept_arrays = true;
-		if let Some(m) = mark.filter(|m| m.line != self.arena[node].line) {
+		if let Some(m) = mark.filter(|m| m.beside(&self.arena[node])) {
 			let (name, name_src, up) = (
 				self.arena[node].name.clone(),
 				self.arena[node].authored().to_string(),
@@ -6744,7 +6754,7 @@ impl<'a> Parser<'a> {
 			);
 			// The lines this one brought to the binding it joined go with it,
 			// and so do its blank and its comment, which its kept text has.
-			let blank_before = m.blank;
+			let blank_before = m.blank && m.line != self.arena[node].line;
 			if let Some(k) = self
 				.folded
 				.iter()
@@ -6753,14 +6763,15 @@ impl<'a> Parser<'a> {
 				self.folded[k].2 = false;
 			}
 			let t = self.arena[node].triv_mut();
-			let mut moved = t.leading.split_off(m.leads.min(t.leading.len()));
-			if !m.trailing {
-				t.trailing.clear();
-			} else {
-				let mut tok = Tokens::default();
-				tokenize(&text, b':', false, Rules::Current, &mut tok);
-				if tok.comment.is_some() {
+			let end = m.upto.min(t.leading.len());
+			let mut moved: Vec<Lead> = t.leading.drain(m.leads.min(end)..end).collect();
+			let mut tok = Tokens::default();
+			tokenize(&text, b':', false, Rules::Current, &mut tok);
+			if tok.comment.is_some() {
+				if m.trailing {
 					moved.pop();
+				} else {
+					t.trailing.clear();
 				}
 			}
 			let open = self.select_or_create(up, name, name_src, Value::Empty, line);
@@ -6793,8 +6804,7 @@ impl<'a> Parser<'a> {
 			line,
 			kept: false,
 		});
-		self.remap_child(node, old_key, old_disp);
-		node
+		self.remap_child(node, old_key, old_disp)
 	}
 
 	/// Find (or create by merge rule) the child of `parent` with this (name, value).
@@ -6806,7 +6816,7 @@ impl<'a> Parser<'a> {
 		value: Value,
 		line: usize,
 	) -> usize {
-		self.star_flush();
+		self.close_list();
 		let h = merge_hash(&name, &value);
 		if let Some(slot) = self.child_map[parent].as_deref().and_then(|m| m.get(&h))
 			&& let Some(c) = slot
@@ -6845,139 +6855,136 @@ impl<'a> Parser<'a> {
 		idx
 	}
 
-	/// Apply an open stacked list's deferred remap. Runs before any map lookup
-	/// (and at end of parse), so both maps are always fresh when queried.
-	fn star_flush(&mut self) {
-		if let Some((node, key, disp)) = self.star_open.take() {
+	/// Rekey the open stacked list once its level is closed, so no more items can join it. Runs before anything looks a sibling up, and at the end of the parse. A list whose level is still open keeps its old key: only a fence under it looks anything up then, for a raw value.
+	fn close_list(&mut self) {
+		if let Some((node, key, disp)) = self.star_open
+			&& !self.stack.iter().any(|l| l.1 == node)
+		{
+			self.star_open = None;
 			self.remap_child(node, key, disp);
 		}
 	}
 
-	/// A node's value mutated in place (empty field filled, star element added):
-	/// move its map entry from the old key to the new one. First-wins on both
-	/// sides so lookups keep matching the earliest sibling, like the scan did.
-	fn remap_child(&mut self, node: usize, old_key: u64, old_disp: u64) {
-		let parent = self.arena[node].parent;
-		if let Some(m) = self.child_map[parent].as_deref_mut()
-			&& let Some(slot) = m.get_mut(&old_key)
-			&& slot.remove(node)
-		{
-			m.remove(&old_key);
-		}
-		let new_key = merge_hash(&self.arena[node].name, &self.arena[node].value);
-		let already = self.child_map[parent]
+	/// The child of `parent` with the same name and value as `node`, itself included.
+	fn twin_of(&self, parent: usize, key: u64, node: usize) -> Option<usize> {
+		let nd = &self.arena[node];
+		self.child_map[parent]
 			.as_deref()
-			.and_then(|m| m.get(&new_key))
+			.and_then(|m| m.get(&key))
 			.and_then(|s| {
 				s.first_match(|c| {
 					merge_eq(
 						&self.arena[c].name,
 						&self.arena[c].value,
-						&self.arena[node].name,
-						&self.arena[node].value,
+						&nd.name,
+						&nd.value,
 					)
 				})
-			});
-		if already.is_none() {
-			self.child_map[parent]
-				.get_or_insert_with(Default::default)
-				.entry(new_key)
-				.and_modify(|s| s.push(node))
-				.or_insert(Slot::One(node));
-		} else {
-			self.late_dups.push(parent);
-		}
-		if let Some(m) = self.disp_map[parent].as_deref_mut()
-			&& m.get(&old_disp) == Some(&node)
-		{
-			m.remove(&old_disp);
-		}
-		let new_disp = disp_hash(&self.arena[node].name, &self.arena[node].value);
+			})
+	}
+
+	/// Enter a child in its parent's maps. First-wins, so lookups keep
+	/// matching the earliest sibling, like the scan did.
+	fn key_child(&mut self, parent: usize, key: u64, node: usize) {
+		self.child_map[parent]
+			.get_or_insert_with(Default::default)
+			.entry(key)
+			.and_modify(|s| s.push(node))
+			.or_insert(Slot::One(node));
+		let disp = disp_hash(&self.arena[node].name, &self.arena[node].value);
 		self.disp_map[parent]
 			.get_or_insert_with(Default::default)
-			.entry(new_disp)
+			.entry(disp)
 			.or_insert(node);
 	}
 
-	/// A value that mutates after its sibling group was keyed - an empty field
-	/// filled by a fence, a stacked list closed - can end up on a key an earlier
-	/// sibling already holds, which the keyed lookup can no longer catch. Fold
-	/// those pairs so the tree matches a reparse of its own canonical text.
-	/// Only the parents remap_child flagged can hold one. Shallowest first,
-	/// since a fold hands the survivor more children and the order they
-	/// arrive in decides whose trailing comment wins; folding keeps depths.
-	fn fold_late_dups(&mut self) {
-		let mut parents: Vec<(usize, usize)> = std::mem::take(&mut self.late_dups)
-			.into_iter()
-			.map(|p| {
-				let (mut depth, mut n) = (0, p);
-				while n != ROOT {
-					n = self.arena[n].parent;
-					depth += 1;
-				}
-				(depth, p)
-			})
-			.collect();
-		parents.sort_unstable();
-		parents.dedup();
-		for (_, p) in parents {
-			self.fold_dups_from(p);
+	/// Take a child out of its parent's maps, under the keys it has there.
+	fn unkey_child(&mut self, parent: usize, key: u64, disp: u64, node: usize) {
+		if let Some(m) = self.child_map[parent].as_deref_mut()
+			&& let Some(slot) = m.get_mut(&key)
+			&& slot.remove(node)
+		{
+			m.remove(&key);
+		}
+		if let Some(m) = self.disp_map[parent].as_deref_mut()
+			&& m.get(&disp) == Some(&node)
+		{
+			m.remove(&disp);
 		}
 	}
 
-	/// Depth-first below start, and only into survivors: a fold moves the
-	/// loser's children up to join the survivor's, where they can pair. A fold
-	/// hints the way a merge at parse time does (select_or_create): when the
-	/// two were not next to each other, or sit under a hinted re-open
-	/// (20260923 item 11).
-	fn fold_dups_from(&mut self, start: usize) {
-		let mut stack = vec![start];
-		while let Some(parent) = stack.pop() {
-			let kids = std::mem::take(&mut self.arena[parent].children);
-			// Keyed to positions in keep, so a survivor's grew flag sits beside it.
-			let mut first: U64Map<Slot> =
-				U64Map::with_capacity_and_hasher(kids.len(), Default::default());
-			let mut keep: Vec<usize> = Vec::with_capacity(kids.len());
-			let mut grew: Vec<bool> = Vec::with_capacity(kids.len());
-			for c in kids {
-				let h = merge_hash(&self.arena[c].name, &self.arena[c].value);
-				let hit = first.get(&h).and_then(|s| {
-					s.first_match(|x| {
-						merge_eq(
-							&self.arena[keep[x]].name,
-							&self.arena[keep[x]].value,
-							&self.arena[c].name,
-							&self.arena[c].value,
-						)
-					})
-				});
-				match hit {
-					Some(i) => {
-						// Apart when a sibling kept since stands between them,
-						// as a merge at parse time asks of the newest child.
-						self.hint_fold(parent, keep[i], c, i + 1 != keep.len());
-						let nd = &self.arena[c];
-						self.folded.push((keep[i], nd.line, nd.blank_before));
-						fold_node_into(&mut self.arena, keep[i], c);
-						grew[i] = true;
-					}
-					None => {
-						first
-							.entry(h)
-							.and_modify(|s| s.push(keep.len()))
-							.or_insert(Slot::One(keep.len()));
-						keep.push(c);
-						grew.push(false);
-					}
-				}
-			}
-			for (i, &g) in grew.iter().enumerate() {
-				if g {
-					stack.push(keep[i]);
-				}
-			}
-			self.arena[parent].children = keep;
+	/// A node's value changed in place (an empty field filled by a fence, a
+	/// stacked list closed, an array line emptied): move its map entries from
+	/// the old key to the new one. A sibling that holds the new one already
+	/// is the same instance from here on, so the 2 fold now and not at the
+	/// end of the parse, or a later index would count both
+	/// (2026122123101355). Returns the node that stays.
+	fn remap_child(&mut self, node: usize, old_key: u64, old_disp: u64) -> usize {
+		let parent = self.arena[node].parent;
+		self.unkey_child(parent, old_key, old_disp, node);
+		let key = merge_hash(&self.arena[node].name, &self.arena[node].value);
+		let Some(twin) = self.twin_of(parent, key, node) else {
+			self.key_child(parent, key, node);
+			return node;
+		};
+		// The later of the 2 goes.
+		let kids = &mut self.arena[parent].children;
+		let Some(at) = place_of(kids, node).max(place_of(kids, twin)) else {
+			return node;
+		};
+		let gone = kids.remove(at);
+		let kept = if gone == node { twin } else { node };
+		let apart = at == 0 || kids[at - 1] != kept;
+		if kept == node {
+			let disp = disp_hash(&self.arena[twin].name, &self.arena[twin].value);
+			self.unkey_child(parent, key, disp, twin);
+			self.key_child(parent, key, node);
 		}
+		for level in self.stack.iter_mut().filter(|l| l.1 == gone) {
+			level.1 = kept;
+		}
+		// Only into nodes that stay: a fold moves the loser's children up to join the survivor's, where they can pair.
+		let mut open = vec![(kept, self.fold_pair(parent, kept, gone, apart))];
+		while let Some((up, first)) = open.pop() {
+			for c in self.arena[up].children.split_off(first) {
+				let key = merge_hash(&self.arena[c].name, &self.arena[c].value);
+				if let Some(t) = self.twin_of(up, key, c) {
+					let apart = self.arena[up].children.last() != Some(&t);
+					open.push((t, self.fold_pair(up, t, c, apart)));
+				} else {
+					self.arena[up].children.push(c);
+					self.key_child(up, key, c);
+				}
+			}
+		}
+		kept
+	}
+
+	/// Fold one pair, hinting the way a merge at parse time does
+	/// (select_or_create): when the 2 were not next to each other, or sit
+	/// under a hinted re-open (20260923 item 11). Returns where the loser's
+	/// children start among the survivor's, not keyed there yet.
+	fn fold_pair(&mut self, parent: usize, kept: usize, gone: usize, apart: bool) -> usize {
+		self.hint_fold(parent, kept, gone, apart);
+		if let Some(line) = self.reentered.remove(&gone) {
+			self.reentered.entry(kept).or_insert(line);
+		}
+		let nd = &self.arena[gone];
+		self.folded.push((kept, nd.line, nd.blank_before));
+		let leads = self.arena[kept].leading().len();
+		if let Some(mut m) = self.array_line.remove(&gone) {
+			m.leads += leads;
+			m.upto = m.upto.saturating_add(leads);
+			m.trailing |= !self.arena[kept].trailing().is_empty();
+			self.array_line.insert(kept, m);
+		} else if let Some(m) = self.array_line.get_mut(&kept) {
+			m.upto = m.upto.min(leads);
+		}
+		self.child_map[gone] = None;
+		self.disp_map[gone] = None;
+		let first = self.arena[kept].children.len();
+		fold_node_into(&mut self.arena, kept, gone);
+		first
 	}
 
 	fn hint_fold(&mut self, parent: usize, kept: usize, gone: usize, apart: bool) {
@@ -7337,13 +7344,16 @@ impl<'a> Parser<'a> {
 		{
 			return false;
 		}
-		let Some(mut node) = self.held_node(parent) else {
+		let Some(mut node) = self.held_node(parent).and_then(|n| self.array_opens(n)) else {
 			return false;
 		};
 		for seg in steps {
 			match self.found_step(node, seg) {
 				Some(c) if self.arena[c].star_list => return true,
-				Some(c) => node = c,
+				Some(c) => match self.array_opens(c) {
+					Some(c) => node = c,
+					None => return false,
+				},
 				None => return false,
 			}
 		}
@@ -7362,10 +7372,10 @@ impl<'a> Parser<'a> {
 		while from > 1 && self.stack[from - 1].1 == LAZY {
 			from -= 1;
 		}
-		let mut node = self.stack[from - 1].1;
+		let mut node = self.array_opens(self.stack[from - 1].1)?;
 		for l in self.lazies.iter().filter(|l| l.at >= from) {
 			for seg in &l.segs {
-				node = self.found_step(node, seg)?;
+				node = self.array_opens(self.found_step(node, seg)?)?;
 			}
 		}
 		Some(node)
@@ -7406,14 +7416,14 @@ impl<'a> Parser<'a> {
 		if node == ROOT || nd.star_list || !matches!(nd.value, Value::Array(_)) {
 			return Some(node);
 		}
+		let empty = self.empty_child(nd.parent, &nd.name);
 		match self.array_line.get(&node) {
 			Some(m)
-				if m.line != nd.line
-					&& m.line.checked_sub(1).is_some_and(|k| k < self.src.len()) =>
+				if m.beside(nd) && m.line.checked_sub(1).is_some_and(|k| k < self.src.len()) =>
 			{
-				self.empty_child(nd.parent, &nd.name)
+				empty
 			}
-			_ => Some(node),
+			_ => empty.or(Some(node)),
 		}
 	}
 
@@ -7609,7 +7619,7 @@ impl<'a> Parser<'a> {
 		// Owned here and handed to the last segment once; Option so the loop
 		// can move it out without a clone.
 		let mut value = Some(value);
-		self.star_flush();
+		self.close_list();
 		let parent = if parent != ROOT
 			&& !self.arena[parent].star_list
 			&& matches!(self.arena[parent].value, Value::Array(_))
@@ -7880,12 +7890,12 @@ impl<'a> Parser<'a> {
 			);
 			return None;
 		}
+		self.close_list();
 		if self.arena[parent].value.is_empty() {
 			let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 			let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 			self.arena[parent].value = value;
-			self.remap_child(parent, old_key, old_disp);
-			Some(parent)
+			Some(self.remap_child(parent, old_key, old_disp))
 		} else {
 			// Copied out: select_or_create takes the arena mutably.
 			let (name, name_src, grandparent) = (
@@ -7945,22 +7955,16 @@ impl<'a> Parser<'a> {
 			return false;
 		}
 		if self.arena[parent].value.is_empty() {
+			self.close_list();
 			let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 			let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 			self.arena[parent].value = Value::Array(vec![el]);
 			self.arena[parent].star_list = true;
-			// First element: remap now (Empty -> cell changes both keys), then
-			// open the deferral window with the current keys. Rebuilding the
-			// keys per appended element was O(list^2) time; the maps only need
-			// to be fresh when queried, and every query flushes first.
-			self.remap_child(parent, old_key, old_disp);
-			let k = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
-			let d = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
-			self.star_open = Some((parent, k, d));
+			self.star_open = Some((parent, old_key, old_disp));
 		} else {
 			// The item arm kept any other value's item (E011).
 			if !matches!(self.star_open, Some((n, _, _)) if n == parent) {
-				self.star_flush();
+				self.close_list();
 				let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 				let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 				self.star_open = Some((parent, old_key, old_disp));
@@ -8325,8 +8329,12 @@ impl<'a> Parser<'a> {
 						self.pending.splice(0..0, moved);
 						self.give_pending(parent, base, count, Site::Inside);
 					}
+					// The line the block belongs to, which a fold of the filled field leaves.
+					let filled = (parent != ROOT && self.arena[parent].value.is_empty())
+						.then(|| self.arena[parent].line);
 					if let Some(node) = self.bind_block(parent, value, lineno, indent) {
-						self.ends.push((self.arena[node].line, next));
+						self.ends
+							.push((filled.unwrap_or(self.arena[node].line), next));
 						self.attach_trivia(node, indent, comment);
 					}
 				}
@@ -8552,6 +8560,7 @@ impl<'a> Parser<'a> {
 				None => value_side_fault(&tok, rest),
 				named => named,
 			};
+			self.close_list();
 			let listed = self.under_items(parent) || self.through_items(parent, &scan.segments);
 			if let Some(f) = fault {
 				let msg = match f.at {
@@ -8718,6 +8727,7 @@ impl<'a> Parser<'a> {
 					leads: self.arena[node].leading().len(),
 					trailing: !self.arena[node].trailing().is_empty(),
 					blank: had_blank,
+					upto: usize::MAX,
 				};
 				// A re-mention's blank goes on with what it leaves, in
 				// adopt_folded().
@@ -8747,12 +8757,12 @@ impl<'a> Parser<'a> {
 			}
 			i = next;
 		}
-		self.star_flush();
 		// Indented tail comments keep their block; only top-level ones orphan.
-		// Before the fold, which moves a dropped instance's comments over to
-		// the one it joins: after it they would hang on the dropped one.
+		// Before the last list closes, which can fold it into an earlier one:
+		// its own comments come first there.
 		self.hang_deeper_pending("");
-		self.fold_late_dups();
+		self.stack.truncate(1);
+		self.close_list();
 		for n in 0..self.arena.len() {
 			settle_block(&mut self.arena, n, 1);
 		}
@@ -9442,6 +9452,12 @@ impl Document {
 		};
 		// Of the first node's children, only those written so far.
 		let mut upto = e.lv.get(base.map_or(0, |d| d + 1)).map_or(0, |l| l.pos + 1);
+		if let Some(l) = base.and_then(|d| e.lv.get(d)) {
+			node = self.written_opens(node, l.pos + 1);
+			if node != l.node {
+				upto = usize::MAX;
+			}
+		}
 		let mut held: Vec<Segment> = Vec::new();
 		for (indent, _) in tail {
 			let Some((_, text)) = e.lazies.iter().rev().find(|l| l.0 == *indent) else {
@@ -9456,7 +9472,7 @@ impl Document {
 		}
 		for seg in &held {
 			match self.written_step(node, upto, seg) {
-				Some(c) => node = c,
+				Some(c) => node = self.written_opens(c, upto),
 				// Opening it creates a field, with no instance under it.
 				None => return true,
 			}
@@ -9465,16 +9481,30 @@ impl Document {
 		let through = segs[..segs.len() - 1].iter().any(by_index);
 		for (i, seg) in segs.iter().enumerate() {
 			let found = self.written_step(node, upto, seg);
-			upto = usize::MAX;
+			let among = std::mem::replace(&mut upto, usize::MAX);
 			match found {
 				Some(c) if through && i + 1 < segs.len() && stacks(&self.arena[c]) => return true,
-				Some(c) => node = c,
+				Some(c) => node = self.written_opens(c, among),
 				None if by_index(seg) => return true,
 				// Created, so every index after it selects nothing.
 				None => return segs[i + 1..].iter().any(by_index),
 			}
 		}
 		false
+	}
+
+	/// The node a field under `node` binds in on a reload, as the parser's array_opens() finds it: under a bracket array, the instance of its name with no value among the parent's first `upto` children.
+	fn written_opens(&self, node: usize, upto: usize) -> usize {
+		let nd = &self.arena[node];
+		if !matches!(nd.value, Value::Array(_)) || stacks(nd) {
+			return node;
+		}
+		let kids = &self.arena[nd.parent].children;
+		kids[..upto.min(kids.len())]
+			.iter()
+			.copied()
+			.find(|&c| self.arena[c].value.is_empty() && self.arena[c].name == nd.name)
+			.unwrap_or(node)
 	}
 
 	/// The child a reload's path step selects under `cur` among its first

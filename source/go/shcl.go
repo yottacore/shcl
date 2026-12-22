@@ -6712,6 +6712,13 @@ type arrayLine struct {
 	leads    int
 	trailing bool
 	blank    bool
+	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. -1 with none.
+	upto int
+}
+
+// beside is true when another line gave nd this line's value too, so a field under this one opens beside it.
+func (m *arrayLine) beside(nd *nodeData) bool {
+	return m.line != nd.line || m.upto >= 0
 }
 
 type parser struct {
@@ -6740,16 +6747,11 @@ type parser struct {
 	// quadratic time.
 	pendMarks []pendMark
 	sawBlank  bool // a blank line waits to become the next bound node's blankBefore
-	// An open stacked list defers its merge-key remap (rebuilding the key per
-	// element is O(list^2) time); (node, key hash, display hash) at deferral
-	// start, flushed before any map lookup and at end of parse.
+	// An open stacked list, with its key and display hashes from before its first item. closeList() rekeys it once no more items can join, since the key of a list half read could match another's.
 	starOpen bool
 	starNode int
 	starKey  uint64
 	starDisp uint64
-	// Parents where a remap ended up on a key a sibling already held: the only
-	// places a duplicate can survive the keyed lookup, so the fold starts here.
-	lateDups []int
 	// Each fold or re-mention, for adoptFolded(): the node a later line
 	// joined, that line, and the blank above it.
 	folded []foldRec
@@ -6851,11 +6853,11 @@ func (p *parser) arrayUnder(node int) int {
 	p.err(line, "E028", "an array on a field with lines under it; the field takes one plain value or none")
 	p.keptOwed++
 	p.keptArrays = true
-	if marked && mark.line != p.arena[node].line {
+	if marked && mark.beside(&p.arena[node]) {
 		name, nameSrc, up := p.arena[node].name, p.arena[node].authored(), p.arena[node].parent
 		// The lines this one brought to the binding it joined go with it, and
 		// so do its blank and its comment, which its kept text has.
-		blankBefore := mark.blank
+		blankBefore := mark.blank && mark.line != p.arena[node].line
 		for k := len(p.folded) - 1; k >= 0; k-- {
 			if p.folded[k].node == node && p.folded[k].line == mark.line {
 				p.folded[k].blank = false
@@ -6863,18 +6865,22 @@ func (p *parser) arrayUnder(node int) int {
 			}
 		}
 		t := p.arena[node].trivMut()
-		at := mark.leads
-		if at > len(t.leading) {
-			at = len(t.leading)
+		end := len(t.leading)
+		if mark.upto >= 0 && mark.upto < end {
+			end = mark.upto
 		}
-		moved := append([]lead(nil), t.leading[at:]...)
-		t.leading = t.leading[:at:at]
-		if !mark.trailing {
-			t.trailing = ""
-		} else {
-			var tok Tokens
-			Tokenize(text, ':', false, RulesCurrent, &tok)
-			if tok.Comment >= 0 && len(moved) > 0 {
+		at := mark.leads
+		if at > end {
+			at = end
+		}
+		moved := append([]lead(nil), t.leading[at:end]...)
+		t.leading = append(t.leading[:at:at], t.leading[end:]...)
+		var tok Tokens
+		Tokenize(text, ':', false, RulesCurrent, &tok)
+		if tok.Comment >= 0 {
+			if !mark.trailing {
+				t.trailing = ""
+			} else if len(moved) > 0 {
 				moved = moved[:len(moved)-1]
 			}
 		}
@@ -6901,14 +6907,13 @@ func (p *parser) arrayUnder(node int) int {
 	t := nd.trivMut()
 	t.trailing = ""
 	t.leading = append(t.leading, lead{text: text, blankBefore: blankBefore, line: line})
-	p.remapChild(node, oldKey, oldDisp)
-	return node
+	return p.remapChild(node, oldKey, oldDisp)
 }
 
 // selectOrCreate finds (or creates by merge rule) the child of parent with
 // this (name, value).
 func (p *parser) selectOrCreate(parent int, name, nameSrc string, v value, line int) int {
-	p.starFlush()
+	p.closeList()
 	h := mergeHash(name, &v)
 	if c, ok := slotFirstMatch(p.childMap[parent], h, func(c int) bool {
 		return mergeEq(p.arena[c].name, &p.arena[c].value, name, &v)
@@ -6934,120 +6939,162 @@ func (p *parser) selectOrCreate(parent int, name, nameSrc string, v value, line 
 	return idx
 }
 
-// starFlush applies an open stacked list's deferred remap. Runs before any map
-// lookup (and at end of parse), so both maps are always fresh when queried.
-func (p *parser) starFlush() {
-	if p.starOpen {
-		p.starOpen = false
-		p.remapChild(p.starNode, p.starKey, p.starDisp)
+// closeList rekeys the open stacked list once its level is closed, so no more items can join it. Runs before anything looks a sibling up, and at the end of the parse. A list whose level is still open keeps its old key: only a fence under it looks anything up then, for a raw value.
+func (p *parser) closeList() {
+	if !p.starOpen {
+		return
 	}
+	for i := range p.stack {
+		if p.stack[i].node == p.starNode {
+			return
+		}
+	}
+	p.starOpen = false
+	p.remapChild(p.starNode, p.starKey, p.starDisp)
 }
 
-// remapChild: a node's value mutated in place (empty field filled, star element
-// added): move its map entry from the old key to the new one. First-wins on
-// both sides so lookups keep matching the earliest sibling, like the scan did.
-func (p *parser) remapChild(node int, oldKey, oldDisp uint64) {
-	parent := p.arena[node].parent
-	if p.childMap[parent] != nil {
-		slotRemove(p.childMap[parent], oldKey, node)
-	}
-	newKey := mergeHash(p.arena[node].name, &p.arena[node].value)
-	_, already := slotFirstMatch(p.childMap[parent], newKey, func(c int) bool {
-		return mergeEq(p.arena[c].name, &p.arena[c].value, p.arena[node].name, &p.arena[node].value)
+// twinOf is the child of parent with the same name and value as node, itself included.
+func (p *parser) twinOf(parent int, key uint64, node int) (int, bool) {
+	nd := &p.arena[node]
+	return slotFirstMatch(p.childMap[parent], key, func(c int) bool {
+		return mergeEq(p.arena[c].name, &p.arena[c].value, nd.name, &nd.value)
 	})
-	if !already {
-		if p.childMap[parent] == nil {
-			p.childMap[parent] = map[uint64]slot{}
-		}
-		slotInsert(p.childMap[parent], newKey, node)
-	} else {
-		p.lateDups = append(p.lateDups, parent)
+}
+
+// keyChild enters a child in its parent's maps. First-wins, so lookups keep
+// matching the earliest sibling, like the scan did.
+func (p *parser) keyChild(parent int, key uint64, node int) {
+	if p.childMap[parent] == nil {
+		p.childMap[parent] = map[uint64]slot{}
 	}
-	if m := p.dispMap[parent]; m != nil {
-		if c, ok := m[oldDisp]; ok && c == node {
-			delete(m, oldDisp)
-		}
-	}
-	newDisp := dispHash(p.arena[node].name, &p.arena[node].value)
+	slotInsert(p.childMap[parent], key, node)
+	disp := dispHash(p.arena[node].name, &p.arena[node].value)
 	if p.dispMap[parent] == nil {
 		p.dispMap[parent] = map[uint64]int{}
 	}
-	if _, ok := p.dispMap[parent][newDisp]; !ok {
-		p.dispMap[parent][newDisp] = node
+	if _, ok := p.dispMap[parent][disp]; !ok {
+		p.dispMap[parent][disp] = node
 	}
 }
 
-// foldLateDups: a value that mutates after its sibling group was keyed - an
-// empty field filled by a fence, a stacked list closed - can end up on a key an
-// earlier sibling already holds, which the keyed lookup can no longer catch.
-// Fold those pairs so the tree matches a reparse of its own canonical text.
-// Only the parents remapChild flagged can hold one. Shallowest first, since a
-// fold hands the survivor more children and the order they arrive in decides
-// whose trailing comment wins; folding keeps depths.
-func (p *parser) foldLateDups() {
-	type flagged struct{ depth, node int }
-	parents := make([]flagged, 0, len(p.lateDups))
-	for _, n := range p.lateDups {
-		depth := 0
-		for up := n; up != root; up = p.arena[up].parent {
-			depth++
-		}
-		parents = append(parents, flagged{depth, n})
+// unkeyChild takes a child out of its parent's maps, under the keys it has
+// there.
+func (p *parser) unkeyChild(parent int, key, disp uint64, node int) {
+	if p.childMap[parent] != nil {
+		slotRemove(p.childMap[parent], key, node)
 	}
-	p.lateDups = nil
-	sort.Slice(parents, func(i, j int) bool {
-		if parents[i].depth != parents[j].depth {
-			return parents[i].depth < parents[j].depth
+	if m := p.dispMap[parent]; m != nil {
+		if c, ok := m[disp]; ok && c == node {
+			delete(m, disp)
 		}
-		return parents[i].node < parents[j].node
-	})
-	for i, f := range parents {
-		if i > 0 && parents[i-1] == f {
-			continue
-		}
-		p.foldDupsFrom(f.node)
 	}
 }
 
-// foldDupsFrom: depth-first below start, and only into survivors: a fold moves
-// the loser's children up to join the survivor's, where they can pair. A fold
-// hints the way a merge at parse time does (selectOrCreate): when the two were
-// not next to each other, or sit under a hinted re-open (20260923 item 11).
-func (p *parser) foldDupsFrom(start int) {
-	stack := []int{start}
-	for len(stack) > 0 {
-		parent := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		kids := p.arena[parent].children
-		p.arena[parent].children = nil
-		// Keyed to positions in keep, so a survivor's grew flag sits beside it.
-		first := make(map[uint64]slot, len(kids))
-		keep := make([]int, 0, len(kids))
-		grew := make([]bool, 0, len(kids))
-		for _, c := range kids {
-			h := mergeHash(p.arena[c].name, &p.arena[c].value)
-			if i, ok := slotFirstMatch(first, h, func(x int) bool {
-				return mergeEq(p.arena[keep[x]].name, &p.arena[keep[x]].value, p.arena[c].name, &p.arena[c].value)
-			}); ok {
-				// Apart when a sibling kept since stands between them, as a
-				// merge at parse time asks of the newest child.
-				p.hintFold(parent, keep[i], c, i+1 != len(keep))
-				p.folded = append(p.folded, foldRec{keep[i], p.arena[c].line, p.arena[c].blankBefore})
-				foldNodeInto(p.arena, keep[i], c)
-				grew[i] = true
+// placeOf is where a child is in its parent's list, or -1. Children are in the order they were made but where a fold moved some, so the search is nearly always the quick one.
+func placeOf(kids []int, node int) int {
+	if at := sort.SearchInts(kids, node); at < len(kids) && kids[at] == node {
+		return at
+	}
+	for at, c := range kids {
+		if c == node {
+			return at
+		}
+	}
+	return -1
+}
+
+// remapChild: a node's value changed in place (an empty field filled by a
+// fence, a stacked list closed, an array line emptied): move its map entries
+// from the old key to the new one. A sibling that holds the new one already is
+// the same instance from here on, so the 2 fold now and not at the end of the
+// parse, or a later index would count both (2026122123101355). Returns the
+// node that stays.
+func (p *parser) remapChild(node int, oldKey, oldDisp uint64) int {
+	parent := p.arena[node].parent
+	p.unkeyChild(parent, oldKey, oldDisp, node)
+	key := mergeHash(p.arena[node].name, &p.arena[node].value)
+	twin, ok := p.twinOf(parent, key, node)
+	if !ok {
+		p.keyChild(parent, key, node)
+		return node
+	}
+	// The later of the 2 goes.
+	kids := p.arena[parent].children
+	at := placeOf(kids, node)
+	if t := placeOf(kids, twin); t > at {
+		at = t
+	}
+	if at < 0 {
+		return node
+	}
+	gone, kept := kids[at], node
+	if gone == node {
+		kept = twin
+	}
+	apart := at == 0 || kids[at-1] != kept
+	p.arena[parent].children = append(kids[:at], kids[at+1:]...)
+	if kept == node {
+		p.unkeyChild(parent, key, dispHash(p.arena[twin].name, &p.arena[twin].value), twin)
+		p.keyChild(parent, key, node)
+	}
+	for i := range p.stack {
+		if p.stack[i].node == gone {
+			p.stack[i].node = kept
+		}
+	}
+	// Only into nodes that stay: a fold moves the loser's children up to join the survivor's, where they can pair.
+	type grown struct{ node, first int }
+	open := []grown{{kept, p.foldPair(parent, kept, gone, apart)}}
+	for len(open) > 0 {
+		g := open[len(open)-1]
+		open = open[:len(open)-1]
+		all := p.arena[g.node].children
+		p.arena[g.node].children = all[:g.first]
+		for _, c := range all[g.first:] {
+			key := mergeHash(p.arena[c].name, &p.arena[c].value)
+			keep := p.arena[g.node].children
+			if t, ok := p.twinOf(g.node, key, c); ok {
+				open = append(open, grown{t, p.foldPair(g.node, t, c, keep[len(keep)-1] != t)})
 			} else {
-				slotInsert(first, h, len(keep))
-				keep = append(keep, c)
-				grew = append(grew, false)
+				p.arena[g.node].children = append(keep, c)
+				p.keyChild(g.node, key, c)
 			}
 		}
-		for i, g := range grew {
-			if g {
-				stack = append(stack, keep[i])
-			}
-		}
-		p.arena[parent].children = keep
 	}
+	return kept
+}
+
+// foldPair folds one pair, hinting the way a merge at parse time does
+// (selectOrCreate): when the 2 were not next to each other, or sit under a
+// hinted re-open (20260923 item 11). Returns where the loser's children start
+// among the survivor's, not keyed there yet.
+func (p *parser) foldPair(parent, kept, gone int, apart bool) int {
+	p.hintFold(parent, kept, gone, apart)
+	if line, ok := p.reentered[gone]; ok {
+		delete(p.reentered, gone)
+		if _, had := p.reentered[kept]; !had {
+			p.reentered[kept] = line
+		}
+	}
+	p.folded = append(p.folded, foldRec{kept, p.arena[gone].line, p.arena[gone].blankBefore})
+	leads := len(p.arena[kept].leading())
+	if m, ok := p.arrayLines[gone]; ok {
+		delete(p.arrayLines, gone)
+		m.leads += leads
+		if m.upto >= 0 {
+			m.upto += leads
+		}
+		m.trailing = m.trailing || p.arena[kept].trailing() != ""
+		p.arrayLines[kept] = m
+	} else if m, ok := p.arrayLines[kept]; ok && m.upto < 0 {
+		m.upto = leads
+		p.arrayLines[kept] = m
+	}
+	p.childMap[gone] = nil
+	p.dispMap[gone] = nil
+	first := len(p.arena[kept].children)
+	foldNodeInto(p.arena, kept, gone)
+	return first
 }
 
 func (p *parser) hintFold(parent, kept, gone int, apart bool) {
@@ -7528,6 +7575,9 @@ func (p *parser) throughItems(parent int, segs []segment) bool {
 		return false
 	}
 	node, ok := p.heldNode(parent)
+	if ok {
+		node, ok = p.arrayOpens(node)
+	}
 	if !ok {
 		return false
 	}
@@ -7539,7 +7589,9 @@ func (p *parser) throughItems(parent int, segs []segment) bool {
 		if p.arena[c].starList {
 			return true
 		}
-		node = c
+		if node, ok = p.arrayOpens(c); !ok {
+			return false
+		}
 	}
 	return false
 }
@@ -7555,20 +7607,21 @@ func (p *parser) heldNode(parent int) (int, bool) {
 	for from > 1 && p.stack[from-1].node == lazy {
 		from--
 	}
-	node := p.stack[from-1].node
+	node, ok := p.arrayOpens(p.stack[from-1].node)
 	for _, l := range p.lazies {
 		if l.at < from {
 			continue
 		}
 		for _, seg := range l.segs {
-			c, ok := p.foundStep(node, seg)
-			if !ok {
-				return 0, false
+			if ok {
+				node, ok = p.foundStep(node, seg)
 			}
-			node = c
+			if ok {
+				node, ok = p.arrayOpens(node)
+			}
 		}
 	}
-	return node, true
+	return node, ok
 }
 
 // indexMiss is the index segment of a line's path that selects no instance
@@ -7633,8 +7686,9 @@ func (p *parser) arrayOpens(node int) (int, bool) {
 	if node == root || nd.starList || nd.value.kind != vArray {
 		return node, true
 	}
-	if m, ok := p.arrayLines[node]; ok && m.line != nd.line && m.line >= 1 && m.line <= len(p.src) {
-		return p.emptyChild(nd.parent, nd.name)
+	empty, ok := p.emptyChild(nd.parent, nd.name)
+	if m, marked := p.arrayLines[node]; ok || marked && m.beside(nd) && m.line >= 1 && m.line <= len(p.src) {
+		return empty, ok
 	}
 	return node, true
 }
@@ -7844,7 +7898,7 @@ func lineFence(tok *Tokens, rest string) (ch byte, length int, info string, ok b
 // attachPath walks path segments under parent, select-or-creating; returns the
 // node for the last segment with v. ok=false aborts the line (diagnosed).
 func (p *parser) attachPath(parent int, segs []segment, v value, line int, indent string) (int, bool) {
-	p.starFlush()
+	p.closeList()
 	if parent != root && !p.arena[parent].starList && p.arena[parent].value.kind == vArray {
 		parent = p.arrayUnder(parent)
 	}
@@ -8029,12 +8083,12 @@ func (p *parser) bindBlock(parent int, v value, line int, indent string) int {
 		p.refuse(line, "E006", "raw block with no parent field", outDropped, indent)
 		return -1
 	}
+	p.closeList()
 	if p.arena[parent].value.isEmpty() {
 		oldKey := mergeHash(p.arena[parent].name, &p.arena[parent].value)
 		oldDisp := dispHash(p.arena[parent].name, &p.arena[parent].value)
 		p.arena[parent].value = v
-		p.remapChild(parent, oldKey, oldDisp)
-		return parent
+		return p.remapChild(parent, oldKey, oldDisp)
 	}
 	name, nameSrc, grand := p.arena[parent].name, p.arena[parent].authored(), p.arena[parent].parent
 	return p.selectOrCreate(grand, name, nameSrc, v, line)
@@ -8074,23 +8128,17 @@ func (p *parser) addStarElement(parent int, tok *Tokens, text string, line int, 
 	}
 	switch {
 	case p.arena[parent].value.isEmpty():
-		oldKey := mergeHash(p.arena[parent].name, &p.arena[parent].value)
-		oldDisp := dispHash(p.arena[parent].name, &p.arena[parent].value)
-		p.arena[parent].value = value{kind: vArray, els: []element{el}}
-		p.arena[parent].starList = true
-		// First element: remap now (Empty -> cell changes both keys), then
-		// open the deferral window with the current keys. Rebuilding the
-		// keys per appended element was O(list^2) time; the maps only need
-		// to be fresh when queried, and every query flushes first.
-		p.remapChild(parent, oldKey, oldDisp)
+		p.closeList()
 		p.starOpen = true
 		p.starNode = parent
 		p.starKey = mergeHash(p.arena[parent].name, &p.arena[parent].value)
 		p.starDisp = dispHash(p.arena[parent].name, &p.arena[parent].value)
+		p.arena[parent].value = value{kind: vArray, els: []element{el}}
+		p.arena[parent].starList = true
 	default:
 		// The item arm kept any other value's item (E011).
 		if !(p.starOpen && p.starNode == parent) {
-			p.starFlush()
+			p.closeList()
 			p.starOpen = true
 			p.starNode = parent
 			p.starKey = mergeHash(p.arena[parent].name, &p.arena[parent].value)
@@ -8478,8 +8526,16 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 						p.pending = append(moved, p.pending[k+1:]...)
 						p.givePending(parent, p.stack[si].indent, count, siteInside)
 					}
+					// The line the block belongs to, which a fold of the filled field leaves.
+					filled := 0
+					if parent != root && p.arena[parent].value.isEmpty() {
+						filled = p.arena[parent].line
+					}
 					if node := p.bindBlock(parent, v, lineno, indent); node >= 0 {
-						p.ends = append(p.ends, [2]int{p.arena[node].line, next})
+						if filled == 0 {
+							filled = p.arena[node].line
+						}
+						p.ends = append(p.ends, [2]int{filled, next})
 						p.attachTrivia(node, indent, comment)
 					}
 				}
@@ -8646,6 +8702,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		if f == nil && !tok.Capped {
 			f = valueSideFault(&tok, rest)
 		}
+		p.closeList()
 		listed := p.underItems(parent) || p.throughItems(parent, scan.segments)
 		if f != nil {
 			msg := f.msg
@@ -8770,6 +8827,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 				leads:    len(p.arena[node].leading()),
 				trailing: p.arena[node].trailing() != "",
 				blank:    hadBlank,
+				upto:     -1,
 			}
 			// A re-mention's blank goes on with what it leaves, in
 			// adoptFolded().
@@ -8802,12 +8860,12 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		}
 		i = next
 	}
-	p.starFlush()
 	// Indented tail comments keep their block; only top-level ones orphan.
-	// Before the fold, which moves a dropped instance's comments over to the
-	// one it joins: after it they would hang on the dropped one.
+	// Before the last list closes, which can fold it into an earlier one: its
+	// own comments come first there.
 	p.hangDeeperPending("")
-	p.foldLateDups()
+	p.stack = p.stack[:1]
+	p.closeList()
 	for n := range p.arena {
 		settleBlock(p.arena, n, 1)
 	}
@@ -9399,6 +9457,11 @@ func (d *Document) indexRefuses(e *emit, open int, tail []stackEnt, segs []segme
 	if open+1 < len(e.lv) {
 		upto = e.lv[open+1].pos + 1
 	}
+	if open >= 0 {
+		if node = d.writtenOpens(node, e.lv[open].pos+1); node != e.lv[open].node {
+			upto = -1
+		}
+	}
 	var held []segment
 	for _, t := range tail {
 		text, ok := "", false
@@ -9422,7 +9485,7 @@ func (d *Document) indexRefuses(e *emit, open int, tail []stackEnt, segs []segme
 			// Opening it creates a field, with no instance under it.
 			return true
 		}
-		node, upto = c, -1
+		node, upto = d.writtenOpens(c, upto), -1
 	}
 	through := false
 	for _, seg := range segs[:len(segs)-1] {
@@ -9430,12 +9493,13 @@ func (d *Document) indexRefuses(e *emit, open int, tail []stackEnt, segs []segme
 	}
 	for i, seg := range segs {
 		c, ok := d.writtenStep(node, upto, seg)
+		among := upto
 		upto = -1
 		switch {
 		case ok && through && i+1 < len(segs) && stacks(&d.arena[c]):
 			return true
 		case ok:
-			node = c
+			node = d.writtenOpens(c, among)
 		case byIndex(seg):
 			return true
 		default:
@@ -9449,6 +9513,24 @@ func (d *Document) indexRefuses(e *emit, open int, tail []stackEnt, segs []segme
 		}
 	}
 	return false
+}
+
+// writtenOpens is the node a field under node binds in on a reload, as the parser's arrayOpens finds it: under a bracket array, the instance of its name with no value among the parent's first upto children (all of them for -1).
+func (d *Document) writtenOpens(node, upto int) int {
+	nd := &d.arena[node]
+	if nd.value.kind != vArray || stacks(nd) {
+		return node
+	}
+	kids := d.arena[nd.parent].children
+	if upto >= 0 && upto < len(kids) {
+		kids = kids[:upto]
+	}
+	for _, c := range kids {
+		if d.arena[c].value.kind == vEmpty && d.arena[c].name == nd.name {
+			return c
+		}
+	}
+	return node
 }
 
 // writtenStep is the child a reload's path step selects under cur among its

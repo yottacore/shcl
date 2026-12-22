@@ -1593,9 +1593,28 @@ rows=(
 	## the same value took the line on a reload, so the fields under it landed
 	## among the items and stopped loading, at exit 0. The list goes in
 	## brackets there, after a setter too. Another value keeps it stacked.
-	'dfy7k|array-line-after-folded-list|fmt -|a:\na: [1]\n\tb: 0\na:\n\t- 1\n|0|a: [1]\na: [1]\n\tb: 0\n## SHCL format 3.0\n|E028'
-	'dfy7m|array-line-after-folded-list-other-value|fmt -|a:\na: [2]\n\tb: 0\na:\n\t- 1\n|0|a:\n\t- 1\na: [2]\n\tb: 0\n## SHCL format 3.0\n|E028'
+	## 2026-12-22: the E028 field joins the empty one at its own line now, so in these 2 the item comes after a field (E008).
+	'dfy7k|array-line-after-folded-list|fmt -|a:\na: [1]\n\tb: 0\na:\n\t- 1\n|0|a: [1]\n\tb: 0\n\t- 1\n## SHCL format 3.0\n|E028'
+	'dfy7m|array-line-after-folded-list-other-value|fmt -|a:\na: [2]\n\tb: 0\na:\n\t- 1\n|0|a: [2]\n\tb: 0\n\t- 1\n## SHCL format 3.0\n|E028'
 	'dfy7x|array-line-after-set-stacked-list|set --set-literal=dup(0)=[v] -|dup:\n\t- w\ndup: [v]\n\tq: 1\n|0|dup: [v]\ndup: [v]\n\tq: 1\n## SHCL format 3.0\n|E028'
+	## 2026-12-22: a field that a fence, a closed list or an E028 line makes equal to an earlier instance joins it there, so an index on a later line counts one of them, not both. The fields went to another instance at exit 0. dgzap and dgzas are the other spelling, which always read right.
+	'dgzam|late-fold-index-after-fence|fmt -|q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tbody\n\t~~~\n\tport: 2\nq: other\n\tport: 3\nq(1).extra: 5\n|0|q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\n\tport: 2\nq: other\n\tport: 3\n\textra: 5\n## SHCL format 3.0\n|^line 10: Hint: H001'
+	'dgzap|late-fold-index-after-same-line-fence|fmt -|q: ~~~\nbody\n~~~\n\tport: 1\nq: ~~~\nbody\n~~~\n\tport: 2\nq: other\n\tport: 3\nq(1).extra: 5\n|0|q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\n\tport: 2\nq: other\n\tport: 3\n\textra: 5\n## SHCL format 3.0\n|^line 8: Hint: H001'
+	'dgzaq|late-fold-order-after-fence|fmt -|q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\nq:\n\t~~~\n\tbody\n\t~~~\n\tport: 2\nq: ~~~\nbody\n~~~\n\tport: 3\n|0|q:\n\t~~~\n\tbody\n\t~~~\n\tport: 1\n\tport: 2\n\tport: 3\n## SHCL format 3.0\n|^line 14: Hint: H001'
+	'dgzar|late-fold-index-after-list|fmt -|a:\n\t- x\na:\n\t- x\na: y\na(1).b: 1\n|0|a:\n\t- x\na: y\n\tb: 1\n## SHCL format 3.0\n|-'
+	'dgzas|late-fold-index-after-bracket-list|fmt -|a: [x]\na: [x]\na: y\na(1).b: 1\n|0|a: [x]\na: y\n\tb: 1\n## SHCL format 3.0\n|-'
+	'dgzat|late-fold-index-past-list|check -|a:\n\t- x\na:\n\t- x\na: y\na(2).b: 1\n|6|line 6: Error: E003\nfailed: 1 diagnostic(s), 1 error(s)\n|-'
+	'dgzav|late-fold-order-after-array-line|fmt -|srv:\n\tport: 1\nsrv: [x]\n\tport: 2\nsrv:\n\tport: 3\n|0|srv: [x]\n\tport: 1\n\tport: 2\n\tport: 3\n## SHCL format 3.0\n|^line 3: Error: E028'
+	## The index on a line under an array is looked up where its field goes, the instance with no value.
+	'dgzaw|index-under-array-line|check -|a:\n\tb: 1\na: []\n\tb(0).c: 2\n|6|line 3: Error: E028\nfailed: 1 diagnostic(s), 1 error(s)\n|-'
+	'dgzax|index-under-array-line-refused-line|check -|a:\n\tb:\n\t\tc: 1\na: []\n\tb: [1\n\t\tc(0).d: 2\n|6|line 4: Error: E028\nline 5: Error: E019\nfailed: 2 diagnostic(s), 2 error(s)\n|-'
+	'dgzay|index-under-array-line-to-items|check -|a:\n\tb:\n\t\t- 1\na: [2]\n\tb(0).c: 2\n|6|line 5: Error: E001\nfailed: 1 diagnostic(s), 1 error(s)\n|-'
+	## A save writes such a line as a comment once the instance is above it, or the next load would bind it.
+	'dgzaz|index-under-array-line-kept|fmt -|b:\nb: [0]\n\ta(0)\nb.a: 1\n|0|b:\n\ta: 1\nb: [0]\n\t# a(0)\n## SHCL format 3.0\n|^line 3: Error: E003'
+	## The bracket line goes, and the list that joined it keeps the value, with the comments of both.
+	'dgzb0|list-joined-array-line|fmt -|a: [x] # one\na: # two\n\t- x\na(0).b: 1\n|0|# two\na: [x]\na: [x] # one\n\tb: 1\n## SHCL format 3.0\n|^line 1: Error: E028'
+	## A list with a fence among its items is still open, so it doesn't join an earlier one half read.
+	'dgzb1|open-list-not-folded|fmt -|a: [x]\na:\n\t- x\n\t~~~\n\tb\n\t~~~\n\t- y\n|0|a: [x]\na:\n\t- x\n\t- y\na:\n\t~~~\n\tb\n\t~~~\n## SHCL format 3.0\n|-'
 	'dc44a|single-file-diags-unnamed|fmt %B%|-|0|-|^line 3: Error: E014'
 	## 2026-10-05: a line with no colon that is one name is E015 whatever its
 	## name, and binds the name it reads as. With a colon, the name rule still
@@ -3902,3 +3921,4 @@ echo "cli-regress: OK: ${#rows[@]} row(s) across ${#bindings[@]} binding(s), ${n
 ##		2026-12-21  stdin-error-midway, an error after part of stdin was read.
 ##		2026-12-21  look-fault-set and look-fault-wait, set --write with its looks
 ##		            at FILE failing for a moment.
+##		2026-12-22  dgzam to dgzb1, an index and the order after equal blocks and lists.

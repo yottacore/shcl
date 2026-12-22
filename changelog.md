@@ -84,6 +84,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An index on a file line could count 2 equal raw blocks or lists that the load joins into one, so its field went to another instance at exit 0, and `fmt --write` kept it there. It took a fence or `- ` items on the lines under the field. The same blocks written as `q: ~~~`, and lists in brackets, read right. The 2 are now one from the line that makes them equal, so later fields under them keep file order too. In every binding.
+
+- An index on a line under an `E028` array was `E003` when the field it counts was under an earlier line of that name with no value, as `b(0).c` after `a:` with `b: 1` and then `a: []`.
+
 - A `V001` message for an unknown field had the field's whole path, so each unknown field under a very long name repeated the name, and a crafted 1 MB file checked against a schema could take gigabytes. A path past 200 characters is cut in the middle now, with its length after it, as a long value is.
 
 - `shcl set --write` could replace a whole file with only its own edit and the info block, at exit 0 with `created` on stderr. It happened when other programs saved the same file on Windows, where a file being saved is gone from its path for a moment, and when 2 runs made one missing file at the same time on any system. It could also happen when a disk failed a look at the file. The file is left as it is now, at exit 8. A `set --write` or `fmt --write` that finds its file deleted since the read has the same guard, and so does every library save that finds nothing at the path: a file that turns up before the write is `Changed` (each binding's spelling), and `force` still writes over it.

@@ -35,6 +35,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- cli-regress can fail set-option-skips-stdin with exit 141 when the CLI exits before the row's stdin is written
+	- ID: 2026122208373951
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-083739
+	- Opened by: me, from 2026122123101355
+	- Test environment: b23, load near 50
+	- Steps to reproduce: `cli-regress.bash` over the 4 CLIs on a busy box. It failed once in 5 runs.
+	- Incorrect behavior: `dd5gy` fails for one CLI with `exit 141, expected 0`.
+	- Expected behavior: the row judges the CLI's own exit code.
+	- Possible cause: the row's stdin goes in through `printf | timeout CLI` under pipefail. With `--set`, `set` leaves stdin alone, so it can exit before `printf` writes, and the 141 is `printf`'s SIGPIPE. The status has to come from the CLI's side of the pipe, as the row near `under pipefail a 141 there` already does.
+	- Sweep: each row whose command doesn't read its stdin.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -90,7 +105,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - An index on a file line counts an equal raw block or list that is about to fold, so its fields go to another instance at exit 0
 	- ID: 2026122123101355
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-231013
@@ -110,6 +125,23 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: `cli-p25-structure-oracle.py` in the private tools folder counts this class as `late fold`, and `LATE=0` lists its documents.
 	- Note: High by the severity rule, since a value is read under an instance its line doesn't name, with no error. It takes 2 equal blocks or lists of one name, so it's rare. The order and the `E001` halves alone would be Avg.
 	- Note: the same cause gives a false `E003` under an array line. `printf 'a:\n\tb: 1\na: []\n\tb(0).c: 2\n'` is `E003` on line 4 in all 4 CLIs, where `a:` on line 3 loads it, since the index is looked up under the array and not under the empty `a` it joins later.
+	- Actual effort: Avg
+	- Actual cause:
+		- a value that changed after its line was keyed was only noted, and the pairs it made were joined at the end of the parse. Until then the document had 2 instances where the finished one has 1. The lookup of an index under an array line had the same blind spot, since it looked under the array and not in the empty field the line under it opens.
+	- Actual fix: the 2 fold where the value changes: at a fence that fills a field, when a stacked list's level closes, and when an array line is emptied by E028. The level, the maps and the array mark move to the instance that stays, so later lines bind there. The index lookup, and the emitter's walk that decides whether a kept line goes back as written, both look in the field a line under an array opens. The pass at the end of the parse is gone. In all 4 parsers and emitters.
+	- Decisions:
+		- the pair folds at the line that makes it equal, and not at the next lookup or the end (me). It's what spec.md's merge rule says, and the same-line spelling already did it. The other way, teaching each lookup to skip a pair about to fold, leaves the order wrong and needs the rule again at every new lookup.
+		- a stacked list waits until its level closes (me). Half read, `- x` can equal an earlier `[x]` that the whole list doesn't.
+		- where a stacked list joined a bracket line of the same value and a field then goes under it by index, the list keeps the value and the field opens beside it, with `E028` on the bracket line (me). Emptying the instance would drop the list's value with no word about it.
+		- 20261222: the expected output of cli-regress `dfy7k` and `dfy7m` changed. The array line's field joins the empty `a:` above it, so the `- 1` after it comes under a field and is `E008`, where it loaded as a second instance before. It's what the same file gives with a plain `a:` in place of the array. `dfy7k` was `a: [1]`, `a: [1]`, `b: 0`, and `dfy7m` was `a:`, `- 1`, `a: [2]`, `b: 0`. Both are now the array line, `b: 0`, `- 1`. The cost if it's wrong is an error on a file that already had one, with the line kept.
+	- Against: 2026112818381427's rows, as above. What it decided still stands: a save never changes what a path reads, and `dfy7x` still pins the list in brackets after a setter.
+	- Branch: dec22-2026122123101355
+	- Test case: cli-regress dgzam to dgzb1. dgzap and dgzas are the spelling that always read right, and dgzb1 guards a list still open.
+	- Swept: the fence fill, the list close and array_under in all 4 parsers. index_miss, through_items, held_node and attach_path's index step look in the joined field now. H010 reads the same maps, which the fold keeps right. The emitter's index_refuses had the same blind spot and is fixed. The setters fold as they write, and nothing else remaps a value after it is keyed (every caller of remap_child was read).
+	- Verified: 10 of the 13 new rows fail on the unfixed CLIs and all pass on the fixed ones, in all 4. The structure oracle, updated to the rule, ran 40,000 documents in Rust and 1,500 in all 4 with no find outside the 2 filed classes, and `fmt` was a fixpoint on each. `cli-fence-spelling-diff.py` (new) writes each document in both fence spellings: 7 of 400 differed before, and none of 3,500 after. `py-merge-reload-fuzz.py` 12,000 and `go-fence-settle-probe` 60,000 found nothing. sanitize-c passes, `dc0b4` under ASan included. A file of 20,000 late folds takes no longer than before.
+	- Acceptance signoff: Self-closed: reproduced in all 4 CLIs, its tests watched to fail before the fix.
+	- Closed: 20261222-083720
+	- Closed reason: Done
 
 - On Windows a create can still publish while another save has the file moved out of its path
 	- ID: 2026122121253805
