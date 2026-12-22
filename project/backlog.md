@@ -85,7 +85,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Swept: every stdout and stderr write in `main.py`, help text, `print` and `_BestEffort` included, goes through the 2 streams `main()` rebuilds, and `grep -n 'os\.write(\|sys.__std\|fdopen' main.py` finds nothing around them. The 2 file writes in `shcl.py` use buffered files, which finish a short write or raise. Rust and C are Low 2026122111483743.
 	- Verified: `nonblock-out.py` gives the plain pipe's bytes and exit code in all 5 cases, stderr's 2 included, unbuffered by variable and by `-u`, buffered, with a 4 s reader, and under 3.9.25. A file at its size limit exits 8 with "File too large" under `-u`, where it was cut at exit 0. Full, closed and terminal streams answer as before. cli-regress passes over the 4 CLIs, and `--backlog-run-quick python cli` is clean.
 	- Branch: dec21b-2026122111521502
-	- Commit: 33eea7ae
+	- Commit: 4f813197
 	- Test case: cli-regress `dgydv` (stdout-short-write): `fmt` to a non-blocking pipe with a slow reader, and to a file at a size limit, buffered and unbuffered. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs. The size limit half was also seen to fail alone.
 	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
 	- Closed: 20261221-171245
@@ -853,6 +853,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: not blamed. 2026122017440803's fix and its Sweep covered stdin reads only. Confirmed.
 	- Sweep: every stdout and stderr write in the Python, Rust and C CLIs, the help and version text included.
 	- Note: Low by the severity rule, read as 2026122017441720 was: rare, stdout's failure says why at exit 8, and lost stderr leaves the exit code right. No file is written short.
+	- 20261221: the Python CLI's half is fixed with High 2026122111521502, stderr included, so only Rust and C are left. cli-regress `dgydv` accepts exit 8 from them, and this fix should make it require the whole output from all 4 CLIs and check stderr.
 
 - fmt moves a fence line's comment to the field line, where a comment with no blank after its '#' raises H008 on reload
 	- ID: 2026122111070678
