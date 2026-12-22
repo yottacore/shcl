@@ -56,7 +56,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - The Python CLI run unbuffered prints only the first 64 KB of a document to a non-blocking stdout pipe, at exit 0 with nothing said
 	- ID: 2026122111521502
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261221-115215
@@ -76,6 +76,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: High by the severity rule, as 2026122017440803 was: the document a pipe gets is cut short at exit 0 with no diagnostic, such as `shcl set FILE --set k=v | sponge FILE`. It needs PYTHONUNBUFFERED or `-u`, which container images often set, and a stdout pipe a parent left non-blocking.
 	- Decisions:
 		- me, 20261221: kept High. A pipe gets part of the document at exit 0 with no diagnostic, which is wrong data under the severity rule, and least surprise says a CLI writes all its output or fails. It's the same call as its stdin twin 2026122017440803. The rare trigger, PYTHONUNBUFFERED or -u plus a parent that left stdout non-blocking, makes it rarer, not less wrong.
+		- me, 20261221: wait for the reader rather than exit 8, as the Go CLI does and as stdin does since 2026122017440803. The parent's flag stays as it was, since every process on the pipe shares it.
+		- me, 20261221: the 2 streams are always rebuilt, not only when unbuffered or non-blocking at the start, since another process can set the flag mid-run. That also fixes the Python half of Low 2026122111483743, stderr included, with no extra code.
+	- Actual effort: Low
+	- Actual cause:
+		- a raw write may take only part of what it's given, or nothing on a full non-blocking pipe, and says so only in its return value. Buffered, Python's buffer layer finishes the write or raises. Unbuffered, that layer is gone and the text layer ignores the count. A full disk or a file size limit cuts a file short the same way, on a blocking stdout, also at exit 0.
+	- Actual fix: `whole_writes()` in `main.py` rebuilds stdout and stderr over `_WholeWrites`, a raw layer that writes until all of it is taken, waits in `select` when the pipe is full, and lets any other error through to exit 8. Unbuffered output still goes out at once.
+	- Swept: every stdout and stderr write in `main.py`, help text, `print` and `_BestEffort` included, goes through the 2 streams `main()` rebuilds, and `grep -n 'os\.write(\|sys.__std\|fdopen' main.py` finds nothing around them. The 2 file writes in `shcl.py` use buffered files, which finish a short write or raise. Rust and C are Low 2026122111483743.
+	- Verified: `nonblock-out.py` gives the plain pipe's bytes and exit code in all 5 cases, stderr's 2 included, unbuffered by variable and by `-u`, buffered, with a 4 s reader, and under 3.9.25. A file at its size limit exits 8 with "File too large" under `-u`, where it was cut at exit 0. Full, closed and terminal streams answer as before. cli-regress passes over the 4 CLIs, and `--backlog-run-quick python cli` is clean.
+	- Branch: dec21b-2026122111521502
+	- Commit: 33eea7ae
+	- Test case: cli-regress `dgydv` (stdout-short-write): `fmt` to a non-blocking pipe with a slow reader, and to a file at a size limit, buffered and unbuffered. It fails on the old Python CLI and passes on the fixed one and on the Rust, Go and C CLIs. The size limit half was also seen to fail alone.
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261221-171245
+	- Closed reason: Done
 
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264

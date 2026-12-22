@@ -2619,6 +2619,56 @@ for case, argv, first, rest in (
 	done
 fi
 
+## 2026122111521502: unbuffered, Python dropped what a short stdout write left over, at exit 0. A pipe a parent set O_NONBLOCK on cuts a write short, and so does a full disk, which the size limit stands in for. Writing it all or exit 8 with a reason both pass on the pipe, since Rust and C refuse (2026122111483743). The limit may kill the others by signal.
+fTest dgydv stdout-short-write
+if [[ "${onWindows}" == 1 ]] || ! command -v python3 >/dev/null 2>&1; then
+	echo "cli-regress: skipping stdout-short-write (needs python3 and POSIX pipes)"
+	fTestSkip
+else
+	for b in "${bindings[@]}"; do
+		name="${b%%|*}"; cli="${b#*|}"
+		rc=0
+		python3 -c '
+import array, fcntl, os, resource, subprocess, sys, termios, time
+cli, f = sys.argv[1], sys.argv[2]
+with open(f, "w") as h:
+	h.writelines("k%d: some text for line %d\n" % (i, i) for i in range(10000))
+argv = [cli, "fmt", f]
+want = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60).stdout
+if len(want) < 200000:
+	sys.exit("plain pipe: only %d bytes" % len(want))
+for unbuffered in ("", "1"):
+	env = dict(os.environ, PYTHONUNBUFFERED=unbuffered)
+	r, w = os.pipe()
+	fcntl.fcntl(w, fcntl.F_SETFL, fcntl.fcntl(w, fcntl.F_GETFL) | os.O_NONBLOCK)
+	with open(f + ".err", "w+b") as e:
+		p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=w, stderr=e, env=env)
+		os.close(w)
+		held = array.array("i", [0])
+		end = time.monotonic() + 60
+		while not held[0] and p.poll() is None and time.monotonic() < end:
+			fcntl.ioctl(r, termios.FIONREAD, held)
+			time.sleep(0.02)
+		time.sleep(0.3)
+		with open(r, "rb") as h:
+			got = h.read()
+		code = p.wait(timeout=60)
+		e.seek(0)
+		err = e.read()
+	if not (code == 0 and got == want or code == 8 and err and b"Traceback" not in err):
+		sys.exit("pipe, PYTHONUNBUFFERED=%s: exit %s, %d of %d bytes, stderr %r" % (unbuffered, code, len(got), len(want), err[-200:]))
+	with open(f + ".out", "wb") as h:
+		code = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=h, stderr=subprocess.DEVNULL, env=env, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))).returncode
+	if code == 0:
+		sys.exit("size limit, PYTHONUNBUFFERED=%s: exit 0 with %d of %d bytes" % (unbuffered, os.path.getsize(f + ".out"), len(want)))
+' "${cli}" "${tmpDir}/short.shcl" >"${tmpDir}/out" 2>&1 </dev/null || rc=$?
+		nRun+=1
+		if [[ "${rc}" != 0 ]]; then
+			echo "cli-regress: stdout-short-write [${name}]: $(head -c 400 "${tmpDir}/out")" >&2; nBad+=1
+		fi
+	done
+fi
+
 ## 20260716 item 25: a reader that leaves early got three exit codes, 134 from
 ## the reference's abort, 141 from Go and 0 from Python. Settled as dying of
 ## SIGPIPE the way cat and head do, with nothing on stderr. The document has to

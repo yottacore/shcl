@@ -8,6 +8,7 @@
 
 import codecs
 import errno
+import io
 import math
 import os
 import select
@@ -19,6 +20,44 @@ import sys
 # source/python/cmd/shcl/, mirroring the Go layout).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 import shcl
+
+class _WholeWrites(io.RawIOBase):
+	"""The raw end of stdout or stderr, where a write takes all of it or raises. Unbuffered, the text layer drops what a short write left over and says nothing."""
+
+	def __init__(self, stream):
+		# Held so the old text stream isn't collected, which would close raw.
+		self._stream = stream
+		self._raw = getattr(stream.buffer, "raw", stream.buffer)
+
+	def writable(self):
+		return True
+
+	def fileno(self):
+		return self._raw.fileno()
+
+	def isatty(self):
+		return self._raw.isatty()
+
+	def write(self, b):
+		with memoryview(b) as left:
+			done = 0
+			while done < len(left):
+				n = self._raw.write(left[done:])
+				if n:
+					done += n
+				else:
+					# Full, on a pipe a parent set O_NONBLOCK on. Wait for the reader, as Go's poller does (2026122111521502).
+					select.select([], [self._raw], [])
+			return done
+
+
+def whole_writes(stream):
+	if not isinstance(stream, io.TextIOWrapper):
+		return stream
+	raw = _WholeWrites(stream)
+	unbuffered = isinstance(stream.buffer, io.RawIOBase)
+	return io.TextIOWrapper(raw if unbuffered else io.BufferedWriter(raw), encoding="utf-8", newline="\n", line_buffering=stream.line_buffering, write_through=stream.write_through)
+
 
 class _BestEffort:
 	"""stderr, wrapped so a write that fails is dropped. A stream that cannot
@@ -3160,17 +3199,9 @@ def main():
 	# Output is UTF-8 and LF on every platform, as the reference writes it:
 	# the text streams take the locale's encoding, and translate \n to \r\n on
 	# windows, unless told not to. stdin is read through .buffer everywhere,
-	# so it never decodes or translates. A stream that cannot be reconfigured
-	# (replaced, or not a text stream) is left alone.
-	for stream in (sys.stdout, sys.stderr):
-		reconfigure = getattr(stream, "reconfigure", None)
-		if reconfigure is not None:
-			try:
-				reconfigure(encoding="utf-8", newline="\n")
-			except (ValueError, OSError):
-				# A stream that can't be reconfigured keeps its own settings.
-				pass
-	sys.stderr = _BestEffort(sys.stderr)
+	# so it never decodes or translates. A stream that was replaced is left alone.
+	sys.stdout = whole_writes(sys.stdout)
+	sys.stderr = _BestEffort(whole_writes(sys.stderr))
 	if not args_ok:
 		sys.stderr.write("can't read the arguments as UTF-8 under this locale; run with python3 -X utf8\n")
 		return 1
