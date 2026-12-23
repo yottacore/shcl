@@ -172,73 +172,203 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: pass 26 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, and one more, 2026122213403175, came up while fixing them. 6 of the 8 are fixed in round dec22. 2026122215024809 and 2026122215024841 are open for the next round, and the Go, C++ and installers areas weren't reached. Pass 27 is the first of a new pair.
 	- 20261223: pass 27 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, 5 from the Rust areas and 2 from format. All 7 are fixed in round dec22b, with pass 26's last 2 and 2026122218393554, found while fixing those. All 10 are work that grows with the square of the file, on a crafted or very large one. The Go, C++ and installers areas weren't reached, so pass 28 is the first of a new pair.
 	- 20261223 (JC): a slow load, merge or edit that takes a crafted or very large file is Avg for v3.0.0. The template notes have the rule. It applies from pass 28 on, and Task 2026122314295075 covers the class.
+	- 20261223: pass 28, the first of a new pair, is filed as 2026122314320020 to 2026122314320262. Pass 27's Go, C++ and installers areas closed unworked as Superseded by it.
 
-- Whole-tree review pass 27: installers
-	- ID: 2026122219081973
+- Whole-tree review pass 28: installers
+	- ID: 2026122314320020
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190819
+	- Opened: 20261223-143200
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485187, 2026122015461436
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 27: C++ interface
-	- ID: 2026122219082029
+- Whole-tree review pass 28: C++ interface
+	- ID: 2026122314320054
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190820
+	- Opened: 20261223-143200
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485224, 2026122015461467
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 27: Go binding and CLI
-	- ID: 2026122219082082
+- Whole-tree review pass 28: Go binding and CLI
+	- ID: 2026122314320089
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190820
+	- Opened: 20261223-143200
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485259, 2026122015461499
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Read the Go half of 4feddcc0 and 3b056f38 in full, since no pass has.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
 		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 28: C core and C CLI
+	- ID: 2026122314320123
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-143201
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122219082128, 2026122209395860
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 28: format detection, migrate and upgrade
+	- ID: 2026122314320158
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-143201
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122219082175, 2026122209395894
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 28: Rust write half and CLI
+	- ID: 2026122314320192
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-143201
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122219082220, 2026122209395930
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 28: Python binding and CLI
+	- ID: 2026122314320228
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-143202
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122219082259, 2026122209395965
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+
+- Whole-tree review pass 28: Rust parse and read half
+	- ID: 2026122314320262
+	- Type: Task
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-143202
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122219082302, 2026122209395999
+	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec23's branch, which has pass 27's 7 High fixes and no other code change since. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
@@ -3758,6 +3888,93 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Whole-tree review pass 27: installers
+	- ID: 2026122219081973
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-190819
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485187, 2026122015461436
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122314320020
+	- Test case: none, a review task
+	- Closed: 20261223-143210
+	- 20261223: Superseded by pass 28's matching area, 2026122314320020, since pass 27 filed 7 Highs before this one was reached.
+
+- Whole-tree review pass 27: C++ interface
+	- ID: 2026122219082029
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-190820
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485224, 2026122015461467
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122314320054
+	- Test case: none, a review task
+	- Closed: 20261223-143210
+	- 20261223: Superseded by pass 28's matching area, 2026122314320054, since pass 27 filed 7 Highs before this one was reached.
+
+- Whole-tree review pass 27: Go binding and CLI
+	- ID: 2026122219082082
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-190820
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485259, 2026122015461499
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122314320089
+	- Test case: none, a review task
+	- Closed: 20261223-143209
+	- 20261223: Superseded by pass 28's matching area, 2026122314320089, since pass 27 filed 7 Highs before this one was reached.
 
 - Python: migrate and upgrade copy the rest of the file for each raw block, so a 1.4 MB file of 80,000 blocks takes 60 s
 	- ID: 2026122300393437
