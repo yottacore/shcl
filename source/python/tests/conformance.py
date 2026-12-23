@@ -7819,6 +7819,91 @@ def main():
 	if RcLines.steps > 20 * rc_n:
 		raise SystemExit(f"repeats of a list: {RcLines.steps} steps for {rc_n} repeats")
 
+	# The looks through child lists adn through lead lists, counted, for the next 2.
+	class PlKids(list):
+		steps = 0
+
+		def __iter__(self):
+			PlKids.steps += len(self)
+			return list.__iter__(self)
+
+		def __contains__(self, x):
+			PlKids.steps += len(self)
+			return list.__contains__(self, x)
+
+		def index(self, *args):
+			PlKids.steps += len(self)
+			return list.index(self, *args)
+
+		def __delitem__(self, at):
+			PlKids.steps += len(self)
+			list.__delitem__(self, at)
+
+	class PlNode(shcl._Node):
+		__slots__ = ("kid_list",)
+
+		@property
+		def children(self):
+			return self.kid_list
+
+		@children.setter
+		def children(self, kids):
+			self.kid_list = PlKids(kids)
+
+	pl_node, pl_restep = shcl._Node, shcl._restep
+
+	def pl_count(leads):
+		PlKids.steps += len(leads)
+		pl_restep(leads)
+
+	def pl_steps(work):
+		shcl._Node, shcl._restep = PlNode, pl_count  # type: ignore[misc]
+		PlKids.steps = 0
+		try:
+			return work(), PlKids.steps
+		finally:
+			shcl._Node, shcl._restep = pl_node, pl_restep  # type: ignore[misc]
+
+	pl_n = 1000
+
+	test_id("dh02x", "lines_filed_one_by_one_in_a_long_block_cost_what_the_block_does")
+	# A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so a 0.6 MB file took 24 s (2026122219521686). Same files as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	pl_doc, pl_took = pl_steps(lambda: shcl.Document.parse("".join(f"* x\na: 1\nc{i}: 1\n" for i in range(pl_n))))
+	if len(pl_doc.arena[0].children) != pl_n + 1:
+		raise SystemExit("lines filed one by one: fields missing")
+	# The old way took over 500 steps a repeat here.
+	if not 0 < pl_took < 50 * pl_n:
+		raise SystemExit(f"lines filed one by one: a load took {pl_took} steps for {pl_n} repeats")
+
+	def pl_merge():
+		doc = shcl.Document.parse("".join(f"l{i}:\n\t- x # c\n" for i in range(pl_n)))
+		doc.merge(shcl.Document.parse("zz: 1\n"))
+		return doc
+
+	pl_doc, pl_took = pl_steps(pl_merge)
+	if pl_doc.to_canonical().count("# c\nl") != pl_n:
+		raise SystemExit("lines filed one by one: a merge lost comments")
+	if not 0 < pl_took < 50 * pl_n:
+		raise SystemExit(f"lines filed one by one: a merge took {pl_took} steps for {pl_n} lists")
+
+	test_id("dh02y", "a_wildcard_remove_that_empties_blocks_costs_what_one_that_leaves_a_field_does")
+	# A wildcard remove that empties many blocks looked each one up from the start of its parent's list, and moved the lines the blocks before it had left again for each, so 8,000 took 5 s (2026122220441168). Same files as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	for pl_text, pl_path, pl_left in (
+		("".join(f"p{i}:\n\tb: 1\n" for i in range(pl_n)), "*.b", 0),
+		("".join(f"p{i}: [x]\n\tb: 1\n" for i in range(pl_n)), "*.b", pl_n),
+		("q:\n" + "".join(f"\tp{i}: [x]\n\t\tb: 1\n" for i in range(pl_n)), "*.*.b", pl_n),
+	):
+		def pl_remove(text=pl_text, path=pl_path):
+			doc = shcl.Document.parse(text)
+			return doc, doc.remove(path)
+
+		(pl_doc, pl_gone), pl_took = pl_steps(pl_remove)
+		if pl_gone != pl_n or pl_doc.to_canonical().count("# p") != pl_left:
+			raise SystemExit(f"a wildcard remove: {pl_gone} went from {pl_text[:20]!r}")
+		# The old way took over 1,000 steps a block here.
+		if not 0 < pl_took < 100 * pl_n:
+			raise SystemExit(f"a wildcard remove: {pl_took} steps for {pl_n} blocks of {pl_text[:20]!r}")
+
 	test_id("dgzy2", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time")
 	# A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
 	shcl._Trivia = RcTrivia  # type: ignore[misc]

@@ -76,70 +76,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
 	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
 
-- A wildcard remove that empties many blocks takes quadratic time, and in C quadratic memory where a kept array line opens each block, so a 135 KB file takes 2.2 GB
-	- ID: 2026122220441168
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-204411
-	- Opened by: me, in review pass 27 (2026122219082220)
-	- Related IDs: 2026122219082220, 2026122219521686, 2026100520243961
-	- Target OS: all
-	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('p%d: [x]\n\tb: 1' % i) for i in range(8000)]" > f.shcl`, then `time shcl set --remove '*.b' f.shcl > /dev/null`. Cap the C CLI's memory first. Without the `[x]` it's a file with no errors, and still quadratic. `cli-p27-edit-scale.py WORKDIR 2000 keptremoves NAME=CLI...` in the private tools folder does the first and `removes` the second, at 3 sizes beside a control.
-	- Incorrect behavior: with the array lines, C takes 0.15, 0.56 and 2.2 GB for 2,000, 4,000 and 8,000 blocks. User CPU time for 10,000, 20,000 and 40,000 blocks: Rust 0.24, 0.88 and 3.6 s, Go 1.7, 6.4 and 28, and C 0.42, 1.6 and 5.7. Rust takes 34.6 s for 80,000, and over 99 s for 160,000. Python takes 0.69, 1.8 and 4.9 s for 2,000, 4,000 and 8,000. With no errors, Rust, Go and C take 3.6 to 4.1 s for 160,000 blocks, and Python 37 s for 80,000. With a second field in each block, so none empties, those take 0.6 to 1.0 s and 8.5 s.
-	- Expected behavior: about linear time and memory, as when a field is left in each block.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 10 to 34 on 32 cores. The 80,000 block Python time was taken at a load of about 65.
-	- Actual cause: `try_remove` looks each emptied block up in its parent's list from the start, in `live` and again when the block goes too. And each block that goes hands its kept lines to the one before it, which goes next, so the lines pile up and are moved and stepped again for each block. A debugger stopped the Rust library in both.
-	- Estimated effort: Avg
-	- Origin: 46e6176a (2026-10-03) for the block opened by a kept line, and 95727823 (2026-10-05) for the one with no errors, by blame. v3.0.0-beta1 has the first (read only). Confirmed.
-	- Sweep: the 2 loops at the end of `try_remove` and their twins, and `refile`, which 2026122219521686 is about.
-	- Note: High for C's memory, and by the reading of 2026122219521686 for the time. The other reading is Avg, since the program has to remove by wildcard.
-
-- Removing the last field under an array line with many raw blocks kept below it takes quadratic time, and in C quadratic memory, so a 105 KB file takes 4 GB
-	- ID: 2026122220441124
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-204411
-	- Opened by: me, in review pass 27 (2026122219082220)
-	- Related IDs: 2026122219082220, 2026112818455533
-	- Target OS: all
-	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "print('a: [x]\n\tb: 1\n' + '\tb..c: ~~~\n\t\tz\n\t\t~~~\n' * 5000, end='')" > f.shcl`, then `time shcl set --remove a.b f.shcl > /dev/null`. Cap the C CLI's memory first, such as with `ulimit -v 8000000`. `cli-p27-edit-scale.py WORKDIR 2000 bodies NAME=CLI...` in the private tools folder does it at 3 sizes beside a control, with a cap.
-	- Incorrect behavior: C takes 4.0 GB for 5,000 raw blocks. For 10,000, a 210 KB file, it runs out at 12 GB and exits 70. Go takes 1.2, 4.4 and 19.0 s of user CPU time for 10,000, 20,000 and 40,000, and Rust 0.54, 2.1 and 7.9 s for 40,000, 80,000 and 160,000. Python takes 0.31, 0.59 and 1.2 s for 5,000, 10,000 and 20,000, which is linear. `fmt` of the largest takes 0.3 s in Rust, and so does the same remove with comments in place of the raw blocks.
-	- Expected behavior: time and memory grow with the file, as in the control.
-	- Reproduced: Yes, 20261222, in the Rust, Go and C CLIs, at a load of 13 to 28 on 32 cores.
-	- Possible cause: with `b` gone, the settle writes the array line and all under it as comments. Each raw block's lines go into the middle of the same list one block at a time, and the rest of the list moves over each time. C takes new memory from the arena for each. By reading only.
-	- Estimated effort: Low
-	- Origin: 2420c69f (2026-11-28), the fix of 2026112818455533, by `git log -S`. Confirmed.
-	- Sweep: `settle_array_run` in the Rust, Go and C libraries, and every other place that puts lines into the middle of a comment list in a loop.
-	- Note: High, since one edit on a small file can take all the memory of the box in C. A load doesn't do it. The program has to remove that field.
-
-- A field repeated with a kept line before it, among many other fields, takes quadratic time to load, so a crafted 0.6 MB file takes 24 s in Python and a 3 MB one 13 s in Go
-	- ID: 2026122219521686
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-195216
-	- Opened by: me, in review pass 27 (2026122219082302)
-	- Related IDs: 2026122219082302, 2026122215024809, 2026110613470305
-	- Target OS: all
-	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('* x\na: 1\nc%d: 1' % i) for i in range(160000)]" > f.shcl`, then `time shcl check f.shcl`. Without the `* x` lines, or without the `a: 1` ones, it's a control.
-	- Incorrect behavior: user CPU time for `check` at 40,000, 80,000 and 160,000 repeats, the last 3.1 MB: Rust 0.61, 1.9 and 6.2 s, C 0.56, 1.8 and 6.4, and Go 1.2, 4.0 and 12.8. Python takes 2.3, 7.3 and 24.4 s at 7,500, 15,000 and 30,000, the last 0.6 MB. Both controls grow with the file, and at the largest take under 0.5 s in Rust and C, 0.9 in Go and 2.2 in Python.
-	- Expected behavior: about linear time, as in the controls.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 50 on 32 cores. The times are CPU, and each ran beside its controls.
-	- Possible cause: each repeat folds into the first `a`, and its kept line moves to the field after it. `adopt` then calls `refile` for that field, which looks for its place from the start of the parent's list each time. A debugger stopped the Rust CLI in that search. `adopt_folded` already has the place.
-	- Estimated effort: Low
-	- Origin: the call is from d1106c72 (2026-11-17) and the search from 1bbee68b (2026-11-11), by blame. Whether v3.0.0-beta1 is slow here wasn't checked. 2026110613470305 made the same kind of file linear, with values that differ and no other fields between. Confirmed.
-	- Sweep: every caller of `refile` and its twins that runs once per field, such as the merge's loop over the lists it puts in brackets, and the one in `settle_kept_once`.
-	- Note: High by the reading of 2026122215024809, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody writes such a file by hand.
-	- Note: the merge's loop is slow the same way, with one file and no folds. A layer of N lists such as `l1:` with `- x # c` under it, merged with a one-line file, takes 0.65, 2.2 and 7.9 s in Rust at 40,000, 80,000 and 160,000 lists, 1.1, 3.6 and 14.1 in Go, and 0.52, 1.9 and 7.4 in C. With no comments the largest takes 1.2, 1.1 and 0.6 s. A test needs both.
-
 - Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
 	- ID: 2026122219461340
 	- Type: Bug
@@ -3841,6 +3777,115 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Removing the last field under an array line with many raw blocks kept below it takes quadratic time, and in C quadratic memory, so a 105 KB file takes 4 GB
+	- ID: 2026122220441124
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204411
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026112818455533
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('a: [x]\n\tb: 1\n' + '\tb..c: ~~~\n\t\tz\n\t\t~~~\n' * 5000, end='')" > f.shcl`, then `time shcl set --remove a.b f.shcl > /dev/null`. Cap the C CLI's memory first, such as with `ulimit -v 8000000`. `cli-p27-edit-scale.py WORKDIR 2000 bodies NAME=CLI...` in the private tools folder does it at 3 sizes beside a control, with a cap.
+	- Incorrect behavior: C takes 4.0 GB for 5,000 raw blocks. For 10,000, a 210 KB file, it runs out at 12 GB and exits 70. Go takes 1.2, 4.4 and 19.0 s of user CPU time for 10,000, 20,000 and 40,000, and Rust 0.54, 2.1 and 7.9 s for 40,000, 80,000 and 160,000. Python takes 0.31, 0.59 and 1.2 s for 5,000, 10,000 and 20,000, which is linear. `fmt` of the largest takes 0.3 s in Rust, and so does the same remove with comments in place of the raw blocks.
+	- Expected behavior: time and memory grow with the file, as in the control.
+	- Reproduced: Yes, 20261222, in the Rust, Go and C CLIs, at a load of 13 to 28 on 32 cores.
+	- Possible cause: with `b` gone, the settle writes the array line and all under it as comments. Each raw block's lines go into the middle of the same list one block at a time, and the rest of the list moves over each time. C takes new memory from the arena for each. By reading only.
+	- Estimated effort: Low
+	- Origin: 2420c69f (2026-11-28), the fix of 2026112818455533, by `git log -S`. Confirmed.
+	- Sweep: `settle_array_run` in the Rust, Go and C libraries, and every other place that puts lines into the middle of a comment list in a loop.
+	- Note: High, since one edit on a small file can take all the memory of the box in C. A load doesn't do it. The program has to remove that field.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: the settle writes the run into a new list as it goes, rather than into the middle of the old one (`settle_array_run` and its twins).
+	- Swept: `settle_array_run` in all 4, Python's too, which only moved pointers. Its caller put each group of lines among a list's items back into the middle of that list, and now builds it once. The other places that put lines into the middle of a list in a loop are the remove, which is 2026122220441168, and `take_banners`, which adds text for the info block once per old block and was left alone.
+	- Verified: user CPU at a load of 14 to 28 on 32 cores. 40,000 raw blocks take 0.10 s in Rust, 0.27 in Go, and 0.06 in C, with 86 MB in C, and 20,000 take 1.3 in Python, about the same as the controls.
+	- Verified: no output changed. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths, and lost counts on 2,600,000 generated documents, each with 0 to 3 edits and a merge each way: 2,000,000 of blocks that wildcard removes empty (`rust-oldnew-diff` with `REMOVES=1`, new, seed 41000001), 200,000 of stacked lists (43000001), and 400,000 of its first kind (44000001). It was watched to fail with 2 faults put in the new code. The old and new Rust, Go, and C CLIs gave the same stdout, stderr, exit code, and written file for 21 commands on each of the 695 corpus files and 1,200 generated ones, and the Python one on the corpus files. All 4 agree with the old Rust CLI on wildcard removes, `--write` included, on 2,500 generated documents, 600 for Python (`fold-cli-diff.py` with `REMOVES=1`).
+	- Verified: the quick run of the 5 areas, crosscheck, cli-regress, perf-gate, and sanitize-c pass. `c-p26-fold-scale.py` is linear in all its shapes, `cli-array-under-fuzz.py` (1,500 at 57000001) and `format-late-fold-index.py` (600 at 58000001) have no find. `rust-scale-fuzz` has small finds in `doc` and `edit`, under 120 ms, and those run again at a larger size are linear. Its `merge` finds are all 2026122219461340's: with that fixed in a trial build there were none in 1,953 units. Its `edits` finds are 2026110114020101. The 2M fuzz, cppcheck, codeql-scan, and analyze-c run at the end of the round.
+	- Branch: dec22b-2026122219521686
+	- Commit: 037c04ef
+	- Test case: `dh02s` (Rust), `dh02w` (Go), `dh031` (C). 80,000 raw blocks stay under 6 times the CPU of as many comments, 40,000 in Go. C uses 1,500 and bounds the memory at 4 times the control's, where the old code took over 180. Python was linear, and cli-regress `dfy6m` and `dfy6n` hold its text.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-220700
+	- Closed reason: Done
+
+- A wildcard remove that empties many blocks takes quadratic time, and in C quadratic memory where a kept array line opens each block, so a 135 KB file takes 2.2 GB
+	- ID: 2026122220441168
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204411
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026122219521686, 2026100520243961
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('p%d: [x]\n\tb: 1' % i) for i in range(8000)]" > f.shcl`, then `time shcl set --remove '*.b' f.shcl > /dev/null`. Cap the C CLI's memory first. Without the `[x]` it's a file with no errors, and still quadratic. `cli-p27-edit-scale.py WORKDIR 2000 keptremoves NAME=CLI...` in the private tools folder does the first and `removes` the second, at 3 sizes beside a control.
+	- Incorrect behavior: with the array lines, C takes 0.15, 0.56 and 2.2 GB for 2,000, 4,000 and 8,000 blocks. User CPU time for 10,000, 20,000 and 40,000 blocks: Rust 0.24, 0.88 and 3.6 s, Go 1.7, 6.4 and 28, and C 0.42, 1.6 and 5.7. Rust takes 34.6 s for 80,000, and over 99 s for 160,000. Python takes 0.69, 1.8 and 4.9 s for 2,000, 4,000 and 8,000. With no errors, Rust, Go and C take 3.6 to 4.1 s for 160,000 blocks, and Python 37 s for 80,000. With a second field in each block, so none empties, those take 0.6 to 1.0 s and 8.5 s.
+	- Expected behavior: about linear time and memory, as when a field is left in each block.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 10 to 34 on 32 cores. The 80,000 block Python time was taken at a load of about 65.
+	- Actual cause: `try_remove` looks each emptied block up in its parent's list from the start, in `live` and again when the block goes too. And each block that goes hands its kept lines to the one before it, which goes next, so the lines pile up and are moved and stepped again for each block. A debugger stopped the Rust library in both.
+	- Estimated effort: Avg
+	- Origin: 46e6176a (2026-10-03) for the block opened by a kept line, and 95727823 (2026-10-05) for the one with no errors, by blame. v3.0.0-beta1 has the first (read only). Confirmed.
+	- Sweep: the 2 loops at the end of `try_remove` and their twins, and `refile`, which 2026122219521686 is about.
+	- Note: High for C's memory, and by the reading of 2026122219521686 for the time. The other reading is Avg, since the program has to remove by wildcard.
+	- Actual effort: High
+	- Actual fix: a remove marks the blocks that go and takes them out of their lists in one pass at the end. The lines they leave go to one place, where only the first few can still change, so the rest wait aside until the last block has gone (`hand_on`, `hold` and `still_from` in Rust, with their twins).
+	- Decisions:
+		- me, 20261222: the blocks still go last to first, each filed as before, rather than all their lines at once. A comment's indent can depend on each step, so one pass over all of them could change the output.
+		- me, 20261222: C still takes about 7 KB a block here, 282 MB for 40,000, against 1.5 KB in the control. Most is scratch from reading each kept line, which was there before and grows with the file.
+		- me, 20261222: nothing waits aside when only one block can go, so many single removes in a row cost what they did. That is open Low 2026110114020101.
+	- Swept: the 2 loops at the end of `try_remove` and their twins. The second also looked at a name once for each emptied block that has it, and took each list that joined an empty field out by itself. It looks once now, and takes them out in one pass. The loop in `fold_dups_below` rebuilds its list once already.
+	- Verified: user CPU at a load of 14 to 28 on 32 cores. 40,000 blocks opened by an array line take 0.30 s in Rust, 0.52 in Go, and 0.39 in C, and 8,000 take 2.0 in Python. With no errors, 160,000 take 0.71, 0.91, and 0.52 s, and 80,000 take 7.5 in Python, each less than its control.
+	- Verified: linear too with the blocks in another block, last in it or not, with a block left between each, with misplaced lines under each, 40,000 lists of one name, and 40,000 lists that each join an empty field, in all 4.
+	- Verified: no output changed. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths, and lost counts on 2,600,000 generated documents, each with 0 to 3 edits and a merge each way: 2,000,000 of blocks that wildcard removes empty (`rust-oldnew-diff` with `REMOVES=1`, new, seed 41000001), 200,000 of stacked lists (43000001), and 400,000 of its first kind (44000001). It was watched to fail with 2 faults put in the new code. The old and new Rust, Go, and C CLIs gave the same stdout, stderr, exit code, and written file for 21 commands on each of the 695 corpus files and 1,200 generated ones, and the Python one on the corpus files. All 4 agree with the old Rust CLI on wildcard removes, `--write` included, on 2,500 generated documents, 600 for Python (`fold-cli-diff.py` with `REMOVES=1`).
+	- Verified: the quick run of the 5 areas, crosscheck, cli-regress, perf-gate, and sanitize-c pass. `c-p26-fold-scale.py` is linear in all its shapes, `cli-array-under-fuzz.py` (1,500 at 57000001) and `format-late-fold-index.py` (600 at 58000001) have no find. `rust-scale-fuzz` has small finds in `doc` and `edit`, under 120 ms, and those run again at a larger size are linear. Its `merge` finds are all 2026122219461340's: with that fixed in a trial build there were none in 1,953 units. Its `edits` finds are 2026110114020101. The 2M fuzz, cppcheck, codeql-scan, and analyze-c run at the end of the round.
+	- Branch: dec22b-2026122219521686
+	- Commit: 037c04ef
+	- Test case: `dh02r` (Rust), `dh02v` (Go), `dh02y` (Python), `dh030` (C). 160,000 plain blocks stay under 4 times the CPU of ones that keep a field, and 20,000 opened by an array line under 8 times, at the top and in a block. C uses 4,000 and bounds the memory too, at 20 times the control's, where the old code took over 300. Python counts the steps on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-220700
+	- Closed reason: Done
+
+- A field repeated with a kept line before it, among many other fields, takes quadratic time to load, so a crafted 0.6 MB file takes 24 s in Python and a 3 MB one 13 s in Go
+	- ID: 2026122219521686
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-195216
+	- Opened by: me, in review pass 27 (2026122219082302)
+	- Related IDs: 2026122219082302, 2026122215024809, 2026110613470305
+	- Target OS: all
+	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('* x\na: 1\nc%d: 1' % i) for i in range(160000)]" > f.shcl`, then `time shcl check f.shcl`. Without the `* x` lines, or without the `a: 1` ones, it's a control.
+	- Incorrect behavior: user CPU time for `check` at 40,000, 80,000 and 160,000 repeats, the last 3.1 MB: Rust 0.61, 1.9 and 6.2 s, C 0.56, 1.8 and 6.4, and Go 1.2, 4.0 and 12.8. Python takes 2.3, 7.3 and 24.4 s at 7,500, 15,000 and 30,000, the last 0.6 MB. Both controls grow with the file, and at the largest take under 0.5 s in Rust and C, 0.9 in Go and 2.2 in Python.
+	- Expected behavior: about linear time, as in the controls.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 50 on 32 cores. The times are CPU, and each ran beside its controls.
+	- Possible cause: each repeat folds into the first `a`, and its kept line moves to the field after it. `adopt` then calls `refile` for that field, which looks for its place from the start of the parent's list each time. A debugger stopped the Rust CLI in that search. `adopt_folded` already has the place.
+	- Estimated effort: Low
+	- Origin: the call is from d1106c72 (2026-11-17) and the search from 1bbee68b (2026-11-11), by blame. Whether v3.0.0-beta1 is slow here wasn't checked. 2026110613470305 made the same kind of file linear, with values that differ and no other fields between. Confirmed.
+	- Sweep: every caller of `refile` and its twins that runs once per field, such as the merge's loop over the lists it puts in brackets, and the one in `settle_kept_once`.
+	- Note: High by the reading of 2026122215024809, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody writes such a file by hand.
+	- Note: the merge's loop is slow the same way, with one file and no folds. A layer of N lists such as `l1:` with `- x # c` under it, merged with a one-line file, takes 0.65, 2.2 and 7.9 s in Rust at 40,000, 80,000 and 160,000 lists, 1.1, 3.6 and 14.1 in Go, and 0.52, 1.9 and 7.4 in C. With no comments the largest takes 1.2, 1.1 and 0.6 s. A test needs both.
+	- Actual effort: Avg
+	- Actual cause: as above. A lookup of a node's place walked its parent's list from the start, once for each line moved. The merge did the same for each list it put in brackets, and so did the end of a block that gives a misplaced line to the block after it.
+	- Actual fix: a loop that files many lines keeps each node's place in a table, `Places` in Rust with its twins, made once the walks have cost as much as making it. A caller that has the place passes it on instead of looking. One edit still walks, so it costs what it did.
+	- Decisions:
+		- me, 20261222: one table that all the loops share, rather than a fix at each site. A single call doesn't make it, since it needs a number for each node in the document.
+	- Swept: every caller of `refile` and its twins. The merge's loop, `settle_kept_once`, `adopt_folded`, and the remove's 2 loops use the table. The ones in the setters run once per edit and still walk. The step that gives misplaced lines to what comes after a block had the same walk, and uses it too. `settle_kept_once` also took each line out of the middle of its list, and now takes them out in one pass, and so does the join in `settle_fence_trailing`.
+	- Verified: user CPU at a load of 14 to 28 on 32 cores. `check` on 160,000 repeats takes 0.72 s in Rust, 1.4 in Go, and 0.74 in C, and on 30,000 in Python 2.3, against 0.48, 0.81, 0.47, and 1.8 for the controls. A merge of 160,000 lists takes 1.0, 1.1, and 0.83 s, against 0.68, 0.91, and 0.46.
+	- Verified: no output changed. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths, and lost counts on 2,600,000 generated documents, each with 0 to 3 edits and a merge each way: 2,000,000 of blocks that wildcard removes empty (`rust-oldnew-diff` with `REMOVES=1`, new, seed 41000001), 200,000 of stacked lists (43000001), and 400,000 of its first kind (44000001). It was watched to fail with 2 faults put in the new code. The old and new Rust, Go, and C CLIs gave the same stdout, stderr, exit code, and written file for 21 commands on each of the 695 corpus files and 1,200 generated ones, and the Python one on the corpus files. All 4 agree with the old Rust CLI on wildcard removes, `--write` included, on 2,500 generated documents, 600 for Python (`fold-cli-diff.py` with `REMOVES=1`).
+	- Verified: the quick run of the 5 areas, crosscheck, cli-regress, perf-gate, and sanitize-c pass. `c-p26-fold-scale.py` is linear in all its shapes, `cli-array-under-fuzz.py` (1,500 at 57000001) and `format-late-fold-index.py` (600 at 58000001) have no find. `rust-scale-fuzz` has small finds in `doc` and `edit`, under 120 ms, and those run again at a larger size are linear. Its `merge` finds are all 2026122219461340's: with that fixed in a trial build there were none in 1,953 units. Its `edits` finds are 2026110114020101. The 2M fuzz, cppcheck, codeql-scan, and analyze-c run at the end of the round.
+	- Branch: dec22b-2026122219521686
+	- Commit: 037c04ef
+	- Test case: `dh02q` (Rust), `dh02t` (Go), `dh02x` (Python), `dh02z` (C). 80,000 repeats stay under 5 times the CPU of the file without the kept lines, and a merge of 80,000 lists under 6 times. Python counts the steps on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-220700
+	- Closed reason: Done
 
 - The Go test for nested pairs in an old file, dgzn0, fails about one run in 3, so the quick gate goes red
 	- ID: 2026122218550899

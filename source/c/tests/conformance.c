@@ -1260,6 +1260,13 @@ static void seq_put(SeqBuf *b, const char *s, size_t n) {
 	memcpy(b->p + b->n, s, n); b->n += n; b->p[b->n] = 0;
 }
 static void seq_puts(SeqBuf *b, const char *s) { seq_put(b, s, strlen(s)); }
+/* What a document has from the system, for a test that bounds it. */
+static size_t doc_bytes(const shcl_doc *doc) {
+	size_t n = 0;
+	for (const ShclBlock *b = doc->arena.head; b; b = b->next) n += b->cap;
+	for (const ShclBlock *b = doc->scratch.head; b; b = b->next) n += b->cap;
+	return n;
+}
 static void seq_num(SeqBuf *b, size_t n) { char t[24]; snprintf(t, sizeof t, "%zu", n); seq_puts(b, t); }
 static void seq_line(SeqBuf *b, const char *before, size_t n, const char *after) { seq_puts(b, before); seq_num(b, n); seq_puts(b, after); }
 static const char *const seq_names[] = {"a", "b", "m"};
@@ -10434,6 +10441,81 @@ int main(int argc, char **argv) {
 		}
 		if (!fine) fail("repeats of a list", "over 3 times the CPU of other lists");
 		free(text[0].p); free(text[1].p);
+	}
+	test_id("dh02z", "lines_filed_one_by_one_in_a_long_block_cost_what_the_block_does");
+	{
+		/* A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 6 to 7 s (2026122219521686). Held to the same files without the lines. Same files in the Rust and Go runners, and Python counts the steps. */
+		enum { LONG = 80000 };
+		for (int merge = 0; merge < 2; merge++) {
+			SeqBuf text[2] = {{0}, {0}};
+			for (int k = 0; k < 2; k++)
+				for (size_t i = 0; i < LONG; i++) {
+					if (merge) seq_line(&text[k], "l", i, k ? ":\n\t- x\n" : ":\n\t- x # c\n");
+					else { seq_puts(&text[k], k ? "a: 1\n" : "* x\na: 1\n"); seq_line(&text[k], "c", i, ": 1\n"); }
+				}
+			int fine = 0;
+			double took[2] = {0, 0};
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				for (int k = 0; k < 2; k++) {
+					shcl_doc *one = shcl_parse("zz: 1\n", 6);
+					clock_t t0 = clock();
+					shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+					if (!doc || !one) { fail("lines filed one by one", "parse"); return 1; }
+					if (merge) { t0 = clock(); shcl_merge(doc, one); }
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					if (doc->nodes.data[0].children.len != LONG + 1) fail("lines filed one by one", "fields");
+					shcl_free(doc); shcl_free(one);
+				}
+				fine = took[0] < (merge ? 6 : 5) * took[1];
+			}
+			if (!fine) { fail("lines filed one by one", merge ? "a merge took far over the control" : "a load took far over the control"); printf("  %.3f s, control %.3f\n", took[0], took[1]); }
+			free(text[0].p); free(text[1].p);
+		}
+	}
+	{
+		/* The block, what's written N times and its control, the path, how many, how many times the control's CPU and memory it may take, and how many are left as a comment. */
+		static const struct { const char *id, *name, *top, *line, *more, *plain, *path; size_t n, left; int times, room; } rows[] = {
+			/* A wildcard remove that empties many blocks looked each one up from the start of its parent's list, and moved the lines the blocks before it had left again for each, in new memory, so 40,000 took 6 s and 8,000 took 2.2 GB (2026122220441168). Held to blocks that keep a field. Same files in the Rust and Go runners, and Python counts the steps. */
+			{"dh030", "a_wildcard_remove_that_empties_blocks_costs_what_one_that_leaves_a_field_does", "", "p", ":\n\tb: 1\n", ":\n\tb: 1\n\tc: 1\n", "*.b", 160000, 0, 4, 3},
+			{NULL, NULL, "", "p", ": [x]\n\tb: 1\n", ":\n\tb: 1\n\tc: 1\n", "*.b", 4000, 4000, 12, 20},
+			{NULL, NULL, "q:\n", "\tp", ": [x]\n\t\tb: 1\n", ":\n\t\tb: 1\n\t\tc: 1\n", "*.*.b", 4000, 4000, 12, 20},
+			/* Removing the last field under an array line put each raw body kept there in the middle of one list, in new memory, so 5,000 took 4 GB (2026122220441124). Held to comments in their place. Same files in the Rust and Go runners. */
+			{"dh031", "raw_bodies_that_become_comments_cost_what_comments_do", "a: [x]\n\tb: 1\n", "", "\tb..c: ~~~\n\t\tz\n\t\t~~~\n", "\tb..c: 1\n\t\t# z\n\t\t# y\n", "a.b", 1500, 1500, 12, 4},
+		};
+		for (size_t r = 0; r < sizeof rows / sizeof *rows; r++) {
+			if (rows[r].id) test_id(rows[r].id, rows[r].name);
+			SeqBuf text[2] = {{0}, {0}};
+			for (int k = 0; k < 2; k++) {
+				seq_puts(&text[k], rows[r].top);
+				for (size_t i = 0; i < rows[r].n; i++) {
+					if (rows[r].line[0]) seq_line(&text[k], rows[r].line, i, k ? rows[r].plain : rows[r].more);
+					else seq_puts(&text[k], k ? rows[r].plain : rows[r].more);
+				}
+			}
+			int fine = 0;
+			double took[2] = {0, 0};
+			size_t bytes[2] = {0, 0};
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				for (int k = 0; k < 2; k++) {
+					shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+					if (!doc) { fail("blocks a remove empties", "parse"); return 1; }
+					clock_t t0 = clock();
+					if (!shcl_remove(doc, rows[r].path, strlen(rows[r].path))) fail("blocks a remove empties", rows[r].path);
+					bytes[k] = doc_bytes(doc);
+					shcl_str out = shcl_to_canonical(doc);
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					size_t left = 0;
+					for (size_t i = 0; i + 3 <= out.n; i++) left += !memcmp(out.p + i, rows[r].line[0] ? "# p" : "# z", 3);
+					if (left != (k && rows[r].line[0] ? 0 : rows[r].left)) fail("blocks a remove empties: lines left", rows[r].more);
+					shcl_free(doc);
+				}
+				/* A run too short to time is judged by its memory alone. */
+				fine = took[0] < rows[r].times * took[1] || took[0] < 0.02;
+			}
+			if (!fine) { fail("a remove took far over the control's CPU", rows[r].more); printf("  %.3f s, control %.3f\n", took[0], took[1]); }
+			if (bytes[0] > (size_t)rows[r].room * bytes[1]) { fail("a remove took far over the control's memory", rows[r].more); printf("  %zu bytes, control %zu\n", bytes[0], bytes[1]); }
+			free(text[0].p); free(text[1].p);
+		}
 	}
 	test_id("dgzxz", "many_lists_of_one_name_cost_what_lists_of_many_names_do");
 	{

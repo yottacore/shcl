@@ -9724,6 +9724,112 @@ func TestFieldsByIndexUnderManyArrayLinesCostWhatPlainOnesDo(t *testing.T) {
 	}
 }
 
+// costsUnder holds the first of 2 jobs to so many times what the second takes, in the best of 3 tries.
+func costsUnder(t *testing.T, what string, times int, slow, plain func() time.Duration) {
+	t.Helper()
+	var tries []time.Duration
+	for k := 0; k < 3; k++ {
+		a, b := slow(), plain()
+		if a < time.Duration(times)*b {
+			return
+		}
+		tries = append(tries, a, b)
+	}
+	t.Errorf("%s: it and the control took %v", what, tries)
+}
+
+// A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 13 s (2026122219521686). Held to the same files without the lines. Same files in the Rust and C runners, and Python counts the steps.
+func TestLinesFiledOneByOneInALongBlockCostWhatTheBlockDoes(t *testing.T) {
+	defer testID(t, "dh02t")
+	const n = 80000
+	load := func(kept string) func() time.Duration {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "%sa: 1\nc%d: 1\n", kept, i)
+		}
+		return func() time.Duration {
+			start := time.Now()
+			doc := Parse(b.String())
+			took := time.Since(start)
+			if got := len(doc.arena[root].children); got != n+1 {
+				t.Fatalf("%d fields, want %d", got, n+1)
+			}
+			return took
+		}
+	}
+	costsUnder(t, "a load", 5, load("* x\n"), load(""))
+	merge := func(note string, lines int) func() time.Duration {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "l%d:\n\t- x%s\n", i, note)
+		}
+		return func() time.Duration {
+			doc, one := Parse(b.String()), Parse("zz: 1\n")
+			start := time.Now()
+			doc.Merge(one)
+			took := time.Since(start)
+			if got := strings.Count(doc.ToCanonical(), "# c\nl"); got != lines {
+				t.Fatalf("%d comments, want %d", got, lines)
+			}
+			return took
+		}
+	}
+	costsUnder(t, "a merge", 6, merge(" # c", n), merge("", 0))
+}
+
+// A wildcard remove that empties many blocks looked each one up from the start of its parent's list, and moved the lines the blocks before it had left again for each, so 40,000 took 28 s (2026122220441168). Held to blocks that keep a field. Same files in the Rust and C runners, and Python counts the steps.
+func TestAWildcardRemoveThatEmptiesBlocksCostsWhatOneThatLeavesAFieldDoes(t *testing.T) {
+	defer testID(t, "dh02v")
+	// How many, the block's line and fields, the path, and what's left of the line in the text.
+	run := func(n int, top, line, path string, left int) func() time.Duration {
+		var b strings.Builder
+		b.WriteString(top)
+		for i := 0; i < n; i++ {
+			b.WriteString(strings.Replace(line, "N", strconv.Itoa(i), 1))
+		}
+		return func() time.Duration {
+			doc := Parse(b.String())
+			start := time.Now()
+			if got := doc.Remove(path); got != n {
+				t.Fatalf("%q: removed %d, want %d", line, got, n)
+			}
+			text := doc.ToCanonical()
+			took := time.Since(start)
+			if got := strings.Count(text, "# p"); got != left {
+				t.Fatalf("%q: %d lines left, want %d", line, got, left)
+			}
+			return took
+		}
+	}
+	n := 160000
+	costsUnder(t, "empty blocks", 4, run(n, "", "pN:\n\tb: 1\n", "*.b", 0), run(n, "", "pN:\n\tb: 1\n\tc: 1\n", "*.b", 0))
+	n = 20000
+	costsUnder(t, "kept blocks", 8, run(n, "", "pN: [x]\n\tb: 1\n", "*.b", n), run(n, "", "pN:\n\tb: 1\n\tc: 1\n", "*.b", 0))
+	costsUnder(t, "kept blocks in a block", 8, run(n, "q:\n", "\tpN: [x]\n\t\tb: 1\n", "*.*.b", n), run(n, "q:\n", "\tpN:\n\t\tb: 1\n\t\tc: 1\n", "*.*.b", 0))
+}
+
+// Removing the last field under an array line put each raw body kept there in the middle of one list, so 40,000 took 19 s (2026122220441124). Held to comments in their place. Same files in the Rust and C runners.
+func TestRawBodiesThatBecomeCommentsCostWhatCommentsDo(t *testing.T) {
+	defer testID(t, "dh02w")
+	const n = 40000
+	run := func(line string, left int) func() time.Duration {
+		text := "a: [x]\n\tb: 1\n" + strings.Repeat(line, n)
+		return func() time.Duration {
+			doc := Parse(text)
+			start := time.Now()
+			if got := doc.Remove("a.b"); got != 1 {
+				t.Fatalf("removed %d", got)
+			}
+			took := time.Since(start)
+			if got := strings.Count(doc.ToCanonical(), "\t\t# z\n\t\t# ~~~\n"); got != left {
+				t.Fatalf("%d bodies, want %d", got, left)
+			}
+			return took
+		}
+	}
+	costsUnder(t, "raw bodies", 6, run("\tb..c: ~~~\n\t\tz\n\t\t~~~\n", n), run("\tb..c: 1\n\t\t# z\n\t\t# y\n", 0))
+}
+
 // A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Rust and C runners, and Python counts the steps.
 func TestRepeatsOfACommentedListCostWhatOtherListsDo(t *testing.T) {
 	defer testID(t, "dgzxw")
