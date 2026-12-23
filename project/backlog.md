@@ -64,7 +64,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: CPU time at a load of 14 to 28 on 32 cores. Python's `migrate` takes 7.0 and 14.1 s for 40,000 and 80,000 blocks, where the first took 16.5 before, and 5.6 and 11.8 with `--from=2.0`. In Rust, 320,000 fields beside one list item take 2.5 s, where they took 12.4, and 320,000 lists with a field beside each take 8.1, where they took 17.4.
 	- Verified: no output changed. The Python library before and after gives the same `migrate` for 6 formats and the same `upgrade_dated` for 3 dates on 3,672 random documents, 3,456 of them with a raw block. `cli-old-new-diff.py` gives the same bytes from the Rust CLI before and after on the 695 corpus files and 700 random documents. check-migrate and crosscheck pass.
 	- Branch: dec22b-2026122300393384
-	- Commit: c9298992
+	- Commit: e860ea46
 	- Test case: `dh09h` (Python) counts the lines copied for 1,000 blocks, with and without `from`, and in `dh09n` (Rust) 160,000 fields beside an item take under 3 times the CPU of other fields. Each failed on the old code, Python with 3,003,000 lines against a bound of 20,000, and Rust with 3.9 s against 0.99.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261223-011158
@@ -98,7 +98,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: no output changed. `cli-old-new-diff.py` gives the same bytes from the CLIs before and after, in Rust, Go and C, on the 695 corpus files and on 700 random documents full of raw blocks. The Python library gives the same on 3,672 random documents, 2,760 of them with such a block. The 4 CLIs agree in crosscheck, 24,243 comparisons.
 	- Verified: the quick run of the rust, go, python and c areas, cli-regress, perf-gate, sanitize-c and codeql-scan pass, and `format-upgrade-scale-fuzz.py` with `BARE=1` has no find in 427 units, plus 35 in Python.
 	- Branch: dec22b-2026122300393384
-	- Commit: 783bc1e0
+	- Commit: e860ea46
 	- Test case: `dh09d` (Rust), `dh09e` (Go), `dh09g` (Python), `dh09f` (C). 80,000 blocks take under 8 times the CPU of as many fields, and Python counts the looks on 1,000. Go, Python and C each failed on the old parser: Go took 8 s against 0.17, and Python 501,500 looks against a bound of 20,000. Rust never had the bug, and its test fails with the 2 questions swapped.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261223-011135
