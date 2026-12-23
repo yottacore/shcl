@@ -9738,6 +9738,25 @@ func costsUnder(t *testing.T, what string, times int, slow, plain func() time.Du
 	t.Errorf("%s: it and the control took %v", what, tries)
 }
 
+// A raw block with no field over it leaves the comments above it waiting, and each such block looked through all of those for a kept field line, so 80,000 took 5 s (2026122300393384). Held to comments over fields. Same files in the Rust and C runners, and Python counts the steps.
+func TestRawBlocksWithNoFieldCostWhatFieldsDo(t *testing.T) {
+	defer testID(t, "dh09e")
+	const n = 80000
+	load := func(unit string, faults int) func() time.Duration {
+		text := strings.Repeat(unit, n)
+		return func() time.Duration {
+			start := time.Now()
+			doc := Parse(text)
+			took := time.Since(start)
+			if got := len(doc.Diagnostics()); got != faults {
+				t.Fatalf("%d diagnostics, want %d", got, faults)
+			}
+			return took
+		}
+	}
+	costsUnder(t, "raw blocks", 8, load("# c\n~~~\nx\n~~~\n", n), load("# c\na: 1\n# c\n# c\n", 0))
+}
+
 // A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 13 s (2026122219521686). Held to the same files without the lines. Same files in the Rust and C runners, and Python counts the steps.
 func TestLinesFiledOneByOneInALongBlockCostWhatTheBlockDoes(t *testing.T) {
 	defer testID(t, "dh02t")

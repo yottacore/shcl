@@ -212,6 +212,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A list that repeats under one name, with comments on its items or between them, loads in linear time. In beta1, a 1 MB file of them took 19 s of CPU in Go and 5 s in C, and one a third as big took 24 s in Python.
 
+- Raw blocks with no field over them, each with a comment above it, load in linear time. In beta1, a 1.1 MB file of them took 6 s of CPU in Go and 3.5 s in C, and one a third as big took 29 s in Python.
+
 - A long list with a comment on every item is written in linear time. In beta1, `shcl fmt` on 60,000 items took about 2 s of CPU in Go and C, and half as many took 39 s in Python.
 
 - A wildcard remove that empties many blocks takes linear time and memory. In beta1, removing `*.b` from 20,000 blocks that an array line opens took 8.6 s of CPU in Go. In C, 10,000 of them, a 170 KB file, took 3.4 GB of memory.

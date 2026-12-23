@@ -7970,6 +7970,54 @@ def main():
 		if not 0 < IbEmit.made < 10 or not 0 < McLead.reads < 100 * mc_n:
 			raise SystemExit(f"the info block on old stamps: {IbEmit.made} texts and {McLead.reads} reads for {mc_n} of {ib_line!r}")
 
+	test_id("dh09g", "raw_blocks_with_no_field_cost_what_fields_do")
+	# A raw block with no field over it leaves the comments above it waiting, and each such block looked through all of those for a kept field line, so 24,000 took 23 s (2026122300393384). Same file as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	rb_field, rb_looks = shcl._is_field, [0]
+
+	def rb_counted(text):
+		rb_looks[0] += 1
+		return rb_field(text)
+
+	rb_n = 1000
+	shcl._is_field = rb_counted
+	try:
+		rb_doc = shcl.Document.parse("# c\n~~~\nx\n~~~\n" * rb_n)
+	finally:
+		shcl._is_field = rb_field
+	if [d.code for d in rb_doc.diagnostics()] != ["E006"] * rb_n:
+		raise SystemExit(f"raw blocks with no field: {len(rb_doc.diagnostics())} diagnostics")
+	# The old way took 500 looks a block here.
+	if rb_looks[0] > 20 * rb_n:
+		raise SystemExit(f"raw blocks with no field: {rb_looks[0]} looks for {rb_n} blocks")
+
+	test_id("dh09h", "migrate_copies_no_rest_of_the_file_for_a_raw_block")
+	# migrate copied every line after a raw block's first, once or twice for each block, so 80,000 blocks took 60 s (2026122300393437). The lines copied are counted, with and without from.
+	class RbLines(list):
+		copied = 0
+
+		def __getitem__(self, at):
+			got = list.__getitem__(self, at)
+			if isinstance(at, slice):
+				RbLines.copied += len(got)
+			return got
+
+	class RbText(str):
+		split_up = 0
+
+		def split(self, *args):
+			RbText.split_up += 1
+			return RbLines(str.split(self, *args))
+
+	rb_text = "".join(f"q{i}: ~~~\n\tx\n\t~~~\n" for i in range(rb_n))
+	for rb_from in (None, "2.0"):
+		RbLines.copied = RbText.split_up = 0
+		rb_got = shcl.migrate(RbText(rb_text), rb_from)
+		if rb_got.text.count("~~~") != 2 * rb_n or not RbText.split_up:
+			raise SystemExit(f"migrate of raw blocks, from {rb_from}: {RbText.split_up} splits")
+		# The old way copied 1,500 lines a block here.
+		if RbLines.copied > 20 * rb_n:
+			raise SystemExit(f"migrate of raw blocks, from {rb_from}: {RbLines.copied} lines copied for {rb_n} blocks")
+
 	test_id("dgzy2", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time")
 	# A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
 	shcl._Trivia = RcTrivia  # type: ignore[misc]

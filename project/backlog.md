@@ -38,7 +38,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python: migrate and upgrade copy the rest of the file for each raw block, so a 1.4 MB file of 80,000 blocks takes 60 s
 	- ID: 2026122300393437
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-003934
@@ -55,11 +55,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 4ecf81eb and 4607415d (2026-11-20), by blame. Not from this round's fixes: the Python CLI at cc2f5980 takes 34.9 s for a file that takes 37.8 here. Confirmed.
 	- Sweep: both copies in `_migrate_text`, and in Rust's `migrate_text` the 3 `had.contains` filters, which search a list for each line. Those only show at a much larger size: a 6.3 MB file of 320,000 fields beside list items takes 16.7 s, where 160,000 take 6.0 and 80,000 take 2.5. Python and C keep those lines in a set or a table, and Go searches a sorted list.
 	- Note: High by the reading on 2026122212024581, a crafted file that holds up an upgrade or `migrate` for longer and longer as it grows. The other reading is Avg, since only an old file goes through it, and once.
+	- Actual effort: Low
+	- Actual cause: as above, in both calls.
+	- Actual fix: `_v2_raw_body` and `_v2_reads_body_otherwise` take the lines and where to start, so nothing is copied. Rust's 3 filters look in a set, as Python's do.
+	- Decisions:
+		- me, 20261223: the 3 Rust filters are fixed here too, since each is a line or 2 and measured. No changelog entry, since no release has either.
+	- Swept: both copies in `_migrate_text`, which are the only calls of the 2 functions, and the 3 `had.contains` filters in Rust's `migrate_text`. Nothing is left from the Sweep. Go and C weren't changed.
+	- Verified: CPU time at a load of 14 to 28 on 32 cores. Python's `migrate` takes 7.0 and 14.1 s for 40,000 and 80,000 blocks, where the first took 16.5 before, and 5.6 and 11.8 with `--from=2.0`. In Rust, 320,000 fields beside one list item take 2.5 s, where they took 12.4, and 320,000 lists with a field beside each take 8.1, where they took 17.4.
+	- Verified: no output changed. The Python library before and after gives the same `migrate` for 6 formats and the same `upgrade_dated` for 3 dates on 3,672 random documents, 3,456 of them with a raw block. `cli-old-new-diff.py` gives the same bytes from the Rust CLI before and after on the 695 corpus files and 700 random documents. check-migrate and crosscheck pass.
+	- Branch: dec22b-2026122300393384
+	- Commit: c9298992
+	- Test case: `dh09h` (Python) counts the lines copied for 1,000 blocks, with and without `from`, and in `dh09n` (Rust) 160,000 fields beside an item take under 3 times the CPU of other fields. Each failed on the old code, Python with 3,003,000 lines against a bound of 20,000, and Rust with 3.9 s against 0.99.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261223-011158
+	- Closed reason: Done
 
 - A comment and a raw block with no field over it, over and over, take quadratic time to load in Python, Go and C, so a 0.3 MB file takes 23 s in Python and a 1.1 MB one 5 s in Go
 	- ID: 2026122300393384
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-003933
@@ -76,6 +90,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: adc5777b (2026-10-02), by blame. Not from this round's fixes: the C CLI at cc2f5980 is as slow. Confirmed.
 	- Sweep: the walk over the waiting lines at a raw block with no field line of its own, in Go's `parse`, C's `parse_body` and Python's `parse`, and the same walk at a dotted line and at a raw block on a field line in all 4.
 	- Note: under a field or a value the same lines are linear in all 4, and so are a comment and a junk line, a stray item or a misplaced line in the Rust, Go and C CLIs.
+	- Actual effort: Low
+	- Actual cause: as above. The answer is only used for a block under a field, and the 3 parsers looked for it first.
+	- Actual fix: the 3 parsers ask whether the block is at the top of the file first, as Rust does, and look back only when it isn't.
+	- Swept: the look back at a raw block with no field line in Go's `parse`, C's `parse_body` and Python's `parse`. The one at a dotted line and at a raw block on a field line, which is the same code, runs only for a line that binds, and that line takes what was waiting, so it stays in all 4. Rust's 2 were right already.
+	- Verified: user CPU for `check`, at a load of 14 to 28 on 32 cores. 80,000 of them take 0.20 s in Go, 0.04 in C and 0.06 in Rust, and 24,000 take 0.39 in Python.
+	- Verified: no output changed. `cli-old-new-diff.py` gives the same bytes from the CLIs before and after, in Rust, Go and C, on the 695 corpus files and on 700 random documents full of raw blocks. The Python library gives the same on 3,672 random documents, 2,760 of them with such a block. The 4 CLIs agree in crosscheck, 24,243 comparisons.
+	- Verified: the quick run of the rust, go, python and c areas, cli-regress, perf-gate, sanitize-c and codeql-scan pass, and `format-upgrade-scale-fuzz.py` with `BARE=1` has no find in 427 units, plus 35 in Python.
+	- Branch: dec22b-2026122300393384
+	- Commit: 783bc1e0
+	- Test case: `dh09d` (Rust), `dh09e` (Go), `dh09g` (Python), `dh09f` (C). 80,000 blocks take under 8 times the CPU of as many fields, and Python counts the looks on 1,000. Go, Python and C each failed on the old parser: Go took 8 s against 0.17, and Python 501,500 looks against a bound of 20,000. Rust never had the bug, and its test fails with the 2 questions swapped.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261223-011135
+	- Closed reason: Done
 
 - The Python load puts a blank or a comment in another place than the other 3 do, when repeated fields fold in 2 blocks
 	- ID: 2026122223534791

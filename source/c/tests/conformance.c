@@ -10442,6 +10442,28 @@ int main(int argc, char **argv) {
 		if (!fine) fail("repeats of a list", "over 3 times the CPU of other lists");
 		free(text[0].p); free(text[1].p);
 	}
+	test_id("dh09f", "raw_blocks_with_no_field_cost_what_fields_do");
+	{
+		/* A raw block with no field over it leaves the comments above it waiting, and each such block looked through all of those for a kept field line, so 80,000 took 3 s (2026122300393384). Held to comments over fields. Same files in the Rust and Go runners, and Python counts the steps. */
+		enum { BLOCKS = 80000 };
+		SeqBuf text[2] = {{0}, {0}};
+		for (size_t i = 0; i < BLOCKS; i++) { seq_puts(&text[0], "# c\n~~~\nx\n~~~\n"); seq_puts(&text[1], "# c\na: 1\n# c\n# c\n"); }
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!doc) { fail("raw blocks with no field", "parse"); return 1; }
+				if (shcl_diag_count(doc) != (size_t)(k ? 0 : BLOCKS)) fail("raw blocks with no field", "diagnostics");
+				shcl_free(doc);
+			}
+			fine = took[0] < 8 * took[1];
+		}
+		if (!fine) fail("raw blocks with no field", "over 8 times the CPU of fields");
+		free(text[0].p); free(text[1].p);
+	}
 	test_id("dh02z", "lines_filed_one_by_one_in_a_long_block_cost_what_the_block_does");
 	{
 		/* A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 6 to 7 s (2026122219521686). Held to the same files without the lines. Same files in the Rust and Go runners, and Python counts the steps. */

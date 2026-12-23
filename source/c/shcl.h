@@ -9268,8 +9268,9 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 				   it, which sits under that field, stays in the block, with the
 				   comments before it. A misplaced line never hangs on a block,
 				   so it waits for the next line. */
+				/* The root goes first: with no field over the block, every line before it still waits (2026122300393384). */
 				size_t kf = P.pending.len, si = P.stack.len;
-				while (kf > 0 && !is_field(P.pending.data[kf - 1].text)) kf--;
+				while (parent != ROOT && kf > 0 && !is_field(P.pending.data[kf - 1].text)) kf--;
 				while (si > 0 && P.stack.data[si - 1].node != parent) si--;
 				if (parent != ROOT && kf > 0 && si > 0) {
 					ShclPend *misplaced = (ShclPend *)arena_alloc(P.tmp, kf * sizeof(ShclPend));
@@ -11345,6 +11346,35 @@ static void drop_dead(shcl_doc *d, ShclVecSize *parents) {
 	}
 }
 
+/* An empty binding that lost its last field takes a stacked list of its name
+   after it, and a list that lost its last field goes in brackets there, as a
+   reload reads them (2026100520243961). emptied is the parents that lost one,
+   and what a list leaves is marked dead, for drop_dead. Apart from
+   shcl_try_remove since CodeQL counts its loops (de5ag). */
+static void join_emptied(shcl_doc *d, ShclVecSize *emptied, ShclVecSize *gone, ShclVecSize *gone_from, ShclVecSize *holed) {
+	ShclArena *a = &d->scratch;
+	if (emptied->len) qsort(emptied->data, emptied->len, sizeof *emptied->data, size_cmp);
+	ShclCMap done; memset(&done, 0, sizeof done);
+	for (size_t k = 0; k < emptied->len; k++) {
+		size_t pn = emptied->data[k];
+		if (k > 0 && emptied->data[k - 1] == pn) continue;
+		const ShclNode *nd = &NODE(d, pn);
+		if (pn == ROOT || nd->parent == DEAD || nd->children.len || (nd->value.kind != V_EMPTY && nd->value.kind != V_ARRAY)) continue;
+		/* A second look at one name finds nothing new, unless a list joined.
+		   Entries name a node that had one, so a hit verifies. */
+		size_t pp = nd->parent;
+		uint64_t h = name_key(pp, nd->name);
+		int seen = 0;
+		for (ShclCMapEnt *e = cmap_first(&done, h); e && !seen; e = cmap_next(e, h)) seen = NODE(d, e->val).parent == pp && s_eq(NODE(d, e->val).name, nd->name);
+		if (seen) continue;
+		size_t c = w_join_fence_name(d, pp, nd->name);
+		if (c == NIL) { cmap_put(a, &done, h, pn); continue; }
+		NODE(d, c).parent = DEAD;
+		ShclVecSize_push(a, gone, c); ShclVecSize_push(a, gone_from, pp);
+		ShclVecSize_push(a, holed, pp);
+	}
+}
+
 size_t shcl_remove(shcl_doc *d, const char *path, size_t plen) {
 	return shcl_try_remove(d, path, plen).value;
 }
@@ -11479,29 +11509,7 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 	for (size_t k = 0; k + 1 < held.used.len; k += 2) unhold_leads(d, &held, held.used.data[k], (ShclSpot)held.used.data[k + 1]);
 	drop_dead(d, &holed);
 	holed.len = 0;
-	/* An empty binding that lost its last field takes a stacked list of its
-	   name after it, and a list that lost its last field goes in brackets
-	   there, as a reload reads them (2026100520243961). */
-	if (emptied.len) qsort(emptied.data, emptied.len, sizeof *emptied.data, size_cmp);
-	ShclCMap done; memset(&done, 0, sizeof done);
-	for (size_t k = 0; k < emptied.len; k++) {
-		size_t pn = emptied.data[k];
-		if (k > 0 && emptied.data[k - 1] == pn) continue;
-		const ShclNode *nd = &NODE(d, pn);
-		if (pn == ROOT || nd->parent == DEAD || nd->children.len || (nd->value.kind != V_EMPTY && nd->value.kind != V_ARRAY)) continue;
-		/* A second look at one name finds nothing new, unless a list joined.
-		   Entries name a node that had one, so a hit verifies. */
-		size_t pp = nd->parent;
-		uint64_t h = name_key(pp, nd->name);
-		int seen = 0;
-		for (ShclCMapEnt *e = cmap_first(&done, h); e && !seen; e = cmap_next(e, h)) seen = NODE(d, e->val).parent == pp && s_eq(NODE(d, e->val).name, nd->name);
-		if (seen) continue;
-		size_t c = w_join_fence_name(d, pp, nd->name);
-		if (c == NIL) { cmap_put(a, &done, h, pn); continue; }
-		NODE(d, c).parent = DEAD;
-		ShclVecSize_push(a, &gone, c); ShclVecSize_push(a, &gone_from, pp);
-		ShclVecSize_push(a, &holed, pp);
-	}
+	join_emptied(d, &emptied, &gone, &gone_from, &holed);
 	drop_dead(d, &holed);
 	for (size_t k = 0; k < gone.len; k++) NODE(d, gone.data[k]).parent = gone_from.data[k];
 	settle_first_blank(d);

@@ -3939,9 +3939,10 @@ def _v2_fence_close(line, ch, length):
 	return t if len(t) >= length and all(c == ch for c in t) else None
 
 
-def _v2_raw_body(lines, ch, length, v2):
+def _v2_raw_body(lines, start, ch, length, v2):
 	"""A raw body as 1.0 to 2.0 read it, for the lines after its opening
-	fence. Those formats took the indent shared by the body's lines that hold
+	fence, which begin at start: a slice for each block copied the rest of the
+	file (2026122300393437). Those formats took the indent shared by the body's lines that hold
 	more than blanks off each line. 1.x blanked a line of blanks, and 2.0 took
 	off what such a line shares with that indent. Now only the closing fence's
 	indent comes off. So when a line would read otherwise now, each line that
@@ -3956,8 +3957,8 @@ def _v2_raw_body(lines, ch, length, v2):
 		return []
 	body = []
 	nest = None
-	for line in lines:
-		b = line.rstrip("\r")
+	for k in range(start, len(lines)):
+		b = lines[k].rstrip("\r")
 		if _v2_fence_close(b, ch, length) is not None:
 			nest = _leading_ws(b)
 			break
@@ -3992,13 +3993,13 @@ def _v2_raw_body(lines, ch, length, v2):
 	return out
 
 
-def _v2_reads_body_otherwise(lines, ch, length):
+def _v2_reads_body_otherwise(lines, start, ch, length):
 	"""Whether 1.0, 1.1 or 2.0 read a raw body, for the lines after its
-	opening fence, otherwise than these rules do: with the indent its lines
+	opening fence, from start on, otherwise than these rules do: with the indent its lines
 	shared taken off, or closed on a line only they took as its closing
 	fence."""
-	for line in lines:
-		b = line.rstrip("\r")
+	for k in range(start, len(lines)):
+		b = lines[k].rstrip("\r")
 		if _v2_fence_close(b, ch, length) is not None:
 			if not _is_fence_close(b, ch, length):
 				return True
@@ -4006,7 +4007,7 @@ def _v2_reads_body_otherwise(lines, ch, length):
 	return any(
 		r is not None
 		for v in (_V2Read.FROM_11, _V2Read.FROM_20)
-		for r in _v2_raw_body(lines, ch, length, v)
+		for r in _v2_raw_body(lines, start, ch, length, v)
 	)
 
 
@@ -4264,13 +4265,13 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, a
 		# A body is written to read as it did only where the current rules
 		# open the same block on the same line.
 		if fence is not None and not raw_then and now.fence == fence:
-			raw_body = iter(_v2_raw_body(lines[i + 1:], fence[0], fence[1], st.v2))
+			raw_body = iter(_v2_raw_body(lines, i + 1, fence[0], fence[1], st.v2))
 			# A file that may be 3.0 keeps the body as typed, and one 1.0 to
 			# 2.0 read otherwise reads two ways.
 			if (
 				st.v2 is _V2Read.EITHER
 				and not st.from_v2
-				and _v2_reads_body_otherwise(lines[i + 1:], fence[0], fence[1])
+				and _v2_reads_body_otherwise(lines, i + 1, fence[0], fence[1])
 			):
 				st.ambiguous += 1
 				amb_at.append(i + 1)
@@ -7079,7 +7080,8 @@ class _Parser:
 					# before it, which sits under that field, stays in the
 					# block, with the comments before it. A misplaced line
 					# never hangs on a block, so it waits for the next line.
-					k = next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
+					# The root goes first: with no field over the block, every line before it still waits (2026122300393384).
+					k = None if parent == _ROOT else next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
 					base = next((ind for ind, n in reversed(self.stack) if n == parent), None)
 					if parent != _ROOT and k is not None and base is not None:
 						moved = [p for p in self.pending[:k + 1] if not p.text.startswith((" ", "\t"))]

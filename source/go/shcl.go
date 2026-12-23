@@ -9069,8 +9069,9 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 					// before it, which sits under that field, stays in the
 					// block, with the comments before it. A misplaced line
 					// never hangs on a block, so it waits for the next line.
+					// The root goes first: with no field over the block, every line before it still waits (2026122300393384).
 					k := -1
-					for j := len(p.pending) - 1; j >= 0; j-- {
+					for j := len(p.pending) - 1; parent != root && j >= 0; j-- {
 						if isField(p.pending[j].text) {
 							k = j
 							break

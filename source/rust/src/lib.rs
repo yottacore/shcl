@@ -4973,8 +4973,8 @@ fn migrate_text(
 	{
 		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
 		at.extend(held);
-		let had = v2_fold_scalars(body_text)
-			.map(|(_, a, h)| [a, h].concat())
+		let had: HashSet<usize> = v2_fold_scalars(body_text)
+			.map(|(_, a, h)| a.into_iter().chain(h).collect())
 			.unwrap_or_default();
 		for l in at.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -4987,9 +4987,9 @@ fn migrate_text(
 	let beside = fields_beside_items(&out);
 	if !beside.is_empty() {
 		let had = if st.from_v2 || st.v2 != V2Read::Either {
-			Vec::new()
+			HashSet::new()
 		} else {
-			fields_beside_items(body_text)
+			HashSet::from_iter(fields_beside_items(body_text))
 		};
 		for l in beside.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -5005,9 +5005,9 @@ fn migrate_text(
 	if !apart.is_empty() {
 		// One that may be 3.0 counts only what the rewrite gave.
 		let had = if st.from_v2 || st.v2 != V2Read::Either {
-			Vec::new()
+			HashSet::new()
 		} else {
-			folds_apart(body_text)
+			HashSet::from_iter(folds_apart(body_text))
 		};
 		for l in apart.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -21686,6 +21686,56 @@ mod kept_gate {
 			a < b * times
 		});
 		assert!(fine, "{what}: it and the control took {tries:?}");
+	}
+
+	/// A raw block with no field over it leaves the comments above it waiting, and the Go, C and Python parsers looked through all of those at each such block, so 80,000 took 3 to 5 s (2026122300393384). Held to comments over fields. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn raw_blocks_with_no_field_cost_what_fields_do() {
+		let _id = test_id("dh09d");
+		let n = 80_000;
+		let load = |unit: &str, faults: usize| {
+			let text = unit.repeat(n);
+			move || {
+				let t = std::time::Instant::now();
+				let doc = Document::parse(&text);
+				let took = t.elapsed();
+				assert_eq!(doc.diagnostics().len(), faults);
+				took
+			}
+		};
+		costs_under(
+			"raw blocks",
+			8,
+			load("# c\n~~~\nx\n~~~\n", n),
+			load("# c\na: 1\n# c\n# c\n", 0),
+		);
+	}
+
+	/// `migrate` looked each field beside a list item up in a list of all those the input had, so 320,000 took 12 s (2026122300393437). Held to the same fields under a name of their own. The other 3 keep those in a set or search a sorted list. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn migrate_of_fields_beside_an_item_costs_what_other_fields_do() {
+		let _id = test_id("dh09n");
+		let n = 160_000;
+		let run = |top: &str, faults: usize| {
+			let fields: String = (0..n).map(|i| format!("\tb{i}: 1\n")).collect();
+			let text = format!("{top}{fields}");
+			assert_eq!(Document::parse(&text).diagnostics().len(), faults);
+			move || {
+				let t = std::time::Instant::now();
+				let got = migrate(&text, None);
+				let took = t.elapsed();
+				assert!(got.text.starts_with(&text));
+				took
+			}
+		};
+		costs_under(
+			"a migrate",
+			3,
+			run("p:\n\t- x\n", n),
+			run("p:\n\t- x\nq:\n", 0),
+		);
 	}
 
 	/// A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 6 to 8 s (2026122219521686). Held to the same files without the lines. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
