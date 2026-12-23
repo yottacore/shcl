@@ -35,6 +35,89 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
+	- ID: 2026122220441234
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.1.0
+	- Opened: 20261222-204412
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026110114020101
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: write `aN: 1` for N under 40,000 to f.shcl and `remove<TAB>aN` for each to ops, then `time shcl set f.shcl < ops > /dev/null`.
+	- Incorrect behavior: user CPU time for 20,000 and 40,000 removes: Rust 2.0 and 8.4 s, Go 2.0 and 7.9, and C 1.4 and 5.9. Python takes 5.3 and 21.3 s for 5,000 and 10,000. As many sets, new fields or comments take 0.1 s or less in Rust.
+	- Expected behavior: about linear time, as for the setters.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 15 to 30 on 32 cores.
+	- Possible cause: each remove builds its parent's list again. By reading only.
+	- Estimated effort: Avg
+	- Note: Low and v3.1.0, as 2026110114020101 is, since one remove takes under a millisecond and only a program that makes thousands of them sees it.
+
+- Adding the info block to a file with many old Format lines or stamps writes the whole text out once for each, so a 55 KB file takes 16 s in Python and a 450 KB one 45 s in Go
+	- ID: 2026122220441202
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204412
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026120908123388
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('## SHCL format 2.0\na%d: 1' % i) for i in range(4000)]" > f.shcl`, then `printf 'banner\ton\n' | shcl set f.shcl > /dev/null`. With `formal` for `format` it's a control. `cli-p27-edit-scale.py WORKDIR 1000 stamps NAME=CLI...` in the private tools folder does it at 3 sizes. `set_banner(true)` and a save with the banner option run the same code.
+	- Incorrect behavior: user CPU time for 4,000, 8,000 and 16,000 stamp lines, the last 450 KB: Rust 1.4, 6.3 and 31.7 s, C 1.9, 9.0 and 39.1, and Go 2.8, 12.1 and 45.3. Python takes 0.76, 3.0 and 16.4 s for 500, 1,000 and 2,000. The controls take 0.05 s or less at the largest, and 0.13 in Python.
+	- Expected behavior: about linear time, as in the control.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 13 to 28 on 32 cores.
+	- Actual cause: `restamp_leads` finds the line the save would rewrite by changing each Format line and stamp in turn and writing the whole text to compare. When no line counts, as here, it tries them all.
+	- Estimated effort: Low
+	- Origin: e0bbb325 (2026-11-18), by blame, after v3.0.0-beta1. Reviews of the stamp rule read this loop and saw that it tries ignored lines too, but didn't time it. Confirmed.
+	- Sweep: `restamp_leads` in the 4 libraries, and any other loop that writes the text or parses it once per line. In Rust, no other setter does.
+	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
+	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
+
+- A wildcard remove that empties many blocks takes quadratic time, and in C quadratic memory where a kept array line opens each block, so a 135 KB file takes 2.2 GB
+	- ID: 2026122220441168
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204411
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026122219521686, 2026100520243961
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('p%d: [x]\n\tb: 1' % i) for i in range(8000)]" > f.shcl`, then `time shcl set --remove '*.b' f.shcl > /dev/null`. Cap the C CLI's memory first. Without the `[x]` it's a file with no errors, and still quadratic. `cli-p27-edit-scale.py WORKDIR 2000 keptremoves NAME=CLI...` in the private tools folder does the first and `removes` the second, at 3 sizes beside a control.
+	- Incorrect behavior: with the array lines, C takes 0.15, 0.56 and 2.2 GB for 2,000, 4,000 and 8,000 blocks. User CPU time for 10,000, 20,000 and 40,000 blocks: Rust 0.24, 0.88 and 3.6 s, Go 1.7, 6.4 and 28, and C 0.42, 1.6 and 5.7. Rust takes 34.6 s for 80,000, and over 99 s for 160,000. Python takes 0.69, 1.8 and 4.9 s for 2,000, 4,000 and 8,000. With no errors, Rust, Go and C take 3.6 to 4.1 s for 160,000 blocks, and Python 37 s for 80,000. With a second field in each block, so none empties, those take 0.6 to 1.0 s and 8.5 s.
+	- Expected behavior: about linear time and memory, as when a field is left in each block.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 10 to 34 on 32 cores. The 80,000 block Python time was taken at a load of about 65.
+	- Actual cause: `try_remove` looks each emptied block up in its parent's list from the start, in `live` and again when the block goes too. And each block that goes hands its kept lines to the one before it, which goes next, so the lines pile up and are moved and stepped again for each block. A debugger stopped the Rust library in both.
+	- Estimated effort: Avg
+	- Origin: 46e6176a (2026-10-03) for the block opened by a kept line, and 95727823 (2026-10-05) for the one with no errors, by blame. v3.0.0-beta1 has the first (read only). Confirmed.
+	- Sweep: the 2 loops at the end of `try_remove` and their twins, and `refile`, which 2026122219521686 is about.
+	- Note: High for C's memory, and by the reading of 2026122219521686 for the time. The other reading is Avg, since the program has to remove by wildcard.
+
+- Removing the last field under an array line with many raw blocks kept below it takes quadratic time, and in C quadratic memory, so a 105 KB file takes 4 GB
+	- ID: 2026122220441124
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204411
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026112818455533
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('a: [x]\n\tb: 1\n' + '\tb..c: ~~~\n\t\tz\n\t\t~~~\n' * 5000, end='')" > f.shcl`, then `time shcl set --remove a.b f.shcl > /dev/null`. Cap the C CLI's memory first, such as with `ulimit -v 8000000`. `cli-p27-edit-scale.py WORKDIR 2000 bodies NAME=CLI...` in the private tools folder does it at 3 sizes beside a control, with a cap.
+	- Incorrect behavior: C takes 4.0 GB for 5,000 raw blocks. For 10,000, a 210 KB file, it runs out at 12 GB and exits 70. Go takes 1.2, 4.4 and 19.0 s of user CPU time for 10,000, 20,000 and 40,000, and Rust 0.54, 2.1 and 7.9 s for 40,000, 80,000 and 160,000. Python takes 0.31, 0.59 and 1.2 s for 5,000, 10,000 and 20,000, which is linear. `fmt` of the largest takes 0.3 s in Rust, and so does the same remove with comments in place of the raw blocks.
+	- Expected behavior: time and memory grow with the file, as in the control.
+	- Reproduced: Yes, 20261222, in the Rust, Go and C CLIs, at a load of 13 to 28 on 32 cores.
+	- Possible cause: with `b` gone, the settle writes the array line and all under it as comments. Each raw block's lines go into the middle of the same list one block at a time, and the rest of the list moves over each time. C takes new memory from the arena for each. By reading only.
+	- Estimated effort: Low
+	- Origin: 2420c69f (2026-11-28), the fix of 2026112818455533, by `git log -S`. Confirmed.
+	- Sweep: `settle_array_run` in the Rust, Go and C libraries, and every other place that puts lines into the middle of a comment list in a loop.
+	- Note: High, since one edit on a small file can take all the memory of the box in C. A load doesn't do it. The program has to remove that field.
+
 - A field repeated with a kept line before it, among many other fields, takes quadratic time to load, so a crafted 0.6 MB file takes 24 s in Python and a 3 MB one 13 s in Go
 	- ID: 2026122219521686
 	- Type: Bug
@@ -3256,6 +3339,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Only a comment's indent changes, and only after a fold with a blank and a deeper comment under the folded leaf. No value or line is lost.
 	- Test case: none yet. A corpus case with this input would pin it in all 4, since the conformance runners check that a case's canonical output formats to itself. As a placement bug it also gets a row in `project/conformance/placement.txt`.
+	- 20261222, review pass 27 (2026122219082220): a remove does it too, the "remove" of the Sweep. `printf 'p:\n\tp: q\n\t\ta:\n\t\tb: [x, y]\n\t\t\tk: 1\n\n\t\t\t# c\n\t\ta(1).k: 1\n' > r.shcl`, then `shcl set --remove p.p.b.k r.shcl > r1.shcl` and `shcl fmt r1.shcl`. The set writes `# c` at 3 tabs, under the array line it made a comment, and fmt writes it at 2. In the Rust CLI. `rust-oldnew-diff` with `PROPS=1` gave 17 such finds in 80,000 documents (42900001), where a set makes 2 instances one, and each moves only a comment's indent.
 
 - Rust parses about a third slower than 2.0.0
 	- ID: 2026110516100001
@@ -15750,13 +15834,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 27: Rust write half and CLI
 	- ID: 2026122219082220
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-190822
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122209395930, 2026122122482247
+	- Related IDs: 2026122209395930, 2026122122482247, 2026122220441124, 2026122220441168, 2026122220441202, 2026122220441234
 	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
@@ -15770,6 +15854,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p27 on dec22b at 86c78f53, whose `source/` is 3b056f38's. Since pass 26's fcd97e0e, `main.rs` is the same, and `lib.rs` changed in f2481ffd, e12dfae3, f7ee24c5 and 3b056f38, none of it in the save or file calls. Release builds of the Rust, Go and C CLIs from `git archive` of that tree, the Python CLI from source, and the Rust library at a2d8f8bc, right before 3b056f38, as a control. The tools named below are in the private tools folder.
+		- Found: High 2026122220441124, raw blocks under a kept array line whose last field goes, where C takes 4 GB for a 105 KB file. High 2026122220441168, a wildcard remove that empties many blocks. High 2026122220441202, the info block on a file with many old stamps. Low 2026122220441234, many removes in one run. A note went on Low 2026112811200997. So pass 27 isn't clean, as the Rust read area had already found.
+		- New method, edits timed against file size (`rust-scale-fuzz` in its new `edit` and `edits` modes). `edit` makes one edit of each of 24 kinds, wildcard removes and clears included, on random units repeated N and 4N times, and writes both texts after some of them. 821 units at N=3,000 (43400001), and 306 at N=5,000 with the removes left out (43500001). `edits` makes N edits in a row (N=300, 43600001). Watched to fail with `FAULT=1`.
+			- It found the wildcard remove by itself. The other finds in `edit` were under 100 ms, and each is linear when timed at 40,000 to 160,000. The finds in `edits` are removes, or files with kept lines, which is open Low 2026110114020101.
+			- The other 2 Highs came from the read. Random units don't make those files.
+			- `cli-p27-edit-scale.py` (new) times the 3 Highs in any CLI beside a control, with a memory cap. It exits 1 on each here.
+		- 3b056f38 from the write side, old library against new (`rust-oldnew-diff` with `LISTS=1`, new): stacked lists of a few names with comments on their items and among them, 0 to 3 edits, then a merge each way. 250,000 documents at 42100001, and with no merge 600,000 of its older kind at 41100001 and 41600001. Status, diagnostics, both texts, paths and lost counts are the same. Watched to fail: with the sort after the last fold taken out, 5,923 of 20,000 differ.
+			- With `PROPS=1`, 160,000 list documents (42500001, 42800001) and 80,000 of the older kind (42900001). The finds are 18 of the Low's kind, a comment's indent.
+		- Read line by line: 3b056f38's Rust half and each caller of `fold_node_into`, `sort_item_lines`, the emitter's stacked list, `settle_fence_trailing`, `unstack_joined`, `unstack`, `collapse_dup`, `settle_fence_name`, `fold_dups_below`, `try_remove`, `adopt`, `adopt_folded`, `refile`, `live`, `merge`, `merge_top`, `adopt_trivia`, `overlay`'s first half, `settle_kept`, `settle_arrays`, `settle_array_run`, `push_comment`, `try_clear_comments`, `set_banner`, `restamp_leads`, `swap_banner` and `save_file_with`. Only the 3 sites above looked wrong.
+			- `fold_list_into_empty` is the one caller that folds with no sort after. It can't get that far, since `unstack` clears all that `stacks` looks at but the array itself, so it always gives false.
+			- The settle's loop over the whole text never moved a line twice in 160,000 documents (47100001, 47200001).
+		- Older checks at new seeds, with no find: `rust-reload-fuzz` with `NOCOMMENTS=1` (25,000 at 44100001, and 25,000 with `MERGE=1` at 44200001) and `LOSSCHECK=1` (20,000 at 44300001), `cli-save-reload.py` (1,500 at 45200001) and `cli-hand-edit-oracle.py` (1,000 at 45400001) on Rust, `cli-merge-edit-compose.py` (300 at 45500001) on Rust, Go and C, and `cli-write-difffuzz-allops.py` (300 at 45100001) and `cli-array-under-fuzz.py` (400 at 45300001) on all 4.
+		- Not covered: pass 26's own 2 lines, the save model through the Go, C and Python libraries on Windows and the save lock on a network share. No box was used here, since the save code is the same as in pass 26. `rust-save-model`, `rust-undo-prop` and the fault sweeps weren't run again, for the same reason. The edit scaling ran on the Rust library alone, and C's memory was only looked at in the shapes that were slow.
+	- Branch: dec22b-2026122219082220
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed reason: Done
+	- Closed: 20261222-204638
 
 - Whole-tree review pass 27: Python binding and CLI
 	- ID: 2026122219082259
