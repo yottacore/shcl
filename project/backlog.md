@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The Python load puts a blank or a comment in another place than the other 3 do, when repeated fields fold in 2 blocks
+	- ID: 2026122223534791
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-235347
+	- Opened by: me, in review pass 27 (2026122219082259)
+	- Related IDs: 2026122219082259, 2026122219521686
+	- Target OS: all
+	- Version and build: dec22b at 3c38e32c. The Python CLI and library, against the Rust, Go and C release CLIs
+	- Steps to reproduce: `printf 'a:\n\tb: 1\n\n\tb: 1\n# c\nk: 1\n\n# d\nk: 1\n' > f.shcl`, then `shcl fmt f.shcl` in each CLI.
+	- Incorrect behavior: Python writes a blank line above `# c`. Rust, Go and C write none. On a longer file with a misplaced line kept at the end of a block, Python writes a comment above that line where the other 3 write it below. Every value, comment and kept line is still there.
+	- Expected behavior: the same bytes from all 4.
+	- Reproduced: Yes, 20261222, in the 4 CLIs.
+	- Possible cause: `_adopt_folded` hands on the lines of every parent first, and settles the parents after that. Rust, Go and C settle each parent before they go to the next one's lines. On a trial copy of `shcl.py` that settles in their order, every differing record gives what Rust gives. The other 3 also drop that parent from the place table when its settle moved fields, which the Python fix needs too.
+	- Estimated effort: Low
+	- Origin: 26e14d09 (2026-11-17), the first commit where Python and Rust differ on this file, built and run on both sides of it. The 2 orders are from 5922ef64 (2026-11-04), but v3.0.0-beta1 gives the same bytes in both. None of this round's speed fixes changed it. Confirmed.
+	- Sweep: the other places in `shcl.py` that settle more than one parent in a loop, such as the merge's.
+	- Note: Low by the rule for a comment or blank in a different place. It's rare: 13 of about 102,000 random documents that fold a lot.
+	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
+
 - Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
 	- ID: 2026122220441234
 	- Type: Bug
@@ -15952,7 +15974,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 27: Python binding and CLI
 	- ID: 2026122219082259
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-190822
@@ -15972,6 +15994,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p27 on dec22b at 3c38e32c. Since pass 26's a31d6c3a, `main.py` is the same, and `shcl.py` changed in f2481ffd, e12dfae3, f7ee24c5, 3b056f38, 4feddcc0 and 1da8f401, none of it in the save or file calls. The Python CLI and library from `git archive` of that tree, beside release builds of the Rust, Go and C CLIs. The tools named below are in the private tools folder, under `py-p27-probes/` (new) unless a folder is named.
+		- Read line by line, the Python half of all 6 commits, about 1,000 lines: `_Places`, `_still_from`, `_hold`, `_unhold`, `_hand_on`, `_drop_dead`, `try_remove`, `_join_fence_name`, `_adopt_by`, `_adopt_here`, `_heir_below`, `_refile_pair`, `_settle_pairs`, `_adopt_folded`, `_settle_array_run`, `_settle_arrays_once`, `_settle_kept_once`, `_sort_item_lines`, `_repeats`, `_take_banners`, `_banner_spans`, `_restamp_leads`, `_Pairs`, `_v2_fold_scalars`, `_folds_apart`, `_array_under`, `_open_beside`, `_remap_child`, `_fold_pair` and the kin lists. The read found nothing. The differential below then found `_adopt_folded` out of step with Rust.
+		- New method, documents aimed at this round's fixes (`oldnew.py`, `run.bash`): blocks opened by kept array lines, stacked lists with comments, runs of stamps and info block lines, and raw bodies, with wildcard removes, merges, the info block and sets.
+			- Against the library from before them (a2d8f8bc): 9,018 documents at 72000001, and 3,276 with lone surrogates, CRs, NULs and odd blanks at 91000001 (`odd-text.py`). The same answers, and no exception.
+			- Against Rust: 101,890 documents at 72000001, 74000001 and 78000001. 13 differ, all one cause, which is the Low below.
+			- With that cause fixed in a trial copy: 63,966 more at 96000001, 29,796 with index lines at 80000001, and 14,615 at 79000001 with 1.0 scalars beside lists of them, nested deep enough to reach the upgrade's last fold passes. None differ. Watched to fail with `FAULT=1`.
+		- New method, the search for slow work on the Python library itself (`scale.py`), which pass 27's Rust areas ran on Rust alone: a random unit of lines at N and 4N, through loads, reads, 18 kinds of edit, merges, `upgrade`, `migrate`, `validate` and `generate`. 1,901 units at N of 300 and 1,200, and none is slow. Watched to fail with `FAULT=1`. Units with index lines are left out, since those are quadratic on purpose (2026100307163919).
+			- The 5 Highs' own shapes on the Python CLI are linear: `cli-file-place-scale.py`, `c-p26-fold-scale.py`, `cli-p27-edit-scale.py` and `cli-p27-layer-comments-scale.py`, 33 shapes.
+		- New method, a wildcard remove held to properties (`remove-prop.py`): 24,279 removes at 99000001 to 105000001. The text reads back the same, no comment outside a removed block is lost, and removing the same nodes one by one leaves the same values. The text formats to itself but for a comment's indent, which is open Low 2026112811200997. Watched to fail with `FAULT=1`.
+		- The conformance suite passes, 225 cases, under 3.9, 3.10 and 3.14 with `-X dev -W error`, and 3.13 with `-O -bb`.
+		- Older checks at new seeds, with no find: `py-p26-probes/guided` against Rust (38,603 at 71000001, and 68,600 on the trial copy at 109000001), `py-p26-probes/unrun-hand.py` (240 cases), `py-p25-probes/save-model.py` (3,000 at 92000001), `py-merge-reload-fuzz.py` (9,000 at 101000001), `py-api-exc-fuzz.py` (1,200 at 93000001), `py-schema-gen-fuzz.py` (1,500 at 102000001), `py-limited-fuzz.py` (1,500 at 103000001), `py-deep-calls-probe.py`, and `cli-write-difffuzz-allops.py` on all 4 (250 at 94000001).
+		- Looked at and left alone: a wildcard remove and the same removes one by one can keep different comments, about 1 in 95, where a comment stood against a removed field. No rule says which.
+		- Found: Low 2026122223534791. No Critical or High, and nothing that this round's fixes brought in.
+		- Not covered: pass 26's own line, the save lock on a share on another box, which needs a second host with a share. No Windows or macOS box, PyPy or no-GIL build was used, since the file code is the same as in pass 26. The interleavings, races and interrupts weren't run again, for the same reason.
+	- Progress log:
+		- 20261222: filed Low 2026122223534791. This area filed no Critical or High. Pass 27 has Highs from its Rust areas.
+	- Branch: dec22b-2026122219082259
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p27-probes/`, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, 1 Low filed.
+	- Closed reason: Done
+	- Closed: 20261222-235418
 
 - Whole-tree review pass 27: Rust parse and read half
 	- ID: 2026122219082302
