@@ -257,7 +257,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: no output changed, by the runs on 2026122219461340.
 	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
 	- Branch: dec22b-2026122219461340
-	- Commit: 12b40f69
+	- Commit: 1da8f401
 	- Test case: `dh04y` (Rust), `dh04z` (Go), `dh050` (Python), `dh051` (C). 16,000 stamps, beta1 Format lines or titles, above fields or at the end, stay under 12 times the CPU of comments that aren't stamps. Python counts the texts written and the reads of a line on 1,000.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261222-231138
