@@ -11351,7 +11351,7 @@ static void drop_dead(shcl_doc *d, ShclVecSize *parents) {
    reload reads them (2026100520243961). emptied is the parents that lost one,
    and what a list leaves is marked dead, for drop_dead. Apart from
    shcl_try_remove since CodeQL counts its loops (de5ag). */
-static void join_emptied(shcl_doc *d, ShclVecSize *emptied, ShclVecSize *gone, ShclVecSize *gone_from, ShclVecSize *holed) {
+static void join_emptied(shcl_doc *d, ShclVecSize *emptied, ShclVecSize *gone, ShclVecSize *gone_from, ShclVecSize *holed) { // NOLINT(bugprone-easily-swappable-parameters): what it reads, then the 3 it adds to
 	ShclArena *a = &d->scratch;
 	if (emptied->len) qsort(emptied->data, emptied->len, sizeof *emptied->data, size_cmp);
 	ShclCMap done; memset(&done, 0, sizeof done);
