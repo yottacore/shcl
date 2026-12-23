@@ -7767,6 +7767,271 @@ def main():
 		if AuFolded.steps > 20 * au_n:
 			raise SystemExit(f"fields by index: {au_second!r}: {AuFolded.steps} steps for {au_n} array lines")
 
+	test_id("dgzxx", "repeats_of_a_commented_list_cost_what_other_lists_do")
+	# A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
+	class RcLines(list):
+		steps = 0
+
+		def sort(self, *args, **kwargs):
+			RcLines.steps += len(self)
+			list.sort(self, *args, **kwargs)
+
+		def __iter__(self):
+			RcLines.steps += len(self)
+			return list.__iter__(self)
+
+		def __getitem__(self, at):
+			RcLines.steps += 1
+			return list.__getitem__(self, at)
+
+	rc_trivia = shcl._Trivia
+
+	class RcTrivia(shcl._Trivia):
+		__slots__ = ()
+
+		def __init__(self):
+			super().__init__()
+			self.among, self.notes = RcLines(), RcLines()
+
+	rc_one, rc_two = "a:\n\t- x # 1\n\t# m1\n\t- y # 2\n", "a:\n\t- x # 3\n\t# m2\n\t- y # 4\n"
+	rc_want = "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n"
+
+	def rc_under(t: str) -> str:
+		return t.replace("a:", "\ta:").replace("\n\t", "\n\t\t")
+
+	rc_got = shcl.Document.parse(rc_one + rc_two).to_canonical()
+	if not rc_got.startswith(rc_want):
+		raise SystemExit(f"repeats of a list: loaded as {rc_got!r}")
+	rc_doc = shcl.Document.parse("p: q\n" + rc_under(rc_one) + "p: r\n" + rc_under(rc_two))
+	rc_doc.set_string("p(1)", "q")
+	if not rc_doc.to_canonical().startswith("p: q\n" + rc_under(rc_want)):
+		raise SystemExit(f"repeats of a list: set to {rc_doc.to_canonical()!r}")
+	rc_n = 1000
+	shcl._Trivia = RcTrivia  # type: ignore[misc]
+	try:
+		rc_doc = shcl.Document.parse("a:\n\t- x # c\n\t# m\n\t- y # d\n" * rc_n)
+	finally:
+		shcl._Trivia = rc_trivia  # type: ignore[misc]
+	rc_t = rc_doc.arena[rc_doc.arena[0].children[0]].trivia
+	if rc_t is None or not isinstance(rc_t.notes, RcLines) or (len(rc_t.among), len(rc_t.notes)) != (rc_n, 2 * rc_n):
+		raise SystemExit("repeats of a list: the comments didn't all go to the first")
+	# The old way took over 1,000 steps a repeat here.
+	if RcLines.steps > 20 * rc_n:
+		raise SystemExit(f"repeats of a list: {RcLines.steps} steps for {rc_n} repeats")
+
+	# The looks through child lists adn through lead lists, counted, for the next 2.
+	class PlKids(list):
+		steps = 0
+
+		def __iter__(self):
+			PlKids.steps += len(self)
+			return list.__iter__(self)
+
+		def __contains__(self, x):
+			PlKids.steps += len(self)
+			return list.__contains__(self, x)
+
+		def index(self, *args):
+			PlKids.steps += len(self)
+			return list.index(self, *args)
+
+		def __delitem__(self, at):
+			PlKids.steps += len(self)
+			list.__delitem__(self, at)
+
+	class PlNode(shcl._Node):
+		__slots__ = ("kid_list",)
+
+		@property
+		def children(self):
+			return self.kid_list
+
+		@children.setter
+		def children(self, kids):
+			self.kid_list = PlKids(kids)
+
+	pl_node, pl_restep = shcl._Node, shcl._restep
+
+	def pl_count(leads):
+		PlKids.steps += len(leads)
+		pl_restep(leads)
+
+	def pl_steps(work):
+		shcl._Node, shcl._restep = PlNode, pl_count  # type: ignore[misc]
+		PlKids.steps = 0
+		try:
+			return work(), PlKids.steps
+		finally:
+			shcl._Node, shcl._restep = pl_node, pl_restep  # type: ignore[misc]
+
+	pl_n = 1000
+
+	test_id("dh02x", "lines_filed_one_by_one_in_a_long_block_cost_what_the_block_does")
+	# A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so a 0.6 MB file took 24 s (2026122219521686). Same files as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	pl_doc, pl_took = pl_steps(lambda: shcl.Document.parse("".join(f"* x\na: 1\nc{i}: 1\n" for i in range(pl_n))))
+	if len(pl_doc.arena[0].children) != pl_n + 1:
+		raise SystemExit("lines filed one by one: fields missing")
+	# The old way took over 500 steps a repeat here.
+	if not 0 < pl_took < 50 * pl_n:
+		raise SystemExit(f"lines filed one by one: a load took {pl_took} steps for {pl_n} repeats")
+
+	def pl_merge():
+		doc = shcl.Document.parse("".join(f"l{i}:\n\t- x # c\n" for i in range(pl_n)))
+		doc.merge(shcl.Document.parse("zz: 1\n"))
+		return doc
+
+	pl_doc, pl_took = pl_steps(pl_merge)
+	if pl_doc.to_canonical().count("# c\nl") != pl_n:
+		raise SystemExit("lines filed one by one: a merge lost comments")
+	if not 0 < pl_took < 50 * pl_n:
+		raise SystemExit(f"lines filed one by one: a merge took {pl_took} steps for {pl_n} lists")
+
+	test_id("dh02y", "a_wildcard_remove_that_empties_blocks_costs_what_one_that_leaves_a_field_does")
+	# A wildcard remove that empties many blocks looked each one up from the start of its parent's list, and moved the lines the blocks before it had left again for each, so 8,000 took 5 s (2026122220441168). Same files as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	for pl_text, pl_path, pl_left in (
+		("".join(f"p{i}:\n\tb: 1\n" for i in range(pl_n)), "*.b", 0),
+		("".join(f"p{i}: [x]\n\tb: 1\n" for i in range(pl_n)), "*.b", pl_n),
+		("q:\n" + "".join(f"\tp{i}: [x]\n\t\tb: 1\n" for i in range(pl_n)), "*.*.b", pl_n),
+	):
+		def pl_remove(text=pl_text, path=pl_path):
+			doc = shcl.Document.parse(text)
+			return doc, doc.remove(path)
+
+		(pl_doc, pl_gone), pl_took = pl_steps(pl_remove)
+		if pl_gone != pl_n or pl_doc.to_canonical().count("# p") != pl_left:
+			raise SystemExit(f"a wildcard remove: {pl_gone} went from {pl_text[:20]!r}")
+		# The old way took over 1,000 steps a block here.
+		if not 0 < pl_took < 100 * pl_n:
+			raise SystemExit(f"a wildcard remove: {pl_took} steps for {pl_n} blocks of {pl_text[:20]!r}")
+
+	test_id("dh04w", "a_merge_of_2_long_runs_of_comments_costs_what_one_above_a_field_does")
+	# A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took minutes (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files as in the other runners, but smaller, and the reads of a comment's text are counted, so load can't flake it.
+	mc_lead = shcl._Lead
+
+	class McLead(shcl._Lead):
+		__slots__ = ()
+		reads = 0
+
+		@property
+		def text(self):
+			McLead.reads += 1
+			return mc_lead.text.__get__(self)
+
+		@text.setter
+		def text(self, t):
+			mc_lead.text.__set__(self, t)
+
+	mc_n = 1000
+	for mc_top, mc_pad, mc_end in (("", "", "\na: 1\n"), ("a: 1\n\n", "", ""), ("a:\n", "\t", "\n\tb: 1\n")):
+		mc_text = [mc_top + "".join(f"{mc_pad}# c{i}\n" for i in range(k, k + mc_n)) + mc_end for k in (0, mc_n // 2)]
+		shcl._Lead = McLead  # type: ignore[misc]
+		try:
+			mc_doc, mc_over = (shcl.Document.parse(t) for t in mc_text)
+			McLead.reads = 0
+			mc_doc.merge(mc_over)
+			mc_took = McLead.reads
+		finally:
+			shcl._Lead = mc_lead  # type: ignore[misc]
+		if mc_doc.to_canonical().count("# c") != mc_n + mc_n // 2:
+			raise SystemExit(f"a merge of comments: some missing or written twice in {mc_text[0][:20]!r}")
+		# The old way took over 800 reads a line here.
+		if not 0 < mc_took < 50 * mc_n:
+			raise SystemExit(f"a merge of comments: {mc_took} reads for {mc_n} lines a file of {mc_text[0][:20]!r}")
+
+	test_id("dh050", "the_info_block_on_a_file_of_old_stamps_costs_what_it_does_on_comments")
+	# Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files as in the other runners, but smaller, and the texts written and the looks at a comment are counted, so load can't flake it.
+	ib_emit = shcl._Emit
+
+	class IbEmit(shcl._Emit):
+		__slots__ = ()
+		made = 0
+
+		def __init__(self, record):
+			IbEmit.made += 1
+			super().__init__(record)
+
+	for ib_top, ib_line in (
+		("", "## SHCL format 2.0\naN: 1\n"),
+		("", "##    Format   3\naN: 1\n"),
+		("a: 1\n\n", "## SHCL format 2.0\n# c\n"),
+		("a: 1\n\n", "##    Format   3\n# c\n"),
+		("a: 1\n\n", "## This config file format is SHCL.\n"),
+	):
+		shcl._Lead, shcl._Emit = McLead, IbEmit  # type: ignore[misc]
+		try:
+			ib_doc = shcl.Document.parse(ib_top + "".join(ib_line.replace("N", str(i)) for i in range(mc_n)))
+			McLead.reads = IbEmit.made = 0
+			ib_gone = ib_doc.set_banner(True)
+		finally:
+			shcl._Lead, shcl._Emit = mc_lead, ib_emit  # type: ignore[misc]
+		if ib_gone != mc_n or not ib_doc.to_canonical().endswith(shcl.GEN_BANNER):
+			raise SystemExit(f"the info block on old stamps: {ib_gone} came off for {ib_line!r}")
+		# The old way wrote a text for each stamp, and read a title 500 times.
+		if not 0 < IbEmit.made < 10 or not 0 < McLead.reads < 100 * mc_n:
+			raise SystemExit(f"the info block on old stamps: {IbEmit.made} texts and {McLead.reads} reads for {mc_n} of {ib_line!r}")
+
+	test_id("dh09g", "raw_blocks_with_no_field_cost_what_fields_do")
+	# A raw block with no field over it leaves the comments above it waiting, and each such block looked through all of those for a kept field line, so 24,000 took 23 s (2026122300393384). Same file as in the other runners, but smaller, and the looks are counted, so load can't flake it.
+	rb_field, rb_looks = shcl._is_field, [0]
+
+	def rb_counted(text):
+		rb_looks[0] += 1
+		return rb_field(text)
+
+	rb_n = 1000
+	shcl._is_field = rb_counted
+	try:
+		rb_doc = shcl.Document.parse("# c\n~~~\nx\n~~~\n" * rb_n)
+	finally:
+		shcl._is_field = rb_field
+	if [d.code for d in rb_doc.diagnostics()] != ["E006"] * rb_n:
+		raise SystemExit(f"raw blocks with no field: {len(rb_doc.diagnostics())} diagnostics")
+	# The old way took 500 looks a block here.
+	if rb_looks[0] > 20 * rb_n:
+		raise SystemExit(f"raw blocks with no field: {rb_looks[0]} looks for {rb_n} blocks")
+
+	test_id("dh09h", "migrate_copies_no_rest_of_the_file_for_a_raw_block")
+	# migrate copied every line after a raw block's first, once or twice for each block, so 80,000 blocks took 60 s (2026122300393437). The lines copied are counted, with and without from.
+	class RbLines(list):
+		copied = 0
+
+		def __getitem__(self, at):
+			got = list.__getitem__(self, at)
+			if isinstance(at, slice):
+				RbLines.copied += len(got)
+			return got
+
+	class RbText(str):
+		split_up = 0
+
+		def split(self, *args):
+			RbText.split_up += 1
+			return RbLines(str.split(self, *args))
+
+	rb_text = "".join(f"q{i}: ~~~\n\tx\n\t~~~\n" for i in range(rb_n))
+	for rb_from in (None, "2.0"):
+		RbLines.copied = RbText.split_up = 0
+		rb_got = shcl.migrate(RbText(rb_text), rb_from)
+		if rb_got.text.count("~~~") != 2 * rb_n or not RbText.split_up:
+			raise SystemExit(f"migrate of raw blocks, from {rb_from}: {RbText.split_up} splits")
+		# The old way copied 1,500 lines a block here.
+		if RbLines.copied > 20 * rb_n:
+			raise SystemExit(f"migrate of raw blocks, from {rb_from}: {RbLines.copied} lines copied for {rb_n} blocks")
+
+	test_id("dgzy2", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time")
+	# A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
+	shcl._Trivia = RcTrivia  # type: ignore[misc]
+	try:
+		li_doc = shcl.Document.parse("a:\n" + "".join(f"\t- x{i} # c\n" for i in range(rc_n)))
+	finally:
+		shcl._Trivia = rc_trivia  # type: ignore[misc]
+	RcLines.steps = 0
+	if li_doc.to_canonical().count("  # c\n") != rc_n or not RcLines.steps:
+		raise SystemExit(f"a long list: comments missing, or {RcLines.steps} steps")
+	# The old way took 1,000 steps an item here.
+	if RcLines.steps > 20 * rc_n:
+		raise SystemExit(f"a long list: {RcLines.steps} steps for {rc_n} items")
+
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
 	ks_rows = [

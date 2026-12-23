@@ -2055,29 +2055,44 @@ static ShclStr spelled(ShclArena *a, ShclStr name, ShclStr name_src) {
 	return s_eq(name_src, name) ? s_empty() : s_dup(a, name_src);
 }
 
-/* Stable order by position: an insertion sort, since the lists are short and
-   mostly in order already. */
-static void among_sort(ShclVecAmong *v) {
-	for (size_t i = 1; i < v->len; i++) {
-		ShclAmong x = v->data[i];
-		size_t j = i;
-		while (j > 0 && v->data[j - 1].before > x.before) { v->data[j] = v->data[j - 1]; j--; }
-		v->data[j] = x;
-	}
+/* The lines among a list's items and the comments on them, back in item order after another list's went on the end. Ties stay as they were, which qsort alone doesn't promise. An insertion sort is quadratic on 2 long lists end to end. */
+typedef struct { size_t at, was; } ShclItemAt;
+static int item_at_cmp(const void *x, const void *y) { // NOLINT(bugprone-easily-swappable-parameters): qsort's signature
+	const ShclItemAt *a = (const ShclItemAt *)x, *b = (const ShclItemAt *)y;
+	if (a->at != b->at) return a->at < b->at ? -1 : 1;
+	return (a->was > b->was) - (a->was < b->was);
 }
-static void notes_sort(ShclVecNote *v) {
-	for (size_t i = 1; i < v->len; i++) {
-		ShclNote x = v->data[i];
-		size_t j = i;
-		while (j > 0 && v->data[j - 1].at > x.at) { v->data[j] = v->data[j - 1]; j--; }
-		v->data[j] = x;
-	}
+static void among_sort(ShclArena *t, ShclVecAmong *v) {
+	size_t n = 1;
+	while (n < v->len && v->data[n - 1].before <= v->data[n].before) n++;
+	if (n >= v->len) return;
+	ShclItemAt *at = (ShclItemAt *)arena_alloc(t, v->len * sizeof *at);
+	ShclAmong *was = (ShclAmong *)arena_alloc(t, v->len * sizeof *was);
+	for (size_t i = 0; i < v->len; i++) { at[i].at = v->data[i].before; at[i].was = i; was[i] = v->data[i]; }
+	qsort(at, v->len, sizeof *at, item_at_cmp);
+	for (size_t i = 0; i < v->len; i++) v->data[i] = was[at[i].was];
+}
+static void notes_sort(ShclArena *t, ShclVecNote *v) {
+	size_t n = 1;
+	while (n < v->len && v->data[n - 1].at <= v->data[n].at) n++;
+	if (n >= v->len) return;
+	ShclItemAt *at = (ShclItemAt *)arena_alloc(t, v->len * sizeof *at);
+	ShclNote *was = (ShclNote *)arena_alloc(t, v->len * sizeof *was);
+	for (size_t i = 0; i < v->len; i++) { at[i].at = v->data[i].at; at[i].was = i; was[i] = v->data[i]; }
+	qsort(at, v->len, sizeof *at, item_at_cmp);
+	for (size_t i = 0; i < v->len; i++) v->data[i] = was[at[i].was];
+}
+static void sort_item_lines(shcl_doc *d, size_t node) {
+	ShclTrivia *t = NODE(d, node).trivia;
+	if (t) { among_sort(&d->scratch, &t->among); notes_sort(&d->scratch, &t->notes); }
 }
 
 /* Merge a later instance into an earlier one under the in-file merge rule:
    children and trivia move over, first trailing wins (a second demotes to a
    leading line), first spelling stays. The caller drops the loser from the
-   parent's child list; it keeps its arena slot, unreferenced. */
+   parent's child list; it keeps its arena slot, unreferenced. It also calls
+   sort_item_lines before anything reads those lines in order: the parser once,
+   after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809). */
 static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLINT(bugprone-easily-swappable-parameters): survivor first, as in the Rust twin
 	ShclArena *a = &d->arena;
 	ShclVecSize kids = NODE(d, loser).children;
@@ -2113,10 +2128,8 @@ static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLI
 			ShclVecLead_push(a, &st->inside, lt->inside.data[k]);
 		for (size_t k = 0; k < lt->among.len; k++)
 			ShclVecAmong_push(a, &st->among, lt->among.data[k]);
-		among_sort(&st->among);
 		for (size_t k = 0; k < lt->notes.len; k++)
 			ShclVecNote_push(a, &st->notes, lt->notes.data[k]);
-		notes_sort(&st->notes);
 	}
 }
 
@@ -4455,15 +4468,6 @@ static int restamp_as(ShclArena *a, ShclArena *sc, ShclStr text, size_t line, co
 	ShclStr r = sb_S(sb);
 	ShclStamp now = format_line_read(a, sc, s_slice(r, bom.n, r.n));
 	return now.status == SHCL_GOOD && now.value == SHCL_FORMAT_MAJOR && now.line == line;
-}
-
-/* A merge's line `line` repeats `here`: the same text, or a Format line or
-   stamp with the same head, whatever format each names. A save rewrites the
-   line it reads to name this format, so a layer saved since and a base that
-   wasn't would otherwise write the line twice. */
-static int repeat_line(ShclStr here, ShclStr line) {
-	if (s_eq(here, line)) return 1;
-	return (s_starts(here, SHCL_FORMAT_LINE_HEAD) && s_starts(line, SHCL_FORMAT_LINE_HEAD)) || (s_starts(here, SHCL_STAMP_HEAD) && s_starts(line, SHCL_STAMP_HEAD));
 }
 
 /* The stamp read names this format whole, as `3.0`, rather than beta1's major
@@ -7254,14 +7258,14 @@ static int stacks(const ShclNode *nd) {
 /* Who gets the lines of something an edit took away (design.md, Lines an
    edit takes from their node): what takes its place, such as a list for its
    items; else the next sibling; else the parent's trailing lines, or the
-   footer at the top, with the parent as the node. HEIR_AT is something that
-   sat in a lead list, such as the info block: its lines stay where it was,
-   at index at of the list spot names on the node. */
-typedef enum { HEIR_TAKES, HEIR_NEXT, HEIR_LAST, HEIR_AT } ShclHeirKind;
+   footer at the top, with the parent as the node. HEIR_NEXT's above is what
+   comes before it now, for refile_pair, or DEAD while its parent's list is
+   rebuilt, which files the lines itself. */
+typedef enum { HEIR_TAKES, HEIR_NEXT, HEIR_LAST } ShclHeirKind;
 /* The lead lists something can be taken out of. SPOT_FOOTER's node is the
    root. */
 typedef enum { SPOT_LEADING, SPOT_AFTER, SPOT_HEAD, SPOT_INSIDE, SPOT_FOOTER } ShclSpot;
-typedef struct { ShclHeirKind kind; size_t node; ShclSpot spot; size_t at; } ShclHeir;
+typedef struct { ShclHeirKind kind; size_t node, above; } ShclHeir;
 
 /* adopt for what takes the place of what went, which a list's settle needs
    outside a document: right above its line, after its own comments, with
@@ -7358,39 +7362,52 @@ static int kept_head_value(shcl_doc *d, const ShclNode *nd, ShclValue *out) {
 	return 1;
 }
 
-/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `lists` holds the stacked lists before `c` by name. */
-static void unstack_joined(shcl_doc *d, const ShclCMap *lists, size_t c) {
+/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`. */
+static void unstack_joined(shcl_doc *d, const ShclVecSize *earlier, size_t c) {
+	if (!earlier->len) return;
 	ShclStr name = NODE(d, c).name;
-	uint64_t h = cmap_hash(name, s_empty());
-	if (!cmap_first(lists, h)) return;
 	ShclValue v;
 	if (!kept_head_value(d, &NODE(d, c), &v)) return;
-	for (ShclCMapEnt *e = cmap_first(lists, h); e; e = cmap_next(e, h)) {
-		ShclNode *l = &NODE(d, e->val);
-		if (s_eq(l->name, name) && stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
+	for (size_t k = 0; k < earlier->len; k++) {
+		ShclNode *l = &NODE(d, earlier->data[k]);
+		if (stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
 	}
 }
 
 /* A raw block after an empty binding of its name is written with the fence on
    the binding's line, where no comment can follow it, so the emitter writes its
    trailing comment on a line of its own above, after the node's blank. A
-   reload files that line as a leading comment, so file it there now. The
-   empties map lives in scratch, like the emitter's. True when a list joined
-   an empty binding. */
+   reload files that line as a leading comment, so file it there now. The maps
+   live in scratch, like the emitter's. True when a list joined an empty
+   binding. */
 static int settle_fence_trailing(shcl_doc *d, size_t n) {
 	ShclVecSize kids = NODE(d, n).children;
 	size_t k = 0;
 	while (k < kids.len && !(NODE(d, kids.data[k]).value.kind == V_RAW && triv_trailing(&NODE(d, kids.data[k])).n) && !stacks(&NODE(d, kids.data[k]))) k++;
 	if (k == kids.len) return 0;
 	ShclCMap empties; memset(&empties, 0, sizeof empties);
-	ShclCMap lists; memset(&lists, 0, sizeof lists);
+	/* A list of them per name. With an entry each, the lists of one name are one chain, and every put walks it (2026122215024841). */
+	ShclCMap by_name; memset(&by_name, 0, sizeof by_name);
+	ShclVecSize *lists = NULL; size_t nl = 0, cl = 0;
 	size_t folded = 0;
 	for (size_t i = 0; i < kids.len; i++) {
 		size_t c = kids.data[i];
-		unstack_joined(d, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		uint64_t h = cmap_hash(nd->name, s_empty());
-		if (stacks(nd)) cmap_put(&d->scratch, &lists, h, c);
+		size_t li = NIL;
+		/* The map is empty until there's a list. */
+		for (ShclCMapEnt *e = lists ? cmap_first(&by_name, h) : NULL; e; e = cmap_next(e, h))
+			if (s_eq(NODE(d, lists[e->val].data[0]).name, nd->name)) { li = e->val; break; }
+		if (li != NIL) unstack_joined(d, &lists[li], c);
+		if (stacks(nd)) {
+			if (li == NIL) {
+				if (nl == cl) { size_t nc = cl ? cl * 2 : 8; lists = (ShclVecSize *)arena_grow(&d->scratch, lists, cl, nc, sizeof(ShclVecSize)); cl = nc; }
+				memset(&lists[nl], 0, sizeof lists[nl]);
+				li = nl++;
+				cmap_put(&d->scratch, &by_name, h, li);
+			}
+			ShclVecSize_push(&d->scratch, &lists[li], c);
+		}
 		size_t empty = NIL; /* entries name the empty sibling, so a hit verifies */
 		for (ShclCMapEnt *e = cmap_first(&empties, h); e; e = cmap_next(e, h))
 			if (s_eq(NODE(d, e->val).name, nd->name)) { empty = e->val; break; }
@@ -7483,23 +7500,28 @@ static size_t set_off(size_t n, int blank, const unsigned char *comment, const u
    `from` on: a child's comments at its own level go above the next sibling,
    but for a run set off from it by a blank, which stays the child's. The
    first child does the same with the lines that open the block. */
-static void refile_pair(shcl_doc *d, size_t n, size_t i);
+static void refile_pair(shcl_doc *d, size_t owner, size_t next);
 static void settle_pairs(shcl_doc *d, size_t n, size_t from) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
-	for (size_t i = from <= 1 ? 0 : from; i < NODE(d, n).children.len; i++) refile_pair(d, n, i);
+	size_t owner = from <= 1 ? n : NODE(d, n).children.data[from - 1];
+	for (size_t i = from <= 1 ? 0 : from; i < NODE(d, n).children.len; i++) {
+		size_t next = NODE(d, n).children.data[i];
+		refile_pair(d, owner, next);
+		owner = next;
+	}
 }
 
-/* settle_pairs() for the lines above child i of n alone: the run is the
-   lines that open the block, or the previous child's trailing lines from the
+/* settle_pairs() for the lines above child next alone. owner is what comes
+   before it, the previous child or else the parent: the run is the lines that
+   open the parent's block, or the previous child's trailing lines from the
    first at its own level, then the child's leading lines. Only lines that
    change sides move. */
 static void restep(ShclVecLead *v);
-static void refile_pair(shcl_doc *d, size_t n, size_t i) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+static void refile_pair(shcl_doc *d, size_t owner, size_t next) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	ShclArena *a = &d->arena;
-	size_t next = NODE(d, n).children.data[i];
-	size_t owner = i == 0 ? n : NODE(d, n).children.data[i - 1];
+	int opens = NODE(d, next).parent == owner;
 	ShclTrivia *ot = NODE(d, owner).trivia;
 	size_t at = 0, plen = 0;
-	if (ot && i == 0) plen = ot->head.len;
+	if (ot && opens) plen = ot->head.len;
 	else if (ot) {
 		while (at < ot->after.len && ot->after.data[at].depth != 0) at++;
 		plen = ot->after.len - at;
@@ -7512,7 +7534,7 @@ static void refile_pair(shcl_doc *d, size_t n, size_t i) { // NOLINT(bugprone-ea
 	unsigned char *comment = (unsigned char *)arena_alloc(&d->scratch, total * 2);
 	unsigned char *above = comment + total;
 	for (size_t k = 0; k < total; k++) {
-		const ShclLead *l = k < plen ? (i == 0 ? &ot->head.data[k] : &ot->after.data[at + k]) : &ld.data[k - plen];
+		const ShclLead *l = k < plen ? (opens ? &ot->head.data[k] : &ot->after.data[at + k]) : &ld.data[k - plen];
 		comment[k] = l->text.n && l->text.p[0] == '#';
 		above[k] = (unsigned char)l->blank_before;
 	}
@@ -7520,7 +7542,7 @@ static void refile_pair(shcl_doc *d, size_t n, size_t i) { // NOLINT(bugprone-ea
 	if (cut == plen) return;
 	ShclTrivia *nt = triv_mut(a, &NODE(d, next));
 	if (cut < plen) {
-		ShclVecLead *list = i == 0 ? &ot->head : &ot->after;
+		ShclVecLead *list = opens ? &ot->head : &ot->after;
 		ShclVecLead moved = {0};
 		for (size_t k = at + cut; k < list->len; k++) ShclVecLead_push(a, &moved, list->data[k]);
 		for (size_t k = 0; k < nt->leading.len; k++) ShclVecLead_push(a, &moved, nt->leading.data[k]);
@@ -7529,7 +7551,7 @@ static void refile_pair(shcl_doc *d, size_t n, size_t i) { // NOLINT(bugprone-ea
 		return;
 	}
 	ot = triv_mut(a, &NODE(d, owner));
-	ShclVecLead *list = i == 0 ? &ot->head : &ot->after;
+	ShclVecLead *list = opens ? &ot->head : &ot->after;
 	size_t up = cut - plen;
 	for (size_t k = 0; k < up; k++) ShclVecLead_push(a, list, nt->leading.data[k]);
 	memmove(nt->leading.data, nt->leading.data + up, (nt->leading.len - up) * sizeof(ShclLead));
@@ -7622,15 +7644,67 @@ static void settle_first_blank(shcl_doc *d) {
 	}
 }
 
+/* Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap. The table is in scratch. A caller that changes a list calls place_forget. */
+typedef struct { size_t *at; unsigned char *seen; size_t walked; } ShclPlaces;
+
+static void place_index(shcl_doc *d, ShclPlaces *pl, size_t p) {
+	if (!pl->at) {
+		size_t nn = d->nodes.len;
+		pl->at = (size_t *)arena_alloc(&d->scratch, nn * sizeof *pl->at);
+		pl->seen = (unsigned char *)arena_alloc(&d->scratch, nn);
+		for (size_t k = 0; k < nn; k++) pl->at[k] = NIL;
+		memset(pl->seen, 0, nn);
+	}
+	if (pl->seen[p]) return;
+	pl->seen[p] = 1;
+	const ShclVecSize *kids = &NODE(d, p).children;
+	for (size_t k = 0; k < kids->len; k++) pl->at[kids->data[k]] = k;
+}
+
+static void place_forget(ShclPlaces *pl, size_t p) {
+	if (pl->seen) pl->seen[p] = 0;
+}
+
+/* The node's slot, or NIL when it's not in its parent's list. */
+static size_t place_slot(shcl_doc *d, ShclPlaces *pl, size_t node) {
+	size_t p = NODE(d, node).parent;
+	if (p >= d->nodes.len) return NIL;
+	const ShclVecSize *kids = &NODE(d, p).children;
+	if (!pl->at) {
+		pl->walked += kids->len;
+		if (pl->walked < d->nodes.len) {
+			for (size_t k = 0; k < kids->len; k++) if (kids->data[k] == node) return k;
+			return NIL;
+		}
+	}
+	place_index(d, pl, p);
+	size_t k = pl->at[node];
+	return k < kids->len && kids->data[k] == node ? k : NIL;
+}
+
+/* The first slot of p's list from k on that shcl_try_remove hasn't emptied. A
+   slot it did has the next one to look at in at. */
+static size_t place_next_kept(const shcl_doc *d, const ShclPlaces *pl, size_t p, size_t k) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	const ShclVecSize *kids = &NODE(d, p).children;
+	while (k < kids->len && NODE(d, kids->data[k]).parent == DEAD) {
+		size_t to = pl->at ? pl->at[kids->data[k]] : 0;
+		k = to > k ? to : k + 1;
+	}
+	return k;
+}
+
 /* The lines above a node filed as a reload files them: a run a blank sets
    off from it is the one above's. A no-op for a node not in its parent's
-   list, as one a remove is rebuilding. */
-static void refile(shcl_doc *d, size_t node) {
+   list. In a loop, with one pl for all of it. */
+static void refile_by(shcl_doc *d, size_t node, ShclPlaces *pl) {
+	size_t k = place_slot(d, pl, node);
+	if (k == NIL) return;
 	size_t p = NODE(d, node).parent;
-	if (p >= d->nodes.len) return;
-	const ShclVecSize *kids = &NODE(d, p).children;
-	for (size_t i = 0; i < kids->len; i++)
-		if (kids->data[i] == node) { refile_pair(d, p, i); return; }
+	refile_pair(d, k ? NODE(d, p).children.data[k - 1] : p, node);
+}
+static void refile(shcl_doc *d, size_t node) {
+	ShclPlaces pl = {0};
+	refile_by(d, node, &pl);
 }
 
 /* The lines between every 2 children filed again as a reload files them,
@@ -9194,8 +9268,9 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 				   it, which sits under that field, stays in the block, with the
 				   comments before it. A misplaced line never hangs on a block,
 				   so it waits for the next line. */
+				/* The root goes first: with no field over the block, every line before it still waits (2026122300393384). */
 				size_t kf = P.pending.len, si = P.stack.len;
-				while (kf > 0 && !is_field(P.pending.data[kf - 1].text)) kf--;
+				while (parent != ROOT && kf > 0 && !is_field(P.pending.data[kf - 1].text)) kf--;
 				while (si > 0 && P.stack.data[si - 1].node != parent) si--;
 				if (parent != ROOT && kf > 0 && si > 0) {
 					ShclPend *misplaced = (ShclPend *)arena_alloc(P.tmp, kf * sizeof(ShclPend));
@@ -9469,7 +9544,8 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 	P.stack.len = 1;
 	close_list(&P);
 	fold_late_twins(&P);
-	for (size_t n = 0; n < own->nkin; n++) close_holes(&P, n);
+	/* Every node, if anything folded. The settle below reads the lines in order. */
+	for (size_t n = 0; n < own->nkin; n++) { close_holes(&P, n); sort_item_lines(d, n); }
 	for (size_t n = 0; n < d->nodes.len; n++) settle_block(d, n, 1);
 	emit_repeated_leaf_hints(&P);
 	/* Before the cap entry, which ends the list. */
@@ -10498,24 +10574,34 @@ static shcl_set_status w_place(shcl_doc *d, ShclStr path, int setter, size_t *ou
 /* The write-side twin of settle_fence_trailing: only the written name's
    instances can change, and walking them off the index keeps a write off the
    rest of the block. */
+static size_t w_join_fence_name(shcl_doc *d, size_t parent, ShclStr name);
 static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
+	size_t joined = w_join_fence_name(d, parent, name);
+	if (joined == NIL) return;
+	ShclVecSize *pk = &NODE(d, parent).children;
+	size_t w = 0;
+	for (size_t j = 0; j < pk->len; j++) if (pk->data[j] != joined) pk->data[w++] = pk->data[j];
+	pk->len = w;
+}
+
+/* w_settle_fence_name, but for a list that joined an empty binding: the
+   caller takes that one out of the parent's list. There's one at most, since
+   the binding isn't empty after it, and NIL is none. */
+static size_t w_join_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
+	size_t joined = NIL;
 	ShclVecSize cands = {0};
 	children_named(d, &d->scratch, parent, name, &cands);
 	size_t empty = NIL;
-	ShclCMap lists; memset(&lists, 0, sizeof lists);
-	uint64_t h = cmap_hash(name, s_empty());
+	ShclVecSize lists = {0};
 	for (size_t k = 0; k < cands.len; k++) {
 		size_t c = cands.data[k];
 		unstack_joined(d, &lists, c);
-		if (stacks(&NODE(d, c))) cmap_put(&d->scratch, &lists, h, c);
+		if (stacks(&NODE(d, c))) ShclVecSize_push(&d->scratch, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		if (empty != NIL && nd->value.kind == V_RAW && nd->trivia && nd->trivia->trailing.n) trailing_to_leading(d, nd);
 		else if (empty != NIL && stacks(nd)) {
 			if (!fold_list_into_empty(d, empty, c)) continue;
-			ShclVecSize *pk = &NODE(d, parent).children;
-			size_t w = 0;
-			for (size_t j = 0; j < pk->len; j++) if (pk->data[j] != c) pk->data[w++] = pk->data[j];
-			pk->len = w;
+			joined = c;
 			if (d->index_built == 1) {
 				index_unlink(d, name_key(parent, name), c);
 				/* The binding had no fields, so all of them came over. */
@@ -10529,6 +10615,7 @@ static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
 		}
 		else if (v_is_empty(&nd->value) && empty == NIL) empty = c;
 	}
+	return joined;
 }
 
 /* Folding moves the loser's children up a level, where they can collide with
@@ -10536,6 +10623,7 @@ static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
    only a node that just received children can hold a new pair. */
 static int beside_kept(shcl_doc *d, ShclNode *nd, ShclVecLead *left, int owed);
 static void adopt(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank);
+static void adopt_by(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank, ShclPlaces *pl);
 static ShclHeir heir_at(const shcl_doc *d, size_t parent, size_t at);
 static ShclVecLead *spot_list(shcl_doc *d, size_t n, ShclSpot spot);
 static void w_fold_dups_below(shcl_doc *d, size_t start) {
@@ -10566,6 +10654,7 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 				blank = beside_kept(d, &NODE(d, c), &left, blank);
 				ShclVecSize moved = NODE(d, c).children;
 				fold_node_into(d, survivor, c);
+				sort_item_lines(d, survivor);
 				if (d->index_built == 1) {
 					index_unlink(d, name_key(parent, NODE(d, c).name), c);
 					for (size_t m = 0; m < moved.len; m++) {
@@ -10577,7 +10666,7 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 				ShclVecSize_push(t, &stack, survivor);
 			} else {
 				cmap_put(t, &first, h, c);
-				adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = c}, &left, blank);
+				adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = c, .above = DEAD}, &left, blank);
 				blank = 0;
 				ch->data[w++] = c;
 			}
@@ -10620,6 +10709,7 @@ static void w_collapse_dup(shcl_doc *d, size_t node) {
 	int blank = beside_kept(d, &NODE(d, loser), &left, 0);
 	ShclVecSize moved = NODE(d, loser).children;
 	fold_node_into(d, survivor, loser);
+	sort_item_lines(d, survivor);
 	ShclVecSize *pk = &NODE(d, parent).children;
 	size_t w = 0;
 	for (size_t k = 0; k < pk->len; k++) if (pk->data[k] != loser) pk->data[w++] = pk->data[k];
@@ -10931,15 +11021,10 @@ static void fold_move_push(shcl_doc *d, ShclFoldMove **moves, size_t *n, size_t 
    them, or the end of the block, through adopt. The comments written against
    it stay with the node it joined. folded holds the node each fold or
    re-mention joined, its line, and its blank. */
-static void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
+static SHCL_NOINLINE void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 	if (!folded->len) return;
 	qsort(folded->data, folded->len, sizeof *folded->data, fold_rec_cmp);
-	/* Each node's place among its siblings, for the parents of these. */
-	size_t nn = d->nodes.len;
-	size_t *at_of = (size_t *)arena_alloc(&d->scratch, nn * sizeof *at_of);
-	unsigned char *indexed = (unsigned char *)arena_alloc(&d->scratch, nn);
-	for (size_t k = 0; k < nn; k++) at_of[k] = (size_t)-1;
-	memset(indexed, 0, nn);
+	ShclPlaces pl = {0};
 	/* All first, since 2 folds can fill one place. */
 	ShclFoldMove *moves = NULL;
 	size_t n = 0, cap = 0;
@@ -10962,15 +11047,11 @@ static void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 		}
 		if (!owes) continue;
 		size_t p = NODE(d, c).parent;
-		ShclVecSize kids = NODE(d, p).children;
-		if (!indexed[p]) {
-			indexed[p] = 1;
-			for (size_t k = 0; k < kids.len; k++) at_of[kids.data[k]] = k;
-		}
-		if (at_of[c] == (size_t)-1) continue;
+		size_t at = place_slot(d, &pl, c);
+		if (at == NIL) continue;
 		ShclFoldMove m;
 		memset(&m, 0, sizeof m);
-		m.parent = p; m.at = at_of[c] + 1;
+		m.parent = p; m.at = at + 1;
 		/* What the later lines leave, as beside_kept splits a node's lines: up
 		   to the last kept line among them. The rest are the comments written
 		   against a later line, which stay, but for the blank above them. */
@@ -11019,8 +11100,8 @@ static void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 			if (moves[k].has) ShclVecLead_push(&d->arena, &group, moves[k].l);
 			blank |= moves[k].blank;
 		}
-		adopt(d, heir_at(d, p, j), &group, blank);
-		if (k == n || moves[k].parent != p) settle_block(d, p, 1);
+		adopt_by(d, heir_at(d, p, j), &group, blank, &pl);
+		if ((k == n || moves[k].parent != p) && settle_block(d, p, 1)) place_forget(&pl, p);
 	}
 }
 
@@ -11035,7 +11116,35 @@ static void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
    at the end of a block, so it goes to the next binding line, as a reload
    files it, with the comments after it that come before another misplaced
    line or the end. Takes lines. */
+static ShclVecLead adopt_here(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank);
+static ShclHeir heir_below(shcl_doc *d, size_t p, ShclPlaces *pl);
 static void adopt(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank) {
+	ShclPlaces pl = {0};
+	adopt_by(d, to, lines, blank, &pl);
+}
+
+/* adopt in a loop, which looks its nodes up in pl. */
+static void adopt_by(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank, ShclPlaces *pl) {
+	ShclVecLead below = adopt_here(d, to, lines, blank);
+	if (below.len) (void)adopt_here(d, heir_below(d, to.node, pl), &below, 0);
+}
+
+/* Right after block p: the next binding line, or the footer. */
+static ShclHeir heir_below(shcl_doc *d, size_t p, ShclPlaces *pl) {
+	for (size_t at = p; at != ROOT; at = NODE(d, at).parent) {
+		size_t k = place_slot(d, pl, at);
+		if (k == NIL) continue;
+		size_t up = NODE(d, at).parent;
+		k = place_next_kept(d, pl, up, k + 1);
+		if (k < NODE(d, up).children.len) return (ShclHeir){.kind = HEIR_NEXT, .node = NODE(d, up).children.data[k], .above = at};
+	}
+	return (ShclHeir){.kind = HEIR_LAST, .node = ROOT};
+}
+
+/* adopt, but for the lines that go below the block `to` ends, which it
+   returns. */
+static ShclVecLead adopt_here(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank) {
+	ShclVecLead below = {0};
 	if (blank && (to.kind == HEIR_TAKES || to.kind == HEIR_NEXT)) {
 		/* Above the node's comments, else above its line. */
 		ShclNode *nd = &NODE(d, to.node);
@@ -11045,47 +11154,30 @@ static void adopt(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank) {
 	if (to.kind == HEIR_TAKES) {
 		adopt_heir(d, &NODE(d, to.node), *lines);
 		memset(lines, 0, sizeof *lines);
-		return;
-	}
-	if (to.kind == HEIR_AT) {
-		/* The blank goes on the first line left, else on the line that
-		   followed, else on the line the list is above. */
-		ShclVecLead *list = spot_list(d, to.node, to.spot);
-		size_t n = lines->len, at = to.at;
-		if (n) lines->data[0].blank_before = blank;
-		else if (at < list->len) list->data[at].blank_before |= blank;
-		else if (to.spot == SPOT_LEADING) NODE(d, to.node).blank_before |= blank;
-		for (size_t k = 0; k < n; k++) ShclVecLead_push(&d->arena, list, lines->data[k]);
-		if (n) {
-			memmove(list->data + at + n, list->data + at, (list->len - n - at) * sizeof *list->data);
-			memcpy(list->data + at, lines->data, n * sizeof *lines->data);
-		}
-		memset(lines, 0, sizeof *lines);
-		return;
+		return below;
 	}
 	if (to.kind == HEIR_NEXT) {
-		if (!lines->len) return;
+		if (!lines->len) return below;
 		ShclTrivia *t = triv_mut(&d->arena, &NODE(d, to.node));
 		for (size_t k = 0; k < t->leading.len; k++) ShclVecLead_push(&d->arena, lines, t->leading.data[k]);
 		t->leading = *lines;
 		restep(&t->leading);
 		memset(lines, 0, sizeof *lines);
-		refile(d, to.node);
-		return;
+		if (to.above != DEAD) refile_pair(d, to.above, to.node);
+		return below;
 	}
 	if (to.node == ROOT) {
 		if (blank && d->orphans.len) d->orphans.data[0].blank_before = 1;
-		if (!lines->len) return;
+		if (!lines->len) return below;
 		for (size_t k = 0; k < d->orphans.len; k++) ShclVecLead_push(&d->arena, lines, d->orphans.data[k]);
 		d->orphans = *lines;
 		restep(&d->orphans);
 		memset(lines, 0, sizeof *lines);
-		return;
+		return below;
 	}
 	size_t parent = to.node;
 	ShclTrivia *pt = NODE(d, parent).trivia;
 	if (blank && pt && pt->after.len) pt->after.data[0].blank_before = 1;
-	ShclVecLead below = {0};
 	size_t at = lines->len;
 	for (size_t k = 0; k < lines->len; k++) {
 		ShclStr x = lines->data[k].text;
@@ -11114,17 +11206,7 @@ static void adopt(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank) {
 		restep(list);
 	}
 	memset(lines, 0, sizeof *lines);
-	if (!below.len) return;
-	/* Right after the block: the next binding line, or the footer. */
-	size_t up_from = parent;
-	while (up_from != ROOT) {
-		size_t up = NODE(d, up_from).parent;
-		ShclVecSize kids = NODE(d, up).children;
-		for (size_t k = 0; k + 1 < kids.len; k++)
-			if (kids.data[k] == up_from) { adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = kids.data[k + 1]}, &below, 0); return; }
-		up_from = up;
-	}
-	adopt(d, (ShclHeir){.kind = HEIR_LAST, .node = ROOT}, &below, 0);
+	return below;
 }
 
 /* The heir of what left slot at in parent's list: the sibling now there,
@@ -11141,23 +11223,156 @@ static ShclVecLead *spot_list(shcl_doc *d, size_t n, ShclSpot spot) {
 
 static ShclHeir heir_at(const shcl_doc *d, size_t parent, size_t at) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	const ShclVecSize *kids = &NODE(d, parent).children;
-	if (at < kids->len) return (ShclHeir){.kind = HEIR_NEXT, .node = kids->data[at]};
+	if (at < kids->len) return (ShclHeir){.kind = HEIR_NEXT, .node = kids->data[at], .above = at ? kids->data[at - 1] : parent};
 	return (ShclHeir){.kind = HEIR_LAST, .node = parent};
 }
 
-/* Still in the tree: each node up to ROOT is in its parent's list. A removed
-   node keeps its parent link, so the link alone does not say. */
-static int node_live(const shcl_doc *d, size_t node) {
-	while (node != ROOT) {
-		size_t p = NODE(d, node).parent;
-		if (p == DEAD) return 0;
-		ShclVecSize kids = NODE(d, p).children;
-		size_t k = 0;
-		while (k < kids.len && kids.data[k] != node) k++;
-		if (k == kids.len) return 0;
-		node = p;
+/* A part of a lead list shcl_try_remove is putting lines above, and the one after it. Only a list's first lines can still change, so the rest waits in these rather than move again for each block that goes, which took 2.2 GB on a 135 KB file (2026122220441168). */
+typedef struct ShclHeldPart { ShclVecLead v; struct ShclHeldPart *under; } ShclHeldPart;
+typedef struct { ShclHeldPart *top, *bottom; } ShclHeldList;
+/* The held parts of each node's leading, after and inside lists, the footer's
+   under the root's leading. In scratch, made when there's something to hold. */
+typedef struct { ShclHeldList *lists; ShclVecSize used; } ShclHeldEnds;
+
+static size_t held_slot(size_t n, ShclSpot spot) {
+	return n * 3 + (spot == SPOT_AFTER ? 1u : spot == SPOT_INSIDE ? 2u : 0u);
+}
+
+/* Where the lines start that nothing put above the list can change: past the
+   first that isn't a comment, which ends what set_off reads, and where restep
+   gives them the levels they have whatever comes before. block is for the
+   lines at the end of a block, which adopt also reads for misplaced ones:
+   those start past a field line and have none. It's the length when there's no
+   such place. */
+static size_t still_from(const ShclVecLead *v, int block) {
+	size_t first = 0;
+	while (first < v->len && s_starts(v->data[first].text, "#")) first++;
+	size_t at = first + 1, room = 0;
+	for (size_t k = first; k < v->len; k++) {
+		if (is_field(v->data[k].text)) { at = k + 1; room = v->data[k].depth + 1; break; }
+		if (block) return v->len;
+		if (s_starts(v->data[k].text, "#")) { at = k; break; }
 	}
-	return 1;
+	for (size_t k = at; k < v->len; k++) {
+		const ShclLead *l = &v->data[k];
+		if (s_starts(l->text, "#")) {
+			if (l->depth > room) return v->len;
+			room = l->depth + 1;
+		} else if (is_field(l->text)) room = l->depth + 1;
+		else if (block) return v->len;
+	}
+	return at < v->len ? at : v->len;
+}
+
+/* Set aside the end of a lead list that no line put above it can change. */
+static void hold_leads(shcl_doc *d, ShclHeldEnds *held, size_t n, ShclSpot spot) {
+	ShclVecLead *list = spot_list(d, n, spot);
+	size_t at = still_from(list, spot == SPOT_AFTER || spot == SPOT_INSIDE);
+	if (at == list->len) return;
+	if (!held->lists) {
+		held->lists = (ShclHeldList *)arena_alloc(&d->scratch, d->nodes.len * 3 * sizeof *held->lists);
+		memset(held->lists, 0, d->nodes.len * 3 * sizeof *held->lists);
+	}
+	ShclHeldPart *part = (ShclHeldPart *)arena_alloc(&d->scratch, sizeof *part);
+	part->v.data = list->data + at;
+	part->v.len = part->v.cap = list->len - at;
+	ShclHeldList *h = &held->lists[held_slot(n, spot)];
+	part->under = h->top;
+	h->top = part;
+	if (!part->under) h->bottom = part;
+	/* No room left, so a push takes new memory rather than the part's. */
+	list->len = list->cap = at;
+	ShclVecSize_push(&d->scratch, &held->used, n);
+	ShclVecSize_push(&d->scratch, &held->used, (size_t)spot);
+}
+
+static void push_parts(shcl_doc *d, ShclVecLead *list, const ShclHeldPart *part) {
+	for (; part; part = part->under)
+		for (size_t k = 0; k < part->v.len; k++) ShclVecLead_push(&d->arena, list, part->v.data[k]);
+}
+
+/* Put back what hold_leads set aside. */
+static void unhold_leads(shcl_doc *d, ShclHeldEnds *held, size_t n, ShclSpot spot) {
+	if (!held->lists) return;
+	ShclHeldList *h = &held->lists[held_slot(n, spot)];
+	const ShclHeldPart *part = h->top;
+	if (!part) return;
+	memset(h, 0, sizeof *h);
+	push_parts(d, spot_list(d, n, spot), part);
+}
+
+/* adopt for shcl_try_remove, where the blocks that go one after another hand
+   their lines to one place. tail is what was held of the last list in lines.
+   more says that others may go. What goes below the block goes the same way,
+   so it comes round twice at most. */
+static void hand_on(shcl_doc *d, ShclHeir to, ShclVecLead *lines, ShclHeldList tail, int more, ShclHeldEnds *held, ShclPlaces *pl) {
+	ShclVecLead below;
+	do {
+		size_t n = to.node;
+		ShclSpot spot = SPOT_LEADING;
+		if (to.kind == HEIR_NEXT) unhold_leads(d, held, to.above, SPOT_AFTER);
+		else if (n == ROOT) spot = SPOT_FOOTER;
+		else if (NODE(d, n).children.len) { spot = SPOT_AFTER; n = NODE(d, n).children.data[NODE(d, n).children.len - 1]; }
+		else spot = SPOT_INSIDE;
+		/* The tail can stay held only at the end of the list it goes to. The
+		   comments that end it go below with a misplaced line. */
+		int stays = tail.top && (spot == SPOT_AFTER || spot == SPOT_INSIDE);
+		if (stays && s_starts(tail.bottom->v.data[tail.bottom->v.len - 1].text, "#"))
+			for (size_t k = 0; stays && k < lines->len; k++) stays = !s_starts(lines->data[k].text, " ") && !s_starts(lines->data[k].text, "\t");
+		if (stays) unhold_leads(d, held, n, spot);
+		else push_parts(d, lines, tail.top);
+		below = adopt_here(d, to, lines, 0);
+		if (stays) held->lists[held_slot(n, spot)] = tail;
+		if (more) hold_leads(d, held, n, spot);
+		if (stays) { ShclVecSize_push(&d->scratch, &held->used, n); ShclVecSize_push(&d->scratch, &held->used, (size_t)spot); }
+		if (below.len) {
+			to = heir_below(d, to.node, pl);
+			memset(&tail, 0, sizeof tail);
+			lines = &below;
+		}
+	} while (below.len);
+}
+
+/* Take what shcl_try_remove marked out of the child lists of parents. */
+static void drop_dead(shcl_doc *d, ShclVecSize *parents) {
+	if (!parents->len) return;
+	qsort(parents->data, parents->len, sizeof *parents->data, size_cmp);
+	for (size_t i = 0; i < parents->len; i++) {
+		if (i > 0 && parents->data[i - 1] == parents->data[i]) continue;
+		ShclVecSize *kids = &NODE(d, parents->data[i]).children;
+		size_t w = 0;
+		for (size_t k = 0; k < kids->len; k++) if (NODE(d, kids->data[k]).parent != DEAD) kids->data[w++] = kids->data[k];
+		kids->len = w;
+	}
+}
+
+/* An empty binding that lost its last field takes a stacked list of its name
+   after it, and a list that lost its last field goes in brackets there, as a
+   reload reads them (2026100520243961). emptied is the parents that lost one,
+   and what a list leaves is marked dead, for drop_dead. Apart from
+   shcl_try_remove since CodeQL counts its loops (de5ag). */
+static void join_emptied(shcl_doc *d, ShclVecSize *emptied, ShclVecSize *gone, ShclVecSize *gone_from, ShclVecSize *holed) { // NOLINT(bugprone-easily-swappable-parameters): what it reads, then the 3 it adds to
+	ShclArena *a = &d->scratch;
+	if (emptied->len) qsort(emptied->data, emptied->len, sizeof *emptied->data, size_cmp);
+	ShclCMap done; memset(&done, 0, sizeof done);
+	for (size_t k = 0; k < emptied->len; k++) {
+		size_t pn = emptied->data[k];
+		if (k > 0 && emptied->data[k - 1] == pn) continue;
+		const ShclNode *nd = &NODE(d, pn);
+		if (pn == ROOT || nd->parent == DEAD || nd->children.len || (nd->value.kind != V_EMPTY && nd->value.kind != V_ARRAY)) continue;
+		/* A second look at one name finds nothing new, unless a list joined.
+		   Entries name a node that had one, so a hit verifies. */
+		size_t pp = nd->parent;
+		uint64_t h = name_key(pp, nd->name);
+		int seen = 0;
+		for (ShclCMapEnt *e = cmap_first(&done, h); e && !seen; e = cmap_next(e, h)) seen = NODE(d, e->val).parent == pp && s_eq(NODE(d, e->val).name, nd->name);
+		if (seen) continue;
+		size_t c = w_join_fence_name(d, pp, nd->name);
+		if (c == NIL) { cmap_put(a, &done, h, pn); continue; }
+		NODE(d, c).parent = DEAD;
+		ShclVecSize_push(a, gone, c); ShclVecSize_push(a, gone_from, pp);
+		ShclVecSize_push(a, holed, pp);
+	}
 }
 
 size_t shcl_remove(shcl_doc *d, const char *path, size_t plen) {
@@ -11194,6 +11409,7 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 	// Rebuilding a list puts back the parent of every node it drops, so a mark
 	// still standing is also the answer to "has this parent been done yet" -
 	// no separate pass to dedupe the parents.
+	ShclPlaces pl = {0};
 	for (size_t i = 0; i < marked.len; i++) {
 		if (NODE(d, marked.data[i]).parent != DEAD) continue;
 		size_t pn = parents.data[i];
@@ -11215,7 +11431,7 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 				NODE(d, c).parent = pn;
 				blank = beside_kept(d, &NODE(d, c), &left, blank);
 			} else {
-				adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = c}, &left, blank);
+				adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = c, .above = DEAD}, &left, blank);
 				blank = 0;
 				kids->data[w++] = c;
 			}
@@ -11225,7 +11441,7 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 		NODE(d, pn).star_list = NODE(d, pn).star_list || stacked;
 		/* The next merge has a stacked list to put in brackets. */
 		d->bracketed = d->bracketed && !stacked;
-		adopt(d, (ShclHeir){.kind = HEIR_LAST, .node = pn}, &left, blank);
+		adopt_by(d, (ShclHeir){.kind = HEIR_LAST, .node = pn}, &left, blank, &pl);
 		/* The lines around what went are filed as a reload files them. */
 		settle_pairs(d, pn, 0);
 		settle_head(d, pn);
@@ -11234,10 +11450,19 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 	   and its own kept line stays where it was (escblock). */
 	ShclVecSize open = {0}, emptied = {0};
 	for (size_t i = 0; i < parents.len; i++) { ShclVecSize_push(a, &open, parents.data[i]); ShclVecSize_push(a, &emptied, parents.data[i]); }
+	/* Marked as above, and out of the lists in one pass at the end. One at the
+	   end of its list comes off at once, so the last child is a real one. */
+	ShclVecSize gone = {0}, gone_from = {0}, holed = {0};
+	ShclHeldEnds held; memset(&held, 0, sizeof held);
 	while (open.len) {
 		size_t pn = open.data[--open.len];
-		if (pn == ROOT || NODE(d, pn).children.len || !opened_by_kept(&d->scratch, &NODE(d, pn)) || !node_live(d, pn)) continue;
 		size_t pp = NODE(d, pn).parent;
+		if (pn == ROOT || pp == DEAD || NODE(d, pn).children.len) continue;
+		unhold_leads(d, &held, pn, SPOT_LEADING);
+		if (!opened_by_kept(&d->scratch, &NODE(d, pn))) continue;
+		size_t at = place_slot(d, &pl, pn);
+		if (at == NIL) continue;
+		unhold_leads(d, &held, pn, SPOT_INSIDE);
 		ShclTrivia *t = NODE(d, pn).trivia;
 		ShclVecLead left = t->leading;
 		for (size_t k = 0; k < t->head.len; k++) {
@@ -11256,30 +11481,37 @@ shcl_read_usize shcl_try_remove(shcl_doc *d, const char *path, size_t plen) {
 		t->inside.len = 0;
 		t->after.len = 0;
 		if (d->index_built == 1) index_unlink(d, name_key(pp, NODE(d, pn).name), pn);
-		ShclVecSize *kids = &NODE(d, pp).children;
-		size_t at = 0;
-		while (at < kids->len && kids->data[at] != pn) at++;
-		if (at == kids->len) continue;
 		int stacked = stacks(&NODE(d, pp));
-		memmove(kids->data + at, kids->data + at + 1, (kids->len - at - 1) * sizeof *kids->data);
-		kids->len--;
 		NODE(d, pp).star_list = NODE(d, pp).star_list || stacked;
 		d->bracketed = d->bracketed && !stacked;
-		adopt(d, heir_at(d, pp, at), &left, 0);
+		NODE(d, pn).parent = DEAD;
+		ShclVecSize_push(a, &gone, pn); ShclVecSize_push(a, &gone_from, pp);
+		size_t next = place_next_kept(d, &pl, pp, at + 1);
+		if (pl.at) pl.at[pn] = next;
+		ShclVecSize *kids = &NODE(d, pp).children;
+		while (kids->len && NODE(d, kids->data[kids->len - 1]).parent == DEAD) kids->len--;
+		ShclHeir to = {.kind = HEIR_LAST, .node = pp};
+		if (next < kids->len) {
+			ShclVecSize_push(a, &holed, pp);
+			while (at > 0 && NODE(d, kids->data[at - 1]).parent == DEAD) at--;
+			to = (ShclHeir){.kind = HEIR_NEXT, .node = kids->data[next], .above = at ? kids->data[at - 1] : pp};
+		}
+		ShclHeldList tail; memset(&tail, 0, sizeof tail);
+		if (held.lists) {
+			ShclHeldList *h = &held.lists[held_slot(pn, SPOT_AFTER)];
+			tail = *h;
+			memset(h, 0, sizeof *h);
+		}
+		hand_on(d, to, &left, tail, open.len > 0, &held, &pl);
 		ShclVecSize_push(a, &open, pp);
 		ShclVecSize_push(a, &emptied, pp);
 	}
-	/* An empty binding that lost its last field takes a stacked list of its
-	   name after it, and a list that lost its last field goes in brackets
-	   there, as a reload reads them (2026100520243961). */
-	if (emptied.len) qsort(emptied.data, emptied.len, sizeof *emptied.data, size_cmp);
-	for (size_t k = 0; k < emptied.len; k++) {
-		size_t pn = emptied.data[k];
-		if (k > 0 && emptied.data[k - 1] == pn) continue;
-		const ShclNode *nd = &NODE(d, pn);
-		if (pn != ROOT && !nd->children.len && (nd->value.kind == V_EMPTY || nd->value.kind == V_ARRAY) && node_live(d, pn))
-			w_settle_fence_name(d, nd->parent, nd->name);
-	}
+	for (size_t k = 0; k + 1 < held.used.len; k += 2) unhold_leads(d, &held, held.used.data[k], (ShclSpot)held.used.data[k + 1]);
+	drop_dead(d, &holed);
+	holed.len = 0;
+	join_emptied(d, &emptied, &gone, &gone_from, &holed);
+	drop_dead(d, &holed);
+	for (size_t k = 0; k < gone.len; k++) NODE(d, gone.data[k]).parent = gone_from.data[k];
 	settle_first_blank(d);
 	resettle_kept(d);
 	R.value = targets.len; return R;
@@ -11467,18 +11699,17 @@ static ShclVecSize banner_spans(ShclArena *a, const ShclVecLead *v, const char *
 	snprintf(field, sizeof field, "%s    ", mark);
 	int v3 = !strcmp(mark, "##");
 	ShclVecSize spans = {0};
-	size_t i = 0;
+	/* Where the run from the last title closes or ends, which holds for the titles in it. */
+	size_t i = 0, close = 0;
 	int prev_kept = 0;
 	while (i < v->len) {
 		size_t start = i, end = i + 1;
 		if (s_eq(v->data[i].text, s_lit(title))) {
-			size_t close = end;
+			if (close < end) close = end;
 			while (close < v->len && banner_in_run(&v->data[close], mark) && !s_eq(v->data[close].text, s_lit(mark))) close++;
 			if (close < v->len && banner_in_run(&v->data[close], mark)) end = close + 1;
 			else
-				while (end < v->len && banner_in_run(&v->data[end], mark) &&
-				       (s_starts(v->data[end].text, field) || s_eq(v->data[end].text, s_lit(name))))
-					end++;
+				while (end < close && (s_starts(v->data[end].text, field) || s_eq(v->data[end].text, s_lit(name)))) end++;
 			if (!blocks) {
 				prev_kept = 1;
 				i = end;
@@ -11503,81 +11734,33 @@ static ShclVecSize banner_spans(ShclArena *a, const ShclVecLead *v, const char *
 /* Take the info block out of the lead list spot names on node n, where
    banner_spans finds it. A line in a block that the block does not write is
    the author's, as a Schema line or an "##    Owner" line is, and stays
-   where the block was, through adopt, with the blank that set the block
-   off. Returns how many came off. */
+   where the block was. The blank that set a block off goes on the first line
+   left, else on the line that followed, else on the line the list is above.
+   Returns how many came off. */
 static size_t take_banners(shcl_doc *d, size_t n, ShclSpot spot, const char *mark, int blocks) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
-	ShclArena *t = &d->scratch;
-	ShclVecSize spans = banner_spans(t, spot_list(d, n, spot), mark, blocks);
-	/* From the end, so each start still holds. */
-	for (size_t k = spans.len; k >= 2; k -= 2) {
-		size_t start = spans.data[k - 2], end = spans.data[k - 1];
-		ShclVecLead *v = spot_list(d, n, spot);
-		int blank = v->data[start].blank_before;
-		ShclVecLead left = {0};
-		for (size_t j = start; j < end; j++)
-			if (!banner_own(v->data[j].text, mark)) ShclVecLead_push(t, &left, v->data[j]);
-		memmove(v->data + start, v->data + end, (v->len - end) * sizeof *v->data);
-		v->len -= end - start;
-		adopt(d, (ShclHeir){.kind = HEIR_AT, .node = n, .spot = spot, .at = start}, &left, blank);
+	ShclVecLead *v = spot_list(d, n, spot);
+	ShclVecSize spans = banner_spans(&d->scratch, v, mark, blocks);
+	if (!spans.len) return 0;
+	size_t w = 0, k = 0, end = 0;
+	int owed = 0;
+	for (size_t i = 0; i < v->len; i++) {
+		ShclLead *l = &v->data[i];
+		if (k < spans.len && spans.data[k] == i) { end = spans.data[k + 1]; k += 2; owed |= l->blank_before; }
+		if (i < end && banner_own(l->text, mark)) continue;
+		l->blank_before |= owed;
+		owed = 0;
+		v->data[w++] = *l;
 	}
-	/* What followed a block steps up to fit the run, once the run is whole
-	   again. */
-	if (spans.len) restep(spot_list(d, n, spot));
+	v->len = w;
+	/* What followed a block steps up to fit the run. */
+	restep(v);
+	if (spot == SPOT_LEADING) NODE(d, n).blank_before |= owed;
 	return spans.len / 2;
 }
 
 size_t shcl_set_banner(shcl_doc *d, int on) { return swap_banner(d, on, 0); }
 
-/* The line a save writes for a Format line or stamp t, when that is another
-   line, else NULL. */
-static const char *restamped_lead(ShclStr t) {
-	const char *line = s_starts(t, SHCL_FORMAT_LINE_HEAD) ? SHCL_FORMAT_LINE : s_starts(t, SHCL_STAMP_HEAD) ? SHCL_STAMP_LINE : NULL;
-	return line && !s_eq(t, s_lit(line)) ? line : NULL;
-}
-
-/* Lead list k of the ones restamp_leads tries: the footer, then each node's
-   leading, trailing, opening and inside lines. NULL for a node with none. */
-static ShclVecLead *restamp_list(shcl_doc *d, size_t k) {
-	static const ShclSpot spots[] = { SPOT_LEADING, SPOT_AFTER, SPOT_HEAD, SPOT_INSIDE };
-	if (k == 0) return &d->orphans;
-	size_t n = (k - 1) / 4;
-	return NODE(d, n).trivia ? spot_list(d, n, spots[(k - 1) % 4]) : NULL;
-}
-
-/* The Format line or stamp the save rewrites to name this format, set to name
-   it in the document too, so banner on judges the line the save writes, as it
-   does on a reload of that save. A beta1 block at the end that the save makes
-   current is current here too. The line is found by trying each Format line
-   and stamp until the text is the saved one. */
-static void restamp_leads(shcl_doc *d) {
-	size_t slots = 1 + d->nodes.len * 4;
-	int any = 0;
-	for (size_t k = 0; k < slots && !any; k++) {
-		ShclVecLead *list = restamp_list(d, k);
-		for (size_t i = 0; list && i < list->len && !any; i++) any = restamped_lead(list->data[i].text) != NULL;
-	}
-	if (!any) return;
-	ShclMark m = arena_mark(&d->arena);
-	ShclStr text = s_dup(&d->arena, emit_canonical(d));
-	ShclStr want = s_dup(&d->arena, canonical_stamped(d));
-	for (size_t k = 0; k < slots && !s_eq(want, text); k++) {
-		ShclVecLead *list = restamp_list(d, k);
-		for (size_t i = 0; list && i < list->len; i++) {
-			ShclLead *l = &list->data[i];
-			const char *line = restamped_lead(l->text);
-			if (!line) continue;
-			ShclStr old = l->text;
-			l->text = s_lit(line);
-			if (s_eq(emit_canonical(d), want)) {
-				l->line = 0;
-				arena_release(&d->arena, m);
-				return;
-			}
-			l->text = old;
-		}
-	}
-	arena_release(&d->arena, m);
-}
+static void restamp_leads(shcl_doc *d);
 
 /* shcl_set_banner, and with v2 the block 2.x's `init` wrote, in `#`
    comments, comes off too. Only shcl_upgrade asks for that: under these rules
@@ -12017,6 +12200,33 @@ static size_t w_clone_subtree(shcl_doc *d, const shcl_doc *over, size_t oi, size
 	return root;
 }
 
+/* What 2 lines a merge writes once have in common, but for their depth. */
+static ShclStr repeat_key(const ShclLead *l) {
+	return s_starts(l->text, SHCL_FORMAT_LINE_HEAD) ? s_lit(SHCL_FORMAT_LINE_HEAD) : s_starts(l->text, SHCL_STAMP_HEAD) ? s_lit(SHCL_STAMP_HEAD) : l->text;
+}
+static int repeat_in(const ShclCMap *had, const ShclVecLead *here, const ShclLead *l, uint64_t h) {
+	for (ShclCMapEnt *e = cmap_first(had, h); e; e = cmap_next(e, h))
+		if (here->data[e->val].depth == l->depth && s_eq(repeat_key(&here->data[e->val]), repeat_key(l))) return 1;
+	return 0;
+}
+/* Which of a merge's lines repeat one of `here`, in t: the same depth and
+   text, or a Format line or stamp with the same head, whatever format each
+   names. A save rewrites the line it reads to name this format, so a layer
+   saved since and a base that wasn't would otherwise write the line twice. */
+static const unsigned char *repeats(ShclArena *t, const ShclVecLead *here, const ShclVecLead *over) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	unsigned char *dup = (unsigned char *)arena_alloc(t, over->len + 1);
+	memset(dup, 0, over->len + 1);
+	if (!here->len || !over->len) return dup;
+	ShclCMap had; memset(&had, 0, sizeof had);
+	/* One entry a line, since equal ones would be one long chain. */
+	for (size_t i = 0; i < here->len; i++) {
+		uint64_t h = name_key(here->data[i].depth, repeat_key(&here->data[i]));
+		if (!repeat_in(&had, here, &here->data[i], h)) cmap_put(t, &had, h, i);
+	}
+	for (size_t i = 0; i < over->len; i++) dup[i] = (unsigned char)repeat_in(&had, here, &over->data[i], name_key(over->data[i].depth, repeat_key(&over->data[i])));
+	return dup;
+}
+
 /* The top of a layer's file joins the top of this one, as its footer joins
    the footer: a line already here is not written twice. A blank sets it off
    from the lines above it and the first field. */
@@ -12024,15 +12234,15 @@ static void merge_top(shcl_doc *d, const shcl_doc *over) {
 	ShclArena *a = &d->arena;
 	const ShclTrivia *ot = over->nodes.data[ROOT].trivia;
 	if (!ot || !ot->head.len) return;
-	size_t had = triv_head(&NODE(d, ROOT)).len;
+	ShclVecLead here = triv_head(&NODE(d, ROOT));
+	size_t had = here.len;
+	const unsigned char *dup = repeats(&d->scratch, &here, &ot->head);
 	int added = 0;
 	for (size_t i = 0; i < ot->head.len; i++) {
 		const ShclLead *o = &ot->head.data[i];
 		if (s_starts(o->text, SHCL_STAMP_HEAD)) continue;
 		ShclTrivia *t = triv_mut(a, &NODE(d, ROOT));
-		int dup = 0;
-		for (size_t k = 0; k < had && !dup; k++) dup = repeat_line(t->head.data[k].text, o->text) && t->head.data[k].depth == o->depth;
-		if (dup) continue;
+		if (dup[i]) continue;
 		ShclLead c = lead_copy(a, o);
 		if (!added) c.blank_before = had > 0;
 		ShclVecLead_push(a, &t->head, c);
@@ -12068,11 +12278,10 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 	/* As at the top of the file: a blank sets the layer's opening lines off
 	   from the base's, and a line already there isn't written twice. */
 	size_t had = bt->head.len;
+	const unsigned char *dup = repeats(&d->scratch, &bt->head, &st->head);
 	for (size_t i = 0; i < st->head.len; i++) {
 		const ShclLead *o = &st->head.data[i];
-		int dup = 0;
-		for (size_t k = 0; k < had && !dup; k++) dup = repeat_line(bt->head.data[k].text, o->text) && bt->head.data[k].depth == o->depth;
-		if (dup) continue;
+		if (dup[i]) continue;
 		ShclLead c = lead_moved(a, o);
 		if (had && bt->head.len == had) c.blank_before = 1;
 		ShclVecLead_push(a, &bt->head, c);
@@ -12082,12 +12291,11 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 		am.lead = lead_moved(a, &st->among.data[i].lead);
 		ShclVecAmong_push(a, &bt->among, am);
 	}
-	among_sort(&bt->among);
 	for (size_t i = 0; i < st->notes.len; i++) {
 		ShclNote no; no.at = st->notes.data[i].at; no.text = s_dup(a, st->notes.data[i].text);
 		ShclVecNote_push(a, &bt->notes, no);
 	}
-	notes_sort(&bt->notes);
+	sort_item_lines(d, base);
 }
 
 /* True when child pos of kids has lines under its block at its own level that
@@ -12433,7 +12641,8 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 			bracket(d, &NODE(d, n));
 		}
 		/* The lines a list's items had are filed as a reload files them. */
-		for (size_t k = 0; k < moved.len; k++) refile(d, moved.data[k]);
+		ShclPlaces pl = {0};
+		for (size_t k = 0; k < moved.len; k++) refile_by(d, moved.data[k], &pl);
 		d->bracketed = 1;
 	}
 	/* A stamp at the end stays the last line, so a merge over the saved text
@@ -12449,12 +12658,12 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 	// Layers commonly share a footer; keeping one copy of each keeps a stack
 	// of files from repeating it once per layer. Only the lines already here
 	// count: a layer's own repeats are its content.
-	size_t had = d->orphans.len;
+	const unsigned char *dup = repeats(&d->scratch, &d->orphans, &over->orphans);
 	/* A repeat skipped here may be the line the next one sat under, and a
 	   reload puts a comment at most one level past the comment or kept field
 	   line before it, so none goes deeper than that. */
 	size_t room = 0;
-	for (size_t k = had; k-- > 0;) if (!s_starts(d->orphans.data[k].text, " ") && !s_starts(d->orphans.data[k].text, "\t")) { room = d->orphans.data[k].depth + 1; break; }
+	for (size_t k = d->orphans.len; k-- > 0;) if (!s_starts(d->orphans.data[k].text, " ") && !s_starts(d->orphans.data[k].text, "\t")) { room = d->orphans.data[k].depth + 1; break; }
 	for (size_t i = 0; i < over->orphans.len; i++) {
 		ShclStr ot = over->orphans.data[i].text;
 		size_t depth = over->orphans.data[i].depth;
@@ -12470,9 +12679,7 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 			while (next < over->orphans.len && !is_field(over->orphans.data[next].text)) next++;
 			whole = (depth > 0 && prev > 0) || (next < over->orphans.len && over->orphans.data[next].depth > 0);
 		}
-		int dup = 0;
-		for (size_t k = 0; k < had && !whole; k++) if (repeat_line(d->orphans.data[k].text, ot) && d->orphans.data[k].depth == depth) { dup = 1; break; }
-		if (dup) {
+		if (dup[i] && !whole) {
 			/* The table lets the dedup skip a footer line the base has. */
 			if (lead_is_kept_line(&over->orphans.data[i]) && d->kept_owed > 0) d->kept_owed--;
 			continue;
@@ -13072,6 +13279,9 @@ typedef struct {
 	   are padded with (start, end, pad), and where each value is written on
 	   its binding line (start, end), all flat. */
 	int lines; ShclVecSize marks, bodies, spans;
+	/* restamp_leads only: where each comment line starts, and its node, site
+	   and place in that list, all flat. */
+	int track; ShclVecSize sites;
 } ShclEmit;
 
 static void emit_init(ShclEmit *e, ShclArena *a, size_t cap, int record) { // NOLINT(bugprone-easily-swappable-parameters): a capacity, then the record flag
@@ -13634,7 +13844,10 @@ static void push_leads(shcl_doc *d, ShclEmit *e, const ShclLead *leads, size_t n
 		const ShclLead *c = &leads[i];
 		if (c->blank_before && e->out.len) sb_putc(a, &e->out, '\n');
 		/* A kept line among list elements is part of the list's run. */
-		if (site != SITE_AMONG) emit_mark(e, c->line);
+		if (site != SITE_AMONG) {
+			emit_mark(e, c->line);
+			if (e->track) { ShclVecSize_push(a, &e->sites, e->out.len); ShclVecSize_push(a, &e->sites, node); ShclVecSize_push(a, &e->sites, (size_t)site); ShclVecSize_push(a, &e->sites, first + i); }
+		}
 		if (c->text.n && (c->text.p[0] == ' ' || c->text.p[0] == '\t')) {
 			ShclStr indent = leading_ws(c->text);
 			ShclTrial t = emit_resolve(e, indent);
@@ -13823,7 +14036,8 @@ static void emit_line(shcl_doc *d, size_t idx, size_t pos, size_t depth, int wou
 		emit_trailing(a, out, trailing);
 		sb_putc(a, out, '\n');
 		ShclVecAmong am = triv_among(node);
-		size_t next = 0;
+		ShclVecNote notes = triv_notes(node);
+		size_t next = 0, noted = 0;
 		for (size_t i = 0; i < v->nels; i++) {
 			size_t from = next;
 			while (next < am.len && am.data[next].before <= i) next++;
@@ -13832,9 +14046,7 @@ static void emit_line(shcl_doc *d, size_t idx, size_t pos, size_t depth, int wou
 			sb_putS(a, out, column);
 			sb_puts(a, out, "- ");
 			sb_putS(a, out, emit_scalar(a, &v->els[i]));
-			ShclVecNote notes = triv_notes(node);
-			for (size_t k = 0; k < notes.len; k++)
-				if (notes.data[k].at == i) emit_trailing(a, out, notes.data[k].text);
+			for (; noted < notes.len && notes.data[noted].at == i; noted++) emit_trailing(a, out, notes.data[noted].text);
 			sb_putc(a, out, '\n');
 			emit_placed(e, column);
 			if (depth < e->lv.len) e->lv.data[depth] |= LV_ITEMS;
@@ -13945,6 +14157,37 @@ static ShclStr canonical_stamped(shcl_doc *d) {
 	return stamped(d, t, majority_eol(t));
 }
 
+/* The line a save writes for a Format line or stamp t, when that is another
+   line, else NULL. */
+static const char *restamped_lead(ShclStr t) {
+	const char *line = s_starts(t, SHCL_FORMAT_LINE_HEAD) ? SHCL_FORMAT_LINE : s_starts(t, SHCL_STAMP_HEAD) ? SHCL_STAMP_LINE : NULL;
+	return line && !s_eq(t, s_lit(line)) ? line : NULL;
+}
+
+/* The Format line or stamp the save rewrites to name this format, set to name
+   it in the document too, so banner on judges the line the save writes, as it
+   does on a reload of that save. A beta1 block at the end that the save makes
+   current is current here too. The emit says which lead the line came from. */
+static void restamp_leads(shcl_doc *d) {
+	arena_reset(&d->scratch);
+	ShclEmit e; emit_init(&e, &d->scratch, d->nodes.len * 24, 0);
+	e.track = 1;
+	emit_all(d, &e);
+	ShclStr text = sb_S(&e.out);
+	ShclStamp found = stamp_of(text.p, text.n);
+	if (found.status != SHCL_GOOD || names_newer(found) || names_this(found)) return;
+	size_t start = 0;
+	for (size_t at = 1; at < found.line; start++) at += text.p[start] == '\n';
+	for (size_t k = 0; k < e.sites.len; k += 4) {
+		const size_t *site = &e.sites.data[k];
+		if (site[0] != start) continue;
+		ShclLead *l = &leads_mut(d, (ShclSite)site[2], site[1])->data[site[3]];
+		const char *line = restamped_lead(l->text);
+		if (line) { l->text = s_lit(line); l->line = 0; }
+		return;
+	}
+}
+
 /* One pass of settle_kept: returns whether a line moved out of a list. */
 static int settle_kept_once(shcl_doc *d) {
 	arena_reset(&d->scratch);
@@ -13978,35 +14221,35 @@ static int settle_kept_once(shcl_doc *d) {
 		l->kept = 1;
 	}
 	if (e.fell.len > among) refile_all(d);
-	/* Out of each list latest first, so a removal leaves the earlier indices
-	   alone, then onto the end of the leading lines in order. */
-	ShclVecLead moved = {0};
-	for (size_t k = e.fell.len; k-- > 0;) {
-		const ShclFell *f = &e.fell.data[k];
-		if (f->site != SITE_AMONG) continue;
+	/* Out of each list, then onto the end of the leading lines in order. */
+	ShclPlaces pl = {0};
+	ShclVecSize fell = {0};
+	for (size_t k = 0; k < e.fell.len; k++) if (e.fell.data[k].site == SITE_AMONG) ShclVecSize_push(&d->scratch, &fell, k);
+	for (size_t end = fell.len, from; end > 0; end = from) {
+		const ShclFell *f = &e.fell.data[fell.data[end - 1]];
+		from = end - 1;
+		while (from > 0 && e.fell.data[fell.data[from - 1]].node == f->node) from--;
 		ShclTrivia *t = triv_mut(a, &NODE(d, f->node));
-		ShclVecLead_push(&d->scratch, &moved, t->among.data[f->i].lead);
-		memmove(&t->among.data[f->i], &t->among.data[f->i + 1], (t->among.len - f->i - 1) * sizeof(ShclAmong));
-		t->among.len--;
-		size_t j = k;
-		while (j-- > 0 && e.fell.data[j].site != SITE_AMONG) {} // NOLINT(bugprone-inc-dec-in-conditions): j ends at (size_t)-1 when none is found
-		if (j != (size_t)-1 && e.fell.data[j].node == f->node) continue;
+		ShclVecLead lines = {0};
+		size_t stay = 0;
+		for (size_t i = 0, out = from; i < t->among.len; i++) {
+			if (out < end && e.fell.data[fell.data[out]].i == i) { ShclVecLead_push(&d->scratch, &lines, t->among.data[i].lead); out++; }
+			else t->among.data[stay++] = t->among.data[i];
+		}
+		t->among.len = stay;
 		size_t depth = 0;
 		for (size_t q = t->leading.len; q-- > 0;) if (!s_starts(t->leading.data[q].text, " ") && !s_starts(t->leading.data[q].text, "\t")) { depth = t->leading.data[q].depth; break; }
-		ShclVecLead lines = {0};
-		for (size_t q = moved.len; q-- > 0;) {
-			ShclLead l = moved.data[q];
-			l.text = commented(a, l.text);
-			l.depth = depth;
-			l.line = 0;
-			l.kept = 1;
-			ShclVecLead_push(&d->scratch, &lines, l);
+		for (size_t q = 0; q < lines.len; q++) {
+			ShclLead *l = &lines.data[q];
+			l->text = commented(a, l->text);
+			l->depth = depth;
+			l->line = 0;
+			l->kept = 1;
 		}
-		moved.len = 0;
 		/* Right above the line, with its blank above them, as a reload files
 		   them. */
 		adopt(d, (ShclHeir){.kind = HEIR_TAKES, .node = f->node}, &lines, 0);
-		refile(d, f->node);
+		refile_by(d, f->node, &pl);
 	}
 	/* A line moved above the first list in the file is now the first thing
 	   written, so its blank goes the way the load's did. */
@@ -14087,14 +14330,12 @@ static int array_kept(ShclArena *t, ShclStr text) {
 	return !line_fault(t, &tok, text, &f);
 }
 
-/* The raw body and fence the kept line at run[x] took, as the comments they
-   fall back to with it, one level under it, where push_kept writes them, put
-   in right after it. A body line keeps its own indent past that level.
-   block is the text after the line's own. Returns how many it put in. */
-static size_t insert_commented_body(shcl_doc *d, ShclVecLead *run, size_t x, ShclStr block) {
-	ShclVecLead out = {0};
-	for (size_t k = 0; k <= x; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
-	size_t depth = run->data[x].depth + 1, n = 0, from = 0;
+/* The raw body and fence a kept line took, as the comments they fall back to
+   with it, one level under it at depth, where push_kept writes them, on the
+   end of out. A body line keeps its own indent past that level. block is the
+   text after the line's own. Returns how many it put in. */
+static size_t push_commented_body(shcl_doc *d, ShclVecLead *out, size_t depth, ShclStr block) {
+	size_t n = 0, from = 0;
 	for (size_t i = 0; i <= block.n; i++) {
 		if (i < block.n && block.p[i] != '\n') continue;
 		ShclStr b = trim_wsp_end(s_slice(block, from, i));
@@ -14106,12 +14347,10 @@ static size_t insert_commented_body(shcl_doc *d, ShclVecLead *run, size_t x, Shc
 		}
 		ShclLead l = lead_make(text, 0, depth);
 		l.kept = 1;
-		ShclVecLead_push(&d->arena, &out, l);
+		ShclVecLead_push(&d->arena, out, l);
 		n++;
 		from = i + 1;
 	}
-	for (size_t k = x + 1; k < run->len; k++) ShclVecLead_push(&d->arena, &out, run->data[k]);
-	*run = out;
 	return n;
 }
 
@@ -14123,33 +14362,36 @@ static size_t insert_commented_body(shcl_doc *d, ShclVecLead *run, size_t x, Shc
    it, or a reload reads the body as fields; added counts those lines. True
    when it wrote any. */
 static int settle_array_run(shcl_doc *d, ShclVecLead *run, int heads, size_t *added) {
-	int settled = 0;
-	for (size_t k = 0; k < run->len;) {
-		ShclLead *l = &run->data[k];
-		if (!l->text.n || l->text.p[0] == '#' || l->text.p[0] == ' ' || l->text.p[0] == '\t' || !array_kept(&d->scratch, l->text) || (heads && k + 1 == run->len)) { k++; continue; }
-		size_t depth = l->depth, end = run->len;
-		for (size_t e = k + 1; e < run->len; e++)
-			if (!s_starts(run->data[e].text, "#") && run->data[e].depth <= depth) { end = e; break; }
-		size_t x = k;
-		while (x < end) {
-			if (!s_starts(run->data[x].text, "#")) {
-				ShclStr text = run->data[x].text;
+	ShclVecLead out = {0};
+	int settled = 0, grown = 0, held = 0;
+	/* The level of the array line this one is under, when held says so. */
+	size_t under = 0;
+	for (size_t k = 0; k < run->len; k++) {
+		ShclLead l = run->data[k];
+		ShclStr body = s_empty();
+		int has_body = 0;
+		if (!s_starts(l.text, "#")) {
+			if (held && l.depth <= under) held = 0;
+			if (!held && l.text.n && array_kept(&d->scratch, l.text) && !(heads && k + 1 == run->len)) { settled = held = 1; under = l.depth; }
+			if (held) {
+				ShclStr text = l.text;
 				const char *nl = (const char *)memchr(text.p, '\n', text.n);
 				size_t cut = nl ? (size_t)(nl - text.p) : text.n;
-				run->data[x].text = commented(&d->arena, s_slice(text, 0, cut));
-				run->data[x].kept = 1;
-				if (nl) {
-					size_t n = insert_commented_body(d, run, x, s_slice(text, cut + 1, text.n));
-					*added += n;
-					end += n;
-					x += n;
-				}
+				l.text = commented(&d->arena, s_slice(text, 0, cut));
+				l.kept = 1;
+				if (nl) { has_body = 1; body = s_slice(text, cut + 1, text.n); }
 			}
-			x++;
 		}
-		settled = 1;
-		k = end;
+		/* Into a new list from the first body on, since each one put in the middle moved the rest over, and took the whole list's memory again (2026122220441124). */
+		if (has_body && !grown) {
+			for (size_t j = 0; j < k; j++) ShclVecLead_push(&d->arena, &out, run->data[j]);
+			grown = 1;
+		}
+		if (!grown) { run->data[k] = l; continue; }
+		ShclVecLead_push(&d->arena, &out, l);
+		if (has_body) *added += push_commented_body(d, &out, l.depth + 1, body);
 	}
+	if (grown) *run = out;
 	if (settled) restep(run);
 	return settled;
 }
@@ -14181,26 +14423,18 @@ static int settle_arrays_once(shcl_doc *d) {
 		}
 		any |= settle_array_run(d, &tr->inside, 0, &added);
 		any |= settle_array_run(d, &tr->after, 0, &added);
+		ShclVecAmong out = {0};
 		for (size_t from = 0; from < tr->among.len;) {
-			size_t at = tr->among.data[from].before, to = from;
-			while (to < tr->among.len && tr->among.data[to].before == at) to++;
+			size_t at = tr->among.data[from].before;
 			ShclVecLead run = {0};
-			for (size_t k = from; k < to; k++) ShclVecLead_push(t, &run, tr->among.data[k].lead);
+			for (; from < tr->among.len && tr->among.data[from].before == at; from++) ShclVecLead_push(t, &run, tr->among.data[from].lead);
 			any |= settle_array_run(d, &run, 0, &added);
-			if (run.len == to - from) {
-				for (size_t k = 0; k < run.len; k++) tr->among.data[from + k].lead = run.data[k];
-			} else {
-				ShclVecAmong out = {0};
-				for (size_t k = 0; k < from; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
-				for (size_t k = 0; k < run.len; k++) {
-					ShclAmong a; a.before = at; a.lead = run.data[k];
-					ShclVecAmong_push(&d->arena, &out, a);
-				}
-				for (size_t k = to; k < tr->among.len; k++) ShclVecAmong_push(&d->arena, &out, tr->among.data[k]);
-				tr->among = out;
+			for (size_t k = 0; k < run.len; k++) {
+				ShclAmong x; x.before = at; x.lead = run.data[k];
+				ShclVecAmong_push(&d->arena, &out, x);
 			}
-			from += run.len;
 		}
+		if (out.len) tr->among = out;
 	}
 	any |= settle_array_run(d, &d->orphans, 0, &added);
 	if (d->kept_owed) d->kept_owed += added;

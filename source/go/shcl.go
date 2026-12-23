@@ -1126,7 +1126,9 @@ type lazyLevel struct {
 // foldNodeInto merges a later instance into an earlier one under the in-file
 // merge rule: children and trivia move over, first trailing wins (a second
 // demotes to a leading line), first spelling stays. The caller drops the loser
-// from the parent's child list; it keeps its arena slot, unreferenced.
+// from the parent's child list; it keeps its arena slot, unreferenced. It also
+// calls sortItemLines before anything reads those lines in order: the parser once,
+// after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809).
 func foldNodeInto(arena []nodeData, survivor, loser int) {
 	kids := arena[loser].children
 	arena[loser].children = nil
@@ -1158,9 +1160,15 @@ func foldNodeInto(arena []nodeData, survivor, loser int) {
 		st.after = append(st.after, lt.after...)
 		st.inside = append(st.inside, lt.inside...)
 		st.among = append(st.among, lt.among...)
-		sort.SliceStable(st.among, func(i, j int) bool { return st.among[i].before < st.among[j].before })
 		st.notes = append(st.notes, lt.notes...)
-		sort.SliceStable(st.notes, func(i, j int) bool { return st.notes[i].at < st.notes[j].at })
+	}
+}
+
+// sortItemLines puts the lines among a list's items and the comments on them back in item order after another list's went on the end.
+func sortItemLines(nd *nodeData) {
+	if t := nd.trivia; t != nil {
+		sort.SliceStable(t.among, func(i, j int) bool { return t.among[i].before < t.among[j].before })
+		sort.SliceStable(t.notes, func(i, j int) bool { return t.notes[i].at < t.notes[j].at })
 	}
 }
 
@@ -1280,25 +1288,28 @@ func settlePairs(arena []nodeData, n, from int) {
 	if from <= 1 {
 		start = 0
 	}
+	owner := n
+	if start > 0 {
+		owner = arena[n].children[start-1]
+	}
 	for i := start; i < len(arena[n].children); i++ {
-		refilePair(arena, n, i)
+		next := arena[n].children[i]
+		refilePair(arena, owner, next)
+		owner = next
 	}
 }
 
-// refilePair is settlePairs for the lines above child i of n alone: the run
-// is the lines that open the block, or the previous child's trailing lines
+// refilePair is settlePairs for the lines above child next alone. owner is
+// what comes before it, the previous child or else the parent: the run is the
+// lines that open the parent's block, or the previous child's trailing lines
 // from the first at its own level, then the child's leading lines. Only lines
 // that change sides move.
-func refilePair(arena []nodeData, n, i int) {
-	next := arena[n].children[i]
-	owner := n
-	if i > 0 {
-		owner = arena[n].children[i-1]
-	}
+func refilePair(arena []nodeData, owner, next int) {
+	opens := arena[next].parent == owner
 	var up []lead
 	at := 0
 	if t := arena[owner].trivia; t != nil {
-		if i == 0 {
+		if opens {
 			up = t.head
 		} else {
 			for at < len(t.after) && t.after[at].depth != 0 {
@@ -1328,7 +1339,7 @@ func refilePair(arena []nodeData, n, i int) {
 	}
 	ot := arena[owner].trivMut()
 	list := &ot.after
-	if i == 0 {
+	if opens {
 		list = &ot.head
 	}
 	nt := arena[next].trivMut()
@@ -1412,9 +1423,12 @@ func settleFenceTrailing(arena []nodeData, n int) bool {
 	if len(folded) == 0 {
 		return false
 	}
+	// In the list's own order, so one pass takes them out.
 	keep := arena[n].children[:0]
 	for _, c := range arena[n].children {
-		if !hasNode(folded, c) {
+		if len(folded) > 0 && folded[0] == c {
+			folded = folded[1:]
+		} else {
 			keep = append(keep, c)
 		}
 	}
@@ -1532,15 +1546,13 @@ type heirKind int
 const (
 	// heirTakes is what takes its place, such as a list for its items.
 	heirTakes heirKind = iota
-	// heirNext is the next sibling, with none taking its place.
+	// heirNext is the next sibling, with none taking its place. Its above is
+	// what comes before it now, for refilePair, or dead while its parent's
+	// list is rebuilt, which files the lines itself.
 	heirNext
 	// heirLast is, with neither, the parent's trailing lines, or the footer
 	// at the top. Its node is the parent.
 	heirLast
-	// heirAt is something that sat in a lead list, such as the info block:
-	// its lines stay where it was, at index at of the list spot names on
-	// node.
-	heirAt
 )
 
 // spotKind names a lead list something can be taken out of. spotFooter's
@@ -1556,10 +1568,132 @@ const (
 )
 
 type heir struct {
-	kind heirKind
+	kind  heirKind
+	node  int
+	above int
+}
+
+// places is where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). It walks until that costs as much as the table, so one question stays cheap. A caller that changes a list calls forget.
+type places struct {
+	at     []int
+	seen   []bool
+	walked int
+}
+
+// slot is the node's slot, or -1 when it's not in its parent's list.
+func (pl *places) slot(arena []nodeData, node int) int {
+	p := arena[node].parent
+	if p < 0 || p >= len(arena) {
+		return -1
+	}
+	kids := arena[p].children
+	if pl.at == nil {
+		pl.walked += len(kids)
+		if pl.walked < len(arena) {
+			for k, c := range kids {
+				if c == node {
+					return k
+				}
+			}
+			return -1
+		}
+	}
+	pl.index(arena, p)
+	if k := pl.at[node]; k < len(kids) && kids[k] == node {
+		return k
+	}
+	return -1
+}
+
+func (pl *places) index(arena []nodeData, p int) {
+	if pl.at == nil {
+		pl.at, pl.seen = make([]int, len(arena)), make([]bool, len(arena))
+	}
+	if pl.seen[p] {
+		return
+	}
+	pl.seen[p] = true
+	for k, c := range arena[p].children {
+		pl.at[c] = k
+	}
+}
+
+func (pl *places) forget(p int) {
+	if p < len(pl.seen) {
+		pl.seen[p] = false
+	}
+}
+
+// nextKept is the first slot of p's list from k on that TryRemove hasn't
+// emptied. A slot it did has the next one to look at in at.
+func (pl *places) nextKept(arena []nodeData, p, k int) int {
+	kids := arena[p].children
+	for k < len(kids) && arena[kids[k]].parent == dead {
+		to := 0
+		if pl.at != nil {
+			to = pl.at[kids[k]]
+		}
+		k = maxInt(to, k+1)
+	}
+	return k
+}
+
+type heldSpot struct {
 	node int
 	spot spotKind
-	at   int
+}
+
+// heldLeads is the ends of the lead lists TryRemove is putting lines above, last part first. Only a list's first lines can still change, so the rest waits here rather than move again for each block that goes (2026122220441168).
+type heldLeads map[heldSpot][][]lead
+
+// partsInOrder puts what heldLeads has of a list on the end of leads.
+func partsInOrder(leads []lead, parts [][]lead) []lead {
+	for k := len(parts) - 1; k >= 0; k-- {
+		leads = append(leads, parts[k]...)
+	}
+	return leads
+}
+
+// stillFrom is where the lines start that nothing put above the list can
+// change: past the first that isn't a comment, which ends what setOff reads,
+// and where restep gives them the levels they have whatever comes before.
+// block is for the lines at the end of a block, which adopt also reads for
+// misplaced ones: those start past a field line and have none. It's the length
+// when there's no such place.
+func stillFrom(leads []lead, block bool) int {
+	first := 0
+	for first < len(leads) && strings.HasPrefix(leads[first].text, "#") {
+		first++
+	}
+	at, room := first+1, 0
+	for k := first; k < len(leads); k++ {
+		if isField(leads[k].text) {
+			at, room = k+1, leads[k].depth+1
+			break
+		}
+		if block {
+			return len(leads)
+		}
+		if strings.HasPrefix(leads[k].text, "#") {
+			at = k
+			break
+		}
+	}
+	for k := at; k < len(leads); k++ {
+		l := &leads[k]
+		switch {
+		case strings.HasPrefix(l.text, "#"):
+			if l.depth > room {
+				return len(leads)
+			}
+			room = l.depth + 1
+		case isField(l.text):
+			room = l.depth + 1
+		case block:
+			return len(leads)
+		}
+	}
+	return minInt(at, len(leads))
 }
 
 // adoptHeir is adopt for what takes the place of what went, which a list's
@@ -4341,20 +4475,35 @@ func restampedLead(t string) (string, bool) {
 	return line, t != line
 }
 
-// repeatLine says a merge's line repeats here: the same text, or a Format
-// line or stamp with the same head, whatever format each names. A save
-// rewrites the line it reads to name this format, so a layer saved since and
-// a base that wasn't would otherwise write the line twice.
-func repeatLine(here, line string) bool {
-	if here == line {
-		return true
+// repeats says which of a merge's lines repeat one of here: the same depth and
+// text, or a Format line or stamp with the same head, whatever format each
+// names. A save rewrites the line it reads to name this format, so a layer
+// saved since and a base that wasn't would otherwise write the line twice.
+func repeats(here, over []lead) []bool {
+	dup := make([]bool, len(over))
+	if len(here) == 0 || len(over) == 0 {
+		return dup
 	}
-	for _, h := range []string{FormatLineHead, StampHead} {
-		if strings.HasPrefix(here, h) && strings.HasPrefix(line, h) {
-			return true
+	type key struct {
+		text  string
+		depth int
+	}
+	keyOf := func(l *lead) key {
+		for _, h := range [...]string{FormatLineHead, StampHead} {
+			if strings.HasPrefix(l.text, h) {
+				return key{h, l.depth}
+			}
 		}
+		return key{l.text, l.depth}
 	}
-	return false
+	had := make(map[key]bool, len(here))
+	for i := range here {
+		had[keyOf(&here[i])] = true
+	}
+	for i := range over {
+		dup[i] = had[keyOf(&over[i])]
+	}
+	return dup
 }
 
 // namesThis says the stamp read names this format whole, as `3.0`, rather
@@ -8920,8 +9069,9 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 					// before it, which sits under that field, stays in the
 					// block, with the comments before it. A misplaced line
 					// never hangs on a block, so it waits for the next line.
+					// The root goes first: with no field over the block, every line before it still waits (2026122300393384).
 					k := -1
-					for j := len(p.pending) - 1; j >= 0; j-- {
+					for j := len(p.pending) - 1; parent != root && j >= 0; j-- {
 						if isField(p.pending[j].text) {
 							k = j
 							break
@@ -9305,8 +9455,10 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			p.remapChild(n, mergeHash(nd.name, &nd.value), dispHash(nd.name, &nd.value))
 		}
 	}
+	// Every node, if anything folded. The settle below reads the lines in order.
 	for n := range p.kin {
 		p.closeHoles(n)
+		sortItemLines(&p.arena[n])
 	}
 	for n := range p.arena {
 		settleBlock(p.arena, n, 1)
@@ -10089,30 +10241,18 @@ func (d *Document) settleArraysOnce() bool {
 		}
 		anyNew = settleArrayRun(&t.inside, false, &added) || anyNew
 		anyNew = settleArrayRun(&t.after, false, &added) || anyNew
-		for from := 0; from < len(t.among); {
-			at := t.among[from].before
-			to := from
-			for to < len(t.among) && t.among[to].before == at {
-				to++
-			}
-			run := make([]lead, 0, to-from)
-			for _, a := range t.among[from:to] {
-				run = append(run, a.lead)
+		among := t.among
+		t.among = make([]amongLead, 0, len(among))
+		for from := 0; from < len(among); {
+			at := among[from].before
+			var run []lead
+			for ; from < len(among) && among[from].before == at; from++ {
+				run = append(run, among[from].lead)
 			}
 			anyNew = settleArrayRun(&run, false, &added) || anyNew
-			if len(run) == to-from {
-				for k := range run {
-					t.among[from+k].lead = run[k]
-				}
-			} else {
-				repl := make([]amongLead, 0, len(t.among)-(to-from)+len(run))
-				repl = append(repl, t.among[:from]...)
-				for _, l := range run {
-					repl = append(repl, amongLead{before: at, lead: l})
-				}
-				t.among = append(repl, t.among[to:]...)
+			for _, l := range run {
+				t.among = append(t.among, amongLead{before: at, lead: l})
 			}
-			from += len(run)
 		}
 	}
 	anyNew = settleArrayRun(&d.orphans, false, &added) || anyNew
@@ -10236,19 +10376,29 @@ func (d *Document) settleKeptOnce() bool {
 			break
 		}
 	}
-	// Out of each list latest first, so a removal leaves the earlier indices
-	// alone, then onto the end of the leading lines in order.
+	// Out of each list, then onto the end of the leading lines in order.
 	movedAny := len(among) > 0
-	var moved []lead
+	var pl places
 	for len(among) > 0 {
 		f := among[len(among)-1]
-		among = among[:len(among)-1]
-		t := d.arena[f.node].trivMut()
-		moved = append(moved, t.among[f.i].lead)
-		t.among = append(t.among[:f.i], t.among[f.i+1:]...)
-		if len(among) > 0 && among[len(among)-1].node == f.node {
-			continue
+		from := len(among) - 1
+		for from > 0 && among[from-1].node == f.node {
+			from--
 		}
+		out := among[from:]
+		among = among[:from]
+		t := d.arena[f.node].trivMut()
+		var moved []lead
+		stay := t.among[:0]
+		for i, a := range t.among {
+			if len(out) > 0 && out[0].i == i {
+				moved = append(moved, a.lead)
+				out = out[1:]
+			} else {
+				stay = append(stay, a)
+			}
+		}
+		t.among = stay
 		depth := 0
 		for j := len(t.leading) - 1; j >= 0; j-- {
 			if !strings.HasPrefix(t.leading[j].text, " ") && !strings.HasPrefix(t.leading[j].text, "\t") {
@@ -10256,20 +10406,17 @@ func (d *Document) settleKeptOnce() bool {
 				break
 			}
 		}
-		lines := make([]lead, 0, len(moved))
-		for j := len(moved) - 1; j >= 0; j-- {
-			l := moved[j]
+		for j := range moved {
+			l := &moved[j]
 			l.text = commented(l.text)
 			l.depth = depth
 			l.line = 0
 			l.kept = true
-			lines = append(lines, l)
 		}
-		moved = moved[:0]
 		// Right above the line, with its blank above them, as a reload files
 		// them.
-		d.adopt(heir{kind: heirTakes, node: f.node}, lines, false)
-		d.refile(f.node)
+		d.adopt(heir{kind: heirTakes, node: f.node}, moved, false)
+		d.refileBy(f.node, &pl)
 	}
 	// A line moved above the first list in the file is now the first
 	// thing written, so its blank goes the way the load's did.
@@ -10316,6 +10463,19 @@ type emit struct {
 	marks  [][2]int
 	bodies [][3]int
 	spans  [][2]int
+	// restampLeads() only: where each comment line starts, and its list and
+	// place there.
+	track bool
+	sites []leadSite
+}
+
+// leadSite is where a comment line starts in an emit's text, and line i of
+// the node's list it came from.
+type leadSite struct {
+	start int
+	node  int
+	at    site
+	i     int
 }
 
 // lv is what an emit wrote under one open binding line.
@@ -10488,42 +10648,42 @@ func commented(text string) string {
 func settleArrayRun(runp *[]lead, heads bool, added *int) bool {
 	run := *runp
 	settled := false
-	for k := 0; k < len(run); {
+	// The level of the array line this one is under, or -1.
+	under := -1
+	// Into a new list from the first body on, since each one put in the middle moved the rest over (2026122220441124).
+	var out []lead
+	for k := range run {
 		l := &run[k]
-		if l.text == "" || strings.IndexByte("# \t", l.text[0]) >= 0 || !arrayKept(l.text) || (heads && k+1 == len(run)) {
-			k++
-			continue
-		}
-		depth := l.depth
-		end := len(run)
-		for e := k + 1; e < len(run); e++ {
-			if !strings.HasPrefix(run[e].text, "#") && run[e].depth <= depth {
-				end = e
-				break
+		var body []lead
+		if !strings.HasPrefix(l.text, "#") {
+			if l.depth <= under {
+				under = -1
 			}
-		}
-		for x := k; x < end; x++ {
-			if strings.HasPrefix(run[x].text, "#") {
-				continue
+			if under < 0 && l.text != "" && isField(l.text) && arrayKept(l.text) && (!heads || k+1 != len(run)) {
+				under = l.depth
+				settled = true
 			}
-			body := commentedBody(run[x])
-			first, _, _ := strings.Cut(run[x].text, "\n")
-			run[x].text = commented(first)
-			run[x].kept = true
-			if len(body) > 0 {
-				run = append(run[:x+1], append(body, run[x+1:]...)...)
+			if under >= 0 {
+				body = commentedBody(*l)
+				first, _, _ := strings.Cut(l.text, "\n")
+				l.text = commented(first)
+				l.kept = true
 				*added += len(body)
-				end += len(body)
-				x += len(body)
 			}
 		}
-		settled = true
-		k = end
+		if len(body) > 0 && out == nil {
+			out = append(make([]lead, 0, len(run)+len(body)), run[:k]...)
+		}
+		if out != nil {
+			out = append(append(out, *l), body...)
+		}
+	}
+	if out != nil {
+		*runp = out
 	}
 	if settled {
-		restep(run)
+		restep(*runp)
 	}
-	*runp = run
 	return settled
 }
 
@@ -10710,6 +10870,9 @@ func pushLeads(d *Document, e *emit, leads []lead, base, node int, at site, from
 		// A kept line among list elements is part of the list's run.
 		if at != siteAmong {
 			e.mark(c.line)
+			if e.track {
+				e.sites = append(e.sites, leadSite{e.out.Len(), node, at, from + i})
+			}
 		}
 		if strings.HasPrefix(c.text, " ") || strings.HasPrefix(c.text, "\t") {
 			indent := leadingWS(c.text)
@@ -11726,20 +11889,24 @@ func bannerSpans(ls []lead, mark string, blocks bool) [][2]int {
 	field := mark + "    "
 	var spans [][2]int
 	prevKept := false
+	// Where the run from the last title closes or ends, which holds for the titles in it.
+	shut := 0
 	for i := 0; i < len(ls); {
 		start, end := i, i+1
 		switch {
 		case ls[i].text == title:
-			closed := false
-			for k := end; k < len(ls) && inRun(ls[k]); k++ {
-				if ls[k].text == mark {
-					end, closed = k+1, true
-					break
-				}
+			if shut < end {
+				shut = end
 			}
-			for !closed && end < len(ls) && inRun(ls[end]) &&
-				(strings.HasPrefix(ls[end].text, field) || ls[end].text == name) {
-				end++
+			for shut < len(ls) && inRun(ls[shut]) && ls[shut].text != mark {
+				shut++
+			}
+			if shut < len(ls) && inRun(ls[shut]) {
+				end = shut + 1
+			} else {
+				for end < shut && (strings.HasPrefix(ls[end].text, field) || ls[end].text == name) {
+					end++
+				}
 			}
 			if !blocks {
 				prevKept = true
@@ -11928,7 +12095,7 @@ func (d *Document) emitLine(idx, pos, depth int, wouldMerge bool, e *emit) {
 		// Stacked, with the kept lines where they sat.
 		writeTrailing(out, node.trailing())
 		out.WriteByte('\n')
-		among := node.among()
+		among, notes := node.among(), node.notes()
 		next := 0
 		for i := range node.value.els {
 			from := next
@@ -11942,10 +12109,9 @@ func (d *Document) emitLine(idx, pos, depth int, wouldMerge bool, e *emit) {
 			out.WriteString(column)
 			out.WriteString("- ")
 			out.WriteString(emitScalar(&node.value.els[i]))
-			for _, n := range node.notes() {
-				if n.at == i {
-					writeTrailing(out, n.text)
-				}
+			for len(notes) > 0 && notes[0].at == i {
+				writeTrailing(out, notes[0].text)
+				notes = notes[1:]
 			}
 			out.WriteByte('\n')
 			e.placed(column)
@@ -15438,6 +15604,7 @@ func (d *Document) collapseDup(node int) {
 	left, blank := besideKept(&d.arena[loser], false)
 	moved := append([]int(nil), d.arena[loser].children...)
 	foldNodeInto(d.arena, survivor, loser)
+	sortItemLines(&d.arena[survivor])
 	keep := d.arena[parent].children[:0]
 	for _, c := range d.arena[parent].children {
 		if c != loser {
@@ -15462,6 +15629,24 @@ func (d *Document) collapseDup(node int) {
 // written name's instances can change, and walking them off the index keeps a
 // write off the rest of the block.
 func (d *Document) settleFenceName(parent int, name string) {
+	joined := d.joinFenceName(parent, name)
+	if joined < 0 {
+		return
+	}
+	keep := d.arena[parent].children[:0]
+	for _, k := range d.arena[parent].children {
+		if k != joined {
+			keep = append(keep, k)
+		}
+	}
+	d.arena[parent].children = keep
+}
+
+// joinFenceName is settleFenceName, but for a list that joined an empty
+// binding: the caller takes that one out of the parent's list. There's one at
+// most, since the binding isn't empty after it, and -1 is none.
+func (d *Document) joinFenceName(parent int, name string) int {
+	joined := -1
 	empty := -1
 	var lists []int
 	for _, c := range d.childrenNamed(parent, name) {
@@ -15477,13 +15662,7 @@ func (d *Document) settleFenceName(parent int, name string) {
 			if !foldListIntoEmpty(d.arena, empty, c) {
 				continue
 			}
-			keep := d.arena[parent].children[:0]
-			for _, k := range d.arena[parent].children {
-				if k != c {
-					keep = append(keep, k)
-				}
-			}
-			d.arena[parent].children = keep
+			joined = c
 			if ix := d.index.Load(); ix != nil {
 				ix.unlink(nameKey(parent, name), c)
 				// The binding had no fields, so all of them came over.
@@ -15497,6 +15676,7 @@ func (d *Document) settleFenceName(parent int, name string) {
 			empty = c
 		}
 	}
+	return joined
 }
 
 // settle is settleBlock, dropping the name index when a list joined an empty
@@ -15533,6 +15713,7 @@ func (d *Document) foldDupsBelow(start int) {
 				left = append(left, mine...)
 				moved := append([]int(nil), d.arena[c].children...)
 				foldNodeInto(d.arena, survivor, c)
+				sortItemLines(&d.arena[survivor])
 				if ix := d.index.Load(); ix != nil {
 					ix.unlink(nameKey(parent, d.arena[c].name), c)
 					for _, k := range moved {
@@ -15544,7 +15725,7 @@ func (d *Document) foldDupsBelow(start int) {
 				stack = append(stack, survivor)
 			} else {
 				slotInsert(first, h, c)
-				d.adopt(heir{kind: heirNext, node: c}, left, blank)
+				d.adopt(heir{kind: heirNext, node: c, above: dead}, left, blank)
 				left, blank = nil, false
 				keep = append(keep, c)
 			}
@@ -15656,6 +15837,7 @@ func (d *Document) TryRemove(path string) Read[int] {
 	// Rebuilding a list puts back the parent of every node it drops, so a mark
 	// still standing is also the answer to "has this parent been done yet" -
 	// no separate pass to dedupe the parents.
+	var pl places
 	for _, pr := range pairs {
 		if d.arena[pr.node].parent != dead {
 			continue
@@ -15678,7 +15860,7 @@ func (d *Document) TryRemove(path string) Read[int] {
 				mine, blank = besideKept(&d.arena[c], blank)
 				left = append(left, mine...)
 			} else {
-				d.adopt(heir{kind: heirNext, node: c}, left, blank)
+				d.adopt(heir{kind: heirNext, node: c, above: dead}, left, blank)
 				left, blank = nil, false
 				kids = append(kids, c)
 			}
@@ -15687,7 +15869,7 @@ func (d *Document) TryRemove(path string) Read[int] {
 		d.arena[pr.parent].starList = d.arena[pr.parent].starList || stacked
 		// The next merge has a stacked list to put in brackets.
 		d.bracketed = d.bracketed && !stacked
-		d.adopt(heir{kind: heirLast, node: pr.parent}, left, blank)
+		d.adoptBy(heir{kind: heirLast, node: pr.parent}, left, blank, &pl)
 		// The lines around what went are filed as a reload files them.
 		settlePairs(d.arena, pr.parent, 0)
 		settleHead(d.arena, pr.parent)
@@ -15699,13 +15881,27 @@ func (d *Document) TryRemove(path string) Read[int] {
 		open = append(open, pr.parent)
 	}
 	emptied := append([]int(nil), open...)
+	// Marked as above, and out of the lists in one pass at the end. One at the
+	// end of its list comes off at once, so that way the last child is a real one.
+	var gone []pair
+	var holed []int
+	held := heldLeads{}
 	for len(open) > 0 {
 		p := open[len(open)-1]
 		open = open[:len(open)-1]
-		if p == root || len(d.arena[p].children) != 0 || !openedByKept(&d.arena[p]) || !d.live(p) {
+		pp := d.arena[p].parent
+		if p == root || pp == dead || len(d.arena[p].children) != 0 {
 			continue
 		}
-		pp := d.arena[p].parent
+		d.unhold(heldSpot{p, spotLeading}, held)
+		if !openedByKept(&d.arena[p]) {
+			continue
+		}
+		at := pl.slot(d.arena, p)
+		if at < 0 {
+			continue
+		}
+		d.unhold(heldSpot{p, spotInside}, held)
 		t := d.arena[p].trivMut()
 		left := t.leading
 		for _, l := range append(t.head, t.inside...) {
@@ -15717,37 +15913,160 @@ func (d *Document) TryRemove(path string) Read[int] {
 		if ix := d.index.Load(); ix != nil {
 			ix.unlink(nameKey(pp, d.arena[p].name), p)
 		}
-		kids := d.arena[pp].children
-		at := 0
-		for k, c := range kids {
-			if c == p {
-				at = k
-				break
-			}
-		}
 		stacked := stacks(&d.arena[pp])
-		d.arena[pp].children = append(kids[:at:at], kids[at+1:]...)
 		d.arena[pp].starList = d.arena[pp].starList || stacked
 		d.bracketed = d.bracketed && !stacked
-		d.adopt(d.heirAt(pp, at), left, false)
+		d.arena[p].parent = dead
+		gone = append(gone, pair{p, pp})
+		next := pl.nextKept(d.arena, pp, at+1)
+		if pl.at != nil {
+			pl.at[p] = next
+		}
+		kids := d.arena[pp].children
+		for len(kids) > 0 && d.arena[kids[len(kids)-1]].parent == dead {
+			kids = kids[:len(kids)-1]
+		}
+		d.arena[pp].children = kids
+		to := heir{kind: heirLast, node: pp}
+		if next < len(kids) {
+			holed = append(holed, pp)
+			to = heir{kind: heirNext, node: kids[next], above: pp}
+			for k := at - 1; k >= 0; k-- {
+				if d.arena[kids[k]].parent != dead {
+					to.above = kids[k]
+					break
+				}
+			}
+		}
+		tail := held[heldSpot{p, spotAfter}]
+		delete(held, heldSpot{p, spotAfter})
+		d.handOn(to, left, tail, len(open) > 0, held, &pl)
 		open = append(open, pp)
 		emptied = append(emptied, pp)
 	}
+	for spot := range held {
+		d.unhold(spot, held)
+	}
+	d.dropDead(holed)
 	// An empty binding that lost its last field takes a stacked list of its
 	// name after it, and a list that lost its last field goes in brackets
 	// there, as a reload reads them (2026100520243961).
 	sort.Ints(emptied)
+	holed = nil
+	// A second look at one name finds nothing new, unless a list joined.
+	type named struct {
+		parent int
+		name   string
+	}
+	done := map[named]bool{}
 	for k, p := range emptied {
 		if k > 0 && emptied[k-1] == p {
 			continue
 		}
-		if p != root && len(d.arena[p].children) == 0 && (d.arena[p].value.kind == vEmpty || d.arena[p].value.kind == vArray) && d.live(p) {
-			d.settleFenceName(d.arena[p].parent, d.arena[p].name)
+		nd := &d.arena[p]
+		if p == root || nd.parent == dead || len(nd.children) != 0 || (nd.value.kind != vEmpty && nd.value.kind != vArray) {
+			continue
 		}
+		key := named{nd.parent, nd.name}
+		if done[key] {
+			continue
+		}
+		if c := d.joinFenceName(key.parent, key.name); c >= 0 {
+			d.arena[c].parent = dead
+			gone = append(gone, pair{c, key.parent})
+			holed = append(holed, key.parent)
+		} else {
+			done[key] = true
+		}
+	}
+	d.dropDead(holed)
+	for _, g := range gone {
+		d.arena[g.node].parent = g.parent
 	}
 	settleFirstBlank(d.arena, &d.orphans)
 	d.resettleKept()
 	return Read[int]{Value: len(targets), Status: status}.at(line, nil)
+}
+
+// dropDead takes what TryRemove marked out of the child lists of parents.
+func (d *Document) dropDead(parents []int) {
+	sort.Ints(parents)
+	for i, p := range parents {
+		if i > 0 && parents[i-1] == p {
+			continue
+		}
+		keep := d.arena[p].children[:0]
+		for _, c := range d.arena[p].children {
+			if d.arena[c].parent != dead {
+				keep = append(keep, c)
+			}
+		}
+		d.arena[p].children = keep
+	}
+}
+
+// handOn is adopt for TryRemove, where the blocks that go one after another
+// hand their lines to one place. tail is what was held of the last list in
+// lines, and more says that others may go.
+func (d *Document) handOn(to heir, lines []lead, tail [][]lead, more bool, held heldLeads, pl *places) {
+	spot := heldSpot{to.node, spotLeading}
+	switch {
+	case to.kind == heirNext:
+		if to.above != dead {
+			d.unhold(heldSpot{to.above, spotAfter}, held)
+		}
+	case to.node == root:
+		spot.spot = spotFooter
+	default:
+		spot.spot = spotInside
+		if kids := d.arena[to.node].children; len(kids) > 0 {
+			spot = heldSpot{kids[len(kids)-1], spotAfter}
+		}
+	}
+	// The tail can stay held only at the end of the list it goes to. The
+	// comments that end it go below with a misplaced line.
+	stays := len(tail) > 0 && (spot.spot == spotAfter || spot.spot == spotInside)
+	if stays && strings.HasPrefix(tail[0][len(tail[0])-1].text, "#") {
+		for k := range lines {
+			if strings.HasPrefix(lines[k].text, " ") || strings.HasPrefix(lines[k].text, "\t") {
+				stays = false
+				break
+			}
+		}
+	}
+	if stays {
+		d.unhold(spot, held)
+	} else {
+		lines = partsInOrder(lines, tail)
+	}
+	below := d.adoptHere(to, lines, false)
+	if stays {
+		held[spot] = tail
+	}
+	if more {
+		d.hold(spot, held)
+	}
+	if len(below) > 0 {
+		d.handOn(d.heirBelow(to.node, pl), below, nil, more, held, pl)
+	}
+}
+
+// hold sets aside the end of a lead list that no line put above it can change.
+func (d *Document) hold(spot heldSpot, held heldLeads) {
+	list := d.spotList(spot.node, spot.spot)
+	if at := stillFrom(*list, spot.spot == spotAfter || spot.spot == spotInside); at < len(*list) {
+		held[spot] = append(held[spot], (*list)[at:])
+		*list = (*list)[:at:at]
+	}
+}
+
+// unhold puts back what hold set aside.
+func (d *Document) unhold(spot heldSpot, held heldLeads) {
+	if parts, ok := held[spot]; ok {
+		delete(held, spot)
+		list := d.spotList(spot.node, spot.spot)
+		*list = partsInOrder(*list, parts)
+	}
 }
 
 // adoptFolded: a load's fold hands on what the later instance leaves, as a
@@ -15764,11 +16083,7 @@ func (d *Document) adoptFolded(folded []foldRec) {
 		}
 		return x.line < y.line
 	})
-	// Each node's place among its siblings, for the parents of these.
-	atOf, indexed := make([]int, len(d.arena)), make([]bool, len(d.arena))
-	for k := range atOf {
-		atOf[k] = -1
-	}
+	var pl places
 	// All first, since 2 folds can fill one place.
 	var moves []foldMove
 	for x := 0; x < len(folded); {
@@ -15799,13 +16114,8 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			continue
 		}
 		p := d.arena[c].parent
-		if !indexed[p] {
-			indexed[p] = true
-			for k, kid := range d.arena[p].children {
-				atOf[kid] = k
-			}
-		}
-		if atOf[c] < 0 {
+		at := pl.slot(d.arena, c)
+		if at < 0 {
 			continue
 		}
 		// What the later lines leave, as besideKept splits a node's lines: up
@@ -15823,7 +16133,7 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			line := 0
 			for _, l := range t.leading[a:end] {
 				line = maxInt(line, l.line)
-				moves = append(moves, foldMove{p, atOf[c] + 1, line, []lead{l}, false})
+				moves = append(moves, foldMove{p, at + 1, line, []lead{l}, false})
 			}
 			t.leading = append(t.leading[:a], t.leading[end:]...)
 			// The first comment each later line left owes its blank.
@@ -15839,14 +16149,14 @@ func (d *Document) adoptFolded(folded []foldRec) {
 				first = r
 				if l.blankBefore {
 					l.blankBefore = false
-					moves = append(moves, foldMove{p, atOf[c] + 1, l.line, nil, true})
+					moves = append(moves, foldMove{p, at + 1, l.line, nil, true})
 				}
 			}
 			restep(t.leading)
 		}
 		for _, f := range each {
 			if f.blank {
-				moves = append(moves, foldMove{p, atOf[c] + 1, f.line, nil, true})
+				moves = append(moves, foldMove{p, at + 1, f.line, nil, true})
 			}
 		}
 	}
@@ -15872,9 +16182,9 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			group = append(group, moves[k].lines...)
 			blank = blank || moves[k].blank
 		}
-		d.adopt(d.heirAt(p, j), group, blank)
-		if k == len(moves) || moves[k].parent != p {
-			settleBlock(d.arena, p, 1)
+		d.adoptBy(d.heirAt(p, j), group, blank, &pl)
+		if (k == len(moves) || moves[k].parent != p) && settleBlock(d.arena, p, 1) {
+			pl.forget(p)
 		}
 	}
 }
@@ -15891,6 +16201,34 @@ func (d *Document) adoptFolded(folded []foldRec) {
 // reload files it, with the comments after it that come before another
 // misplaced line or the end.
 func (d *Document) adopt(to heir, lines []lead, blank bool) {
+	d.adoptBy(to, lines, blank, &places{})
+}
+
+// adoptBy is adopt in a loop, which looks its nodes up in pl.
+func (d *Document) adoptBy(to heir, lines []lead, blank bool, pl *places) {
+	if below := d.adoptHere(to, lines, blank); len(below) > 0 {
+		d.adoptHere(d.heirBelow(to.node, pl), below, false)
+	}
+}
+
+// heirBelow is what comes right after block p: the next binding line, or the
+// footer.
+func (d *Document) heirBelow(p int, pl *places) heir {
+	for at := p; at != root; at = d.arena[at].parent {
+		if k := pl.slot(d.arena, at); k >= 0 {
+			up := d.arena[at].parent
+			next := pl.nextKept(d.arena, up, k+1)
+			if kids := d.arena[up].children; next < len(kids) {
+				return heir{kind: heirNext, node: kids[next], above: at}
+			}
+		}
+	}
+	return heir{kind: heirLast, node: root}
+}
+
+// adoptHere is adopt, but for the lines that go below the block to ends, which
+// it returns.
+func (d *Document) adoptHere(to heir, lines []lead, blank bool) (below []lead) {
 	// Above the node's comments, else above its line.
 	if blank && (to.kind == heirTakes || to.kind == heirNext) {
 		nd := &d.arena[to.node]
@@ -15903,34 +16241,22 @@ func (d *Document) adopt(to heir, lines []lead, blank bool) {
 	switch {
 	case to.kind == heirTakes:
 		adoptHeir(&d.arena[to.node], lines)
-	case to.kind == heirAt:
-		// The blank goes on the first line left, else on the line that
-		// followed, else on the line the list is above.
-		list := d.spotList(to.node, to.spot)
-		ls := *list
-		switch {
-		case len(lines) > 0:
-			lines[0].blankBefore = blank
-		case to.at < len(ls):
-			ls[to.at].blankBefore = ls[to.at].blankBefore || blank
-		case to.spot == spotLeading:
-			d.arena[to.node].blankBefore = d.arena[to.node].blankBefore || blank
-		}
-		*list = append(ls[:to.at:to.at], append(lines, ls[to.at:]...)...)
 	case to.kind == heirNext:
 		if len(lines) == 0 {
-			return
+			return nil
 		}
 		t := d.arena[to.node].trivMut()
 		t.leading = append(lines, t.leading...)
 		restep(t.leading)
-		d.refile(to.node)
+		if to.above != dead {
+			refilePair(d.arena, to.above, to.node)
+		}
 	case to.node == root:
 		if blank && len(d.orphans) > 0 {
 			d.orphans[0].blankBefore = true
 		}
 		if len(lines) == 0 {
-			return
+			return nil
 		}
 		d.orphans = append(lines, d.orphans...)
 		restep(d.orphans)
@@ -15939,7 +16265,6 @@ func (d *Document) adopt(to heir, lines []lead, blank bool) {
 		if t := d.arena[parent].trivia; blank && t != nil && len(t.after) > 0 {
 			t.after[0].blankBefore = true
 		}
-		var below []lead
 		for at := range lines {
 			if strings.HasPrefix(lines[at].text, " ") || strings.HasPrefix(lines[at].text, "\t") {
 				// A comment goes with the line after it, as a reload files
@@ -15979,24 +16304,8 @@ func (d *Document) adopt(to heir, lines []lead, blank bool) {
 				restep(t.inside)
 			}
 		}
-		if len(below) == 0 {
-			return
-		}
-		// Right after the block: the next binding line, or the footer.
-		at := parent
-		for at != root {
-			up := d.arena[at].parent
-			kids := d.arena[up].children
-			for k, c := range kids {
-				if c == at && k+1 < len(kids) {
-					d.adopt(heir{kind: heirNext, node: kids[k+1]}, below, false)
-					return
-				}
-			}
-			at = up
-		}
-		d.adopt(heir{kind: heirLast, node: root}, below, false)
 	}
+	return below
 }
 
 // spotList is the lead list spot names on node n.
@@ -16020,29 +16329,35 @@ func (d *Document) spotList(n int, spot spotKind) *[]lead {
 // takeBanners takes the info block out of the lead list spot names on node
 // n, where bannerSpans finds it. A line in a block that the block does not
 // write is the author's, as a Schema line or an "##    Owner" line is, and
-// stays where the block was, through adopt, with the blank that set the
-// block off. It returns how many came off.
+// stays where the block was. The blank that set a block off goes on the first
+// line left, else on the line that followed, else on the line the list is
+// above. It returns how many came off.
 func (d *Document) takeBanners(n int, spot spotKind, mark string, blocks bool) int {
-	spans := bannerSpans(*d.spotList(n, spot), mark, blocks)
-	// From the end, so each start still holds.
-	for k := len(spans) - 1; k >= 0; k-- {
-		start, end := spans[k][0], spans[k][1]
-		list := d.spotList(n, spot)
-		ls := *list
-		blank := ls[start].blankBefore
-		var left []lead
-		for _, l := range ls[start:end] {
-			if !bannerOwn(l.text, mark) {
-				left = append(left, l)
-			}
-		}
-		*list = append(ls[:start:start], ls[end:]...)
-		d.adopt(heir{kind: heirAt, node: n, spot: spot, at: start}, left, blank)
+	list := d.spotList(n, spot)
+	spans := bannerSpans(*list, mark, blocks)
+	if len(spans) == 0 {
+		return 0
 	}
-	if len(spans) > 0 {
-		// What followed a block steps up to fit the run, once the run is
-		// whole again.
-		restep(*d.spotList(n, spot))
+	left := make([]lead, 0, len(*list))
+	k, end, owed := 0, 0, false
+	for i, l := range *list {
+		if k < len(spans) && spans[k][0] == i {
+			end = spans[k][1]
+			k++
+			owed = owed || l.blankBefore
+		}
+		if i < end && bannerOwn(l.text, mark) {
+			continue
+		}
+		l.blankBefore = l.blankBefore || owed
+		owed = false
+		left = append(left, l)
+	}
+	*list = left
+	// What followed a block steps up to fit the run.
+	restep(left)
+	if owed && spot == spotLeading {
+		d.arena[n].blankBefore = true
 	}
 	return len(spans)
 }
@@ -16051,48 +16366,33 @@ func (d *Document) takeBanners(n int, spot spotKind, mark string, blocks bool) i
 // there, else the parent.
 func (d *Document) heirAt(parent, at int) heir {
 	if kids := d.arena[parent].children; at < len(kids) {
-		return heir{kind: heirNext, node: kids[at]}
+		above := parent
+		if at > 0 {
+			above = kids[at-1]
+		}
+		return heir{kind: heirNext, node: kids[at], above: above}
 	}
 	return heir{kind: heirLast, node: parent}
 }
 
 // refile files the lines above a node as a reload files them: a run a blank
 // sets off from it is the one above's. A no-op for a node not in its
-// parent's list, as one a remove is rebuilding.
+// parent's list.
 func (d *Document) refile(node int) {
-	p := d.arena[node].parent
-	if p < 0 || p >= len(d.arena) {
-		return
-	}
-	for i, c := range d.arena[p].children {
-		if c == node {
-			refilePair(d.arena, p, i)
-			return
-		}
-	}
+	d.refileBy(node, &places{})
 }
 
-// live: still in the tree, each node up to root in its parent's list. A
-// removed node keeps its parent link, so the link alone does not say.
-func (d *Document) live(node int) bool {
-	for node != root {
-		p := d.arena[node].parent
-		if p == dead {
-			return false
-		}
-		found := false
-		for _, c := range d.arena[p].children {
-			if c == node {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-		node = p
+// refileBy is refile in a loop, which looks its nodes up in pl.
+func (d *Document) refileBy(node int, pl *places) {
+	k := pl.slot(d.arena, node)
+	if k < 0 {
+		return
 	}
-	return true
+	above := d.arena[node].parent
+	if k > 0 {
+		above = d.arena[above].children[k-1]
+	}
+	refilePair(d.arena, above, node)
 }
 
 // SetComment attaches a leading comment line to the node at a path (creating an
@@ -16249,48 +16549,30 @@ func (d *Document) SetBanner(on bool) int {
 // restampLeads sets the Format line or stamp the save rewrites to name this
 // format to name it in the document too, so banner on judges the line the
 // save writes, as it does on a reload of that save. A beta1 block at the end
-// that the save makes current is current here too. The line is found by
-// trying each Format line and stamp until the text is the saved one.
+// that the save makes current is current here too. The emit says which lead
+// the line came from.
 func (d *Document) restampLeads() {
-	type try struct {
-		n    int
-		spot spotKind
-		i    int
-		line string
-	}
-	var tries []try
-	look := func(n int, spot spotKind) {
-		for i, l := range *d.spotList(n, spot) {
-			if line, ok := restampedLead(l.text); ok {
-				tries = append(tries, try{n, spot, i, line})
-			}
-		}
-	}
-	look(root, spotFooter)
-	for n := range d.arena {
-		if d.arena[n].trivia != nil {
-			for _, spot := range []spotKind{spotLeading, spotAfter, spotHead, spotInside} {
-				look(n, spot)
-			}
-		}
-	}
-	if len(tries) == 0 {
+	e := newEmit(len(d.arena)*24, false)
+	e.track = true
+	d.emitAll(e)
+	text := e.out.String()
+	found := formatLineRead(text)
+	if found.Status != Good || namesNewer(found) || namesThis(found) {
 		return
 	}
-	text := d.canonicalText()
-	want, ok := stamped(text)
-	if !ok || want == text {
-		return
+	start := 0
+	for k := 1; k < found.Line; k++ {
+		start += strings.IndexByte(text[start:], '\n') + 1
 	}
-	for _, t := range tries {
-		l := &(*d.spotList(t.n, t.spot))[t.i]
-		old := l.text
-		l.text = t.line
-		if d.canonicalText() == want {
-			l.line = 0
-			return
+	for _, s := range e.sites {
+		if s.start != start {
+			continue
 		}
-		l.text = old
+		l := &(*d.leadsMut(s.at, s.node))[s.i]
+		if line, ok := restampedLead(l.text); ok {
+			l.text, l.line = line, 0
+		}
+		return
 	}
 }
 
@@ -16808,8 +17090,9 @@ func (d *Document) Merge(over *Document) {
 			bracket(&d.arena[n])
 		}
 		// The lines a list's items had are filed as a reload files them.
+		var pl places
 		for _, n := range moved {
-			d.refile(n)
+			d.refileBy(n, &pl)
 		}
 		d.bracketed = true
 	}
@@ -16829,7 +17112,7 @@ func (d *Document) Merge(over *Document) {
 	// Layers commonly share a footer; keeping one copy of each keeps a
 	// stack of files from repeating it once per layer. Only the lines
 	// already here count: a layer's own repeats are its content.
-	had := len(d.orphans)
+	dup := repeats(d.orphans, over.orphans)
 	// A repeat skipped here may be the line the next one sat under, and a
 	// reload puts a comment at most one level past the comment or kept field
 	// line before it, so none goes deeper than that.
@@ -16860,14 +17143,7 @@ func (d *Document) Merge(over *Document) {
 		if strings.HasPrefix(o.text, StampHead) {
 			continue
 		}
-		seen := false
-		for _, e := range d.orphans[:had] {
-			if !whole[i] && repeatLine(e.text, o.text) && e.depth == o.depth {
-				seen = true
-				break
-			}
-		}
-		if !seen {
+		if whole[i] || !dup[i] {
 			if strings.HasPrefix(o.text, "#") {
 				if o.depth > room {
 					o.depth = room
@@ -16922,12 +17198,9 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 	// As at the top of the file: a blank sets the layer's opening lines off
 	// from the base's, and a line already there isn't written twice.
 	had := len(bt.head)
-	for _, o := range st.head {
-		dup := false
-		for _, e := range bt.head[:had] {
-			dup = dup || repeatLine(e.text, o.text) && e.depth == o.depth
-		}
-		if dup {
+	dup := repeats(bt.head, st.head)
+	for i, o := range st.head {
+		if dup[i] {
 			continue
 		}
 		if had > 0 && len(bt.head) == had {
@@ -16936,9 +17209,8 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 		bt.head = append(bt.head, o)
 	}
 	bt.among = append(bt.among, st.among...)
-	sort.SliceStable(bt.among, func(i, j int) bool { return bt.among[i].before < bt.among[j].before })
 	bt.notes = append(bt.notes, st.notes...)
-	sort.SliceStable(bt.notes, func(i, j int) bool { return bt.notes[i].at < bt.notes[j].at })
+	sortItemLines(&d.arena[base])
 }
 
 // mergeTop: the top of a layer's file joins the top of this one, as its
@@ -16946,17 +17218,14 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 // sets it off from the lines above it and the first field.
 func (d *Document) mergeTop(over *Document) {
 	had := len(d.arena[root].head())
+	dup := repeats(d.arena[root].head(), over.arena[root].head())
 	added := false
-	for _, o := range over.arena[root].head() {
+	for i, o := range over.arena[root].head() {
 		if strings.HasPrefix(o.text, StampHead) {
 			continue
 		}
 		t := d.arena[root].trivMut()
-		dup := false
-		for _, e := range t.head[:had] {
-			dup = dup || repeatLine(e.text, o.text) && e.depth == o.depth
-		}
-		if dup {
+		if dup[i] {
 			continue
 		}
 		if !added {
@@ -20861,15 +21130,6 @@ func (d *Document) vNode(c *constraint, n int, out *[]Diagnostic) {
 			}
 		}
 	}
-}
-
-func hasNode(xs []int, v int) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 func containsInt(xs []int64, v int64) bool {

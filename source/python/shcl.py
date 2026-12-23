@@ -1172,7 +1172,9 @@ def _fold_node_into(arena, survivor, loser):
 	"""Merge a later instance into an earlier one under the in-file merge rule:
 	children and trivia move over, first trailing wins (a second demotes to a
 	leading line), first spelling stays. The caller drops the loser from the
-	parent's child list; it keeps its arena slot, unreferenced."""
+	parent's child list; it keeps its arena slot, unreferenced. It also calls
+	_sort_item_lines before anything reads those lines in order: the parser once,
+	after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809)."""
 	# Lists are references: after each move, point the loser at a fresh empty
 	# list so the two nodes never share one.
 	kids = arena[loser].children
@@ -1200,9 +1202,14 @@ def _fold_node_into(arena, survivor, loser):
 		st.after.extend(lt.after)
 		st.inside.extend(lt.inside)
 		st.among.extend(lt.among)
-		st.among.sort(key=lambda a: a[0])
 		st.notes.extend(lt.notes)
-		st.notes.sort(key=lambda a: a[0])
+
+
+def _sort_item_lines(nd):
+	"""The lines among a list's items and the comments on them, back in item order after another list's went on the end."""
+	if nd.trivia is not None:
+		nd.trivia.among.sort(key=lambda a: a[0])
+		nd.trivia.notes.sort(key=lambda a: a[0])
 
 
 def _settle_block(arena, n, start):
@@ -1303,22 +1310,25 @@ def _settle_pairs(arena, n, start):
 	sibling, but for a run set off from it by a blank, which stays the
 	child's. The first child does the same with the lines that open the
 	block."""
-	for i in range(0 if start <= 1 else start, len(arena[n].children)):
-		_refile_pair(arena, n, i)
+	kids = arena[n].children
+	owner = n if start <= 1 else kids[start - 1]
+	for i in range(0 if start <= 1 else start, len(kids)):
+		_refile_pair(arena, owner, kids[i])
+		owner = kids[i]
 
 
-def _refile_pair(arena, n, i):
-	"""_settle_pairs() for the lines above child i of n alone: the run is the
-	lines that open the block, or the previous child's trailing lines from the
+def _refile_pair(arena, owner, nxt):
+	"""_settle_pairs() for the lines above child nxt alone. owner is what comes
+	before it, the previous child or else the parent: the run is the lines that
+	open the parent's block, or the previous child's trailing lines from the
 	first at its own level, then the child's leading lines. Only lines that
 	change sides move."""
-	nxt = arena[n].children[i]
-	owner = n if i == 0 else arena[n].children[i - 1]
+	opens = arena[nxt].parent == owner
 	t = arena[owner].trivia
 	at = 0
 	up = []
 	if t is not None:
-		if i == 0:
+		if opens:
 			up = t.head
 		else:
 			at = next((k for k, c in enumerate(t.after) if c.depth == 0), len(t.after))
@@ -1334,7 +1344,7 @@ def _refile_pair(arena, n, i):
 	if cut == plen:
 		return
 	ot = arena[owner]._triv()
-	lst = ot.head if i == 0 else ot.after
+	lst = ot.head if opens else ot.after
 	nt = arena[nxt]._triv()
 	if cut < plen:
 		nt.leading = lst[at + cut:] + nt.leading
@@ -1486,14 +1496,86 @@ def _unstack(nd):
 # Who gets the lines of something an edit took away, with a node, for
 # _adopt() (design.md, Lines an edit takes from their node): what takes its
 # place, such as a list for its items; else the next sibling; else the
-# parent's trailing lines, or the footer at the top, with the parent. For
-# something that sat in a lead list, such as the info block, the lines stay
-# where it was: _HEIR_AT, with the node, the list's spot and the index.
-_HEIR_TAKES, _HEIR_NEXT, _HEIR_LAST, _HEIR_AT = 0, 1, 2, 3
+# parent's trailing lines, or the footer at the top, with the parent. The
+# next sibling comes with what's before it now, for _refile_pair(), or _DEAD
+# while its parent's list is rebuilt, which files the lines itself.
+_HEIR_TAKES, _HEIR_NEXT, _HEIR_LAST = 0, 1, 2
 
 # The lead lists something can be taken out of. The footer's node is the
 # root.
 _SPOT_LEADING, _SPOT_AFTER, _SPOT_HEAD, _SPOT_INSIDE, _SPOT_FOOTER = 0, 1, 2, 3, 4
+
+
+class _Places:
+	"""Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap."""
+	__slots__ = ("at", "seen", "walked")
+
+	def __init__(self) -> None:
+		self.at: dict[int, int] = {}
+		self.seen: set[int] = set()
+		self.walked = 0
+
+	def slot(self, arena: list[_Node], node: int) -> int:
+		"""The node's slot, or -1 when it's not in its parent's list."""
+		p = arena[node].parent
+		if not 0 <= p < len(arena):
+			return -1
+		kids = arena[p].children
+		if not self.seen:
+			self.walked += len(kids)
+			if self.walked < len(arena):
+				return kids.index(node) if node in kids else -1
+		self.index(arena, p)
+		k = self.at.get(node, -1)
+		return k if 0 <= k < len(kids) and kids[k] == node else -1
+
+	def index(self, arena: list[_Node], p: int) -> None:
+		if p not in self.seen:
+			self.seen.add(p)
+			self.at.update((c, k) for k, c in enumerate(arena[p].children))
+
+	def next_kept(self, arena: list[_Node], p: int, k: int) -> int:
+		"""The first slot of p's list from k on that try_remove() hasn't
+		emptied. A slot it did has the next one to look at in `at`."""
+		kids = arena[p].children
+		while k < len(kids) and arena[kids[k]].parent == _DEAD:
+			k = max(self.at.get(kids[k], 0), k + 1)
+		return k
+
+
+# The ends of the lead lists try_remove() is putting lines above, by node and spot, last part first. Only a list's first lines can still change, so the rest waits here rather than move again for each block that goes (2026122220441168).
+_Held = dict[tuple[int, int], list[list[_Lead]]]
+
+
+def _still_from(leads: list[_Lead], block: bool) -> int:
+	"""Where the lines start that nothing put above the list can change: past
+	the first that isn't a comment, which ends what _set_off() reads, and where
+	_restep() gives them the levels they have whatever comes before. `block` is
+	for the lines at the end of a block, which _adopt() also reads for misplaced
+	ones: those start past a field line and have none. It's the length when
+	there's no such place."""
+	first = next((k for k, c in enumerate(leads) if not c.text.startswith("#")), len(leads))
+	at, room = first + 1, 0
+	for k in range(first, len(leads)):
+		if _is_field(leads[k].text):
+			at, room = k + 1, leads[k].depth + 1
+			break
+		if block:
+			return len(leads)
+		if leads[k].text.startswith("#"):
+			at = k
+			break
+	for k in range(at, len(leads)):
+		c = leads[k]
+		if c.text.startswith("#"):
+			if c.depth > room:
+				return len(leads)
+			room = c.depth + 1
+		elif _is_field(c.text):
+			room = c.depth + 1
+		elif block:
+			return len(leads)
+	return min(at, len(leads))
 
 
 def _adopt_heir(nd, lines):
@@ -3617,12 +3699,16 @@ def _restamped_lead(t: str) -> str | None:
 	return line if t != line else None
 
 
-def _repeat_line(here: str, line: str) -> bool:
-	"""A merge's line `line` repeats `here`: the same text, or a Format line or
-	stamp with the same head, whatever format each names. A save rewrites the
-	line it reads to name this format, so a layer saved since and a base that
-	wasn't would otherwise write the line twice."""
-	return here == line or any(here.startswith(h) and line.startswith(h) for h in (FORMAT_LINE_HEAD, STAMP_HEAD))
+def _repeats(here: list[_Lead], over: list[_Lead]) -> list[bool]:
+	"""Which of a merge's lines repeat one of `here`: the same depth and text,
+	or a Format line or stamp with the same head, whatever format each names. A
+	save rewrites the line it reads to name this format, so a layer saved since
+	and a base that wasn't would otherwise write the line twice."""
+	def key(e: _Lead) -> tuple[str, int]:
+		return next((h for h in (FORMAT_LINE_HEAD, STAMP_HEAD) if e.text.startswith(h)), e.text), e.depth
+
+	had = {key(e) for e in here} if over else set()
+	return [key(o) in had for o in over]
 
 
 def _names_this(stamp: Read[int]) -> bool:
@@ -3853,9 +3939,10 @@ def _v2_fence_close(line, ch, length):
 	return t if len(t) >= length and all(c == ch for c in t) else None
 
 
-def _v2_raw_body(lines, ch, length, v2):
+def _v2_raw_body(lines, start, ch, length, v2):
 	"""A raw body as 1.0 to 2.0 read it, for the lines after its opening
-	fence. Those formats took the indent shared by the body's lines that hold
+	fence, which begin at start: a slice for each block copied the rest of the
+	file (2026122300393437). Those formats took the indent shared by the body's lines that hold
 	more than blanks off each line. 1.x blanked a line of blanks, and 2.0 took
 	off what such a line shares with that indent. Now only the closing fence's
 	indent comes off. So when a line would read otherwise now, each line that
@@ -3870,8 +3957,8 @@ def _v2_raw_body(lines, ch, length, v2):
 		return []
 	body = []
 	nest = None
-	for line in lines:
-		b = line.rstrip("\r")
+	for k in range(start, len(lines)):
+		b = lines[k].rstrip("\r")
 		if _v2_fence_close(b, ch, length) is not None:
 			nest = _leading_ws(b)
 			break
@@ -3906,13 +3993,13 @@ def _v2_raw_body(lines, ch, length, v2):
 	return out
 
 
-def _v2_reads_body_otherwise(lines, ch, length):
+def _v2_reads_body_otherwise(lines, start, ch, length):
 	"""Whether 1.0, 1.1 or 2.0 read a raw body, for the lines after its
-	opening fence, otherwise than these rules do: with the indent its lines
+	opening fence, from start on, otherwise than these rules do: with the indent its lines
 	shared taken off, or closed on a line only they took as its closing
 	fence."""
-	for line in lines:
-		b = line.rstrip("\r")
+	for k in range(start, len(lines)):
+		b = lines[k].rstrip("\r")
 		if _v2_fence_close(b, ch, length) is not None:
 			if not _is_fence_close(b, ch, length):
 				return True
@@ -3920,7 +4007,7 @@ def _v2_reads_body_otherwise(lines, ch, length):
 	return any(
 		r is not None
 		for v in (_V2Read.FROM_11, _V2Read.FROM_20)
-		for r in _v2_raw_body(lines, ch, length, v)
+		for r in _v2_raw_body(lines, start, ch, length, v)
 	)
 
 
@@ -4178,13 +4265,13 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, a
 		# A body is written to read as it did only where the current rules
 		# open the same block on the same line.
 		if fence is not None and not raw_then and now.fence == fence:
-			raw_body = iter(_v2_raw_body(lines[i + 1:], fence[0], fence[1], st.v2))
+			raw_body = iter(_v2_raw_body(lines, i + 1, fence[0], fence[1], st.v2))
 			# A file that may be 3.0 keeps the body as typed, and one 1.0 to
 			# 2.0 read otherwise reads two ways.
 			if (
 				st.v2 is _V2Read.EITHER
 				and not st.from_v2
-				and _v2_reads_body_otherwise(lines[i + 1:], fence[0], fence[1])
+				and _v2_reads_body_otherwise(lines, i + 1, fence[0], fence[1])
 			):
 				st.ambiguous += 1
 				amb_at.append(i + 1)
@@ -6993,7 +7080,8 @@ class _Parser:
 					# before it, which sits under that field, stays in the
 					# block, with the comments before it. A misplaced line
 					# never hangs on a block, so it waits for the next line.
-					k = next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
+					# The root goes first: with no field over the block, every line before it still waits (2026122300393384).
+					k = None if parent == _ROOT else next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
 					base = next((ind for ind, n in reversed(self.stack) if n == parent), None)
 					if parent != _ROOT and k is not None and base is not None:
 						moved = [p for p in self.pending[:k + 1] if not p.text.startswith((" ", "\t"))]
@@ -7285,6 +7373,10 @@ class _Parser:
 				self._remap_child(n, _merge_key(nd.name, nd.value), (nd.name, _disp_key(nd.value)))
 		for n in list(self.holes):
 			self._close_holes(n)
+		# Every node, if anything folded. The settle below reads the lines in order.
+		if self.kin_seq:
+			for nd in self.arena:
+				_sort_item_lines(nd)
 		for n in range(len(self.arena)):
 			_settle_block(self.arena, n, 1)
 		self._emit_repeated_leaf_hints()
@@ -7386,7 +7478,7 @@ class _Emit:
 	`open`, which the last binding line leaves, then what the lines refused
 	since then pushed, and the indent of a kept misplaced line that the lines
 	under it are kept with."""
-	__slots__ = ("out", "open", "tail", "hold", "record", "fell", "verbatim", "near", "flushed", "kept_near", "lv", "lazies", "walked", "lines", "marks", "bodies", "spans")
+	__slots__ = ("out", "open", "tail", "hold", "record", "fell", "verbatim", "near", "flushed", "kept_near", "lv", "lazies", "walked", "lines", "marks", "bodies", "spans", "sites")
 
 	def __init__(self, record):
 		self.out: list[str] = []
@@ -7420,6 +7512,9 @@ class _Emit:
 		self.marks: list[tuple[int, int]] = []
 		self.bodies: list[tuple[int, int, int]] = []
 		self.spans: list[tuple[int, int]] = []
+		# _restamp_leads() only: where each comment line starts, as an index
+		# into `out`, and its list and place there.
+		self.sites: list[tuple[int, int, str, int]] | None = None
 
 	def mark(self, line):
 		if self.lines:
@@ -7646,29 +7741,30 @@ def _settle_array_run(run, heads, added):
 	level. A raw body and fence under a line go as comments one level under
 	it, or a reload reads the body as fields; added[0] counts those lines.
 	True when it wrote any."""
+	if all(c.text.startswith("#") for c in run):
+		return False
 	settled = False
-	k = 0
-	while k < len(run):
-		lead = run[k]
-		if not lead.text or lead.text[0] in "# \t" or not _array_kept(lead.text) or (heads and k + 1 == len(run)):
-			k += 1
+	# The level of the array line this one is under, or -1.
+	under = -1
+	# Into a new list, since each body put in the middle moved the rest over (2026122220441124).
+	out = []
+	for k, lead in enumerate(run):
+		out.append(lead)
+		if lead.text.startswith("#"):
 			continue
-		depth = lead.depth
-		end = next((e for e in range(k + 1, len(run)) if not run[e].text.startswith("#") and run[e].depth <= depth), len(run))
-		x = k
-		while x < end:
-			if not run[x].text.startswith("#"):
-				body = _commented_body(run[x])
-				run[x].text = _commented(run[x].text.split("\n", 1)[0])
-				run[x].kept = True
-				run[x + 1:x + 1] = body
-				added[0] += len(body)
-				end += len(body)
-				x += len(body)
-			x += 1
-		settled = True
-		k = end
+		if lead.depth <= under:
+			under = -1
+		if under < 0 and lead.text and _is_field(lead.text) and _array_kept(lead.text) and not (heads and k + 1 == len(run)):
+			under = lead.depth
+			settled = True
+		if under >= 0:
+			body = _commented_body(lead)
+			lead.text = _commented(lead.text.split("\n", 1)[0])
+			lead.kept = True
+			out.extend(body)
+			added[0] += len(body)
 	if settled:
+		run[:] = out
 		_restep(run)
 	return settled
 
@@ -7804,6 +7900,8 @@ def _push_leads(d, e, leads, base, at):
 		# A kept line among list elements is part of the list's run.
 		if at[1] != "among":
 			e.mark(c.line)
+			if e.sites is not None:
+				e.sites.append((len(out), at[0], at[1], at[2] + i))
 		text = c.text
 		if text.startswith((" ", "\t")):
 			indent = _leading_ws(text)
@@ -8617,21 +8715,19 @@ def _banner_spans(leads, mark, blocks):
 	field = mark + "    "
 	spans: list[tuple[int, int]] = []
 	prev_kept = False
+	# Where the run from the last title closes or ends, which holds for the titles in it.
+	close = 0
 	i = 0
 	while i < len(leads):
 		start, end = i, i + 1
 		if leads[i].text == title:
-			close = end
+			close = max(close, end)
 			while close < len(leads) and in_run(leads[close]) and leads[close].text != mark:
 				close += 1
 			if close < len(leads) and in_run(leads[close]):
 				end = close + 1
 			else:
-				while (
-					end < len(leads)
-					and in_run(leads[end])
-					and (leads[end].text.startswith(field) or leads[end].text == name)
-				):
+				while end < close and (leads[end].text.startswith(field) or leads[end].text == name):
 					end += 1
 			if not blocks:
 				prev_kept = True
@@ -9376,17 +9472,12 @@ class Document:
 				continue
 			any_new = _settle_array_run(t.inside, False, added) or any_new
 			any_new = _settle_array_run(t.after, False, added) or any_new
-			start = 0
-			while start < len(t.among):
-				at = t.among[start][0]
-				end = start
-				while end < len(t.among) and t.among[end][0] == at:
-					end += 1
-				run = [a[1] for a in t.among[start:end]]
+			among = []
+			for at, group in itertools.groupby(t.among, key=lambda a: a[0]):
+				run = [a[1] for a in group]
 				any_new = _settle_array_run(run, False, added) or any_new
-				if len(run) != end - start:
-					t.among[start:end] = [(at, lead) for lead in run]
-				start += len(run)
+				among.extend((at, lead) for lead in run)
+			t.among = among
 		any_new = _settle_array_run(self.orphans, False, added) or any_new
 		if self._kept_owed > 0:
 			self._kept_owed += added[0]
@@ -9452,28 +9543,27 @@ class Document:
 			lead.kept = True
 		if any(f[1] != "among" for f in e.fell):
 			self._refile_all()
-		# Out of each list latest first, so a removal leaves the earlier
-		# indices alone, then onto the end of the leading lines in order.
+		# Out of each list, then onto the end of the leading lines in order.
 		moved_any = bool(among)
-		moved = []
+		places = _Places()
 		while among:
-			node, i = among.pop()
+			node = among[-1][0]
+			out = set()
+			while among and among[-1][0] == node:
+				out.add(among.pop()[1])
 			t = self.arena[node]._triv()
-			moved.append(t.among.pop(i)[1])
-			if among and among[-1][0] == node:
-				continue
+			lines = [a[1] for i, a in enumerate(t.among) if i in out]
+			t.among = [a for i, a in enumerate(t.among) if i not in out]
 			depth = next((c.depth for c in reversed(t.leading) if not c.text.startswith((" ", "\t"))), 0)
-			lines = list(reversed(moved))
 			for lead in lines:
 				lead.text = _commented(lead.text)
 				lead.depth = depth
 				lead.line = 0
 				lead.kept = True
-			moved = []
 			# Right above the line, with its blank above them, as a reload
 			# files them.
 			self._adopt((_HEIR_TAKES, node), lines, False)
-			self._refile(node)
+			self._refile_by(node, places)
 		# A line moved above the first list in the file is now the first
 		# thing written, so its blank goes the way the load's did.
 		if moved_any:
@@ -9557,7 +9647,7 @@ class Document:
 			among = node.among()
 			notes = node.notes()
 			column = "\t" * (depth + 1)
-			nxt = 0
+			nxt = noted = 0
 			for i, el in enumerate(v.els):
 				while nxt < len(among) and among[nxt][0] <= i:
 					_push_leads(self, e, (among[nxt][1],), depth + 1, (idx, "among", nxt))
@@ -9565,10 +9655,10 @@ class Document:
 				out.append(column)
 				out.append("- ")
 				out.append(_emit_scalar(el))
-				for at, note in notes:
-					if at == i:
-						out.append("  ")
-						out.append(note)
+				while noted < len(notes) and notes[noted][0] == i:
+					out.append("  ")
+					out.append(notes[noted][1])
+					noted += 1
 				out.append("\n")
 				e.placed(column)
 				if depth < len(e.lv):
@@ -10489,6 +10579,7 @@ class Document:
 		left, blank = _beside_kept(self.arena[loser], False)
 		moved = list(self.arena[loser].children)
 		_fold_node_into(self.arena, survivor, loser)
+		_sort_item_lines(self.arena[survivor])
 		keep = [c for c in self.arena[parent].children if c != loser]
 		self.arena[parent].children = keep
 		self._adopt(self._heir_at(parent, at), left, blank)
@@ -10506,6 +10597,15 @@ class Document:
 		"""The write-side twin of _settle_fence_trailing: only the written name's
 		instances can change, and walking them off the index keeps a write off
 		the rest of the block."""
+		joined = self._join_fence_name(parent, name)
+		if joined >= 0:
+			self.arena[parent].children.remove(joined)
+
+	def _join_fence_name(self, parent: int, name: str) -> int:
+		"""_settle_fence_name(), but for a list that joined an empty binding:
+		the caller takes that one out of the parent's list. There's one at most,
+		since the binding isn't empty after it, and -1 is none."""
+		joined = -1
 		empty = -1
 		lists: list[int] = []
 		for c in self._children_named(parent, name):
@@ -10519,7 +10619,7 @@ class Document:
 			elif empty >= 0 and _stacks(nd):
 				if not _fold_list_into_empty(self.arena, empty, c):
 					continue
-				self.arena[parent].children = [k for k in self.arena[parent].children if k != c]
+				joined = c
 				ix = self._index
 				if ix is not None:
 					ix.unlink(_name_key(parent, name), c)
@@ -10530,6 +10630,7 @@ class Document:
 						ix.append(_name_key(empty, kn), k)
 			elif nd.value.is_empty() and empty < 0:
 				empty = c
+		return joined
 
 	def _settle(self, n, start):
 		"""_settle_block, dropping the name index when a list joined an empty
@@ -10562,6 +10663,7 @@ class Document:
 					left.extend(mine)
 					moved = list(self.arena[c].children)
 					_fold_node_into(self.arena, survivor, c)
+					_sort_item_lines(self.arena[survivor])
 					ix = self._index
 					if ix is not None:
 						ix.unlink(_name_key(parent, self.arena[c].name), c)
@@ -10572,7 +10674,7 @@ class Document:
 					stack.append(survivor)
 				else:
 					first[key] = c
-					self._adopt((_HEIR_NEXT, c), left, blank)
+					self._adopt((_HEIR_NEXT, c, _DEAD), left, blank)
 					left, blank = [], False
 					keep.append(c)
 			self.arena[parent].children = keep
@@ -10659,6 +10761,7 @@ class Document:
 		# Rebuilding a list puts back the parent of every node it drops, so a
 		# mark still standing is also the answer to "has this parent been done
 		# yet" - no separate pass to dedupe the parents.
+		places = _Places()
 		for t, p in pairs:
 			if self.arena[t].parent != _DEAD:
 				continue
@@ -10679,14 +10782,14 @@ class Document:
 					mine, blank = _beside_kept(self.arena[c], blank)
 					left.extend(mine)
 				else:
-					self._adopt((_HEIR_NEXT, c), left, blank)
+					self._adopt((_HEIR_NEXT, c, _DEAD), left, blank)
 					left, blank = [], False
 					keep.append(c)
 			self.arena[p].children = keep
 			self.arena[p].star_list = self.arena[p].star_list or stacked
 			# The next merge has a stacked list to put in brackets.
 			self._bracketed = self._bracketed and not stacked
-			self._adopt((_HEIR_LAST, p), left, blank)
+			self._adopt_by((_HEIR_LAST, p), left, blank, places)
 			# The lines around what went are filed as a reload files them.
 			_settle_pairs(self.arena, p, 0)
 			_settle_head(self.arena, p)
@@ -10694,40 +10797,134 @@ class Document:
 		# them, and its own kept line stays where it was (escblock).
 		open_ = [p for _, p in pairs]
 		emptied = list(open_)
+		# Marked as above, and out of the lists in one pass at the end. One at
+		# the end of its list comes off at once, so the last child is a real one.
+		gone: list[tuple[int, int]] = []
+		holed: list[int] = []
+		held: _Held = {}
 		while open_:
 			p = open_.pop()
-			if p == _ROOT or self.arena[p].children or not _opened_by_kept(self.arena[p]) or not self._live(p):
-				continue
 			pp = self.arena[p].parent
-			t = self.arena[p]._triv()
-			left = t.leading
-			for c in t.head + t.inside:
-				c.depth += 1
-			left.extend(t.head)
-			left.extend(t.inside)
-			left.extend(t.after)
-			t.leading, t.head, t.inside, t.after = [], [], [], []
+			if p == _ROOT or pp == _DEAD or self.arena[p].children:
+				continue
+			self._unhold((p, _SPOT_LEADING), held)
+			if not _opened_by_kept(self.arena[p]):
+				continue
+			at = places.slot(self.arena, p)
+			if at < 0:
+				continue
+			self._unhold((p, _SPOT_INSIDE), held)
+			tr = self.arena[p]._triv()
+			left = tr.leading
+			for lead in tr.head + tr.inside:
+				lead.depth += 1
+			left.extend(tr.head)
+			left.extend(tr.inside)
+			left.extend(tr.after)
+			tr.leading, tr.head, tr.inside, tr.after = [], [], [], []
 			if self._index is not None:
 				self._index.unlink(_name_key(pp, self.arena[p].name), p)
-			kids = self.arena[pp].children
-			at = kids.index(p)
 			stacked = _stacks(self.arena[pp])
-			del kids[at]
 			self.arena[pp].star_list = self.arena[pp].star_list or stacked
 			self._bracketed = self._bracketed and not stacked
-			self._adopt(self._heir_at(pp, at), left, False)
+			self.arena[p].parent = _DEAD
+			gone.append((p, pp))
+			nxt = places.next_kept(self.arena, pp, at + 1)
+			if places.seen:
+				places.at[p] = nxt
+			kids = self.arena[pp].children
+			while kids and self.arena[kids[-1]].parent == _DEAD:
+				kids.pop()
+			to: tuple[int, ...] = (_HEIR_LAST, pp)
+			if nxt < len(kids):
+				holed.append(pp)
+				above = next((kids[k] for k in range(at - 1, -1, -1) if self.arena[kids[k]].parent != _DEAD), pp)
+				to = (_HEIR_NEXT, kids[nxt], above)
+			self._hand_on(to, left, held.pop((p, _SPOT_AFTER), []), bool(open_), held, places)
 			open_.append(pp)
 			emptied.append(pp)
+		for spot in list(held):
+			self._unhold(spot, held)
+		self._drop_dead(holed)
 		# An empty binding that lost its last field takes a stacked list of its
 		# name after it, and a list that lost its last field goes in brackets
 		# there, as a reload reads them (2026100520243961).
+		holed = []
+		# A second look at one name finds nothing new, unless a list joined.
+		done: set[tuple[int, str]] = set()
 		for p in sorted(set(emptied)):
 			nd = self.arena[p]
-			if p != _ROOT and not nd.children and nd.value.kind in ("empty", "array") and self._live(p):
-				self._settle_fence_name(nd.parent, nd.name)
+			if p == _ROOT or nd.parent == _DEAD or nd.children or nd.value.kind not in ("empty", "array"):
+				continue
+			key = (nd.parent, nd.name)
+			if key in done:
+				continue
+			c = self._join_fence_name(*key)
+			if c < 0:
+				done.add(key)
+				continue
+			self.arena[c].parent = _DEAD
+			gone.append((c, key[0]))
+			holed.append(key[0])
+		self._drop_dead(holed)
+		for n, p in gone:
+			self.arena[n].parent = p
 		_settle_first_blank(self.arena, self.orphans)
 		self._resettle_kept()
 		return Read(len(targets), status, None)._at(line, None)
+
+	def _drop_dead(self, parents: list[int]) -> None:
+		"""Take what try_remove() marked out of the child lists of `parents`."""
+		for p in set(parents):
+			self.arena[p].children = [c for c in self.arena[p].children if self.arena[c].parent != _DEAD]
+
+	def _hand_on(self, to: tuple[int, ...], lines: list[_Lead], tail: list[list[_Lead]], more: bool, held: _Held, places: _Places) -> None:
+		"""_adopt() for try_remove(), where the blocks that go one after
+		another hand their lines to one place. `tail` is what was held of the
+		last list in `lines`, and `more` says that others may go."""
+		node = to[1]
+		spot = (node, _SPOT_LEADING)
+		if to[0] == _HEIR_NEXT:
+			self._unhold((to[2], _SPOT_AFTER), held)
+		elif node == _ROOT:
+			spot = (node, _SPOT_FOOTER)
+		elif self.arena[node].children:
+			spot = (self.arena[node].children[-1], _SPOT_AFTER)
+		else:
+			spot = (node, _SPOT_INSIDE)
+		# The tail can stay held only at the end of the list it goes to. The
+		# comments that end it go below with a misplaced line.
+		stays = bool(tail) and spot[1] in (_SPOT_AFTER, _SPOT_INSIDE)
+		if stays and tail[0][-1].text.startswith("#") and any(c.text.startswith((" ", "\t")) for c in lines):
+			stays = False
+		if stays:
+			self._unhold(spot, held)
+		else:
+			for part in reversed(tail):
+				lines.extend(part)
+		below = self._adopt_here(to, lines, False)
+		if stays:
+			held[spot] = tail
+		if more:
+			self._hold(spot, held)
+		if below:
+			self._hand_on(self._heir_below(node, places), below, [], more, held, places)
+
+	def _hold(self, spot: tuple[int, int], held: _Held) -> None:
+		"""Set aside the end of a lead list that no line put above it can
+		change."""
+		ls = self._spot_list(*spot)
+		at = _still_from(ls, spot[1] in (_SPOT_AFTER, _SPOT_INSIDE))
+		if at < len(ls):
+			held.setdefault(spot, []).append(ls[at:])
+			del ls[at:]
+
+	def _unhold(self, spot: tuple[int, int], held: _Held) -> None:
+		"""Put back what _hold() set aside."""
+		if spot in held:
+			ls = self._spot_list(*spot)
+			for part in reversed(held.pop(spot)):
+				ls.extend(part)
 
 	def _adopt_folded(self, folded: list[list]) -> None:
 		"""A load's fold hands on what the later instance leaves, as a
@@ -10738,9 +10935,7 @@ class Document:
 		`folded` holds the node each fold or re-mention joined, its line, and
 		its blank."""
 		folded.sort(key=lambda f: (f[0], f[1]))
-		# Each node's place among its siblings, for the parents of these.
-		at_of: dict[int, int] = {}
-		indexed: set[int] = set()
+		places = _Places()
 		# Parent, the child they go above (past the last, the block's end),
 		# line, the lines, the blank. All first, since 2 folds can fill one
 		# place.
@@ -10755,10 +10950,8 @@ class Document:
 			if not any(f[2] for f in each) and not any(x.is_kept_line() or x.blank_before for x in lines):
 				continue
 			p = self.arena[c].parent
-			if p not in indexed:
-				indexed.add(p)
-				at_of.update((kid, k) for k, kid in enumerate(self.arena[p].children))
-			if c not in at_of:
+			at = places.slot(self.arena, c)
+			if at < 0:
 				continue
 			# What the later lines leave, as _beside_kept() splits a node's
 			# lines: up to the last kept line among them. The rest are the
@@ -10771,7 +10964,7 @@ class Document:
 				line = 0
 				for x in lead[a:end]:
 					line = max(line, x.line)
-					moves.append([p, at_of[c] + 1, line, [x], False])
+					moves.append([p, at + 1, line, [x], False])
 				del lead[a:end]
 				# The first comment each later line left owes its blank.
 				r, first = 0, -1
@@ -10783,11 +10976,11 @@ class Document:
 					first = r
 					if x.blank_before:
 						x.blank_before = False
-						moves.append([p, at_of[c] + 1, x.line, [], True])
+						moves.append([p, at + 1, x.line, [], True])
 				_restep(lead)
 			for _, line, blank in each:
 				if blank:
-					moves.append([p, at_of[c] + 1, line, [], True])
+					moves.append([p, at + 1, line, [], True])
 		if not moves:
 			return
 		_place_folded(self.arena, moves)
@@ -10799,7 +10992,7 @@ class Document:
 			for m in run:
 				group.extend(m[3])
 				blank = blank or m[4]
-			self._adopt(self._heir_at(p, j), group, blank)
+			self._adopt_by(self._heir_at(p, j), group, blank, places)
 		for p in sorted({m[0] for m in moves}):
 			_settle_block(self.arena, p, 1)
 
@@ -10816,6 +11009,31 @@ class Document:
 		goes to the next binding line, as a reload files it, with the
 		comments after it that come before another misplaced line or the
 		end."""
+		self._adopt_by(to, lines, blank, _Places())
+
+	def _adopt_by(self, to: tuple[int, ...], lines: list[_Lead], blank: bool, places: _Places) -> None:
+		"""_adopt() in a loop, which looks its nodes up in `places`."""
+		below = self._adopt_here(to, lines, blank)
+		if below:
+			self._adopt_here(self._heir_below(to[1], places), below, False)
+
+	def _heir_below(self, p: int, places: _Places) -> tuple[int, ...]:
+		"""Right after block p: the next binding line, or the footer."""
+		at = p
+		while at != _ROOT:
+			up = self.arena[at].parent
+			k = places.slot(self.arena, at)
+			if k >= 0:
+				k = places.next_kept(self.arena, up, k + 1)
+				if k < len(self.arena[up].children):
+					return (_HEIR_NEXT, self.arena[up].children[k], at)
+			at = up
+		return (_HEIR_LAST, _ROOT)
+
+	def _adopt_here(self, to: tuple[int, ...], lines: list[_Lead], blank: bool) -> list[_Lead]:
+		"""_adopt(), but for the lines that go below the block `to` ends, which
+		it returns."""
+		below: list[_Lead] = []
 		kind, node = to[0], to[1]
 		if blank and kind in (_HEIR_TAKES, _HEIR_NEXT):
 			# Above the node's comments, else above its line.
@@ -10826,40 +11044,27 @@ class Document:
 				nd.blank_before = True
 		if kind == _HEIR_TAKES:
 			_adopt_heir(self.arena[node], lines)
-			return
-		if kind == _HEIR_AT:
-			# The blank goes on the first line left, else on the line that
-			# followed, else on the line the list is above.
-			spot, at = to[2], to[3]
-			ls = self._spot_list(node, spot)
-			if lines:
-				lines[0].blank_before = blank
-			elif at < len(ls):
-				ls[at].blank_before = ls[at].blank_before or blank
-			elif spot == _SPOT_LEADING:
-				self.arena[node].blank_before = self.arena[node].blank_before or blank
-			ls[at:at] = lines
-			return
+			return below
 		if kind == _HEIR_NEXT:
 			if not lines:
-				return
+				return below
 			t = self.arena[node]._triv()
 			t.leading = lines + t.leading
 			_restep(t.leading)
-			self._refile(node)
-			return
+			if to[2] != _DEAD:
+				_refile_pair(self.arena, to[2], node)
+			return below
 		if node == _ROOT:
 			if blank and self.orphans:
 				self.orphans[0].blank_before = True
 			if not lines:
-				return
+				return below
 			self.orphans[:0] = lines
 			_restep(self.orphans)
-			return
+			return below
 		nd = self.arena[node]
 		if blank and nd.trivia is not None and nd.trivia.after:
 			nd.trivia.after[0].blank_before = True
-		below: list[_Lead] = []
 		at = next((k for k, c in enumerate(lines) if c.text.startswith((" ", "\t"))), None)
 		if at is not None:
 			# A comment goes with the line after it, as a reload files it: it
@@ -10888,19 +11093,7 @@ class Document:
 				t = nd._triv()
 				t.inside.extend(lines)
 				_restep(t.inside)
-		if not below:
-			return
-		# Right after the block: the next binding line, or the footer.
-		at = node
-		while at != _ROOT:
-			up = self.arena[at].parent
-			kids = self.arena[up].children
-			k = kids.index(at)
-			if k + 1 < len(kids):
-				self._adopt((_HEIR_NEXT, kids[k + 1]), below, False)
-				return
-			at = up
-		self._adopt((_HEIR_LAST, _ROOT), below, False)
+		return below
 
 	def _spot_list(self, node: int, spot: int) -> list[_Lead]:
 		"""The lead list `spot` names on `node`."""
@@ -10919,52 +11112,51 @@ class Document:
 		"""Take the info block out of the lead list `spot` names on `node`,
 		where _banner_spans() finds it. A line in a block that the block does
 		not write is the author's, as a Schema line or an "##    Owner" line
-		is, and stays where the block was, through _adopt(), with the blank
-		that set the block off. Returns how many came off."""
-		spans = _banner_spans(self._spot_list(node, spot), mark, blocks)
-		# From the end, so each start still holds.
-		for start, end in reversed(spans):
-			ls = self._spot_list(node, spot)
-			blank = ls[start].blank_before
-			left = [c for c in ls[start:end] if not _banner_own(c.text, mark)]
-			del ls[start:end]
-			self._adopt((_HEIR_AT, node, spot, start), left, blank)
-		if spans:
-			# What followed a block steps up to fit the run, once the run is
-			# whole again.
-			_restep(self._spot_list(node, spot))
+		is, and stays where the block was. The blank that set a block off goes
+		on the first line left, else on the line that followed, else on the
+		line the list is above. Returns how many came off."""
+		ls = self._spot_list(node, spot)
+		spans = _banner_spans(ls, mark, blocks)
+		if not spans:
+			return 0
+		ends = dict(spans)
+		left, end, owed = [], 0, False
+		for i, c in enumerate(ls):
+			if i in ends:
+				end = ends[i]
+				owed = owed or c.blank_before
+			if i < end and _banner_own(c.text, mark):
+				continue
+			c.blank_before = c.blank_before or owed
+			owed = False
+			left.append(c)
+		ls[:] = left
+		# What followed a block steps up to fit the run.
+		_restep(ls)
+		if owed and spot == _SPOT_LEADING:
+			self.arena[node].blank_before = True
 		return len(spans)
 
-	def _heir_at(self, parent: int, at: int) -> tuple[int, int]:
+	def _heir_at(self, parent: int, at: int) -> tuple[int, ...]:
 		"""The heir of what left slot at in parent's list: the sibling now
 		there, else the parent."""
 		kids = self.arena[parent].children
 		if at < len(kids):
-			return (_HEIR_NEXT, kids[at])
+			return (_HEIR_NEXT, kids[at], kids[at - 1] if at else parent)
 		return (_HEIR_LAST, parent)
 
 	def _refile(self, node: int) -> None:
 		"""The lines above a node filed as a reload files them: a run a blank
 		sets off from it is the one above's. A no-op for a node not in its
-		parent's list, as one a remove is rebuilding."""
-		p = self.arena[node].parent
-		if not 0 <= p < len(self.arena):
-			return
-		kids = self.arena[p].children
-		for i, c in enumerate(kids):
-			if c == node:
-				_refile_pair(self.arena, p, i)
-				return
+		parent's list."""
+		self._refile_by(node, _Places())
 
-	def _live(self, node: int) -> bool:
-		"""Still in the tree: each node up to _ROOT is in its parent's list. A
-		removed node keeps its parent link, so the link alone does not say."""
-		while node != _ROOT:
+	def _refile_by(self, node: int, places: _Places) -> None:
+		"""_refile() in a loop, which looks its nodes up in `places`."""
+		k = places.slot(self.arena, node)
+		if k >= 0:
 			p = self.arena[node].parent
-			if p == _DEAD or node not in self.arena[p].children:
-				return False
-			node = p
-		return True
+			_refile_pair(self.arena, self.arena[p].children[k - 1] if k else p, node)
 
 	def set_comment(self, path: str, text: str) -> SetStatus:
 		"""Attach a leading comment line to the node at a path (creating an empty
@@ -11090,32 +11282,27 @@ class Document:
 		"""The Format line or stamp the save rewrites to name this format, set
 		to name it in the document too, so banner on judges the line the save
 		writes, as it does on a reload of that save. A beta1 block at the end
-		that the save makes current is current here too. The line is found by
-		trying each Format line and stamp until the text is the saved one."""
-		spots = [(_ROOT, _SPOT_FOOTER)]
-		for n, nd in enumerate(self.arena):
-			if nd.trivia is not None:
-				spots.extend((n, s) for s in (_SPOT_LEADING, _SPOT_AFTER, _SPOT_HEAD, _SPOT_INSIDE))
-		tries = []
-		for n, spot in spots:
-			for i, lead in enumerate(self._spot_list(n, spot)):
-				line = _restamped_lead(lead.text)
-				if line is not None:
-					tries.append((n, spot, i, line))
-		if not tries:
+		that the save makes current is current here too. The emit says which
+		lead the line came from."""
+		e = _Emit(False)
+		e.sites = []
+		self._emit_all(e)
+		text = "".join(e.out)
+		found = _format_line_read(text)
+		if found.status is not Status.Good or _names_newer(found) or _names_this(found):
 			return
-		text = self._canonical_text()
-		want = _stamped(text)
-		if want is None or want == text:
+		start = sum(len(t) + 1 for t in text.split("\n")[:found.line - 1])
+		pos = k = 0
+		for at, n, site, i in e.sites:
+			pos += sum(map(len, e.out[k:at]))
+			k = at
+			if pos < start:
+				continue
+			lead = self._leads_mut(site, n)[i]
+			line = _restamped_lead(lead.text)
+			if pos == start and line is not None:
+				lead.text, lead.line = line, 0
 			return
-		for n, spot, i, line in tries:
-			lead = self._spot_list(n, spot)[i]
-			old = lead.text
-			lead.text = line
-			if self._canonical_text() == want:
-				lead.line = 0
-				return
-			lead.text = old
 
 	def _swap_banner(self, on, v2):
 		"""set_banner(), and with v2 the block 2.x's `init` wrote, in `#`
@@ -11496,8 +11683,9 @@ class Document:
 					moved.append(n)
 				_bracket(self.arena[n])
 			# The lines a list's items had are filed as a reload files them.
+			places = _Places()
 			for n in moved:
-				self._refile(n)
+				self._refile_by(n, places)
 			self._bracketed = True
 		# A stamp at the end stays the last line, so a merge over the saved
 		# text gives what one over the document does.
@@ -11511,7 +11699,7 @@ class Document:
 		# Layers commonly share a footer; keeping one copy of each keeps a
 		# stack of files from repeating it once per layer. Only the lines
 		# already here count: a layer's own repeats are its content.
-		had = len(self.orphans)
+		dup = _repeats(self.orphans, over.orphans)
 		# A repeat skipped here may be the line the next one sat under, and a
 		# reload puts a comment at most one level past the comment or kept
 		# field line before it, so none goes deeper than that.
@@ -11528,7 +11716,7 @@ class Document:
 			# its own when it is written.
 			if o.text.startswith(STAMP_HEAD):
 				continue
-			if whole[i] or not any(_repeat_line(e.text, o.text) and e.depth == o.depth for e in self.orphans[:had]):
+			if whole[i] or not dup[i]:
 				depth = o.depth
 				if o.text.startswith("#"):
 					depth = min(depth, room)
@@ -11556,11 +11744,12 @@ class Document:
 		it off from the lines above it and the first field."""
 		had = len(self.arena[_ROOT].head())
 		added = False
-		for o in over.arena[_ROOT].head():
+		over_head = over.arena[_ROOT].head()
+		for o, dup in zip(over_head, _repeats(self.arena[_ROOT].head(), over_head)):
 			if o.text.startswith(STAMP_HEAD):
 				continue
 			t = self.arena[_ROOT]._triv()
-			if any(_repeat_line(e.text, o.text) and e.depth == o.depth for e in t.head[:had]):
+			if dup:
 				continue
 			c = _Lead(o.text, o.blank_before, o.depth, o.line, o.kept)
 			if not added:
@@ -11596,17 +11785,16 @@ class Document:
 		# As at the top of the file: a blank sets the layer's opening lines off
 		# from the base's, and a line already there isn't written twice.
 		had = len(bt.head)
-		for c in st.head:
-			if any(_repeat_line(e.text, c.text) and e.depth == c.depth for e in bt.head[:had]):
+		for c, dup in zip(st.head, _repeats(bt.head, st.head)):
+			if dup:
 				continue
 			n = _Lead(c.text, c.blank_before, c.depth, kept=c.kept)
 			if had and len(bt.head) == had:
 				n.blank_before = True
 			bt.head.append(n)
 		bt.among.extend((pos, _Lead(c.text, c.blank_before, c.depth, kept=c.kept)) for pos, c in st.among)
-		bt.among.sort(key=lambda a: a[0])
 		bt.notes.extend(st.notes)
-		bt.notes.sort(key=lambda a: a[0])
+		_sort_item_lines(self.arena[base])
 
 	def _overlay(self, base_parent, over, over_parent):
 		"""Explicit stack rather than recursion, for the same reason _clone_subtree

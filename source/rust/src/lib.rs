@@ -1219,7 +1219,9 @@ struct Lazy<'a> {
 /// Merge a later instance into an earlier one under the in-file merge rule:
 /// children and trivia move over, first trailing wins (a second demotes to a
 /// leading line), first spelling stays. The caller drops the loser from the
-/// parent's child list; it keeps its arena slot, unreferenced.
+/// parent's child list; it keeps its arena slot, unreferenced. It also calls
+/// `sort_item_lines` before anything reads those lines in order: the parser once,
+/// after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809).
 fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 	let kids = std::mem::take(&mut arena[loser].children);
 	for &k in &kids {
@@ -1250,9 +1252,15 @@ fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 		st.after.append(&mut lt.after);
 		st.inside.append(&mut lt.inside);
 		st.among.append(&mut lt.among);
-		st.among.sort_by_key(|a| a.0);
 		st.notes.append(&mut lt.notes);
-		st.notes.sort_by_key(|n| n.0);
+	}
+}
+
+/// The lines among a list's items and the comments on them, back in item order after another list's went on the end.
+fn sort_item_lines(nd: &mut NodeData) {
+	if let Some(t) = nd.trivia.as_deref_mut() {
+		t.among.sort_by_key(|a| a.0);
+		t.notes.sort_by_key(|n| n.0);
 	}
 }
 
@@ -1363,21 +1371,28 @@ fn settle_inside(arena: &mut [NodeData], n: usize) {
 /// block.
 fn settle_pairs(arena: &mut [NodeData], n: usize, from: usize) {
 	let start = if from <= 1 { 0 } else { from };
+	let mut owner = if start == 0 {
+		n
+	} else {
+		arena[n].children[start - 1]
+	};
 	for i in start..arena[n].children.len() {
-		refile_pair(arena, n, i);
+		let next = arena[n].children[i];
+		refile_pair(arena, owner, next);
+		owner = next;
 	}
 }
 
-/// settle_pairs() for the lines above child `i` of `n` alone: the run is the
-/// lines that open the block, or the previous child's trailing lines from
-/// the first at its own level, then the child's leading lines. Only lines
+/// settle_pairs() for the lines above child `next` alone. `owner` is what
+/// comes before it, the previous child or else the parent: the run is the
+/// lines that open the parent's block, or the previous child's trailing lines
+/// from the first at its own level, then the child's leading lines. Only lines
 /// that change sides move.
-fn refile_pair(arena: &mut [NodeData], n: usize, i: usize) {
-	let next = arena[n].children[i];
-	let owner = if i == 0 { n } else { arena[n].children[i - 1] };
+fn refile_pair(arena: &mut [NodeData], owner: usize, next: usize) {
+	let opens = arena[next].parent == owner;
 	let (at, plen) = match arena[owner].trivia.as_deref() {
 		None => (0, 0),
-		Some(t) if i == 0 => (0, t.head.len()),
+		Some(t) if opens => (0, t.head.len()),
 		Some(t) => {
 			let at = t
 				.after
@@ -1393,7 +1408,7 @@ fn refile_pair(arena: &mut [NodeData], n: usize, i: usize) {
 	}
 	let cut = {
 		let up = arena[owner].trivia.as_deref().map_or(&[][..], |t| {
-			if i == 0 { &t.head[..] } else { &t.after[at..] }
+			if opens { &t.head[..] } else { &t.after[at..] }
 		});
 		// A kept line the settle wrote as a comment is set off as the comment
 		// a reload reads it as.
@@ -1407,7 +1422,7 @@ fn refile_pair(arena: &mut [NodeData], n: usize, i: usize) {
 	}
 	if cut < plen {
 		let ot = arena[owner].triv_mut();
-		let list = if i == 0 { &mut ot.head } else { &mut ot.after };
+		let list = if opens { &mut ot.head } else { &mut ot.after };
 		let mut moved = list.split_off(at + cut);
 		let nt = arena[next].triv_mut();
 		moved.append(&mut nt.leading);
@@ -1418,7 +1433,7 @@ fn refile_pair(arena: &mut [NodeData], n: usize, i: usize) {
 	let mut up: Vec<Lead> = nt.leading.drain(..cut - plen).collect();
 	restep(&mut nt.leading);
 	let ot = arena[owner].triv_mut();
-	if i == 0 {
+	if opens {
 		ot.head.append(&mut up);
 	} else {
 		ot.after.append(&mut up);
@@ -1488,7 +1503,9 @@ fn settle_fence_trailing(arena: &mut [NodeData], n: usize) -> bool {
 	if folded.is_empty() {
 		return false;
 	}
-	arena[n].children.retain(|c| !folded.contains(c));
+	// In the list's own order, so one pass takes them out.
+	let mut folded = folded.into_iter().peekable();
+	arena[n].children.retain(|c| folded.next_if_eq(c).is_none());
 	true
 }
 
@@ -1590,23 +1607,116 @@ fn unstack(nd: &mut NodeData) -> bool {
 enum Heir {
 	/// What takes its place, such as a list for its items.
 	Takes(usize),
-	/// The next sibling, with none taking its place.
-	Next(usize),
+	/// The next sibling, with none taking its place, and what comes before it
+	/// now, for refile_pair(). None while its parent's list is rebuilt, which
+	/// files the lines itself.
+	Next(usize, Option<usize>),
 	/// With neither, the parent's trailing lines, or the footer at the top.
 	Last(usize),
-	/// Something that sat in a lead list, such as the info block: its lines
-	/// stay where it was.
-	At(Spot, usize),
 }
 
 /// A lead list something can be taken out of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Spot {
 	Leading(usize),
 	After(usize),
 	Head(usize),
 	Inside(usize),
 	Footer,
+}
+
+/// Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap. A caller that changes a list calls `forget`.
+#[derive(Default)]
+struct Places {
+	at: Vec<usize>,
+	seen: Vec<bool>,
+	walked: usize,
+}
+
+impl Places {
+	/// The node's slot, or None when it's not in its parent's list.
+	fn slot(&mut self, arena: &[NodeData], node: usize) -> Option<usize> {
+		let p = arena[node].parent;
+		let kids = &arena.get(p)?.children;
+		if self.at.is_empty() {
+			self.walked += kids.len();
+			if self.walked < arena.len() {
+				return kids.iter().position(|&c| c == node);
+			}
+		}
+		self.index(arena, p);
+		let k = self.at[node];
+		(kids.get(k) == Some(&node)).then_some(k)
+	}
+
+	fn index(&mut self, arena: &[NodeData], p: usize) {
+		if self.at.is_empty() {
+			self.at = vec![usize::MAX; arena.len()];
+			self.seen = vec![false; arena.len()];
+		}
+		if !std::mem::replace(&mut self.seen[p], true) {
+			for (k, &c) in arena[p].children.iter().enumerate() {
+				self.at[c] = k;
+			}
+		}
+	}
+
+	fn forget(&mut self, p: usize) {
+		if let Some(s) = self.seen.get_mut(p) {
+			*s = false;
+		}
+	}
+
+	/// The first slot of `p`'s list from `k` on that try_remove() hasn't
+	/// emptied. A slot it did has the next one to look at in `at`.
+	fn next_kept(&self, arena: &[NodeData], p: usize, mut k: usize) -> usize {
+		while let Some(&c) = arena[p].children.get(k)
+			&& arena[c].parent == DEAD
+		{
+			k = self.at.get(c).map_or(k + 1, |&to| to.max(k + 1));
+		}
+		k
+	}
+}
+
+/// The ends of the lead lists try_remove() is putting lines above, last part first. Only a list's first lines can still change, so the rest waits here rather than move again for each block that goes (2026122220441168).
+type Held = HashMap<Spot, Vec<Vec<Lead>>>;
+
+/// Where the lines start that nothing put above the list can change: past the
+/// first that isn't a comment, which ends what set_off() reads, and where
+/// restep() gives them the levels they have whatever comes before. `block` is
+/// for the lines at the end of a block, which adopt() also reads for misplaced
+/// ones: those start past a field line and have none. None when there's no
+/// such place.
+fn still_from(leads: &[Lead], block: bool) -> Option<usize> {
+	let first = leads.iter().position(|l| !l.text.starts_with('#'))?;
+	let (mut at, mut room) = (first + 1, 0);
+	for (k, l) in leads.iter().enumerate().skip(first) {
+		if is_field(&l.text) {
+			(at, room) = (k + 1, l.depth + 1);
+			break;
+		}
+		if block {
+			return None;
+		}
+		if l.text.starts_with('#') {
+			at = k;
+			break;
+		}
+	}
+	for l in &leads[at..] {
+		if l.text.starts_with('#') {
+			if l.depth > room {
+				return None;
+			}
+			room = l.depth + 1;
+		} else if is_field(&l.text) {
+			room = l.depth + 1;
+		} else if block {
+			return None;
+		}
+	}
+	(at < leads.len()).then_some(at)
 }
 
 /// adopt() for what takes the place of what went, which a list's settle
@@ -4051,15 +4161,21 @@ fn restamped_lead(t: &str) -> Option<&'static str> {
 	(t != line).then_some(line)
 }
 
-/// A merge's line `line` repeats `here`: the same text, or a Format line or
-/// stamp with the same head, whatever format each names. A save rewrites the
-/// line it reads to name this format, so a layer saved since and a base that
-/// wasn't would otherwise write the line twice.
-fn repeat_line(here: &str, line: &str) -> bool {
-	here == line
-		|| [FORMAT_LINE_HEAD, STAMP_HEAD]
-			.iter()
-			.any(|h| here.starts_with(h) && line.starts_with(h))
+/// Which of a merge's lines repeat one of `here`: the same depth and text, or
+/// a Format line or stamp with the same head, whatever format each names. A
+/// save rewrites the line it reads to name this format, so a layer saved since
+/// and a base that wasn't would otherwise write the line twice.
+fn repeats(here: &[Lead], over: &[Lead]) -> Vec<bool> {
+	if here.is_empty() || over.is_empty() {
+		return vec![false; over.len()];
+	}
+	fn key(l: &Lead) -> (&str, usize) {
+		let heads = [FORMAT_LINE_HEAD, STAMP_HEAD];
+		let head = heads.into_iter().find(|h| l.text.starts_with(h));
+		(head.unwrap_or(&l.text), l.depth)
+	}
+	let had: HashSet<(&str, usize)> = here.iter().map(key).collect();
+	over.iter().map(|l| had.contains(&key(l))).collect()
 }
 
 /// True when the stamp read names this format whole, as `3.0`, rather than
@@ -4857,8 +4973,8 @@ fn migrate_text(
 	{
 		// Found to be 1.0 to 2.0 with nothing that says so, a scalar beside a list of it that the rewrite made, as of a `*` list, was one instance then and is 2 now. The fold is left to a caller that names the format (2026112008173368), so the scalar's line is named and counted lost, and the upgrade writes nothing (2026112914012958). A pair the input already has was 2 then too, since those rules refused its `- ` line, so it stays.
 		at.extend(held);
-		let had = v2_fold_scalars(body_text)
-			.map(|(_, a, h)| [a, h].concat())
+		let had: HashSet<usize> = v2_fold_scalars(body_text)
+			.map(|(_, a, h)| a.into_iter().chain(h).collect())
 			.unwrap_or_default();
 		for l in at.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -4871,9 +4987,9 @@ fn migrate_text(
 	let beside = fields_beside_items(&out);
 	if !beside.is_empty() {
 		let had = if st.from_v2 || st.v2 != V2Read::Either {
-			Vec::new()
+			HashSet::new()
 		} else {
-			fields_beside_items(body_text)
+			HashSet::from_iter(fields_beside_items(body_text))
 		};
 		for l in beside.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -4889,9 +5005,9 @@ fn migrate_text(
 	if !apart.is_empty() {
 		// One that may be 3.0 counts only what the rewrite gave.
 		let had = if st.from_v2 || st.v2 != V2Read::Either {
-			Vec::new()
+			HashSet::new()
 		} else {
-			folds_apart(body_text)
+			HashSet::from_iter(folds_apart(body_text))
 		};
 		for l in apart.into_iter().filter(|l| !had.contains(l)) {
 			st.lost += 1;
@@ -9203,8 +9319,10 @@ impl<'a> Parser<'a> {
 				self.remap_child(n, key, disp);
 			}
 		}
+		// Every node, if anything folded. The settle below reads the lines in order.
 		for n in 0..self.kin.len() {
 			self.close_holes(n);
+			sort_item_lines(&mut self.arena[n]);
 		}
 		for n in 0..self.arena.len() {
 			settle_block(&mut self.arena, n, 1);
@@ -10040,15 +10158,14 @@ impl Document {
 			}
 			any |= settle_array_run(&mut t.inside, false, &mut added);
 			any |= settle_array_run(&mut t.after, false, &mut added);
-			let mut from = 0;
-			while from < t.among.len() {
-				let at = t.among[from].0;
-				let to = from + t.among[from..].iter().take_while(|a| a.0 == at).count();
-				let mut run: Vec<Lead> = t.among[from..to].iter().map(|a| a.1.clone()).collect();
+			let mut rest = std::mem::take(&mut t.among).into_iter().peekable();
+			while let Some((at, l)) = rest.next() {
+				let mut run = vec![l];
+				while let Some((_, l)) = rest.next_if(|a| a.0 == at) {
+					run.push(l);
+				}
 				any |= settle_array_run(&mut run, false, &mut added);
-				let len = run.len();
-				t.among.splice(from..to, run.into_iter().map(|l| (at, l)));
-				from += len;
+				t.among.extend(run.into_iter().map(|l| (at, l)));
 			}
 		}
 		any |= settle_array_run(&mut self.orphans, false, &mut added);
@@ -10157,15 +10274,20 @@ impl Document {
 		if e.fell.iter().any(|f| f.1 != Site::Among) {
 			self.refile_all();
 		}
-		// Out of each list latest first, so a removal leaves the earlier
-		// indices alone, then onto the end of the leading lines in order.
+		// Out of each list, then onto the end of the leading lines in order.
 		let moved_any = !among.is_empty();
-		let mut moved: Vec<Lead> = Vec::new();
-		while let Some((node, i)) = among.pop() {
+		let mut places = Places::default();
+		while let Some(&(node, _)) = among.last() {
+			let from = among.iter().rposition(|a| a.0 != node).map_or(0, |k| k + 1);
+			let mut fell = among.split_off(from).into_iter().peekable();
 			let t = self.arena[node].triv_mut();
-			moved.push(t.among.remove(i).1);
-			if among.last().is_some_and(|a| a.0 == node) {
-				continue;
+			let mut lines = Vec::new();
+			for (i, a) in std::mem::take(&mut t.among).into_iter().enumerate() {
+				if fell.next_if(|f| f.1 == i).is_some() {
+					lines.push(a.1);
+				} else {
+					t.among.push(a);
+				}
 			}
 			let depth = t
 				.leading
@@ -10173,7 +10295,6 @@ impl Document {
 				.rev()
 				.find(|c| !c.text.starts_with([' ', '\t']))
 				.map_or(0, |c| c.depth);
-			let mut lines: Vec<Lead> = moved.drain(..).rev().collect();
 			for l in &mut lines {
 				l.text = commented(&l.text);
 				l.depth = depth;
@@ -10183,7 +10304,7 @@ impl Document {
 			// Right above the line, with its blank above them, as a reload
 			// files them.
 			self.adopt(Heir::Takes(node), lines, false);
-			self.refile(node);
+			self.refile_by(node, &mut places);
 		}
 		// A line moved above the first list in the file is now the first
 		// thing written, so its blank goes the way the load's did.
@@ -10288,6 +10409,7 @@ impl Document {
 				e.out.push('\n');
 				let among = node.among();
 				let mut next = 0;
+				let mut notes = node.notes().iter().peekable();
 				for (i, el) in els.iter().enumerate() {
 					let from = next;
 					while next < among.len() && among[next].0 <= i {
@@ -10306,7 +10428,7 @@ impl Document {
 					e.out.push_str(&column);
 					e.out.push_str("- ");
 					e.out.push_str(&emit_scalar(el));
-					for (_, n) in node.notes().iter().filter(|n| n.0 == i) {
+					while let Some((_, n)) = notes.next_if(|n| n.0 == i) {
 						push_trailing(&mut e.out, n);
 					}
 					e.out.push('\n');
@@ -10420,6 +10542,9 @@ struct Emit {
 	marks: Vec<(usize, usize)>,
 	bodies: Vec<(usize, usize, usize)>,
 	spans: Vec<(usize, usize)>,
+	// restamp_leads() only: where each comment line starts, and its list and
+	// place there.
+	sites: Option<Vec<(usize, usize, Site, usize)>>,
 }
 
 impl Emit {
@@ -10442,6 +10567,7 @@ impl Emit {
 			marks: Vec::new(),
 			bodies: Vec::new(),
 			spans: Vec::new(),
+			sites: None,
 		}
 	}
 
@@ -10746,38 +10872,37 @@ fn commented_body(l: &Lead) -> Vec<Lead> {
 /// under it, or a reload reads the body as fields; `added` counts those
 /// lines. True when it wrote any.
 fn settle_array_run(run: &mut Vec<Lead>, heads: bool, added: &mut usize) -> bool {
+	if run.iter().all(|l| l.text.starts_with('#')) {
+		return false;
+	}
 	let mut settled = false;
-	let mut k = 0;
-	while k < run.len() {
-		let l = &run[k];
-		if l.text.starts_with(['#', ' ', '\t'])
-			|| !array_kept(&l.text)
-			|| (heads && k + 1 == run.len())
-		{
-			k += 1;
+	// The level of the array line this one is under.
+	let mut under: Option<usize> = None;
+	let len = run.len();
+	// Into a new list, since each body put in the middle moved the rest over (2026122220441124).
+	for (k, mut l) in std::mem::replace(run, Vec::with_capacity(len))
+		.into_iter()
+		.enumerate()
+	{
+		if l.text.starts_with('#') {
+			run.push(l);
 			continue;
 		}
-		let depth = l.depth;
-		let mut end = run[k + 1..]
-			.iter()
-			.position(|x| !x.text.starts_with('#') && x.depth <= depth)
-			.map_or(run.len(), |e| k + 1 + e);
-		let mut j = k;
-		while j < end {
-			if !run[j].text.starts_with('#') {
-				let body = commented_body(&run[j]);
-				run[j].text = commented(run[j].text.split('\n').next().unwrap_or_default());
-				run[j].kept = true;
-				let n = body.len();
-				run.splice(j + 1..j + 1, body);
-				*added += n;
-				end += n;
-				j += n;
-			}
-			j += 1;
+		under = under.filter(|&depth| l.depth > depth);
+		if under.is_none() && is_field(&l.text) && array_kept(&l.text) && !(heads && k + 1 == len) {
+			under = Some(l.depth);
+			settled = true;
 		}
-		settled = true;
-		k = end;
+		if under.is_none() {
+			run.push(l);
+			continue;
+		}
+		let body = commented_body(&l);
+		l.text = commented(l.text.split('\n').next().unwrap_or_default());
+		l.kept = true;
+		*added += body.len();
+		run.push(l);
+		run.extend(body);
 	}
 	if settled {
 		restep(run);
@@ -11060,6 +11185,9 @@ fn push_leads(d: &Document, e: &mut Emit, leads: &[Lead], base: usize, at: (usiz
 		// A kept line among list elements is part of the list's run.
 		if at.1 != Site::Among {
 			e.mark(c.line);
+			if let Some(sites) = &mut e.sites {
+				sites.push((e.out.len(), at.0, at.1, at.2 + i));
+			}
 		}
 		if c.text.starts_with([' ', '\t']) {
 			let indent = leading_ws(&c.text);
@@ -11980,23 +12108,24 @@ fn banner_spans(leads: &[Lead], mark: &str, blocks: bool) -> Vec<(usize, usize)>
 	let field = format!("{mark}    ");
 	let mut spans = Vec::new();
 	let mut prev_kept = false;
+	// Where the run from the last title closes or ends, which holds for the titles in it.
+	let mut close = 0;
 	let mut i = 0;
 	while i < leads.len() {
 		let mut start = i;
 		let mut end = i + 1;
 		if leads[i].text == title {
-			match (end..leads.len())
-				.take_while(|&k| in_run(&leads[k]))
-				.find(|&k| leads[k].text == mark)
-			{
-				Some(close) => end = close + 1,
-				None => {
-					while end < leads.len()
-						&& in_run(&leads[end])
-						&& (leads[end].text.starts_with(&field) || leads[end].text == name)
-					{
-						end += 1;
-					}
+			close = close.max(end);
+			while close < leads.len() && in_run(&leads[close]) && leads[close].text != mark {
+				close += 1;
+			}
+			if close < leads.len() && in_run(&leads[close]) {
+				end = close + 1;
+			} else {
+				while end < close
+					&& (leads[end].text.starts_with(&field) || leads[end].text == name)
+				{
+					end += 1;
 				}
 			}
 			if !blocks {
@@ -15696,6 +15825,7 @@ impl Document {
 		// The fold appends, so what moved is the survivor's new tail.
 		let kept = self.arena[survivor].children.len();
 		fold_node_into(&mut self.arena, survivor, loser);
+		sort_item_lines(&mut self.arena[survivor]);
 		self.arena[parent].children.retain(|&c| c != loser);
 		self.adopt(self.heir_at(parent, at), left, blank);
 		self.settle(parent, 1);
@@ -15714,6 +15844,16 @@ impl Document {
 	/// instances can change, and walking them off the index keeps a write off
 	/// the rest of the block.
 	fn settle_fence_name(&mut self, parent: usize, name: &str) {
+		if let Some(c) = self.join_fence_name(parent, name) {
+			self.arena[parent].children.retain(|&k| k != c);
+		}
+	}
+
+	/// settle_fence_name(), but for a list that joined an empty binding: the
+	/// caller takes that one out of the parent's list. There's one at most,
+	/// since the binding isn't empty after it.
+	fn join_fence_name(&mut self, parent: usize, name: &str) -> Option<usize> {
+		let mut joined = None;
 		let mut empty = None;
 		let mut lists = Vec::new();
 		for c in self.children_named(parent, name) {
@@ -15726,7 +15866,7 @@ impl Document {
 				trailing_to_leading(nd);
 			} else if let Some(e) = empty.filter(|_| stacks(nd)) {
 				if fold_list_into_empty(&mut self.arena, e, c) {
-					self.arena[parent].children.retain(|&k| k != c);
+					joined = Some(c);
 					if let Some(ix) = self.index.get_mut() {
 						ix.unlink(name_key(parent, name), c);
 						// The binding had no fields, so all of them came over.
@@ -15741,6 +15881,7 @@ impl Document {
 				empty = Some(c);
 			}
 		}
+		joined
 	}
 
 	/// Folding moves the loser's children up a level, where they can collide
@@ -15776,6 +15917,7 @@ impl Document {
 						left.append(&mut mine);
 						let kept = self.arena[s].children.len();
 						fold_node_into(&mut self.arena, s, c);
+						sort_item_lines(&mut self.arena[s]);
 						if let Some(ix) = self.index.get_mut() {
 							ix.unlink(name_key(parent, &self.arena[c].name), c);
 							for &k in &self.arena[s].children[kept..] {
@@ -15792,7 +15934,7 @@ impl Document {
 							.and_modify(|s| s.push(c))
 							.or_insert(Slot::One(c));
 						let lines = std::mem::take(&mut left);
-						self.adopt(Heir::Next(c), lines, std::mem::take(&mut blank));
+						self.adopt(Heir::Next(c, None), lines, std::mem::take(&mut blank));
 						keep.push(c);
 					}
 				}
@@ -15886,6 +16028,7 @@ impl Document {
 		// Rebuilding a list puts back the parent of every node it drops, so a
 		// mark still standing is also the answer to "has this parent been done
 		// yet" - no separate pass to dedupe the parents.
+		let mut places = Places::default();
 		for &(t, p) in &pairs {
 			if self.arena[t].parent != DEAD {
 				continue;
@@ -15906,7 +16049,7 @@ impl Document {
 					left.append(&mut mine);
 				} else {
 					let lines = std::mem::take(&mut left);
-					self.adopt(Heir::Next(c), lines, std::mem::take(&mut blank));
+					self.adopt(Heir::Next(c, None), lines, std::mem::take(&mut blank));
 					keep.push(c);
 				}
 			}
@@ -15914,7 +16057,7 @@ impl Document {
 			self.arena[p].star_list |= stacked;
 			// The next merge has a stacked list to put in brackets.
 			self.bracketed &= !stacked;
-			self.adopt(Heir::Last(p), left, blank);
+			self.adopt_by(Heir::Last(p), left, blank, &mut places);
 			// The lines around what went are filed as a reload files them.
 			settle_pairs(&mut self.arena, p, 0);
 			settle_head(&mut self.arena, p);
@@ -15923,15 +16066,24 @@ impl Document {
 		// them, and its own kept line stays where it was (escblock).
 		let mut open: Vec<usize> = pairs.iter().map(|&(_, p)| p).collect();
 		let mut emptied = open.clone();
+		// Marked as above, and out of the lists in one pass at the end. One at
+		// the end of its list comes off at once, so the last child is a real one.
+		let mut gone: Vec<(usize, usize)> = Vec::new();
+		let mut holed: Vec<usize> = Vec::new();
+		let mut held = Held::new();
 		while let Some(p) = open.pop() {
-			if p == ROOT
-				|| !self.arena[p].children.is_empty()
-				|| !opened_by_kept(&self.arena[p])
-				|| !self.live(p)
-			{
+			let pp = self.arena[p].parent;
+			if p == ROOT || pp == DEAD || !self.arena[p].children.is_empty() {
 				continue;
 			}
-			let pp = self.arena[p].parent;
+			self.unhold(Spot::Leading(p), &mut held);
+			if !opened_by_kept(&self.arena[p]) {
+				continue;
+			}
+			let Some(at) = places.slot(&self.arena, p) else {
+				continue;
+			};
+			self.unhold(Spot::Inside(p), &mut held);
 			let t = self.arena[p].triv_mut();
 			let mut left = std::mem::take(&mut t.leading);
 			let mut under = std::mem::take(&mut t.head);
@@ -15944,37 +16096,153 @@ impl Document {
 			if let Some(ix) = self.index.get_mut() {
 				ix.unlink(name_key(pp, &self.arena[p].name), p);
 			}
-			let at = self.arena[pp]
-				.children
-				.iter()
-				.position(|&c| c == p)
-				.unwrap_or_default();
 			let stacked = stacks(&self.arena[pp]);
-			self.arena[pp].children.remove(at);
 			self.arena[pp].star_list |= stacked;
 			self.bracketed &= !stacked;
-			self.adopt(self.heir_at(pp, at), left, false);
+			self.arena[p].parent = DEAD;
+			gone.push((p, pp));
+			let next = places.next_kept(&self.arena, pp, at + 1);
+			if let Some(to) = places.at.get_mut(p) {
+				*to = next;
+			}
+			let mut kids = std::mem::take(&mut self.arena[pp].children);
+			while kids.pop_if(|c| self.arena[*c].parent == DEAD).is_some() {}
+			let to = match kids.get(next) {
+				Some(&n) => {
+					holed.push(pp);
+					let above = kids[..at].iter().rfind(|&&c| self.arena[c].parent != DEAD);
+					Heir::Next(n, Some(above.copied().unwrap_or(pp)))
+				}
+				None => Heir::Last(pp),
+			};
+			self.arena[pp].children = kids;
+			let tail = held.remove(&Spot::After(p)).unwrap_or_default();
+			let more = !open.is_empty();
+			self.hand_on(to, left, tail, more, &mut held, &mut places);
 			open.push(pp);
 			emptied.push(pp);
 		}
+		let spots: Vec<Spot> = held.keys().copied().collect();
+		for spot in spots {
+			self.unhold(spot, &mut held);
+		}
+		self.drop_dead(holed);
 		// An empty binding that lost its last field takes a stacked list of
 		// its name after it, and a list that lost its last field goes in
 		// brackets there, as a reload reads them (2026100520243961).
 		emptied.sort_unstable();
 		emptied.dedup();
+		let mut holed = Vec::new();
+		// A second look at one name finds nothing new, unless a list joined.
+		let mut done: HashSet<(usize, String)> = HashSet::new();
 		for p in emptied {
-			if p != ROOT
-				&& self.arena[p].children.is_empty()
-				&& matches!(self.arena[p].value, Value::Empty | Value::Array(_))
-				&& self.live(p)
+			let nd = &self.arena[p];
+			if p == ROOT
+				|| nd.parent == DEAD
+				|| !nd.children.is_empty()
+				|| !matches!(nd.value, Value::Empty | Value::Array(_))
 			{
-				let name = self.arena[p].name.clone();
-				self.settle_fence_name(self.arena[p].parent, &name);
+				continue;
 			}
+			let key = (nd.parent, nd.name.clone());
+			if done.contains(&key) {
+				continue;
+			}
+			if let Some(c) = self.join_fence_name(key.0, &key.1) {
+				self.arena[c].parent = DEAD;
+				gone.push((c, key.0));
+				holed.push(key.0);
+			} else {
+				done.insert(key);
+			}
+		}
+		self.drop_dead(holed);
+		for (n, p) in gone {
+			self.arena[n].parent = p;
 		}
 		settle_first_blank(&mut self.arena, &mut self.orphans);
 		self.resettle_kept();
 		Read::new(targets.len(), status, None).at(line, None)
+	}
+
+	/// Takes what try_remove() marked out of the child lists of `parents`.
+	fn drop_dead(&mut self, mut parents: Vec<usize>) {
+		parents.sort_unstable();
+		parents.dedup();
+		for p in parents {
+			let mut kids = std::mem::take(&mut self.arena[p].children);
+			kids.retain(|&c| self.arena[c].parent != DEAD);
+			self.arena[p].children = kids;
+		}
+	}
+
+	/// adopt() for try_remove(), where the blocks that go one after another
+	/// hand their lines to one place. `tail` is what was held of the last list
+	/// in `lines`, and `more` says that others may go.
+	fn hand_on(
+		&mut self,
+		to: Heir,
+		mut lines: Vec<Lead>,
+		mut tail: Vec<Vec<Lead>>,
+		more: bool,
+		held: &mut Held,
+		places: &mut Places,
+	) {
+		let spot = match to {
+			Heir::Next(n, above) => {
+				if let Some(above) = above {
+					self.unhold(Spot::After(above), held);
+				}
+				Spot::Leading(n)
+			}
+			Heir::Last(ROOT) => Spot::Footer,
+			Heir::Last(p) => match self.arena[p].children.last() {
+				Some(&last) => Spot::After(last),
+				None => Spot::Inside(p),
+			},
+			// Nothing takes the place of a block that went.
+			Heir::Takes(_) => return,
+		};
+		// The tail can stay held only at the end of the list it goes to. The
+		// comments that end it go below with a misplaced line.
+		let stays = matches!(spot, Spot::After(_) | Spot::Inside(_))
+			&& !(lines.iter().any(|l| l.text.starts_with([' ', '\t']))
+				&& tail
+					.first()
+					.and_then(|part| part.last())
+					.is_some_and(|l| l.text.starts_with('#')));
+		if !stays {
+			lines.extend(tail.drain(..).rev().flatten());
+		} else if !tail.is_empty() {
+			self.unhold(spot, held);
+		}
+		let below = self.adopt_here(to, lines, false);
+		if !tail.is_empty() {
+			held.insert(spot, tail);
+		}
+		if more {
+			self.hold(spot, held);
+		}
+		if let (false, Heir::Last(p)) = (below.is_empty(), to) {
+			let next = self.heir_below(p, places);
+			self.hand_on(next, below, Vec::new(), more, held, places);
+		}
+	}
+
+	/// Sets aside the end of a lead list that no line put above it can change.
+	fn hold(&mut self, spot: Spot, held: &mut Held) {
+		let list = self.spot_mut(spot);
+		if let Some(at) = still_from(list, matches!(spot, Spot::After(_) | Spot::Inside(_))) {
+			held.entry(spot).or_default().push(list.split_off(at));
+		}
+	}
+
+	/// Puts back what hold() set aside.
+	fn unhold(&mut self, spot: Spot, held: &mut Held) {
+		if let Some(parts) = held.remove(&spot) {
+			self.spot_mut(spot)
+				.extend(parts.into_iter().rev().flatten());
+		}
 	}
 
 	/// A load's fold hands on what the later instance leaves, as a setter's
@@ -15986,9 +16254,7 @@ impl Document {
 	/// blank.
 	fn adopt_folded(&mut self, mut folded: Vec<(usize, usize, bool)>) {
 		folded.sort_unstable();
-		// Each node's place among its siblings, for the parents of these.
-		let n = self.arena.len();
-		let (mut at_of, mut indexed) = (vec![usize::MAX; n], vec![false; n]);
+		let mut places = Places::default();
 		// Parent, the child they go above (past the last, the block's end),
 		// line, the lines and the blank. All first, since 2 folds can fill
 		// one place.
@@ -16006,15 +16272,9 @@ impl Document {
 				continue;
 			}
 			let p = self.arena[c].parent;
-			if !indexed[p] {
-				indexed[p] = true;
-				for (k, &kid) in self.arena[p].children.iter().enumerate() {
-					at_of[kid] = k;
-				}
-			}
-			if at_of[c] == usize::MAX {
+			let Some(at) = places.slot(&self.arena, c) else {
 				continue;
-			}
+			};
 			// What the later lines leave, as beside_kept() splits a node's
 			// lines: up to the last kept line among them. The rest are the
 			// comments written against a later line, which stay, but for the
@@ -16028,7 +16288,7 @@ impl Document {
 				let mut line = 0;
 				for l in t.leading.drain(a..end) {
 					line = line.max(l.line);
-					moves.push((p, at_of[c] + 1, line, (vec![l], false)));
+					moves.push((p, at + 1, line, (vec![l], false)));
 				}
 				// The first comment each later line left owes its blank.
 				let (mut r, mut first) = (0, usize::MAX);
@@ -16041,14 +16301,14 @@ impl Document {
 					}
 					first = r;
 					if std::mem::take(&mut l.blank_before) {
-						moves.push((p, at_of[c] + 1, l.line, (Vec::new(), true)));
+						moves.push((p, at + 1, l.line, (Vec::new(), true)));
 					}
 				}
 				restep(&mut t.leading);
 			}
 			for &(_, line, blank) in each {
 				if blank {
-					moves.push((p, at_of[c] + 1, line, (Vec::new(), true)));
+					moves.push((p, at + 1, line, (Vec::new(), true)));
 				}
 			}
 		}
@@ -16065,9 +16325,9 @@ impl Document {
 				group.append(&mut lines);
 				blank |= b;
 			}
-			self.adopt(self.heir_at(p, j), group, blank);
-			if moves.peek().is_none_or(|m| m.0 != p) {
-				settle_block(&mut self.arena, p, 1);
+			self.adopt_by(self.heir_at(p, j), group, blank, &mut places);
+			if moves.peek().is_none_or(|m| m.0 != p) && settle_block(&mut self.arena, p, 1) {
+				places.forget(p);
 			}
 		}
 	}
@@ -16083,9 +16343,41 @@ impl Document {
 	/// A misplaced line has no level at the end of a block, so it goes to the
 	/// next binding line, as a reload files it, with the comments after it
 	/// that come before another misplaced line or the end.
-	fn adopt(&mut self, to: Heir, mut lines: Vec<Lead>, blank: bool) {
+	fn adopt(&mut self, to: Heir, lines: Vec<Lead>, blank: bool) {
+		self.adopt_by(to, lines, blank, &mut Places::default());
+	}
+
+	/// adopt() in a loop, which looks its nodes up in `places`.
+	fn adopt_by(&mut self, to: Heir, lines: Vec<Lead>, blank: bool, places: &mut Places) {
+		let below = self.adopt_here(to, lines, blank);
+		if let (false, Heir::Last(p)) = (below.is_empty(), to) {
+			let next = self.heir_below(p, places);
+			self.adopt_here(next, below, false);
+		}
+	}
+
+	/// Right after block `p`: the next binding line, or the footer.
+	fn heir_below(&self, p: usize, places: &mut Places) -> Heir {
+		let mut at = p;
+		while at != ROOT {
+			let up = self.arena[at].parent;
+			if let Some(k) = places.slot(&self.arena, at) {
+				let next = places.next_kept(&self.arena, up, k + 1);
+				if let Some(&n) = self.arena[up].children.get(next) {
+					return Heir::Next(n, Some(at));
+				}
+			}
+			at = up;
+		}
+		Heir::Last(ROOT)
+	}
+
+	/// adopt(), but for the lines that go below the block `to` ends, which it
+	/// returns.
+	fn adopt_here(&mut self, to: Heir, mut lines: Vec<Lead>, blank: bool) -> Vec<Lead> {
+		let mut below = Vec::new();
 		// Above the node's comments, else above its line.
-		if blank && let Heir::Takes(n) | Heir::Next(n) = to {
+		if blank && let Heir::Takes(n) | Heir::Next(n, _) = to {
 			let nd = &mut self.arena[n];
 			match nd.trivia.as_mut().and_then(|t| t.leading.first_mut()) {
 				Some(l) => l.blank_before = true,
@@ -16094,39 +16386,24 @@ impl Document {
 		}
 		match to {
 			Heir::Takes(n) => adopt_heir(&mut self.arena[n], lines),
-			Heir::At(spot, at) => {
-				// The blank goes on the first line left, else on the line
-				// that followed, else on the line the list is above.
-				let list = self.spot_mut(spot);
-				let mut owed = false;
-				match lines.first_mut() {
-					Some(first) => first.blank_before = blank,
-					None => match list.get_mut(at) {
-						Some(l) => l.blank_before |= blank,
-						None => owed = blank,
-					},
-				}
-				list.splice(at..at, lines);
-				if let Spot::Leading(n) = spot {
-					self.arena[n].blank_before |= owed;
-				}
-			}
-			Heir::Next(n) => {
+			Heir::Next(n, above) => {
 				if lines.is_empty() {
-					return;
+					return below;
 				}
 				let t = self.arena[n].triv_mut();
 				lines.append(&mut t.leading);
 				t.leading = lines;
 				restep(&mut t.leading);
-				self.refile(n);
+				if let Some(above) = above {
+					refile_pair(&mut self.arena, above, n);
+				}
 			}
 			Heir::Last(p) if p == ROOT => {
 				if blank && let Some(l) = self.orphans.first_mut() {
 					l.blank_before = true;
 				}
 				if lines.is_empty() {
-					return;
+					return below;
 				}
 				lines.append(&mut self.orphans);
 				self.orphans = lines;
@@ -16141,7 +16418,6 @@ impl Document {
 				{
 					l.blank_before = true;
 				}
-				let mut below = Vec::new();
 				if let Some(at) = lines.iter().position(|l| l.text.starts_with([' ', '\t'])) {
 					// A comment goes with the line after it, as a reload files
 					// it: it stays above a kept field line, and goes down
@@ -16178,27 +16454,9 @@ impl Document {
 					list.append(&mut lines);
 					restep(list);
 				}
-				if !below.is_empty() {
-					// Right after the block: the next binding line, or the
-					// footer.
-					let mut at = p;
-					while at != ROOT {
-						let up = self.arena[at].parent;
-						let kids = &self.arena[up].children;
-						if let Some(&next) = kids
-							.iter()
-							.position(|&c| c == at)
-							.and_then(|k| kids.get(k + 1))
-						{
-							self.adopt(Heir::Next(next), below, false);
-							return;
-						}
-						at = up;
-					}
-					self.adopt(Heir::Last(ROOT), below, false);
-				}
 			}
 		}
+		below
 	}
 
 	/// The lead list `spot` names.
@@ -16215,24 +16473,33 @@ impl Document {
 	/// Take the info block out of the lead list `spot` names, where
 	/// banner_spans() finds it. A line in a block that the block does not
 	/// write is the author's, as a Schema line or an `##    Owner` line is,
-	/// and stays where the block was, through adopt(), with the blank that
-	/// set the block off. Returns how many came off.
+	/// and stays where the block was. The blank that set a block off goes on
+	/// the first line left, else on the line that followed, else on the line
+	/// the list is above. Returns how many came off.
 	fn take_banners(&mut self, spot: Spot, mark: &str, blocks: bool) -> usize {
 		let spans = banner_spans(self.spot_mut(spot), mark, blocks);
-		// From the end, so each start still holds.
-		for &(start, end) in spans.iter().rev() {
-			let list = self.spot_mut(spot);
-			let blank = list[start].blank_before;
-			let left = list
-				.drain(start..end)
-				.filter(|l| !banner_own(&l.text, mark))
-				.collect();
-			self.adopt(Heir::At(spot, start), left, blank);
+		if spans.is_empty() {
+			return 0;
 		}
-		if !spans.is_empty() {
-			// What followed a block steps up to fit the run, once the run is
-			// whole again.
-			restep(self.spot_mut(spot));
+		let list = self.spot_mut(spot);
+		let (mut i, mut k, mut end, mut owed) = (0, 0, 0, false);
+		list.retain_mut(|l| {
+			if k < spans.len() && spans[k].0 == i {
+				end = spans[k].1;
+				k += 1;
+				owed |= l.blank_before;
+			}
+			i += 1;
+			let gone = i <= end && banner_own(&l.text, mark);
+			if !gone {
+				l.blank_before |= std::mem::take(&mut owed);
+			}
+			!gone
+		});
+		// What followed a block steps up to fit the run.
+		restep(list);
+		if let Spot::Leading(n) = spot {
+			self.arena[n].blank_before |= owed;
 		}
 		spans.len()
 	}
@@ -16241,36 +16508,28 @@ impl Document {
 	/// there, else the parent.
 	fn heir_at(&self, parent: usize, at: usize) -> Heir {
 		match self.arena[parent].children.get(at) {
-			Some(&n) => Heir::Next(n),
+			Some(&n) => {
+				let above = at.checked_sub(1).map(|k| self.arena[parent].children[k]);
+				Heir::Next(n, Some(above.unwrap_or(parent)))
+			}
 			None => Heir::Last(parent),
 		}
 	}
 
 	/// The lines above a node filed as a reload files them: a run a blank
 	/// sets off from it is the one above's. A no-op for a node not in its
-	/// parent's list, as one a remove is rebuilding.
+	/// parent's list.
 	fn refile(&mut self, node: usize) {
-		let p = self.arena[node].parent;
-		if let Some(i) = self
-			.arena
-			.get(p)
-			.and_then(|nd| nd.children.iter().position(|&c| c == node))
-		{
-			refile_pair(&mut self.arena, p, i);
-		}
+		self.refile_by(node, &mut Places::default());
 	}
 
-	/// Still in the tree: each node up to ROOT is in its parent's list. A
-	/// removed node keeps its parent link, so the link alone does not say.
-	fn live(&self, mut node: usize) -> bool {
-		while node != ROOT {
-			let p = self.arena[node].parent;
-			if p == DEAD || !self.arena[p].children.contains(&node) {
-				return false;
-			}
-			node = p;
+	/// refile() in a loop, which looks its nodes up in `places`.
+	fn refile_by(&mut self, node: usize, places: &mut Places) {
+		let p = self.arena[node].parent;
+		if let Some(k) = places.slot(&self.arena, node) {
+			let above = k.checked_sub(1).map(|k| self.arena[p].children[k]);
+			refile_pair(&mut self.arena, above.unwrap_or(p), node);
 		}
-		true
 	}
 
 	/// Attach a leading comment line to the node at a path (creating an empty
@@ -16413,45 +16672,26 @@ impl Document {
 	/// The Format line or stamp the save rewrites to name this format, set to
 	/// name it in the document too, so `banner on` judges the line the save
 	/// writes, as it does on a reload of that save. A beta1 block at the end
-	/// that the save makes current is current here too. The line is found by
-	/// trying each Format line and stamp until the text is the saved one.
+	/// that the save makes current is current here too. The emit says which
+	/// lead the line came from.
 	fn restamp_leads(&mut self) {
-		let mut spots = vec![Spot::Footer];
-		for n in 0..self.arena.len() {
-			if self.arena[n].trivia.is_some() {
-				spots.extend([
-					Spot::Leading(n),
-					Spot::After(n),
-					Spot::Head(n),
-					Spot::Inside(n),
-				]);
-			}
-		}
-		let mut tries = Vec::new();
-		for spot in spots {
-			for (i, l) in self.spot_mut(spot).iter().enumerate() {
-				if let Some(line) = restamped_lead(&l.text) {
-					tries.push((spot, i, line));
-				}
-			}
-		}
-		if tries.is_empty() {
+		let mut e = Emit::new(self.arena.len() * 24, false);
+		e.sites = Some(Vec::new());
+		self.emit_all(&mut e);
+		let found = format_line_read(&e.out);
+		if found.status != Status::Good || names_newer(&found) || names_this(&found) {
 			return;
 		}
-		let text = self.canonical_text();
-		let Some(want) = stamped(&text) else {
+		let above = e.out.split_inclusive('\n').take(found.line - 1);
+		let start: usize = above.map(str::len).sum();
+		let mut sites = e.sites.into_iter().flatten();
+		let Some((_, n, site, i)) = sites.find(|s| s.0 == start) else {
 			return;
 		};
-		if want == text {
-			return;
-		}
-		for (spot, i, line) in tries {
-			let old = std::mem::replace(&mut self.spot_mut(spot)[i].text, line.to_string());
-			if self.canonical_text() == want {
-				self.spot_mut(spot)[i].line = 0;
-				return;
-			}
-			self.spot_mut(spot)[i].text = old;
+		let l = &mut self.leads_mut(site, n)[i];
+		if let Some(line) = restamped_lead(&l.text) {
+			l.text = line.to_string();
+			l.line = 0;
 		}
 	}
 
@@ -16968,8 +17208,9 @@ impl Document {
 				bracket(nd);
 			}
 			// The lines a list's items had are filed as a reload files them.
+			let mut places = Places::default();
 			for n in moved {
-				self.refile(n);
+				self.refile_by(n, &mut places);
 			}
 			self.bracketed = true;
 		}
@@ -16987,7 +17228,7 @@ impl Document {
 		// Layers commonly share a footer; keeping one copy of each keeps a
 		// stack of files from repeating it once per layer. Only the lines
 		// already here count: a layer's own repeats are its content.
-		let had = self.orphans.len();
+		let dup = repeats(&self.orphans, &over.orphans);
 		// A repeat skipped here may be the line the next one sat under, and a
 		// reload puts a comment at most one level past the comment or kept
 		// field line before it, so none goes deeper than that.
@@ -17015,11 +17256,7 @@ impl Document {
 			if o.text.starts_with(STAMP_HEAD) {
 				continue;
 			}
-			if whole[i]
-				|| !self.orphans[..had]
-					.iter()
-					.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+			if whole[i] || !dup[i] {
 				let mut o = o.clone();
 				if o.text.starts_with('#') {
 					o.depth = o.depth.min(room);
@@ -17047,16 +17284,14 @@ impl Document {
 	/// sets it off from the lines above it and the first field.
 	fn merge_top(&mut self, over: &Document) {
 		let had = self.arena[ROOT].head().len();
+		let dup = repeats(self.arena[ROOT].head(), over.arena[ROOT].head());
 		let mut added = false;
-		for o in over.arena[ROOT].head() {
+		for (o, dup) in over.arena[ROOT].head().iter().zip(dup) {
 			if o.text.starts_with(STAMP_HEAD) {
 				continue;
 			}
 			let t = self.arena[ROOT].triv_mut();
-			if t.head[..had]
-				.iter()
-				.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+			if dup {
 				continue;
 			}
 			let mut o = o.clone();
@@ -17100,11 +17335,9 @@ impl Document {
 		// As at the top of the file: a blank sets the layer's opening lines off
 		// from the base's, and a line already there isn't written twice.
 		let had = bt.head.len();
-		for o in &st.head {
-			if bt.head[..had]
-				.iter()
-				.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+		let dup = repeats(&bt.head, &st.head);
+		for (o, dup) in st.head.iter().zip(dup) {
+			if dup {
 				continue;
 			}
 			let mut o = o.clone();
@@ -17114,9 +17347,8 @@ impl Document {
 			bt.head.push(o);
 		}
 		bt.among.extend_from_slice(&st.among);
-		bt.among.sort_by_key(|a| a.0);
 		bt.notes.extend_from_slice(&st.notes);
-		bt.notes.sort_by_key(|n| n.0);
+		sort_item_lines(&mut self.arena[base]);
 	}
 
 	fn overlay(
@@ -21438,6 +21670,317 @@ mod kept_gate {
 			});
 			assert!(fine, "{second}: the 2 took {tries:?}");
 		}
+	}
+
+	/// Holds the first of 2 jobs to `times` what the second takes, in the best of 3 tries.
+	fn costs_under(
+		what: &str,
+		times: u32,
+		slow: impl Fn() -> std::time::Duration,
+		plain: impl Fn() -> std::time::Duration,
+	) {
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let (a, b) = (slow(), plain());
+			tries.push((a, b));
+			a < b * times
+		});
+		assert!(fine, "{what}: it and the control took {tries:?}");
+	}
+
+	/// A raw block with no field over it leaves the comments above it waiting, and the Go, C and Python parsers looked through all of those at each such block, so 80,000 took 3 to 5 s (2026122300393384). Held to comments over fields. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn raw_blocks_with_no_field_cost_what_fields_do() {
+		let _id = test_id("dh09d");
+		let n = 80_000;
+		let load = |unit: &str, faults: usize| {
+			let text = unit.repeat(n);
+			move || {
+				let t = std::time::Instant::now();
+				let doc = Document::parse(&text);
+				let took = t.elapsed();
+				assert_eq!(doc.diagnostics().len(), faults);
+				took
+			}
+		};
+		costs_under(
+			"raw blocks",
+			8,
+			load("# c\n~~~\nx\n~~~\n", n),
+			load("# c\na: 1\n# c\n# c\n", 0),
+		);
+	}
+
+	/// `migrate` looked each field beside a list item up in a list of all those the input had, so 320,000 took 12 s (2026122300393437). Held to the same fields under a name of their own. The other 3 keep those in a set or search a sorted list. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn migrate_of_fields_beside_an_item_costs_what_other_fields_do() {
+		let _id = test_id("dh09n");
+		let n = 160_000;
+		let run = |top: &str, faults: usize| {
+			let fields: String = (0..n).map(|i| format!("\tb{i}: 1\n")).collect();
+			let text = format!("{top}{fields}");
+			assert_eq!(Document::parse(&text).diagnostics().len(), faults);
+			move || {
+				let t = std::time::Instant::now();
+				let got = migrate(&text, None);
+				let took = t.elapsed();
+				assert!(got.text.starts_with(&text));
+				took
+			}
+		};
+		costs_under(
+			"a migrate",
+			3,
+			run("p:\n\t- x\n", n),
+			run("p:\n\t- x\nq:\n", 0),
+		);
+	}
+
+	/// A field repeated with a kept line before it, and a merge of lists with comments, looked for each line's place from the start of the parent's list, so 160,000 of either took 6 to 8 s (2026122219521686). Held to the same files without the lines. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn lines_filed_one_by_one_in_a_long_block_cost_what_the_block_does() {
+		let _id = test_id("dh02q");
+		let n = 80_000;
+		let load = |kept: &str| {
+			let text: String = (0..n).map(|i| format!("{kept}a: 1\nc{i}: 1\n")).collect();
+			move || {
+				let t = std::time::Instant::now();
+				let doc = Document::parse(&text);
+				let took = t.elapsed();
+				assert_eq!(doc.arena[ROOT].children.len(), n + 1);
+				took
+			}
+		};
+		costs_under("a load", 5, load("* x\n"), load(""));
+		let one = Document::parse("zz: 1\n");
+		let merge = |note: &str| {
+			let text: String = (0..n).map(|i| format!("l{i}:\n\t- x{note}\n")).collect();
+			let (one, lines) = (&one, if note.is_empty() { 0 } else { n });
+			move || {
+				let mut doc = Document::parse(&text);
+				let t = std::time::Instant::now();
+				doc.merge(one);
+				let took = t.elapsed();
+				assert_eq!(doc.to_canonical().matches("# c\nl").count(), lines);
+				took
+			}
+		};
+		costs_under("a merge", 6, merge(" # c"), merge(""));
+	}
+
+	/// A wildcard remove that empties many blocks looked each one up from the start of its parent's list, and moved the lines the blocks before it had left again for each, so 40,000 took 4 s, and 28 in Go (2026122220441168). Held to blocks that keep a field. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn a_wildcard_remove_that_empties_blocks_costs_what_one_that_leaves_a_field_does() {
+		let _id = test_id("dh02r");
+		// How many, the block's line and fields, the path, and what's left of the line in the text.
+		let run = |n: usize, top: &str, line: &str, path: &str, left: usize| {
+			let text: String = (0..n).map(|i| line.replace('N', &i.to_string())).collect();
+			let doc = Document::parse(&format!("{top}{text}"));
+			let (path, line) = (path.to_string(), line.to_string());
+			move || {
+				let mut doc = doc.clone();
+				let t = std::time::Instant::now();
+				assert_eq!(doc.remove(&path), n);
+				let text = doc.to_canonical();
+				let took = t.elapsed();
+				assert_eq!(text.matches("# p").count(), left, "{line}");
+				took
+			}
+		};
+		let n = 160_000;
+		costs_under(
+			"empty blocks",
+			4,
+			run(n, "", "pN:\n\tb: 1\n", "*.b", 0),
+			run(n, "", "pN:\n\tb: 1\n\tc: 1\n", "*.b", 0),
+		);
+		let n = 20_000;
+		for (top, path, tab) in [("", "*.b", ""), ("q:\n", "*.*.b", "\t")] {
+			let slow = format!("{tab}pN: [x]\n{tab}\tb: 1\n");
+			let plain = format!("{tab}pN:\n{tab}\tb: 1\n{tab}\tc: 1\n");
+			costs_under(
+				&slow,
+				8,
+				run(n, top, &slow, path, n),
+				run(n, top, &plain, path, 0),
+			);
+		}
+	}
+
+	/// Removing the last field under an array line put each raw body kept there in the middle of one list, so 160,000 took 8 s, and 5,000 took 4 GB in C (2026122220441124). Held to comments in their place. Same files in the Go and C runners. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn raw_bodies_that_become_comments_cost_what_comments_do() {
+		let _id = test_id("dh02s");
+		let n = 80_000;
+		let run = |line: &str, left: usize| {
+			let doc = Document::parse(&format!("a: [x]\n\tb: 1\n{}", line.repeat(n)));
+			move || {
+				let mut doc = doc.clone();
+				let t = std::time::Instant::now();
+				assert_eq!(doc.remove("a.b"), 1);
+				let took = t.elapsed();
+				assert_eq!(
+					doc.to_canonical().matches("\t\t# z\n\t\t# ~~~\n").count(),
+					left
+				);
+				took
+			}
+		};
+		costs_under(
+			"raw bodies",
+			6,
+			run("\tb..c: ~~~\n\t\tz\n\t\t~~~\n", n),
+			run("\tb..c: 1\n\t\t# z\n\t\t# y\n", 0),
+		);
+	}
+
+	/// A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took 4 to 14 s (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files in the Go and C runners, and Python counts the reads. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn a_merge_of_2_long_runs_of_comments_costs_what_one_above_a_field_does() {
+		let _id = test_id("dh04t");
+		let n = 40_000;
+		let run = |top: &str, pad: &str, end: &str, left: usize| {
+			let load = |from: usize| {
+				let run: String = (from..from + n).map(|i| format!("{pad}# c{i}\n")).collect();
+				Document::parse(&format!("{top}{run}{end}"))
+			};
+			let (lower, upper) = (load(0), load(n / 2));
+			move || {
+				let mut doc = lower.clone();
+				let t = std::time::Instant::now();
+				doc.merge(&upper);
+				let took = t.elapsed();
+				assert_eq!(doc.to_canonical().matches("# c").count(), left);
+				took
+			}
+		};
+		for (what, top, pad, end) in [
+			("the top of the file", "", "", "\na: 1\n"),
+			("the end of the file", "a: 1\n\n", "", ""),
+			("the top of a block", "a:\n", "\t", "\n\tb: 1\n"),
+		] {
+			let slow = run(top, pad, end, n + n / 2);
+			costs_under(what, 12, slow, run("z: 1\n", "", "a:\n\tb: 1\n", 2 * n));
+		}
+	}
+
+	/// Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files in the Go and C runners, and Python counts the texts. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn the_info_block_on_a_file_of_old_stamps_costs_what_it_does_on_comments() {
+		let _id = test_id("dh04y");
+		let n = 16_000;
+		let run = |top: &str, line: &str, gone: usize| {
+			let text: String = (0..n).map(|i| line.replace('N', &i.to_string())).collect();
+			let doc = Document::parse(&format!("{top}{text}"));
+			move || {
+				let mut doc = doc.clone();
+				let t = std::time::Instant::now();
+				assert_eq!(doc.set_banner(true), gone);
+				let took = t.elapsed();
+				assert!(doc.to_canonical().ends_with(GEN_BANNER));
+				took
+			}
+		};
+		for (top, line, plain) in [
+			(
+				"",
+				"## SHCL format 2.0\naN: 1\n",
+				"## SHCL formal 2.0\naN: 1\n",
+			),
+			("", "##    Format   3\naN: 1\n", "##    Formal   3\naN: 1\n"),
+			(
+				"a: 1\n\n",
+				"## SHCL format 2.0\n# c\n",
+				"## SHCL formal 2.0\n# c\n",
+			),
+			(
+				"a: 1\n\n",
+				"##    Format   3\n# c\n",
+				"##    Formal   3\n# c\n",
+			),
+			(
+				"a: 1\n\n",
+				"## This config file format is SHCL.\n",
+				"## This config file is.\n",
+			),
+		] {
+			costs_under(line, 12, run(top, line, n), run(top, plain, 0));
+		}
+	}
+
+	/// A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn repeats_of_a_commented_list_cost_what_other_lists_do() {
+		let _id = test_id("dgzxv");
+		let (one, two) = (
+			"a:\n\t- x # 1\n\t# m1\n\t- y # 2\n",
+			"a:\n\t- x # 3\n\t# m2\n\t- y # 4\n",
+		);
+		let want = "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n";
+		let got = Document::parse(&format!("{one}{two}")).to_canonical();
+		assert!(got.starts_with(want), "{got}");
+		let under = |t: &str| t.replace("a:", "\ta:").replace("\n\t", "\n\t\t");
+		let mut doc = Document::parse(&format!("p: q\n{}p: r\n{}", under(one), under(two)));
+		assert_eq!(doc.set_string("p(1)", "q"), SetStatus::Ok);
+		let got = doc.to_canonical();
+		assert!(got.starts_with(&format!("p: q\n{}", under(want))), "{got}");
+		let n = 40_000;
+		let text = |other: bool| -> String {
+			(0..n)
+				.map(|i| {
+					let name = if other { i.to_string() } else { String::new() };
+					format!("a{name}:\n\t- x # c\n\t# m\n\t- y # d\n")
+				})
+				.collect()
+		};
+		let (same, others) = (text(false), text(true));
+		let run = |text: &str, fields: usize| {
+			let t = std::time::Instant::now();
+			let doc = Document::parse(text);
+			let took = t.elapsed();
+			assert_eq!(doc.arena[ROOT].children.len(), fields);
+			took
+		};
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let (a, b) = (run(&same, 1), run(&others, n));
+			tries.push((a, b));
+			a < b * 3
+		});
+		assert!(fine, "repeats and other lists took {tries:?}");
+	}
+
+	/// A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn a_long_list_with_a_comment_on_each_item_writes_in_linear_time() {
+		let _id = test_id("dgzy0");
+		let n = 40_000;
+		let docs = [" # c", ""].map(|note| {
+			let items: String = (0..n).map(|i| format!("\t- x{i}{note}\n")).collect();
+			Document::parse(&format!("a:\n{items}"))
+		});
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let took = [&docs[0], &docs[1]].map(|doc| {
+				let t = std::time::Instant::now();
+				let text = doc.to_canonical();
+				let took = t.elapsed();
+				assert_eq!(text.matches("\t- x").count(), n);
+				took
+			});
+			tries.push(took);
+			took[0] < took[1] * 5
+		});
+		assert!(fine, "with comments and without took {tries:?}");
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";
