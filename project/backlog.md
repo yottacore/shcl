@@ -227,7 +227,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: Go binding and CLI
 	- ID: 2026122314320089
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143200
@@ -249,6 +249,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p28 on dec23 at 2ea81009, whose `source/` is dec22b's. Go CLI and tests built with go 1.26.2, beside the Rust release CLI and the C CLI from the same tree. The probes named below are in the private tools folder, new ones under `go-p28-probes/`. No Go pass had read `source/go` since pass 24, so this one covers all 12 commits to it from c23981d3 to e860ea46.
+		- Read line by line, the Go half of 4feddcc0 and 3b056f38 against Rust: `places` and its methods, `partsInOrder`, `stillFrom`, `TryRemove`, `dropDead`, `handOn`, `hold`, `unhold`, `adoptFolded`, `adoptBy`, `heirBelow`, `adoptHere`, `heirAt`, `refileBy`, `refilePair`, `settlePairs`, `settleFenceTrailing`, `joinFenceName`, `settleArrayRun`, `settleArraysOnce`, `settleKeptOnce`, `sortItemLines` and its callers, `Merge`. Same steps in the same order. Each list a line is put above or after is a copy or has its end capped, so 2 nodes don't share one.
+		- The Go diffs of the other 10 commits, read in full. Against Rust too, with no difference: the folds as a list closes (`closeList`, `remapChild`, `foldPair`, `arrayUnder`, `arrayOpens`, `heldNode`), the upgrade's fold passes (`v2FoldScalars`, `newPairs`, `kept`, `writeFolded`), `repeats`, `mergeTop`, `adoptTrivia`, `bannerSpans`, `takeBanners`, `restampLeads` and the CLI's `writeBack`. On their own: `trackKin`, `takeKid`, `linkKid`, `closeHoles`, `paired`, `foldsApart`, `writtenOpens`, the save's `expects` and `writeFileHow`, the Windows save lock, `windowsOpenToLoad`, the DACL copy, and the CLI's `readInput` and `pathAbsent`. No panic found, and no pointer kept past its slice growing.
+		- New method, the Go library held to Rust's answers step by step (`go-p28-probes/run.bash`). The Rust library writes a document, its edits, and every status, diagnostic, both texts, path, kind and value after the load, after each edit and after a merge each way, and the Go one has to give the same. 1,500,000 documents and 12 million answers, no difference: 300,000 each of blocks that wildcard removes empty (28000001), stacked lists (48000001), info blocks (68000001) and folds with reads between (88000001), and 300,000 of a new kind (29200000 and 30200000).
+		- The new kind, `HANDS=1`, is for the lines a wildcard remove hands on while more blocks go. By a coverage profile, 24,000 documents of the older kinds ran `handOn` with lines still held aside 7 times, and never with a misplaced line among the new ones. 6,000 of this kind do that 989 and 19 times. The Rust library before 4feddcc0 gives the same as the one after on 300,000 of them too (28500001). Watched to fail with 2 faults put in `handOn`, 386 and 19 finds in 6,000.
+		- What no document reached there is arms that can't run or need another caller: a list that joins an empty field (`foldListIntoEmpty` can't return true, per pass 9), the lines among a list's items in `settleArraysOnce`, and the caps.
+		- Upgrade and migrate through the Rust and Go CLIs (`fold-passes-diff.py`), 700 documents at depth 5 (28800001) and 500 at depth 9 (28830001, 28840001), each with no `--from` and with 2: no difference in what the CLIs do. One run of the coverage build printed an error of Go's own coverage writer, and the plain build gave the same answer on that file 8,500 times more. They reach the passes that read a run at once.
+		- On b29w: the whole Go suite passes under a short-name TEMP, `dgzbr` for the save lock included. `winbox-go-fault/` ran again, since the save lock's own open now counts as a file call: 3,830 runs, no crash or hang, no exit 0 with other bytes, and each failure said why. The single failures that left something are pass 21's: a backup that won't come off (48 runs), and the read-only mark, which is open Low 2026121720020605 (12 runs). A lock that can't be opened gives exit 8 and names it, after 10 seconds.
+		- Pass 24's Not covered lines: an ACL call that fails is in the run above. With the long-path bit cleared (`winbox-go-review/nolongpath/`), saves fail from the same lengths as before the lock, 249 and 256 characters, and the file stays as it was. That's open 2026112914530435.
+		- At new seeds: `twin` 60,000 documents (28700001), `tiers` 200,000 cases (28710001), `go-api-fuzz` in reload mode 40,000 documents (28720001) and in race mode 500 from 8 goroutines (28730001), `cli-write-difffuzz-allops.py` 250 documents through the Rust, Go and C CLIs (28910001), and `kill-set.py`, 199 kill points. No finding.
+		- Failed reads on Linux (`readfault/`), 5,643 runs with no finding, and 882 with the error a stdin that isn't attached gives. The 16 there that end at exit 0 are the first read of stdin failing with no bytes, which counts as an empty stdin. Once some bytes came, it's exit 8, as 2026122118380600 asks.
+		- Time and memory at 10,000 and 40,000 blocks, in 8 kinds of wildcard remove, merge and fold: Go grows with the file, 3 to 5 times for 4 times the blocks, and takes up to 194 MB where Rust takes 177.
+		- Not covered: a box with LongPathsEnabled off, and the new code on macOS and FreeBSD, where it's the same as on Linux by reading.
+		- Found: nothing.
+	- Progress log: 20261223: nothing filed. No Critical or High in this area.
+	- Actual effort: Medium
+	- Branch: `dec23-2026122314320089`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/go-p28-probes/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261223-150441
+	- Closed reason: Done
 
 - Whole-tree review pass 28: C core and C CLI
 	- ID: 2026122314320123
