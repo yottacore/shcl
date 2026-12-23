@@ -7904,6 +7904,72 @@ def main():
 		if not 0 < pl_took < 100 * pl_n:
 			raise SystemExit(f"a wildcard remove: {pl_took} steps for {pl_n} blocks of {pl_text[:20]!r}")
 
+	test_id("dh04w", "a_merge_of_2_long_runs_of_comments_costs_what_one_above_a_field_does")
+	# A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took minutes (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files as in the other runners, but smaller, and the reads of a comment's text are counted, so load can't flake it.
+	mc_lead = shcl._Lead
+
+	class McLead(shcl._Lead):
+		__slots__ = ()
+		reads = 0
+
+		@property
+		def text(self):
+			McLead.reads += 1
+			return mc_lead.text.__get__(self)
+
+		@text.setter
+		def text(self, t):
+			mc_lead.text.__set__(self, t)
+
+	mc_n = 1000
+	for mc_top, mc_pad, mc_end in (("", "", "\na: 1\n"), ("a: 1\n\n", "", ""), ("a:\n", "\t", "\n\tb: 1\n")):
+		mc_text = [mc_top + "".join(f"{mc_pad}# c{i}\n" for i in range(k, k + mc_n)) + mc_end for k in (0, mc_n // 2)]
+		shcl._Lead = McLead  # type: ignore[misc]
+		try:
+			mc_doc, mc_over = (shcl.Document.parse(t) for t in mc_text)
+			McLead.reads = 0
+			mc_doc.merge(mc_over)
+			mc_took = McLead.reads
+		finally:
+			shcl._Lead = mc_lead  # type: ignore[misc]
+		if mc_doc.to_canonical().count("# c") != mc_n + mc_n // 2:
+			raise SystemExit(f"a merge of comments: some missing or written twice in {mc_text[0][:20]!r}")
+		# The old way took over 800 reads a line here.
+		if not 0 < mc_took < 50 * mc_n:
+			raise SystemExit(f"a merge of comments: {mc_took} reads for {mc_n} lines a file of {mc_text[0][:20]!r}")
+
+	test_id("dh050", "the_info_block_on_a_file_of_old_stamps_costs_what_it_does_on_comments")
+	# Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files as in the other runners, but smaller, and the texts written and the looks at a comment are counted, so load can't flake it.
+	ib_emit = shcl._Emit
+
+	class IbEmit(shcl._Emit):
+		__slots__ = ()
+		made = 0
+
+		def __init__(self, record):
+			IbEmit.made += 1
+			super().__init__(record)
+
+	for ib_top, ib_line in (
+		("", "## SHCL format 2.0\naN: 1\n"),
+		("", "##    Format   3\naN: 1\n"),
+		("a: 1\n\n", "## SHCL format 2.0\n# c\n"),
+		("a: 1\n\n", "##    Format   3\n# c\n"),
+		("a: 1\n\n", "## This config file format is SHCL.\n"),
+	):
+		shcl._Lead, shcl._Emit = McLead, IbEmit  # type: ignore[misc]
+		try:
+			ib_doc = shcl.Document.parse(ib_top + "".join(ib_line.replace("N", str(i)) for i in range(mc_n)))
+			McLead.reads = IbEmit.made = 0
+			ib_gone = ib_doc.set_banner(True)
+		finally:
+			shcl._Lead, shcl._Emit = mc_lead, ib_emit  # type: ignore[misc]
+		if ib_gone != mc_n or not ib_doc.to_canonical().endswith(shcl.GEN_BANNER):
+			raise SystemExit(f"the info block on old stamps: {ib_gone} came off for {ib_line!r}")
+		# The old way wrote a text for each stamp, and read a title 500 times.
+		if not 0 < IbEmit.made < 10 or not 0 < McLead.reads < 100 * mc_n:
+			raise SystemExit(f"the info block on old stamps: {IbEmit.made} texts and {McLead.reads} reads for {mc_n} of {ib_line!r}")
+
 	test_id("dgzy2", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time")
 	# A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
 	shcl._Trivia = RcTrivia  # type: ignore[misc]

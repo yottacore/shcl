@@ -1553,10 +1553,6 @@ const (
 	// heirLast is, with neither, the parent's trailing lines, or the footer
 	// at the top. Its node is the parent.
 	heirLast
-	// heirAt is something that sat in a lead list, such as the info block:
-	// its lines stay where it was, at index at of the list spot names on
-	// node.
-	heirAt
 )
 
 // spotKind names a lead list something can be taken out of. spotFooter's
@@ -1575,8 +1571,6 @@ type heir struct {
 	kind  heirKind
 	node  int
 	above int
-	spot  spotKind
-	at    int
 }
 
 // places is where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). It walks until that costs as much as the table, so one question stays cheap. A caller that changes a list calls forget.
@@ -4481,20 +4475,35 @@ func restampedLead(t string) (string, bool) {
 	return line, t != line
 }
 
-// repeatLine says a merge's line repeats here: the same text, or a Format
-// line or stamp with the same head, whatever format each names. A save
-// rewrites the line it reads to name this format, so a layer saved since and
-// a base that wasn't would otherwise write the line twice.
-func repeatLine(here, line string) bool {
-	if here == line {
-		return true
+// repeats says which of a merge's lines repeat one of here: the same depth and
+// text, or a Format line or stamp with the same head, whatever format each
+// names. A save rewrites the line it reads to name this format, so a layer
+// saved since and a base that wasn't would otherwise write the line twice.
+func repeats(here, over []lead) []bool {
+	dup := make([]bool, len(over))
+	if len(here) == 0 || len(over) == 0 {
+		return dup
 	}
-	for _, h := range []string{FormatLineHead, StampHead} {
-		if strings.HasPrefix(here, h) && strings.HasPrefix(line, h) {
-			return true
+	type key struct {
+		text  string
+		depth int
+	}
+	keyOf := func(l *lead) key {
+		for _, h := range [...]string{FormatLineHead, StampHead} {
+			if strings.HasPrefix(l.text, h) {
+				return key{h, l.depth}
+			}
 		}
+		return key{l.text, l.depth}
 	}
-	return false
+	had := make(map[key]bool, len(here))
+	for i := range here {
+		had[keyOf(&here[i])] = true
+	}
+	for i := range over {
+		dup[i] = had[keyOf(&over[i])]
+	}
+	return dup
 }
 
 // namesThis says the stamp read names this format whole, as `3.0`, rather
@@ -10453,6 +10462,19 @@ type emit struct {
 	marks  [][2]int
 	bodies [][3]int
 	spans  [][2]int
+	// restampLeads() only: where each comment line starts, and its list and
+	// place there.
+	track bool
+	sites []leadSite
+}
+
+// leadSite is where a comment line starts in an emit's text, and line i of
+// the node's list it came from.
+type leadSite struct {
+	start int
+	node  int
+	at    site
+	i     int
 }
 
 // lv is what an emit wrote under one open binding line.
@@ -10847,6 +10869,9 @@ func pushLeads(d *Document, e *emit, leads []lead, base, node int, at site, from
 		// A kept line among list elements is part of the list's run.
 		if at != siteAmong {
 			e.mark(c.line)
+			if e.track {
+				e.sites = append(e.sites, leadSite{e.out.Len(), node, at, from + i})
+			}
 		}
 		if strings.HasPrefix(c.text, " ") || strings.HasPrefix(c.text, "\t") {
 			indent := leadingWS(c.text)
@@ -11863,20 +11888,24 @@ func bannerSpans(ls []lead, mark string, blocks bool) [][2]int {
 	field := mark + "    "
 	var spans [][2]int
 	prevKept := false
+	// Where the run from the last title closes or ends, which holds for the titles in it.
+	shut := 0
 	for i := 0; i < len(ls); {
 		start, end := i, i+1
 		switch {
 		case ls[i].text == title:
-			closed := false
-			for k := end; k < len(ls) && inRun(ls[k]); k++ {
-				if ls[k].text == mark {
-					end, closed = k+1, true
-					break
-				}
+			if shut < end {
+				shut = end
 			}
-			for !closed && end < len(ls) && inRun(ls[end]) &&
-				(strings.HasPrefix(ls[end].text, field) || ls[end].text == name) {
-				end++
+			for shut < len(ls) && inRun(ls[shut]) && ls[shut].text != mark {
+				shut++
+			}
+			if shut < len(ls) && inRun(ls[shut]) {
+				end = shut + 1
+			} else {
+				for end < shut && (strings.HasPrefix(ls[end].text, field) || ls[end].text == name) {
+					end++
+				}
 			}
 			if !blocks {
 				prevKept = true
@@ -16211,20 +16240,6 @@ func (d *Document) adoptHere(to heir, lines []lead, blank bool) (below []lead) {
 	switch {
 	case to.kind == heirTakes:
 		adoptHeir(&d.arena[to.node], lines)
-	case to.kind == heirAt:
-		// The blank goes on the first line left, else on the line that
-		// followed, else on the line the list is above.
-		list := d.spotList(to.node, to.spot)
-		ls := *list
-		switch {
-		case len(lines) > 0:
-			lines[0].blankBefore = blank
-		case to.at < len(ls):
-			ls[to.at].blankBefore = ls[to.at].blankBefore || blank
-		case to.spot == spotLeading:
-			d.arena[to.node].blankBefore = d.arena[to.node].blankBefore || blank
-		}
-		*list = append(ls[:to.at:to.at], append(lines, ls[to.at:]...)...)
 	case to.kind == heirNext:
 		if len(lines) == 0 {
 			return nil
@@ -16313,29 +16328,35 @@ func (d *Document) spotList(n int, spot spotKind) *[]lead {
 // takeBanners takes the info block out of the lead list spot names on node
 // n, where bannerSpans finds it. A line in a block that the block does not
 // write is the author's, as a Schema line or an "##    Owner" line is, and
-// stays where the block was, through adopt, with the blank that set the
-// block off. It returns how many came off.
+// stays where the block was. The blank that set a block off goes on the first
+// line left, else on the line that followed, else on the line the list is
+// above. It returns how many came off.
 func (d *Document) takeBanners(n int, spot spotKind, mark string, blocks bool) int {
-	spans := bannerSpans(*d.spotList(n, spot), mark, blocks)
-	// From the end, so each start still holds.
-	for k := len(spans) - 1; k >= 0; k-- {
-		start, end := spans[k][0], spans[k][1]
-		list := d.spotList(n, spot)
-		ls := *list
-		blank := ls[start].blankBefore
-		var left []lead
-		for _, l := range ls[start:end] {
-			if !bannerOwn(l.text, mark) {
-				left = append(left, l)
-			}
-		}
-		*list = append(ls[:start:start], ls[end:]...)
-		d.adopt(heir{kind: heirAt, node: n, spot: spot, at: start}, left, blank)
+	list := d.spotList(n, spot)
+	spans := bannerSpans(*list, mark, blocks)
+	if len(spans) == 0 {
+		return 0
 	}
-	if len(spans) > 0 {
-		// What followed a block steps up to fit the run, once the run is
-		// whole again.
-		restep(*d.spotList(n, spot))
+	left := make([]lead, 0, len(*list))
+	k, end, owed := 0, 0, false
+	for i, l := range *list {
+		if k < len(spans) && spans[k][0] == i {
+			end = spans[k][1]
+			k++
+			owed = owed || l.blankBefore
+		}
+		if i < end && bannerOwn(l.text, mark) {
+			continue
+		}
+		l.blankBefore = l.blankBefore || owed
+		owed = false
+		left = append(left, l)
+	}
+	*list = left
+	// What followed a block steps up to fit the run.
+	restep(left)
+	if owed && spot == spotLeading {
+		d.arena[n].blankBefore = true
 	}
 	return len(spans)
 }
@@ -16527,48 +16548,30 @@ func (d *Document) SetBanner(on bool) int {
 // restampLeads sets the Format line or stamp the save rewrites to name this
 // format to name it in the document too, so banner on judges the line the
 // save writes, as it does on a reload of that save. A beta1 block at the end
-// that the save makes current is current here too. The line is found by
-// trying each Format line and stamp until the text is the saved one.
+// that the save makes current is current here too. The emit says which lead
+// the line came from.
 func (d *Document) restampLeads() {
-	type try struct {
-		n    int
-		spot spotKind
-		i    int
-		line string
-	}
-	var tries []try
-	look := func(n int, spot spotKind) {
-		for i, l := range *d.spotList(n, spot) {
-			if line, ok := restampedLead(l.text); ok {
-				tries = append(tries, try{n, spot, i, line})
-			}
-		}
-	}
-	look(root, spotFooter)
-	for n := range d.arena {
-		if d.arena[n].trivia != nil {
-			for _, spot := range []spotKind{spotLeading, spotAfter, spotHead, spotInside} {
-				look(n, spot)
-			}
-		}
-	}
-	if len(tries) == 0 {
+	e := newEmit(len(d.arena)*24, false)
+	e.track = true
+	d.emitAll(e)
+	text := e.out.String()
+	found := formatLineRead(text)
+	if found.Status != Good || namesNewer(found) || namesThis(found) {
 		return
 	}
-	text := d.canonicalText()
-	want, ok := stamped(text)
-	if !ok || want == text {
-		return
+	start := 0
+	for k := 1; k < found.Line; k++ {
+		start += strings.IndexByte(text[start:], '\n') + 1
 	}
-	for _, t := range tries {
-		l := &(*d.spotList(t.n, t.spot))[t.i]
-		old := l.text
-		l.text = t.line
-		if d.canonicalText() == want {
-			l.line = 0
-			return
+	for _, s := range e.sites {
+		if s.start != start {
+			continue
 		}
-		l.text = old
+		l := &(*d.leadsMut(s.at, s.node))[s.i]
+		if line, ok := restampedLead(l.text); ok {
+			l.text, l.line = line, 0
+		}
+		return
 	}
 }
 
@@ -17108,7 +17111,7 @@ func (d *Document) Merge(over *Document) {
 	// Layers commonly share a footer; keeping one copy of each keeps a
 	// stack of files from repeating it once per layer. Only the lines
 	// already here count: a layer's own repeats are its content.
-	had := len(d.orphans)
+	dup := repeats(d.orphans, over.orphans)
 	// A repeat skipped here may be the line the next one sat under, and a
 	// reload puts a comment at most one level past the comment or kept field
 	// line before it, so none goes deeper than that.
@@ -17139,14 +17142,7 @@ func (d *Document) Merge(over *Document) {
 		if strings.HasPrefix(o.text, StampHead) {
 			continue
 		}
-		seen := false
-		for _, e := range d.orphans[:had] {
-			if !whole[i] && repeatLine(e.text, o.text) && e.depth == o.depth {
-				seen = true
-				break
-			}
-		}
-		if !seen {
+		if whole[i] || !dup[i] {
 			if strings.HasPrefix(o.text, "#") {
 				if o.depth > room {
 					o.depth = room
@@ -17201,12 +17197,9 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 	// As at the top of the file: a blank sets the layer's opening lines off
 	// from the base's, and a line already there isn't written twice.
 	had := len(bt.head)
-	for _, o := range st.head {
-		dup := false
-		for _, e := range bt.head[:had] {
-			dup = dup || repeatLine(e.text, o.text) && e.depth == o.depth
-		}
-		if dup {
+	dup := repeats(bt.head, st.head)
+	for i, o := range st.head {
+		if dup[i] {
 			continue
 		}
 		if had > 0 && len(bt.head) == had {
@@ -17224,17 +17217,14 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 // sets it off from the lines above it and the first field.
 func (d *Document) mergeTop(over *Document) {
 	had := len(d.arena[root].head())
+	dup := repeats(d.arena[root].head(), over.arena[root].head())
 	added := false
-	for _, o := range over.arena[root].head() {
+	for i, o := range over.arena[root].head() {
 		if strings.HasPrefix(o.text, StampHead) {
 			continue
 		}
 		t := d.arena[root].trivMut()
-		dup := false
-		for _, e := range t.head[:had] {
-			dup = dup || repeatLine(e.text, o.text) && e.depth == o.depth
-		}
-		if dup {
+		if dup[i] {
 			continue
 		}
 		if !added {

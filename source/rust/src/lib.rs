@@ -1613,9 +1613,6 @@ enum Heir {
 	Next(usize, Option<usize>),
 	/// With neither, the parent's trailing lines, or the footer at the top.
 	Last(usize),
-	/// Something that sat in a lead list, such as the info block: its lines
-	/// stay where it was.
-	At(Spot, usize),
 }
 
 /// A lead list something can be taken out of.
@@ -4164,15 +4161,21 @@ fn restamped_lead(t: &str) -> Option<&'static str> {
 	(t != line).then_some(line)
 }
 
-/// A merge's line `line` repeats `here`: the same text, or a Format line or
-/// stamp with the same head, whatever format each names. A save rewrites the
-/// line it reads to name this format, so a layer saved since and a base that
-/// wasn't would otherwise write the line twice.
-fn repeat_line(here: &str, line: &str) -> bool {
-	here == line
-		|| [FORMAT_LINE_HEAD, STAMP_HEAD]
-			.iter()
-			.any(|h| here.starts_with(h) && line.starts_with(h))
+/// Which of a merge's lines repeat one of `here`: the same depth and text, or
+/// a Format line or stamp with the same head, whatever format each names. A
+/// save rewrites the line it reads to name this format, so a layer saved since
+/// and a base that wasn't would otherwise write the line twice.
+fn repeats(here: &[Lead], over: &[Lead]) -> Vec<bool> {
+	if here.is_empty() || over.is_empty() {
+		return vec![false; over.len()];
+	}
+	fn key(l: &Lead) -> (&str, usize) {
+		let heads = [FORMAT_LINE_HEAD, STAMP_HEAD];
+		let head = heads.into_iter().find(|h| l.text.starts_with(h));
+		(head.unwrap_or(&l.text), l.depth)
+	}
+	let had: HashSet<(&str, usize)> = here.iter().map(key).collect();
+	over.iter().map(|l| had.contains(&key(l))).collect()
 }
 
 /// True when the stamp read names this format whole, as `3.0`, rather than
@@ -10539,6 +10542,9 @@ struct Emit {
 	marks: Vec<(usize, usize)>,
 	bodies: Vec<(usize, usize, usize)>,
 	spans: Vec<(usize, usize)>,
+	// restamp_leads() only: where each comment line starts, and its list and
+	// place there.
+	sites: Option<Vec<(usize, usize, Site, usize)>>,
 }
 
 impl Emit {
@@ -10561,6 +10567,7 @@ impl Emit {
 			marks: Vec::new(),
 			bodies: Vec::new(),
 			spans: Vec::new(),
+			sites: None,
 		}
 	}
 
@@ -11178,6 +11185,9 @@ fn push_leads(d: &Document, e: &mut Emit, leads: &[Lead], base: usize, at: (usiz
 		// A kept line among list elements is part of the list's run.
 		if at.1 != Site::Among {
 			e.mark(c.line);
+			if let Some(sites) = &mut e.sites {
+				sites.push((e.out.len(), at.0, at.1, at.2 + i));
+			}
 		}
 		if c.text.starts_with([' ', '\t']) {
 			let indent = leading_ws(&c.text);
@@ -12098,23 +12108,24 @@ fn banner_spans(leads: &[Lead], mark: &str, blocks: bool) -> Vec<(usize, usize)>
 	let field = format!("{mark}    ");
 	let mut spans = Vec::new();
 	let mut prev_kept = false;
+	// Where the run from the last title closes or ends, which holds for the titles in it.
+	let mut close = 0;
 	let mut i = 0;
 	while i < leads.len() {
 		let mut start = i;
 		let mut end = i + 1;
 		if leads[i].text == title {
-			match (end..leads.len())
-				.take_while(|&k| in_run(&leads[k]))
-				.find(|&k| leads[k].text == mark)
-			{
-				Some(close) => end = close + 1,
-				None => {
-					while end < leads.len()
-						&& in_run(&leads[end])
-						&& (leads[end].text.starts_with(&field) || leads[end].text == name)
-					{
-						end += 1;
-					}
+			close = close.max(end);
+			while close < leads.len() && in_run(&leads[close]) && leads[close].text != mark {
+				close += 1;
+			}
+			if close < leads.len() && in_run(&leads[close]) {
+				end = close + 1;
+			} else {
+				while end < close
+					&& (leads[end].text.starts_with(&field) || leads[end].text == name)
+				{
+					end += 1;
 				}
 			}
 			if !blocks {
@@ -16190,7 +16201,7 @@ impl Document {
 				None => Spot::Inside(p),
 			},
 			// Nothing takes the place of a block that went.
-			Heir::Takes(_) | Heir::At(..) => return,
+			Heir::Takes(_) => return,
 		};
 		// The tail can stay held only at the end of the list it goes to. The
 		// comments that end it go below with a misplaced line.
@@ -16375,23 +16386,6 @@ impl Document {
 		}
 		match to {
 			Heir::Takes(n) => adopt_heir(&mut self.arena[n], lines),
-			Heir::At(spot, at) => {
-				// The blank goes on the first line left, else on the line
-				// that followed, else on the line the list is above.
-				let list = self.spot_mut(spot);
-				let mut owed = false;
-				match lines.first_mut() {
-					Some(first) => first.blank_before = blank,
-					None => match list.get_mut(at) {
-						Some(l) => l.blank_before |= blank,
-						None => owed = blank,
-					},
-				}
-				list.splice(at..at, lines);
-				if let Spot::Leading(n) = spot {
-					self.arena[n].blank_before |= owed;
-				}
-			}
 			Heir::Next(n, above) => {
 				if lines.is_empty() {
 					return below;
@@ -16479,24 +16473,33 @@ impl Document {
 	/// Take the info block out of the lead list `spot` names, where
 	/// banner_spans() finds it. A line in a block that the block does not
 	/// write is the author's, as a Schema line or an `##    Owner` line is,
-	/// and stays where the block was, through adopt(), with the blank that
-	/// set the block off. Returns how many came off.
+	/// and stays where the block was. The blank that set a block off goes on
+	/// the first line left, else on the line that followed, else on the line
+	/// the list is above. Returns how many came off.
 	fn take_banners(&mut self, spot: Spot, mark: &str, blocks: bool) -> usize {
 		let spans = banner_spans(self.spot_mut(spot), mark, blocks);
-		// From the end, so each start still holds.
-		for &(start, end) in spans.iter().rev() {
-			let list = self.spot_mut(spot);
-			let blank = list[start].blank_before;
-			let left = list
-				.drain(start..end)
-				.filter(|l| !banner_own(&l.text, mark))
-				.collect();
-			self.adopt(Heir::At(spot, start), left, blank);
+		if spans.is_empty() {
+			return 0;
 		}
-		if !spans.is_empty() {
-			// What followed a block steps up to fit the run, once the run is
-			// whole again.
-			restep(self.spot_mut(spot));
+		let list = self.spot_mut(spot);
+		let (mut i, mut k, mut end, mut owed) = (0, 0, 0, false);
+		list.retain_mut(|l| {
+			if k < spans.len() && spans[k].0 == i {
+				end = spans[k].1;
+				k += 1;
+				owed |= l.blank_before;
+			}
+			i += 1;
+			let gone = i <= end && banner_own(&l.text, mark);
+			if !gone {
+				l.blank_before |= std::mem::take(&mut owed);
+			}
+			!gone
+		});
+		// What followed a block steps up to fit the run.
+		restep(list);
+		if let Spot::Leading(n) = spot {
+			self.arena[n].blank_before |= owed;
 		}
 		spans.len()
 	}
@@ -16669,45 +16672,26 @@ impl Document {
 	/// The Format line or stamp the save rewrites to name this format, set to
 	/// name it in the document too, so `banner on` judges the line the save
 	/// writes, as it does on a reload of that save. A beta1 block at the end
-	/// that the save makes current is current here too. The line is found by
-	/// trying each Format line and stamp until the text is the saved one.
+	/// that the save makes current is current here too. The emit says which
+	/// lead the line came from.
 	fn restamp_leads(&mut self) {
-		let mut spots = vec![Spot::Footer];
-		for n in 0..self.arena.len() {
-			if self.arena[n].trivia.is_some() {
-				spots.extend([
-					Spot::Leading(n),
-					Spot::After(n),
-					Spot::Head(n),
-					Spot::Inside(n),
-				]);
-			}
-		}
-		let mut tries = Vec::new();
-		for spot in spots {
-			for (i, l) in self.spot_mut(spot).iter().enumerate() {
-				if let Some(line) = restamped_lead(&l.text) {
-					tries.push((spot, i, line));
-				}
-			}
-		}
-		if tries.is_empty() {
+		let mut e = Emit::new(self.arena.len() * 24, false);
+		e.sites = Some(Vec::new());
+		self.emit_all(&mut e);
+		let found = format_line_read(&e.out);
+		if found.status != Status::Good || names_newer(&found) || names_this(&found) {
 			return;
 		}
-		let text = self.canonical_text();
-		let Some(want) = stamped(&text) else {
+		let above = e.out.split_inclusive('\n').take(found.line - 1);
+		let start: usize = above.map(str::len).sum();
+		let mut sites = e.sites.into_iter().flatten();
+		let Some((_, n, site, i)) = sites.find(|s| s.0 == start) else {
 			return;
 		};
-		if want == text {
-			return;
-		}
-		for (spot, i, line) in tries {
-			let old = std::mem::replace(&mut self.spot_mut(spot)[i].text, line.to_string());
-			if self.canonical_text() == want {
-				self.spot_mut(spot)[i].line = 0;
-				return;
-			}
-			self.spot_mut(spot)[i].text = old;
+		let l = &mut self.leads_mut(site, n)[i];
+		if let Some(line) = restamped_lead(&l.text) {
+			l.text = line.to_string();
+			l.line = 0;
 		}
 	}
 
@@ -17244,7 +17228,7 @@ impl Document {
 		// Layers commonly share a footer; keeping one copy of each keeps a
 		// stack of files from repeating it once per layer. Only the lines
 		// already here count: a layer's own repeats are its content.
-		let had = self.orphans.len();
+		let dup = repeats(&self.orphans, &over.orphans);
 		// A repeat skipped here may be the line the next one sat under, and a
 		// reload puts a comment at most one level past the comment or kept
 		// field line before it, so none goes deeper than that.
@@ -17272,11 +17256,7 @@ impl Document {
 			if o.text.starts_with(STAMP_HEAD) {
 				continue;
 			}
-			if whole[i]
-				|| !self.orphans[..had]
-					.iter()
-					.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+			if whole[i] || !dup[i] {
 				let mut o = o.clone();
 				if o.text.starts_with('#') {
 					o.depth = o.depth.min(room);
@@ -17304,16 +17284,14 @@ impl Document {
 	/// sets it off from the lines above it and the first field.
 	fn merge_top(&mut self, over: &Document) {
 		let had = self.arena[ROOT].head().len();
+		let dup = repeats(self.arena[ROOT].head(), over.arena[ROOT].head());
 		let mut added = false;
-		for o in over.arena[ROOT].head() {
+		for (o, dup) in over.arena[ROOT].head().iter().zip(dup) {
 			if o.text.starts_with(STAMP_HEAD) {
 				continue;
 			}
 			let t = self.arena[ROOT].triv_mut();
-			if t.head[..had]
-				.iter()
-				.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+			if dup {
 				continue;
 			}
 			let mut o = o.clone();
@@ -17357,11 +17335,9 @@ impl Document {
 		// As at the top of the file: a blank sets the layer's opening lines off
 		// from the base's, and a line already there isn't written twice.
 		let had = bt.head.len();
-		for o in &st.head {
-			if bt.head[..had]
-				.iter()
-				.any(|e| repeat_line(&e.text, &o.text) && e.depth == o.depth)
-			{
+		let dup = repeats(&bt.head, &st.head);
+		for (o, dup) in st.head.iter().zip(dup) {
+			if dup {
 				continue;
 			}
 			let mut o = o.clone();
@@ -21811,6 +21787,82 @@ mod kept_gate {
 			run("\tb..c: ~~~\n\t\tz\n\t\t~~~\n", n),
 			run("\tb..c: 1\n\t\t# z\n\t\t# y\n", 0),
 		);
+	}
+
+	/// A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took 4 to 14 s (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files in the Go and C runners, and Python counts the reads. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn a_merge_of_2_long_runs_of_comments_costs_what_one_above_a_field_does() {
+		let _id = test_id("dh04t");
+		let n = 40_000;
+		let run = |top: &str, pad: &str, end: &str, left: usize| {
+			let load = |from: usize| {
+				let run: String = (from..from + n).map(|i| format!("{pad}# c{i}\n")).collect();
+				Document::parse(&format!("{top}{run}{end}"))
+			};
+			let (lower, upper) = (load(0), load(n / 2));
+			move || {
+				let mut doc = lower.clone();
+				let t = std::time::Instant::now();
+				doc.merge(&upper);
+				let took = t.elapsed();
+				assert_eq!(doc.to_canonical().matches("# c").count(), left);
+				took
+			}
+		};
+		for (what, top, pad, end) in [
+			("the top of the file", "", "", "\na: 1\n"),
+			("the end of the file", "a: 1\n\n", "", ""),
+			("the top of a block", "a:\n", "\t", "\n\tb: 1\n"),
+		] {
+			let slow = run(top, pad, end, n + n / 2);
+			costs_under(what, 12, slow, run("z: 1\n", "", "a:\n\tb: 1\n", 2 * n));
+		}
+	}
+
+	/// Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files in the Go and C runners, and Python counts the texts. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn the_info_block_on_a_file_of_old_stamps_costs_what_it_does_on_comments() {
+		let _id = test_id("dh04y");
+		let n = 16_000;
+		let run = |top: &str, line: &str, gone: usize| {
+			let text: String = (0..n).map(|i| line.replace('N', &i.to_string())).collect();
+			let doc = Document::parse(&format!("{top}{text}"));
+			move || {
+				let mut doc = doc.clone();
+				let t = std::time::Instant::now();
+				assert_eq!(doc.set_banner(true), gone);
+				let took = t.elapsed();
+				assert!(doc.to_canonical().ends_with(GEN_BANNER));
+				took
+			}
+		};
+		for (top, line, plain) in [
+			(
+				"",
+				"## SHCL format 2.0\naN: 1\n",
+				"## SHCL formal 2.0\naN: 1\n",
+			),
+			("", "##    Format   3\naN: 1\n", "##    Formal   3\naN: 1\n"),
+			(
+				"a: 1\n\n",
+				"## SHCL format 2.0\n# c\n",
+				"## SHCL formal 2.0\n# c\n",
+			),
+			(
+				"a: 1\n\n",
+				"##    Format   3\n# c\n",
+				"##    Formal   3\n# c\n",
+			),
+			(
+				"a: 1\n\n",
+				"## This config file format is SHCL.\n",
+				"## This config file is.\n",
+			),
+		] {
+			costs_under(line, 12, run(top, line, n), run(top, plain, 0));
+		}
 	}
 
 	/// A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.

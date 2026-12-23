@@ -9830,6 +9830,72 @@ func TestRawBodiesThatBecomeCommentsCostWhatCommentsDo(t *testing.T) {
 	costsUnder(t, "raw bodies", 6, run("\tb..c: ~~~\n\t\tz\n\t\t~~~\n", n), run("\tb..c: 1\n\t\t# z\n\t\t# y\n", 0))
 }
 
+// A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took 4 to 14 s (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files in the Rust and C runners, and Python counts the reads.
+func TestAMergeOf2LongRunsOfCommentsCostsWhatOneAboveAFieldDoes(t *testing.T) {
+	defer testID(t, "dh04v")
+	const n = 40000
+	run := func(top, pad, end string, left int) func() time.Duration {
+		text := func(from int) string {
+			var b strings.Builder
+			b.WriteString(top)
+			for i := from; i < from+n; i++ {
+				fmt.Fprintf(&b, "%s# c%d\n", pad, i)
+			}
+			b.WriteString(end)
+			return b.String()
+		}
+		lower, upper := text(0), Parse(text(n/2))
+		return func() time.Duration {
+			doc := Parse(lower)
+			start := time.Now()
+			doc.Merge(upper)
+			took := time.Since(start)
+			if got := strings.Count(doc.ToCanonical(), "# c"); got != left {
+				t.Fatalf("%q: %d comments, want %d", top+pad, got, left)
+			}
+			return took
+		}
+	}
+	above := run("z: 1\n", "", "a:\n\tb: 1\n", 2*n)
+	costsUnder(t, "the top of the file", 20, run("", "", "\na: 1\n", n+n/2), above)
+	costsUnder(t, "the end of the file", 20, run("a: 1\n\n", "", "", n+n/2), above)
+	costsUnder(t, "the top of a block", 20, run("a:\n", "\t", "\n\tb: 1\n", n+n/2), above)
+}
+
+// Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files in the Rust and C runners, and Python counts the texts.
+func TestTheInfoBlockOnAFileOfOldStampsCostsWhatItDoesOnComments(t *testing.T) {
+	defer testID(t, "dh04z")
+	const n = 16000
+	run := func(top, line string, gone int) func() time.Duration {
+		var b strings.Builder
+		b.WriteString(top)
+		for i := 0; i < n; i++ {
+			b.WriteString(strings.Replace(line, "N", strconv.Itoa(i), 1))
+		}
+		return func() time.Duration {
+			doc := Parse(b.String())
+			start := time.Now()
+			if got := doc.SetBanner(true); got != gone {
+				t.Fatalf("%q: %d came off, want %d", line, got, gone)
+			}
+			took := time.Since(start)
+			if !strings.HasSuffix(doc.ToCanonical(), GenBanner) {
+				t.Fatalf("%q: no info block at the end", line)
+			}
+			return took
+		}
+	}
+	for _, row := range [][3]string{
+		{"", "## SHCL format 2.0\naN: 1\n", "## SHCL formal 2.0\naN: 1\n"},
+		{"", "##    Format   3\naN: 1\n", "##    Formal   3\naN: 1\n"},
+		{"a: 1\n\n", "## SHCL format 2.0\n# c\n", "## SHCL formal 2.0\n# c\n"},
+		{"a: 1\n\n", "##    Format   3\n# c\n", "##    Formal   3\n# c\n"},
+		{"a: 1\n\n", "## This config file format is SHCL.\n", "## This config file is.\n"},
+	} {
+		costsUnder(t, row[1], 12, run(row[0], row[1], n), run(row[0], row[2], 0))
+	}
+}
+
 // A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Rust and C runners, and Python counts the steps.
 func TestRepeatsOfACommentedListCostWhatOtherListsDo(t *testing.T) {
 	defer testID(t, "dgzxw")

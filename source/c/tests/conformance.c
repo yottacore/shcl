@@ -10517,6 +10517,82 @@ int main(int argc, char **argv) {
 			free(text[0].p); free(text[1].p);
 		}
 	}
+	test_id("dh04x", "a_merge_of_2_long_runs_of_comments_costs_what_one_above_a_field_does");
+	{
+		/* A merge looked through all of the lower file's comments for each of the upper one's, at the top, the end and the top of a block, so 40,000 lines in each took 4 to 14 s (2026122219461340). Half the lines are in both files, and those are written once. Held to comments above a field, which a merge keeps all of. Same files in the Rust and Go runners, and Python counts the reads. */
+		enum { RUN = 40000 };
+		static const struct { const char *top, *line, *end; size_t left; } rows[] = {
+			{"z: 1\n", "# c", "a:\n\tb: 1\n", 2 * RUN},
+			{"", "# c", "\na: 1\n", RUN + RUN / 2},
+			{"a: 1\n\n", "# c", "", RUN + RUN / 2},
+			{"a:\n", "\t# c", "\n\tb: 1\n", RUN + RUN / 2},
+		};
+		double took[4] = {0, 0, 0, 0};
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			fine = 1;
+			for (size_t r = 0; r < 4; r++) {
+				shcl_doc *docs[2];
+				for (size_t k = 0; k < 2; k++) {
+					SeqBuf text = {0};
+					seq_puts(&text, rows[r].top);
+					for (size_t i = 0; i < RUN; i++) seq_line(&text, rows[r].line, i + k * RUN / 2, "\n");
+					seq_puts(&text, rows[r].end);
+					docs[k] = shcl_parse(text.p, text.n);
+					free(text.p);
+					if (!docs[k]) { fail("a merge of comments", "parse"); return 1; }
+				}
+				clock_t t0 = clock();
+				shcl_merge(docs[0], docs[1]);
+				took[r] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				shcl_str out = shcl_to_canonical(docs[0]);
+				size_t left = 0;
+				for (size_t i = 0; i + 3 <= out.n; i++) left += !memcmp(out.p + i, "# c", 3);
+				if (left != rows[r].left) fail("a merge of comments: lines left", rows[r].top);
+				shcl_free(docs[0]); shcl_free(docs[1]);
+				fine = fine && took[r] < 12 * took[0] + 0.02;
+			}
+		}
+		if (!fine) { fail("a merge of comments", "took far over the control's CPU"); printf("  %.3f %.3f %.3f s, control %.3f\n", took[1], took[2], took[3], took[0]); }
+	}
+	test_id("dh051", "the_info_block_on_a_file_of_old_stamps_costs_what_it_does_on_comments");
+	{
+		/* Adding the info block to a file with many old Format lines or stamps wrote the whole text out once for each, so 16,000 took 32 to 45 s, and taking them out of one list in Go took 21 s more (2026122220441202). The rows are a stamp above each field, stamps among comments at the end, and titles of old blocks there. Held to comments that aren't stamps. Same files in the Rust and Go runners, and Python counts the texts. */
+		enum { STAMPS = 16000 };
+		static const struct { const char *top, *line[2]; int fields; } rows[] = {
+			{"", {"## SHCL format 2.0\na", "## SHCL formal 2.0\na"}, 1},
+			{"", {"##    Format   3\na", "##    Formal   3\na"}, 1},
+			{"a: 1\n\n", {"## SHCL format 2.0\n# c\n", "## SHCL formal 2.0\n# c\n"}, 0},
+			{"a: 1\n\n", {"##    Format   3\n# c\n", "##    Formal   3\n# c\n"}, 0},
+			{"a: 1\n\n", {"## This config file format is SHCL.\n", "## This config file is.\n"}, 0},
+		};
+		for (size_t r = 0; r < sizeof rows / sizeof *rows; r++) {
+			SeqBuf text[2] = {{0}, {0}};
+			for (int k = 0; k < 2; k++) {
+				seq_puts(&text[k], rows[r].top);
+				for (size_t i = 0; i < STAMPS; i++) {
+					if (rows[r].fields) seq_line(&text[k], rows[r].line[k], i, ": 1\n");
+					else seq_puts(&text[k], rows[r].line[k]);
+				}
+			}
+			int fine = 0;
+			double took[2] = {0, 0};
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				for (int k = 0; k < 2; k++) {
+					shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+					if (!doc) { fail("the info block on old stamps", "parse"); return 1; }
+					clock_t t0 = clock();
+					size_t gone = shcl_set_banner(doc, 1);
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					if (gone != (size_t)(k ? 0 : STAMPS)) fail("the info block on old stamps: how many came off", rows[r].line[k]);
+					shcl_free(doc);
+				}
+				fine = took[0] < 12 * took[1] + 0.02;
+			}
+			if (!fine) { fail("the info block took far over the control's CPU", rows[r].line[0]); printf("  %.3f s, control %.3f\n", took[0], took[1]); }
+			free(text[0].p); free(text[1].p);
+		}
+	}
 	test_id("dgzxz", "many_lists_of_one_name_cost_what_lists_of_many_names_do");
 	{
 		/* The stacked lists of one name were one long chain in a map, and adding each walked all of it, which C alone did, so 80,000 took 11 s (2026122215024841). */

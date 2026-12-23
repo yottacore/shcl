@@ -4470,15 +4470,6 @@ static int restamp_as(ShclArena *a, ShclArena *sc, ShclStr text, size_t line, co
 	return now.status == SHCL_GOOD && now.value == SHCL_FORMAT_MAJOR && now.line == line;
 }
 
-/* A merge's line `line` repeats `here`: the same text, or a Format line or
-   stamp with the same head, whatever format each names. A save rewrites the
-   line it reads to name this format, so a layer saved since and a base that
-   wasn't would otherwise write the line twice. */
-static int repeat_line(ShclStr here, ShclStr line) {
-	if (s_eq(here, line)) return 1;
-	return (s_starts(here, SHCL_FORMAT_LINE_HEAD) && s_starts(line, SHCL_FORMAT_LINE_HEAD)) || (s_starts(here, SHCL_STAMP_HEAD) && s_starts(line, SHCL_STAMP_HEAD));
-}
-
 /* The stamp read names this format whole, as `3.0`, rather than beta1's major
    alone or a pin. */
 static int names_this(ShclStamp st) {
@@ -7269,14 +7260,12 @@ static int stacks(const ShclNode *nd) {
    items; else the next sibling; else the parent's trailing lines, or the
    footer at the top, with the parent as the node. HEIR_NEXT's above is what
    comes before it now, for refile_pair, or DEAD while its parent's list is
-   rebuilt, which files the lines itself. HEIR_AT is something that sat in a
-   lead list, such as the info block: its lines stay where it was, at index at
-   of the list spot names on the node. */
-typedef enum { HEIR_TAKES, HEIR_NEXT, HEIR_LAST, HEIR_AT } ShclHeirKind;
+   rebuilt, which files the lines itself. */
+typedef enum { HEIR_TAKES, HEIR_NEXT, HEIR_LAST } ShclHeirKind;
 /* The lead lists something can be taken out of. SPOT_FOOTER's node is the
    root. */
 typedef enum { SPOT_LEADING, SPOT_AFTER, SPOT_HEAD, SPOT_INSIDE, SPOT_FOOTER } ShclSpot;
-typedef struct { ShclHeirKind kind; size_t node, above; ShclSpot spot; size_t at; } ShclHeir;
+typedef struct { ShclHeirKind kind; size_t node, above; } ShclHeir;
 
 /* adopt for what takes the place of what went, which a list's settle needs
    outside a document: right above its line, after its own comments, with
@@ -7406,7 +7395,8 @@ static int settle_fence_trailing(shcl_doc *d, size_t n) {
 		ShclNode *nd = &NODE(d, c);
 		uint64_t h = cmap_hash(nd->name, s_empty());
 		size_t li = NIL;
-		for (ShclCMapEnt *e = cmap_first(&by_name, h); e; e = cmap_next(e, h))
+		/* The map is empty until there's a list. */
+		for (ShclCMapEnt *e = lists ? cmap_first(&by_name, h) : NULL; e; e = cmap_next(e, h))
 			if (s_eq(NODE(d, lists[e->val].data[0]).name, nd->name)) { li = e->val; break; }
 		if (li != NIL) unstack_joined(d, &lists[li], c);
 		if (stacks(nd)) {
@@ -11165,22 +11155,6 @@ static ShclVecLead adopt_here(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int 
 		memset(lines, 0, sizeof *lines);
 		return below;
 	}
-	if (to.kind == HEIR_AT) {
-		/* The blank goes on the first line left, else on the line that
-		   followed, else on the line the list is above. */
-		ShclVecLead *list = spot_list(d, to.node, to.spot);
-		size_t n = lines->len, at = to.at;
-		if (n) lines->data[0].blank_before = blank;
-		else if (at < list->len) list->data[at].blank_before |= blank;
-		else if (to.spot == SPOT_LEADING) NODE(d, to.node).blank_before |= blank;
-		for (size_t k = 0; k < n; k++) ShclVecLead_push(&d->arena, list, lines->data[k]);
-		if (n) {
-			memmove(list->data + at + n, list->data + at, (list->len - n - at) * sizeof *list->data);
-			memcpy(list->data + at, lines->data, n * sizeof *lines->data);
-		}
-		memset(lines, 0, sizeof *lines);
-		return below;
-	}
 	if (to.kind == HEIR_NEXT) {
 		if (!lines->len) return below;
 		ShclTrivia *t = triv_mut(&d->arena, &NODE(d, to.node));
@@ -11717,18 +11691,17 @@ static ShclVecSize banner_spans(ShclArena *a, const ShclVecLead *v, const char *
 	snprintf(field, sizeof field, "%s    ", mark);
 	int v3 = !strcmp(mark, "##");
 	ShclVecSize spans = {0};
-	size_t i = 0;
+	/* Where the run from the last title closes or ends, which holds for the titles in it. */
+	size_t i = 0, close = 0;
 	int prev_kept = 0;
 	while (i < v->len) {
 		size_t start = i, end = i + 1;
 		if (s_eq(v->data[i].text, s_lit(title))) {
-			size_t close = end;
+			if (close < end) close = end;
 			while (close < v->len && banner_in_run(&v->data[close], mark) && !s_eq(v->data[close].text, s_lit(mark))) close++;
 			if (close < v->len && banner_in_run(&v->data[close], mark)) end = close + 1;
 			else
-				while (end < v->len && banner_in_run(&v->data[end], mark) &&
-				       (s_starts(v->data[end].text, field) || s_eq(v->data[end].text, s_lit(name))))
-					end++;
+				while (end < close && (s_starts(v->data[end].text, field) || s_eq(v->data[end].text, s_lit(name)))) end++;
 			if (!blocks) {
 				prev_kept = 1;
 				i = end;
@@ -11753,81 +11726,33 @@ static ShclVecSize banner_spans(ShclArena *a, const ShclVecLead *v, const char *
 /* Take the info block out of the lead list spot names on node n, where
    banner_spans finds it. A line in a block that the block does not write is
    the author's, as a Schema line or an "##    Owner" line is, and stays
-   where the block was, through adopt, with the blank that set the block
-   off. Returns how many came off. */
+   where the block was. The blank that set a block off goes on the first line
+   left, else on the line that followed, else on the line the list is above.
+   Returns how many came off. */
 static size_t take_banners(shcl_doc *d, size_t n, ShclSpot spot, const char *mark, int blocks) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
-	ShclArena *t = &d->scratch;
-	ShclVecSize spans = banner_spans(t, spot_list(d, n, spot), mark, blocks);
-	/* From the end, so each start still holds. */
-	for (size_t k = spans.len; k >= 2; k -= 2) {
-		size_t start = spans.data[k - 2], end = spans.data[k - 1];
-		ShclVecLead *v = spot_list(d, n, spot);
-		int blank = v->data[start].blank_before;
-		ShclVecLead left = {0};
-		for (size_t j = start; j < end; j++)
-			if (!banner_own(v->data[j].text, mark)) ShclVecLead_push(t, &left, v->data[j]);
-		memmove(v->data + start, v->data + end, (v->len - end) * sizeof *v->data);
-		v->len -= end - start;
-		adopt(d, (ShclHeir){.kind = HEIR_AT, .node = n, .spot = spot, .at = start}, &left, blank);
+	ShclVecLead *v = spot_list(d, n, spot);
+	ShclVecSize spans = banner_spans(&d->scratch, v, mark, blocks);
+	if (!spans.len) return 0;
+	size_t w = 0, k = 0, end = 0;
+	int owed = 0;
+	for (size_t i = 0; i < v->len; i++) {
+		ShclLead *l = &v->data[i];
+		if (k < spans.len && spans.data[k] == i) { end = spans.data[k + 1]; k += 2; owed |= l->blank_before; }
+		if (i < end && banner_own(l->text, mark)) continue;
+		l->blank_before |= owed;
+		owed = 0;
+		v->data[w++] = *l;
 	}
-	/* What followed a block steps up to fit the run, once the run is whole
-	   again. */
-	if (spans.len) restep(spot_list(d, n, spot));
+	v->len = w;
+	/* What followed a block steps up to fit the run. */
+	restep(v);
+	if (spot == SPOT_LEADING) NODE(d, n).blank_before |= owed;
 	return spans.len / 2;
 }
 
 size_t shcl_set_banner(shcl_doc *d, int on) { return swap_banner(d, on, 0); }
 
-/* The line a save writes for a Format line or stamp t, when that is another
-   line, else NULL. */
-static const char *restamped_lead(ShclStr t) {
-	const char *line = s_starts(t, SHCL_FORMAT_LINE_HEAD) ? SHCL_FORMAT_LINE : s_starts(t, SHCL_STAMP_HEAD) ? SHCL_STAMP_LINE : NULL;
-	return line && !s_eq(t, s_lit(line)) ? line : NULL;
-}
-
-/* Lead list k of the ones restamp_leads tries: the footer, then each node's
-   leading, trailing, opening and inside lines. NULL for a node with none. */
-static ShclVecLead *restamp_list(shcl_doc *d, size_t k) {
-	static const ShclSpot spots[] = { SPOT_LEADING, SPOT_AFTER, SPOT_HEAD, SPOT_INSIDE };
-	if (k == 0) return &d->orphans;
-	size_t n = (k - 1) / 4;
-	return NODE(d, n).trivia ? spot_list(d, n, spots[(k - 1) % 4]) : NULL;
-}
-
-/* The Format line or stamp the save rewrites to name this format, set to name
-   it in the document too, so banner on judges the line the save writes, as it
-   does on a reload of that save. A beta1 block at the end that the save makes
-   current is current here too. The line is found by trying each Format line
-   and stamp until the text is the saved one. */
-static void restamp_leads(shcl_doc *d) {
-	size_t slots = 1 + d->nodes.len * 4;
-	int any = 0;
-	for (size_t k = 0; k < slots && !any; k++) {
-		ShclVecLead *list = restamp_list(d, k);
-		for (size_t i = 0; list && i < list->len && !any; i++) any = restamped_lead(list->data[i].text) != NULL;
-	}
-	if (!any) return;
-	ShclMark m = arena_mark(&d->arena);
-	ShclStr text = s_dup(&d->arena, emit_canonical(d));
-	ShclStr want = s_dup(&d->arena, canonical_stamped(d));
-	for (size_t k = 0; k < slots && !s_eq(want, text); k++) {
-		ShclVecLead *list = restamp_list(d, k);
-		for (size_t i = 0; list && i < list->len; i++) {
-			ShclLead *l = &list->data[i];
-			const char *line = restamped_lead(l->text);
-			if (!line) continue;
-			ShclStr old = l->text;
-			l->text = s_lit(line);
-			if (s_eq(emit_canonical(d), want)) {
-				l->line = 0;
-				arena_release(&d->arena, m);
-				return;
-			}
-			l->text = old;
-		}
-	}
-	arena_release(&d->arena, m);
-}
+static void restamp_leads(shcl_doc *d);
 
 /* shcl_set_banner, and with v2 the block 2.x's `init` wrote, in `#`
    comments, comes off too. Only shcl_upgrade asks for that: under these rules
@@ -12267,6 +12192,33 @@ static size_t w_clone_subtree(shcl_doc *d, const shcl_doc *over, size_t oi, size
 	return root;
 }
 
+/* What 2 lines a merge writes once have in common, but for their depth. */
+static ShclStr repeat_key(const ShclLead *l) {
+	return s_starts(l->text, SHCL_FORMAT_LINE_HEAD) ? s_lit(SHCL_FORMAT_LINE_HEAD) : s_starts(l->text, SHCL_STAMP_HEAD) ? s_lit(SHCL_STAMP_HEAD) : l->text;
+}
+static int repeat_in(const ShclCMap *had, const ShclVecLead *here, const ShclLead *l, uint64_t h) {
+	for (ShclCMapEnt *e = cmap_first(had, h); e; e = cmap_next(e, h))
+		if (here->data[e->val].depth == l->depth && s_eq(repeat_key(&here->data[e->val]), repeat_key(l))) return 1;
+	return 0;
+}
+/* Which of a merge's lines repeat one of `here`, in t: the same depth and
+   text, or a Format line or stamp with the same head, whatever format each
+   names. A save rewrites the line it reads to name this format, so a layer
+   saved since and a base that wasn't would otherwise write the line twice. */
+static const unsigned char *repeats(ShclArena *t, const ShclVecLead *here, const ShclVecLead *over) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	unsigned char *dup = (unsigned char *)arena_alloc(t, over->len + 1);
+	memset(dup, 0, over->len + 1);
+	if (!here->len || !over->len) return dup;
+	ShclCMap had; memset(&had, 0, sizeof had);
+	/* One entry a line, since equal ones would be one long chain. */
+	for (size_t i = 0; i < here->len; i++) {
+		uint64_t h = name_key(here->data[i].depth, repeat_key(&here->data[i]));
+		if (!repeat_in(&had, here, &here->data[i], h)) cmap_put(t, &had, h, i);
+	}
+	for (size_t i = 0; i < over->len; i++) dup[i] = (unsigned char)repeat_in(&had, here, &over->data[i], name_key(over->data[i].depth, repeat_key(&over->data[i])));
+	return dup;
+}
+
 /* The top of a layer's file joins the top of this one, as its footer joins
    the footer: a line already here is not written twice. A blank sets it off
    from the lines above it and the first field. */
@@ -12274,15 +12226,15 @@ static void merge_top(shcl_doc *d, const shcl_doc *over) {
 	ShclArena *a = &d->arena;
 	const ShclTrivia *ot = over->nodes.data[ROOT].trivia;
 	if (!ot || !ot->head.len) return;
-	size_t had = triv_head(&NODE(d, ROOT)).len;
+	ShclVecLead here = triv_head(&NODE(d, ROOT));
+	size_t had = here.len;
+	const unsigned char *dup = repeats(&d->scratch, &here, &ot->head);
 	int added = 0;
 	for (size_t i = 0; i < ot->head.len; i++) {
 		const ShclLead *o = &ot->head.data[i];
 		if (s_starts(o->text, SHCL_STAMP_HEAD)) continue;
 		ShclTrivia *t = triv_mut(a, &NODE(d, ROOT));
-		int dup = 0;
-		for (size_t k = 0; k < had && !dup; k++) dup = repeat_line(t->head.data[k].text, o->text) && t->head.data[k].depth == o->depth;
-		if (dup) continue;
+		if (dup[i]) continue;
 		ShclLead c = lead_copy(a, o);
 		if (!added) c.blank_before = had > 0;
 		ShclVecLead_push(a, &t->head, c);
@@ -12318,11 +12270,10 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 	/* As at the top of the file: a blank sets the layer's opening lines off
 	   from the base's, and a line already there isn't written twice. */
 	size_t had = bt->head.len;
+	const unsigned char *dup = repeats(&d->scratch, &bt->head, &st->head);
 	for (size_t i = 0; i < st->head.len; i++) {
 		const ShclLead *o = &st->head.data[i];
-		int dup = 0;
-		for (size_t k = 0; k < had && !dup; k++) dup = repeat_line(bt->head.data[k].text, o->text) && bt->head.data[k].depth == o->depth;
-		if (dup) continue;
+		if (dup[i]) continue;
 		ShclLead c = lead_moved(a, o);
 		if (had && bt->head.len == had) c.blank_before = 1;
 		ShclVecLead_push(a, &bt->head, c);
@@ -12699,12 +12650,12 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 	// Layers commonly share a footer; keeping one copy of each keeps a stack
 	// of files from repeating it once per layer. Only the lines already here
 	// count: a layer's own repeats are its content.
-	size_t had = d->orphans.len;
+	const unsigned char *dup = repeats(&d->scratch, &d->orphans, &over->orphans);
 	/* A repeat skipped here may be the line the next one sat under, and a
 	   reload puts a comment at most one level past the comment or kept field
 	   line before it, so none goes deeper than that. */
 	size_t room = 0;
-	for (size_t k = had; k-- > 0;) if (!s_starts(d->orphans.data[k].text, " ") && !s_starts(d->orphans.data[k].text, "\t")) { room = d->orphans.data[k].depth + 1; break; }
+	for (size_t k = d->orphans.len; k-- > 0;) if (!s_starts(d->orphans.data[k].text, " ") && !s_starts(d->orphans.data[k].text, "\t")) { room = d->orphans.data[k].depth + 1; break; }
 	for (size_t i = 0; i < over->orphans.len; i++) {
 		ShclStr ot = over->orphans.data[i].text;
 		size_t depth = over->orphans.data[i].depth;
@@ -12720,9 +12671,7 @@ void shcl_merge(shcl_doc *d, const shcl_doc *over) {
 			while (next < over->orphans.len && !is_field(over->orphans.data[next].text)) next++;
 			whole = (depth > 0 && prev > 0) || (next < over->orphans.len && over->orphans.data[next].depth > 0);
 		}
-		int dup = 0;
-		for (size_t k = 0; k < had && !whole; k++) if (repeat_line(d->orphans.data[k].text, ot) && d->orphans.data[k].depth == depth) { dup = 1; break; }
-		if (dup) {
+		if (dup[i] && !whole) {
 			/* The table lets the dedup skip a footer line the base has. */
 			if (lead_is_kept_line(&over->orphans.data[i]) && d->kept_owed > 0) d->kept_owed--;
 			continue;
@@ -13322,6 +13271,9 @@ typedef struct {
 	   are padded with (start, end, pad), and where each value is written on
 	   its binding line (start, end), all flat. */
 	int lines; ShclVecSize marks, bodies, spans;
+	/* restamp_leads only: where each comment line starts, and its node, site
+	   and place in that list, all flat. */
+	int track; ShclVecSize sites;
 } ShclEmit;
 
 static void emit_init(ShclEmit *e, ShclArena *a, size_t cap, int record) { // NOLINT(bugprone-easily-swappable-parameters): a capacity, then the record flag
@@ -13884,7 +13836,10 @@ static void push_leads(shcl_doc *d, ShclEmit *e, const ShclLead *leads, size_t n
 		const ShclLead *c = &leads[i];
 		if (c->blank_before && e->out.len) sb_putc(a, &e->out, '\n');
 		/* A kept line among list elements is part of the list's run. */
-		if (site != SITE_AMONG) emit_mark(e, c->line);
+		if (site != SITE_AMONG) {
+			emit_mark(e, c->line);
+			if (e->track) { ShclVecSize_push(a, &e->sites, e->out.len); ShclVecSize_push(a, &e->sites, node); ShclVecSize_push(a, &e->sites, (size_t)site); ShclVecSize_push(a, &e->sites, first + i); }
+		}
 		if (c->text.n && (c->text.p[0] == ' ' || c->text.p[0] == '\t')) {
 			ShclStr indent = leading_ws(c->text);
 			ShclTrial t = emit_resolve(e, indent);
@@ -14192,6 +14147,37 @@ static ShclStr canonical_stamped(shcl_doc *d) {
 		return sb_S(&e.out);
 	}
 	return stamped(d, t, majority_eol(t));
+}
+
+/* The line a save writes for a Format line or stamp t, when that is another
+   line, else NULL. */
+static const char *restamped_lead(ShclStr t) {
+	const char *line = s_starts(t, SHCL_FORMAT_LINE_HEAD) ? SHCL_FORMAT_LINE : s_starts(t, SHCL_STAMP_HEAD) ? SHCL_STAMP_LINE : NULL;
+	return line && !s_eq(t, s_lit(line)) ? line : NULL;
+}
+
+/* The Format line or stamp the save rewrites to name this format, set to name
+   it in the document too, so banner on judges the line the save writes, as it
+   does on a reload of that save. A beta1 block at the end that the save makes
+   current is current here too. The emit says which lead the line came from. */
+static void restamp_leads(shcl_doc *d) {
+	arena_reset(&d->scratch);
+	ShclEmit e; emit_init(&e, &d->scratch, d->nodes.len * 24, 0);
+	e.track = 1;
+	emit_all(d, &e);
+	ShclStr text = sb_S(&e.out);
+	ShclStamp found = stamp_of(text.p, text.n);
+	if (found.status != SHCL_GOOD || names_newer(found) || names_this(found)) return;
+	size_t start = 0;
+	for (size_t at = 1; at < found.line; start++) at += text.p[start] == '\n';
+	for (size_t k = 0; k < e.sites.len; k += 4) {
+		const size_t *site = &e.sites.data[k];
+		if (site[0] != start) continue;
+		ShclLead *l = &leads_mut(d, (ShclSite)site[2], site[1])->data[site[3]];
+		const char *line = restamped_lead(l->text);
+		if (line) { l->text = s_lit(line); l->line = 0; }
+		return;
+	}
 }
 
 /* One pass of settle_kept: returns whether a line moved out of a list. */

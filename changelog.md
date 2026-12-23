@@ -216,6 +216,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A wildcard remove that empties many blocks takes linear time and memory. In beta1, removing `*.b` from 20,000 blocks that an array line opens took 8.6 s of CPU in Go. In C, 10,000 of them, a 170 KB file, took 3.4 GB of memory.
 
+- Merging 2 files that each end in a long run of comments takes linear time. In beta1, 2 files of 40,000 such lines took 4.9 s of CPU in Go, and 2 of 10,000 took 3.5 s in Python.
+
 - In C, checking a document against a fragment that mounts itself takes time that grows with the square of the depth rather than the cube. In beta1, 40 lines each 510 levels deep took 4 s to check in C, but now they take a quarter of a second.
 
 - A `#` outside quotes in a lookup path is refused, as `BadPath`. The path used to end there, so `set --remove='colors#primary'` removed all of `colors` at exit 0. Quote a name that has one, as in `"colors#primary"`.

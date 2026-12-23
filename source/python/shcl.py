@@ -1496,12 +1496,10 @@ def _unstack(nd):
 # Who gets the lines of something an edit took away, with a node, for
 # _adopt() (design.md, Lines an edit takes from their node): what takes its
 # place, such as a list for its items; else the next sibling; else the
-# parent's trailing lines, or the footer at the top, with the parent. For
-# something that sat in a lead list, such as the info block, the lines stay
-# where it was: _HEIR_AT, with the node, the list's spot and the index. The
+# parent's trailing lines, or the footer at the top, with the parent. The
 # next sibling comes with what's before it now, for _refile_pair(), or _DEAD
 # while its parent's list is rebuilt, which files the lines itself.
-_HEIR_TAKES, _HEIR_NEXT, _HEIR_LAST, _HEIR_AT = 0, 1, 2, 3
+_HEIR_TAKES, _HEIR_NEXT, _HEIR_LAST = 0, 1, 2
 
 # The lead lists something can be taken out of. The footer's node is the
 # root.
@@ -3701,12 +3699,16 @@ def _restamped_lead(t: str) -> str | None:
 	return line if t != line else None
 
 
-def _repeat_line(here: str, line: str) -> bool:
-	"""A merge's line `line` repeats `here`: the same text, or a Format line or
-	stamp with the same head, whatever format each names. A save rewrites the
-	line it reads to name this format, so a layer saved since and a base that
-	wasn't would otherwise write the line twice."""
-	return here == line or any(here.startswith(h) and line.startswith(h) for h in (FORMAT_LINE_HEAD, STAMP_HEAD))
+def _repeats(here: list[_Lead], over: list[_Lead]) -> list[bool]:
+	"""Which of a merge's lines repeat one of `here`: the same depth and text,
+	or a Format line or stamp with the same head, whatever format each names. A
+	save rewrites the line it reads to name this format, so a layer saved since
+	and a base that wasn't would otherwise write the line twice."""
+	def key(e: _Lead) -> tuple[str, int]:
+		return next((h for h in (FORMAT_LINE_HEAD, STAMP_HEAD) if e.text.startswith(h)), e.text), e.depth
+
+	had = {key(e) for e in here} if over else set()
+	return [key(o) in had for o in over]
 
 
 def _names_this(stamp: Read[int]) -> bool:
@@ -7474,7 +7476,7 @@ class _Emit:
 	`open`, which the last binding line leaves, then what the lines refused
 	since then pushed, and the indent of a kept misplaced line that the lines
 	under it are kept with."""
-	__slots__ = ("out", "open", "tail", "hold", "record", "fell", "verbatim", "near", "flushed", "kept_near", "lv", "lazies", "walked", "lines", "marks", "bodies", "spans")
+	__slots__ = ("out", "open", "tail", "hold", "record", "fell", "verbatim", "near", "flushed", "kept_near", "lv", "lazies", "walked", "lines", "marks", "bodies", "spans", "sites")
 
 	def __init__(self, record):
 		self.out: list[str] = []
@@ -7508,6 +7510,9 @@ class _Emit:
 		self.marks: list[tuple[int, int]] = []
 		self.bodies: list[tuple[int, int, int]] = []
 		self.spans: list[tuple[int, int]] = []
+		# _restamp_leads() only: where each comment line starts, as an index
+		# into `out`, and its list and place there.
+		self.sites: list[tuple[int, int, str, int]] | None = None
 
 	def mark(self, line):
 		if self.lines:
@@ -7893,6 +7898,8 @@ def _push_leads(d, e, leads, base, at):
 		# A kept line among list elements is part of the list's run.
 		if at[1] != "among":
 			e.mark(c.line)
+			if e.sites is not None:
+				e.sites.append((len(out), at[0], at[1], at[2] + i))
 		text = c.text
 		if text.startswith((" ", "\t")):
 			indent = _leading_ws(text)
@@ -8706,21 +8713,19 @@ def _banner_spans(leads, mark, blocks):
 	field = mark + "    "
 	spans: list[tuple[int, int]] = []
 	prev_kept = False
+	# Where the run from the last title closes or ends, which holds for the titles in it.
+	close = 0
 	i = 0
 	while i < len(leads):
 		start, end = i, i + 1
 		if leads[i].text == title:
-			close = end
+			close = max(close, end)
 			while close < len(leads) and in_run(leads[close]) and leads[close].text != mark:
 				close += 1
 			if close < len(leads) and in_run(leads[close]):
 				end = close + 1
 			else:
-				while (
-					end < len(leads)
-					and in_run(leads[end])
-					and (leads[end].text.startswith(field) or leads[end].text == name)
-				):
+				while end < close and (leads[end].text.startswith(field) or leads[end].text == name):
 					end += 1
 			if not blocks:
 				prev_kept = True
@@ -11038,19 +11043,6 @@ class Document:
 		if kind == _HEIR_TAKES:
 			_adopt_heir(self.arena[node], lines)
 			return below
-		if kind == _HEIR_AT:
-			# The blank goes on the first line left, else on the line that
-			# followed, else on the line the list is above.
-			spot, at = to[2], to[3]
-			ls = self._spot_list(node, spot)
-			if lines:
-				lines[0].blank_before = blank
-			elif at < len(ls):
-				ls[at].blank_before = ls[at].blank_before or blank
-			elif spot == _SPOT_LEADING:
-				self.arena[node].blank_before = self.arena[node].blank_before or blank
-			ls[at:at] = lines
-			return below
 		if kind == _HEIR_NEXT:
 			if not lines:
 				return below
@@ -11118,20 +11110,29 @@ class Document:
 		"""Take the info block out of the lead list `spot` names on `node`,
 		where _banner_spans() finds it. A line in a block that the block does
 		not write is the author's, as a Schema line or an "##    Owner" line
-		is, and stays where the block was, through _adopt(), with the blank
-		that set the block off. Returns how many came off."""
-		spans = _banner_spans(self._spot_list(node, spot), mark, blocks)
-		# From the end, so each start still holds.
-		for start, end in reversed(spans):
-			ls = self._spot_list(node, spot)
-			blank = ls[start].blank_before
-			left = [c for c in ls[start:end] if not _banner_own(c.text, mark)]
-			del ls[start:end]
-			self._adopt((_HEIR_AT, node, spot, start), left, blank)
-		if spans:
-			# What followed a block steps up to fit the run, once the run is
-			# whole again.
-			_restep(self._spot_list(node, spot))
+		is, and stays where the block was. The blank that set a block off goes
+		on the first line left, else on the line that followed, else on the
+		line the list is above. Returns how many came off."""
+		ls = self._spot_list(node, spot)
+		spans = _banner_spans(ls, mark, blocks)
+		if not spans:
+			return 0
+		ends = dict(spans)
+		left, end, owed = [], 0, False
+		for i, c in enumerate(ls):
+			if i in ends:
+				end = ends[i]
+				owed = owed or c.blank_before
+			if i < end and _banner_own(c.text, mark):
+				continue
+			c.blank_before = c.blank_before or owed
+			owed = False
+			left.append(c)
+		ls[:] = left
+		# What followed a block steps up to fit the run.
+		_restep(ls)
+		if owed and spot == _SPOT_LEADING:
+			self.arena[node].blank_before = True
 		return len(spans)
 
 	def _heir_at(self, parent: int, at: int) -> tuple[int, ...]:
@@ -11279,32 +11280,27 @@ class Document:
 		"""The Format line or stamp the save rewrites to name this format, set
 		to name it in the document too, so banner on judges the line the save
 		writes, as it does on a reload of that save. A beta1 block at the end
-		that the save makes current is current here too. The line is found by
-		trying each Format line and stamp until the text is the saved one."""
-		spots = [(_ROOT, _SPOT_FOOTER)]
-		for n, nd in enumerate(self.arena):
-			if nd.trivia is not None:
-				spots.extend((n, s) for s in (_SPOT_LEADING, _SPOT_AFTER, _SPOT_HEAD, _SPOT_INSIDE))
-		tries = []
-		for n, spot in spots:
-			for i, lead in enumerate(self._spot_list(n, spot)):
-				line = _restamped_lead(lead.text)
-				if line is not None:
-					tries.append((n, spot, i, line))
-		if not tries:
+		that the save makes current is current here too. The emit says which
+		lead the line came from."""
+		e = _Emit(False)
+		e.sites = []
+		self._emit_all(e)
+		text = "".join(e.out)
+		found = _format_line_read(text)
+		if found.status is not Status.Good or _names_newer(found) or _names_this(found):
 			return
-		text = self._canonical_text()
-		want = _stamped(text)
-		if want is None or want == text:
+		start = sum(len(t) + 1 for t in text.split("\n")[:found.line - 1])
+		pos = k = 0
+		for at, n, site, i in e.sites:
+			pos += sum(map(len, e.out[k:at]))
+			k = at
+			if pos < start:
+				continue
+			lead = self._leads_mut(site, n)[i]
+			line = _restamped_lead(lead.text)
+			if pos == start and line is not None:
+				lead.text, lead.line = line, 0
 			return
-		for n, spot, i, line in tries:
-			lead = self._spot_list(n, spot)[i]
-			old = lead.text
-			lead.text = line
-			if self._canonical_text() == want:
-				lead.line = 0
-				return
-			lead.text = old
 
 	def _swap_banner(self, on, v2):
 		"""set_banner(), and with v2 the block 2.x's `init` wrote, in `#`
@@ -11701,7 +11697,7 @@ class Document:
 		# Layers commonly share a footer; keeping one copy of each keeps a
 		# stack of files from repeating it once per layer. Only the lines
 		# already here count: a layer's own repeats are its content.
-		had = len(self.orphans)
+		dup = _repeats(self.orphans, over.orphans)
 		# A repeat skipped here may be the line the next one sat under, and a
 		# reload puts a comment at most one level past the comment or kept
 		# field line before it, so none goes deeper than that.
@@ -11718,7 +11714,7 @@ class Document:
 			# its own when it is written.
 			if o.text.startswith(STAMP_HEAD):
 				continue
-			if whole[i] or not any(_repeat_line(e.text, o.text) and e.depth == o.depth for e in self.orphans[:had]):
+			if whole[i] or not dup[i]:
 				depth = o.depth
 				if o.text.startswith("#"):
 					depth = min(depth, room)
@@ -11746,11 +11742,12 @@ class Document:
 		it off from the lines above it and the first field."""
 		had = len(self.arena[_ROOT].head())
 		added = False
-		for o in over.arena[_ROOT].head():
+		over_head = over.arena[_ROOT].head()
+		for o, dup in zip(over_head, _repeats(self.arena[_ROOT].head(), over_head)):
 			if o.text.startswith(STAMP_HEAD):
 				continue
 			t = self.arena[_ROOT]._triv()
-			if any(_repeat_line(e.text, o.text) and e.depth == o.depth for e in t.head[:had]):
+			if dup:
 				continue
 			c = _Lead(o.text, o.blank_before, o.depth, o.line, o.kept)
 			if not added:
@@ -11786,8 +11783,8 @@ class Document:
 		# As at the top of the file: a blank sets the layer's opening lines off
 		# from the base's, and a line already there isn't written twice.
 		had = len(bt.head)
-		for c in st.head:
-			if any(_repeat_line(e.text, c.text) and e.depth == c.depth for e in bt.head[:had]):
+		for c, dup in zip(st.head, _repeats(bt.head, st.head)):
+			if dup:
 				continue
 			n = _Lead(c.text, c.blank_before, c.depth, kept=c.kept)
 			if had and len(bt.head) == had:

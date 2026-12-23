@@ -54,50 +54,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: Low and v3.1.0, as 2026110114020101 is, since one remove takes under a millisecond and only a program that makes thousands of them sees it.
 
-- Adding the info block to a file with many old Format lines or stamps writes the whole text out once for each, so a 55 KB file takes 16 s in Python and a 450 KB one 45 s in Go
-	- ID: 2026122220441202
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-204412
-	- Opened by: me, in review pass 27 (2026122219082220)
-	- Related IDs: 2026122219082220, 2026120908123388
-	- Target OS: all
-	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('## SHCL format 2.0\na%d: 1' % i) for i in range(4000)]" > f.shcl`, then `printf 'banner\ton\n' | shcl set f.shcl > /dev/null`. With `formal` for `format` it's a control. `cli-p27-edit-scale.py WORKDIR 1000 stamps NAME=CLI...` in the private tools folder does it at 3 sizes. `set_banner(true)` and a save with the banner option run the same code.
-	- Incorrect behavior: user CPU time for 4,000, 8,000 and 16,000 stamp lines, the last 450 KB: Rust 1.4, 6.3 and 31.7 s, C 1.9, 9.0 and 39.1, and Go 2.8, 12.1 and 45.3. Python takes 0.76, 3.0 and 16.4 s for 500, 1,000 and 2,000. The controls take 0.05 s or less at the largest, and 0.13 in Python.
-	- Expected behavior: about linear time, as in the control.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 13 to 28 on 32 cores.
-	- Actual cause: `restamp_leads` finds the line the save would rewrite by changing each Format line and stamp in turn and writing the whole text to compare. When no line counts, as here, it tries them all.
-	- Estimated effort: Low
-	- Origin: e0bbb325 (2026-11-18), by blame, after v3.0.0-beta1. Reviews of the stamp rule read this loop and saw that it tries ignored lines too, but didn't time it. Confirmed.
-	- Sweep: `restamp_leads` in the 4 libraries, and any other loop that writes the text or parses it once per line. In Rust, no other setter does.
-	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
-	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
-
-- Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
-	- ID: 2026122219461340
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-194613
-	- Opened by: me, in review pass 27 (2026122219082302)
-	- Related IDs: 2026122219082302, 2026122219082220, 2026122218393554
-	- Target OS: all
-	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('# p%d' % i) for i in range(10000)]; print('\na: 1')" > lower.shcl`, the same with `q` in place of `p` for upper.shcl, then `time shcl fmt --layer=lower.shcl upper.shcl > /dev/null`. `cli-p27-layer-comments-scale.py WORKDIR N head NAME=CLI...` in the private tools folder does it at 3 sizes beside a control. `foot` has the comments at the end of the file, and `inhead` at the top of a block. A library merge of the 2 does it too.
-	- Incorrect behavior: user CPU time for 10,000, 20,000 and 40,000 comment lines a file at the top, the last 0.3 MB each: Rust 0.33, 0.84 and 4.3 s, C 0.58, 1.6 and 7.6, and Go 1.3, 3.6 and 14.2. Python takes 2.7, 10.4 and 39.6 s at 2,500, 5,000 and 10,000. The end of the file is the same, and so is the top of a block in Rust, C and Go. The controls, with the comments above a field, take 0.02 to 0.10 s at the largest.
-	- Expected behavior: about linear time, as when the comments are above a field.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 20 to 35 on 32 cores, each beside a control of the same size in the same run.
-	- Possible cause: the merge leaves out a line the lower file already has, and for each line of the upper one it looks through all of the lower one's to find out.
-	- Estimated effort: Low
-	- Origin: the footer's walk is from d7d0b1fc (2026-09-02) or before, and v3.0.0-beta1 has it (read only). The top of a block came with a842b311 (2026-11-23). No earlier pass timed a merge of comments. Confirmed.
-	- Sweep: 3 sites in each binding, the footer, the top of the file and the top of a block. In Rust they're in `merge`, `merge_top` and `adopt_trivia`, each a call of `repeat_line`.
-	- Note: High by the reading of 2026122215024809 and 2026122210391128, time that grows without bound in every binding on files README.md says are safe to read. The other reading is Avg, since both files have to be large: over a program's own short defaults, one crafted file costs only its length times theirs.
-	- Note: a trial build of the Rust library that looks the lines up in a set, keyed by text and depth with one key for any Format line and one for any stamp, has no other slow merge in 10,944 random units (`rust-scale-fuzz` in `merge` mode, seed 35300001). Before it 22 of 433 were slow, all through these 3 sites.
-
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -233,6 +189,79 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: High 2026122201121995 is open too. It came from the round's checks, not a pass: sanitize-c has been red on dev since 2fe39df2, and only a full run shows it.
 	- 20261222 (JC): silent wrong data or data loss is High only when a normal setup can trigger it. The template notes have the rule. It applies from pass 26 on, and the 3 open Highs are still fixed first.
 	- 20261222: pass 26 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, and one more, 2026122213403175, came up while fixing them. 6 of the 8 are fixed in round dec22. 2026122215024809 and 2026122215024841 are open for the next round, and the Go, C++ and installers areas weren't reached. Pass 27 is the first of a new pair.
+
+- Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
+	- ID: 2026122219461340
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-194613
+	- Opened by: me, in review pass 27 (2026122219082302)
+	- Related IDs: 2026122219082302, 2026122219082220, 2026122218393554
+	- Target OS: all
+	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('# p%d' % i) for i in range(10000)]; print('\na: 1')" > lower.shcl`, the same with `q` in place of `p` for upper.shcl, then `time shcl fmt --layer=lower.shcl upper.shcl > /dev/null`. `cli-p27-layer-comments-scale.py WORKDIR N head NAME=CLI...` in the private tools folder does it at 3 sizes beside a control. `foot` has the comments at the end of the file, and `inhead` at the top of a block. A library merge of the 2 does it too.
+	- Incorrect behavior: user CPU time for 10,000, 20,000 and 40,000 comment lines a file at the top, the last 0.3 MB each: Rust 0.33, 0.84 and 4.3 s, C 0.58, 1.6 and 7.6, and Go 1.3, 3.6 and 14.2. Python takes 2.7, 10.4 and 39.6 s at 2,500, 5,000 and 10,000. The end of the file is the same, and so is the top of a block in Rust, C and Go. The controls, with the comments above a field, take 0.02 to 0.10 s at the largest.
+	- Expected behavior: about linear time, as when the comments are above a field.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 20 to 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: the merge leaves out a line the lower file already has, and for each line of the upper one it looks through all of the lower one's to find out.
+	- Estimated effort: Low
+	- Origin: the footer's walk is from d7d0b1fc (2026-09-02) or before, and v3.0.0-beta1 has it (read only). The top of a block came with a842b311 (2026-11-23). No earlier pass timed a merge of comments. Confirmed.
+	- Sweep: 3 sites in each binding, the footer, the top of the file and the top of a block. In Rust they're in `merge`, `merge_top` and `adopt_trivia`, each a call of `repeat_line`.
+	- Note: High by the reading of 2026122215024809 and 2026122210391128, time that grows without bound in every binding on files README.md says are safe to read. The other reading is Avg, since both files have to be large: over a program's own short defaults, one crafted file costs only its length times theirs.
+	- Note: a trial build of the Rust library that looks the lines up in a set, keyed by text and depth with one key for any Format line and one for any stamp, has no other slow merge in 10,944 random units (`rust-scale-fuzz` in `merge` mode, seed 35300001). Before it 22 of 433 were slow, all through these 3 sites.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: the merge puts the lower file's lines in a set once, keyed by depth and text, with one key for any Format line and one for any stamp, and looks each of the upper file's up there (`repeats` and its twins). The line by line test it replaces is gone.
+	- Swept: the 3 sites in each binding, the footer, the top of the file and the top of a block, all use it. No other step of the merge compares one file's comments with the other's.
+	- Verified: at 80,000 lines a file, at each of the 3 places, the merge takes 0.04 to 0.05 s in Rust, 0.11 to 0.15 in Go and 0.02 to 0.03 in C, and at 16,000 0.12 to 0.14 in Python. The controls take 0.03, 0.10 to 0.11, 0.01 to 0.02 and 0.10 to 0.11. User CPU, at a load of 13 to 25 on 32 cores.
+	- Verified: no output changed. `rust-oldnew-diff` has a new `BANNERS=1` kind for it, with runs of comments, stamps, info blocks, titles and kept lines at the top, at the end and in blocks, the info block turned on and off as an edit, and a merge each way with another such document. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths and lost counts on 1,100,000 of those (61000001, 62000001, 65000001) and 200,000 of its first kind (63000001). It was watched to fail with 3 faults put in the new code. The old and new Rust, Go and C CLIs gave the same stdout, stderr, exit code and written file for 26 commands, 5 of them with the info block, on 1,100 generated files and the 695 corpus files, and the Python one on 121 generated files.
+	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
+	- Branch: dec22b-2026122219461340
+	- Commit: 727ec010
+	- Test case: `dh04t` (Rust), `dh04v` (Go), `dh04w` (Python), `dh04x` (C). Merges of 40,000 lines a file, half of them in both, at each of the 3 places, stay under 12 times the CPU of a merge with the lines above a field, 20 in Go. Python counts the reads of a line's text on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-231138
+	- Closed reason: Done
+
+- Adding the info block to a file with many old Format lines or stamps writes the whole text out once for each, so a 55 KB file takes 16 s in Python and a 450 KB one 45 s in Go
+	- ID: 2026122220441202
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204412
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026120908123388
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('## SHCL format 2.0\na%d: 1' % i) for i in range(4000)]" > f.shcl`, then `printf 'banner\ton\n' | shcl set f.shcl > /dev/null`. With `formal` for `format` it's a control. `cli-p27-edit-scale.py WORKDIR 1000 stamps NAME=CLI...` in the private tools folder does it at 3 sizes. `set_banner(true)` and a save with the banner option run the same code.
+	- Incorrect behavior: user CPU time for 4,000, 8,000 and 16,000 stamp lines, the last 450 KB: Rust 1.4, 6.3 and 31.7 s, C 1.9, 9.0 and 39.1, and Go 2.8, 12.1 and 45.3. Python takes 0.76, 3.0 and 16.4 s for 500, 1,000 and 2,000. The controls take 0.05 s or less at the largest, and 0.13 in Python.
+	- Expected behavior: about linear time, as in the control.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 13 to 28 on 32 cores.
+	- Actual cause: `restamp_leads` finds the line the save would rewrite by changing each Format line and stamp in turn and writing the whole text to compare. When no line counts, as here, it tries them all.
+	- Estimated effort: Low
+	- Origin: e0bbb325 (2026-11-18), by blame, after v3.0.0-beta1. Reviews of the stamp rule read this loop and saw that it tries ignored lines too, but didn't time it. Confirmed.
+	- Sweep: `restamp_leads` in the 4 libraries, and any other loop that writes the text or parses it once per line. In Rust, no other setter does.
+	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
+	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
+	- Actual effort: Low
+	- Actual cause: also, taking the lines out of a list moved the rest of it down for each, which in Go took 21 s for 16,000 stamps among comments at the end of a file. And the look for an info block's end started over at each title line, so 16,000 titles took about 0.6 s in Rust and Go, and 4,000 took 1.2 s in Python.
+	- Actual fix: the emitter notes which comment each line came from, so `restamp_leads` writes the text once and goes straight to the line the save would rewrite. `take_banners` takes all the lines out in one pass, and `banner_spans` keeps the end it found for the titles before it. The same in all 4 bindings.
+	- Decisions:
+		- me, 20261222: the 2 other slow steps are fixed here rather than as items of their own, since the same command on the same kind of file reaches them.
+		- me, 20261222: turning the info block on writes the text once more than before when the file has no old stamp. For 200,000 fields the whole command takes 0.26 s in C against 0.22, and the same in Rust and Go.
+	- Swept: `restamp_leads`, `take_banners` and `banner_spans` in the 4 libraries. In Rust, every call that writes the whole text, parses one or reads its stamp was looked at, and none of the others sits in a loop over lines.
+	- Verified: 16,000 stamps take 0.05 s in Rust, 0.06 in Go and 0.04 in C, and 4,000 take 0.25 in Python, against 0.04, 0.06, 0.03 and 0.22 for the controls. The same number among comments at the end takes 0.03 s or less, and 0.10 in Python. User CPU.
+	- Verified: no output changed, by the runs on 2026122219461340.
+	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
+	- Branch: dec22b-2026122219461340
+	- Commit: 12b40f69
+	- Test case: `dh04y` (Rust), `dh04z` (Go), `dh050` (Python), `dh051` (C). 16,000 stamps, beta1 Format lines or titles, above fields or at the end, stay under 12 times the CPU of comments that aren't stamps. Python counts the texts written and the reads of a line on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-231138
+	- Closed reason: Done
 
 - Whole-tree review pass 26: installers
 	- ID: 2026122209395757
