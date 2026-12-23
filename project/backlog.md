@@ -170,6 +170,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222: High 2026122201121995 is open too. It came from the round's checks, not a pass: sanitize-c has been red on dev since 2fe39df2, and only a full run shows it.
 	- 20261222 (JC): silent wrong data or data loss is High only when a normal setup can trigger it. The template notes have the rule. It applies from pass 26 on, and the 3 open Highs are still fixed first.
 	- 20261222: pass 26 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, and one more, 2026122213403175, came up while fixing them. 6 of the 8 are fixed in round dec22. 2026122215024809 and 2026122215024841 are open for the next round, and the Go, C++ and installers areas weren't reached. Pass 27 is the first of a new pair.
+	- 20261223: pass 27 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, 5 from the Rust areas and 2 from format. All 7 are fixed in round dec22b, with pass 26's last 2 and 2026122218393554, found while fixing those. All 10 are work that grows with the square of the file, on a crafted or very large one. The Go, C++ and installers areas weren't reached, so pass 28 is the first of a new pair.
 
 - Whole-tree review pass 27: installers
 	- ID: 2026122219081973
