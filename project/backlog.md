@@ -35,6 +35,48 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: migrate and upgrade copy the rest of the file for each raw block, so a 1.4 MB file of 80,000 blocks takes 60 s
+	- ID: 2026122300393437
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-003934
+	- Opened by: me, in review pass 27 (2026122219082175)
+	- Related IDs: 2026122219082175, 2026122212024581
+	- Target OS: all
+	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Python CLI under 3.13
+	- Steps to reproduce: `python3 -c "for i in range(80000): print('q%d: ~~~\nx\n~~~' % i)" > g.shcl`, then `time shcl migrate g.shcl > /dev/null` with the Python CLI.
+	- Incorrect behavior: `migrate` takes 5.3, 14.6 and 60.6 s of CPU time for 20,000, 40,000 and 80,000 blocks. With `--from=2.0` it takes 9.1 and 29.8 s for 40,000 and 80,000, and over 89 for 120,000.
+	- Expected behavior: time about linear in the file's size. As many plain lines take 5.3, 10.7 and 16.8 s with `--from=2.0` for the same 3 sizes.
+	- Reproduced: Yes, 20261223, at a load of 14 to 20 on 32 cores. The plain lines are the control, and Rust, Go and C take 0.2 to 0.4 s for 40,000 blocks.
+	- Possible cause: `_migrate_text` passes `lines[i + 1:]` to `_v2_raw_body`, and again to `_v2_reads_body_otherwise` with no `--from`. Each is a copy of every line after the block's first. The other 3 pass a view.
+	- Estimated effort: Low
+	- Origin: 4ecf81eb and 4607415d (2026-11-20), by blame. Not from this round's fixes: the Python CLI at cc2f5980 takes 34.9 s for a file that takes 37.8 here. Confirmed.
+	- Sweep: both copies in `_migrate_text`, and in Rust's `migrate_text` the 3 `had.contains` filters, which search a list for each line. Those only show at a much larger size: a 6.3 MB file of 320,000 fields beside list items takes 16.7 s, where 160,000 take 6.0 and 80,000 take 2.5. Python and C keep those lines in a set or a table, and Go searches a sorted list.
+	- Note: High by the reading on 2026122212024581, a crafted file that holds up an upgrade or `migrate` for longer and longer as it grows. The other reading is Avg, since only an old file goes through it, and once.
+
+- A comment and a raw block with no field over it, over and over, take quadratic time to load in Python, Go and C, so a 0.3 MB file takes 23 s in Python and a 1.1 MB one 5 s in Go
+	- ID: 2026122300393384
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-003933
+	- Opened by: me, in review pass 27 (2026122219082175)
+	- Related IDs: 2026122219082175, 2026122210391128
+	- Target OS: all
+	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('# c\n~~~\nx\n~~~\n' * 16000, end='')" > f.shcl`, then `time shcl check f.shcl > /dev/null`.
+	- Incorrect behavior: user CPU time for `check`. Python takes 0.64, 2.4, 9.4 and 23 s for 4,000, 8,000, 16,000 and 24,000 of them. Go takes 0.36, 1.4 and 5.3 s for 20,000, 40,000 and 80,000, and C 0.19, 0.75 and 3.1. Rust takes 0.03, 0.05 and 0.10. `fmt` is about the same as `check`, and `migrate` and `upgrade` take 2 to 3 times as long, since they load the text more than once.
+	- Expected behavior: a load takes time about linear in the file's size, as in Rust. The same file with `a: 1` in place of each raw block takes 0.69 s in Python for 24,000, and 0.11 in Go and 0.05 in C for 80,000.
+	- Reproduced: Yes, 20261223, in the Python, Go and C CLIs, at a load of 14 to 21 on 32 cores. Rust and the file with fields are the controls.
+	- Possible cause: such a block is refused (E006), so the comments above it keep waiting for a field. For each block, the 3 parsers look back through all the waiting lines for a kept field line before they ask whether the block's parent is the top of the file, where the answer isn't used. Rust asks that first. A profile of Go has 98% of the time in that walk.
+	- Estimated effort: Low
+	- Origin: adc5777b (2026-10-02), by blame. Not from this round's fixes: the C CLI at cc2f5980 is as slow. Confirmed.
+	- Sweep: the walk over the waiting lines at a raw block with no field line of its own, in Go's `parse`, C's `parse_body` and Python's `parse`, and the same walk at a dotted line and at a raw block on a field line in all 4.
+	- Note: under a field or a value the same lines are linear in all 4, and so are a comment and a junk line, a stray item or a misplaced line in the Rust, Go and C CLIs.
+
 - The Python load puts a blank or a comment in another place than the other 3 do, when repeated fields fold in 2 blocks
 	- ID: 2026122223534791
 	- Type: Bug
@@ -15906,7 +15948,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 27: format detection, migrate and upgrade
 	- ID: 2026122219082175
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-190821
@@ -15926,6 +15968,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p27 on dec22b at 965151bd, whose `source/` is 1da8f401's. The 4 CLIs and libraries from `git archive` of that tree, the same at f7ee24c5, right before the round's 3 newest fixes, and at cc2f5980, where pass 26's area ended, plus the CLIs of every tag and pin in the format versions doc. Python under 3.13.5. The tools named below are in the private tools folder.
+		- Found: High 2026122300393384, raw blocks with no field over them and a comment above each, slow to load in Python, Go and C. High 2026122300393437, Python's `migrate` and `upgrade` on a file of many raw blocks. Both are older than this round. Nothing was found that 3b056f38, 4feddcc0 or 1da8f401 brought in.
+		- What changed since pass 26: the fold and `folds_apart` in f2481ffd, the bounded passes of `v2_fold_scalars` in e12dfae3, the fold's records in f7ee24c5, the comment sort in 3b056f38, the slot table and the remove in 4feddcc0, and the merge's repeated lines, `banner_spans`, `take_banners` and `restamp_leads` in 1da8f401.
+		- Read line by line: all of 1da8f401 in the 4 libraries. 4feddcc0 whole in Rust and C, Go's as far as the start of `TryRemove`, and Python's slot table and held lines. 3b056f38's changed lines in Rust and C. e12dfae3 in C, its `_Pairs` in Python and its `Pairs` in Rust. In Rust also `migrate_text`, `upgrade_at`, `upgrade_text`, `unconverted_line`, `kept_by_stamp`, `folds_apart` and `stamped_eol`.
+			- `take_banners` keeps the blank and the lines of the author's own as the old one did, since no line inside a block but its first has a blank. `restamp_leads` only gets to beta1's `3`, which a restamp always makes the stamp that's read, so it changes the line the old search found. A stamp among list items is left alone in both.
+			- The slot table goes stale only where a list changes, and `try_remove` changes only the lists one level below the ones it looks in, until it marks holes.
+		- Probed and found clean, a new method: `format-banner-before-after.py` (new) puts stamps, whole and damaged info blocks, and 2.x's block in every place a comment can sit, then runs `banner on` and `off`, 3 wildcard removes, `fmt`, `fmt --layer` over another file and over itself, and `upgrade` and `migrate` in 5 eras with and without `--from`. The CLIs at f7ee24c5 and now, all 4 with Python on a tenth, gave the same exit code, text and messages on 3,568 documents at seed 27200002. The C CLI under ASan and UBSan agreed with the others on 330 more at 27200101, with no report. Watched to fail with `FAULT=1`.
+		- A new method, `format-upgrade-scale-fuzz.py` (new): CPU time of `upgrade` and `migrate` against file size on random old-format units, in the Rust, Go and C CLIs, with `OPS=banner` for the banner and `fmt --layer`. It found the first High. With such raw blocks left out, 3,251 units at seeds 27006 and 27007 have no find. Python ran 214 small units at 27005 with none, too small to show the second High, which came from the read. Watched to fail with `FAULT=1`. Units with a numbered index are left out, since those are known to be slow.
+		- Probed and found clean, the folds: `fold-passes-diff.py`, f7ee24c5 against the 3 fast CLIs now, 900 documents at 27100101. `format-fold-before-after.py` in 11 eras, f7ee24c5 against now, 5,500 cases at 27100012 with none apart. Against cc2f5980, 16 of 22,000 rows differ at 27100011, and each is an upgrade or a migrate that now refuses, as 2026122212024657 decided.
+			- Against f2481ffd, some refused files name other lines, and 1 that was refused now upgrades. Cut down to 10 lines, its fresh text reads as 3.0-a37 read the file. These runs were stopped by their time limit.
+		- Older checks at new seeds, with no find: `format-cli4-era-diff.py` (65 documents, 20,020 runs, 27100021 and 27100022), `format-late-fold-index.py` (250 at 27100031), `format-unstamped-5way/` (19,200 cases at 27300001) and `format-savegate-5way/` with `gen-fold.py` (4,000 files at 27300101), both with the C side under ASan and UBSan, `format-metamorph.py` in Rust and C (27300201, 27300202), and `c-rs-stamp-diff/` with `MULTI=1` (22,572 cases, 27400101 and 27400102).
+		- The stamp rule 2026120908123388 still holds: `rust-stamp-ignored-probe` ran 150,000 times at 27400001 with no find. 625 of its pairs went through the 3 fast CLIs and f7ee24c5's Rust one. No CLI is apart, and 10 pairs differ in the upgrade's layout alone, the class passes 12 to 14 noted, with the same values after `fmt`. `cli-upgrade-fixpoint.py` has no find on them in C.
+		- Not covered: Windows, b29w, macOS and a power loss, as in pass 26, and `upgrade_file` against the save lock, which is open Avg 2026122210393420. The rest of 4feddcc0 in Go and Python, and 3b056f38 there, are covered only by the runs above. Python's time against size at larger units.
+	- Progress log:
+		- 20261223: filed Highs 2026122300393384 and 2026122300393437. Pass 27 wasn't clean before this.
+	- Branch: dec22b-2026122219082175
+	- Test case: n/a, a review. Its probes are `format-banner-before-after.py` and `format-upgrade-scale-fuzz.py`, in the private tools folder, and each Bug has its own command.
+	- Acceptance signoff: Self-closed: review done, its findings are filed.
+	- Closed: 20261223-004232
+	- Closed reason: Done
 
 - Whole-tree review pass 27: Rust write half and CLI
 	- ID: 2026122219082220
