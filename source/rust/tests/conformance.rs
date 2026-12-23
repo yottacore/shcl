@@ -3482,7 +3482,7 @@ fn a_far_kept_line_costs_an_edit_nothing() {
 	);
 }
 
-/// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Go and C runners, and Python counts the parses.
+/// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 24 times each other. They run about 8 times apart in Go, and over 80 on the old code. Same files in the Go and C runners, and Python counts the parses.
 #[cfg_attr(
 	miri,
 	ignore = "times a ratio, which means nothing under Miri, and never finishes there (2026102106592600)"
@@ -3523,13 +3523,13 @@ fn an_old_files_nested_pairs_convert_in_a_few_parses() {
 				took
 			});
 			tries.push(took);
-			if took[0] < took[1] * 8 {
+			if took[0] < took[1] * 24 {
 				break;
 			}
 		}
 		let last = tries[tries.len() - 1];
 		assert!(
-			last[0] < last[1] * 8,
+			last[0] < last[1] * 24,
 			"{kind}: pairs and plain took {tries:?}"
 		);
 	}

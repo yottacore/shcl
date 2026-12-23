@@ -53,48 +53,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: no fix on main. The cut's push brings dev's cicd/ over, and the hosted run on that push is the test (me).
 	- Test case: hosted ci.yml on the beta.2 cut's push to main, jobs ci (tests), ci (lint) and ci (release).
 
-- C loads a file with many stacked lists of one name in quadratic time, so a 1 MB file takes 11 s and a 2 MB one 43 s, where Rust takes a fraction of a second
-	- ID: 2026122215024841
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-150248
-	- Opened by: me, in review pass 26 (2026122209395860)
-	- Related IDs: 2026122209395860, 2026121520180462, 2026122212024618, 2026112818381427
-	- Target OS: all
-	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The C CLI with gcc -O2, so the C++ interface too
-	- Steps to reproduce: `python3 -c "print(''.join(f'a:\n\t- x{i}\n' for i in range(80000)), end='')" > f.shcl`, then `time shcl check f.shcl` with the C CLI. With `a{i}:` in place of `a:` it's the control. `c-p26-fold-scale.py WORKDIR 40000 lists NAME=CLI...` in the private tools folder does it at 3 sizes.
-	- Incorrect behavior: 0.66, 2.6, 10.8 and 43 s of CPU at 20,000, 40,000, 80,000 and 160,000 lists. The control takes 0.32 s at the last size. On the slow file there Rust takes 0.24 s and Go 0.42.
-	- Expected behavior: about linear time, as in the other 3 bindings, and as in C with the lists in brackets, 0.10 s at 80,000.
-	- Reproduced: Yes, 20261222, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
-	- Possible cause: `settle_fence_trailing` puts every stacked list in a map keyed by name alone, and `cmap_put` walks to the end of the chain to add one, so lists of one name are one long chain. It runs twice for a block. A copy of `shcl.h` without that insert takes 0.08 s at 80,000 (not a fix proposal, since `unstack_joined` needs the map). Rust, Go and Python keep a list per name.
-	- Estimated effort: Low
-	- Origin: 964dd0bb (2026-11-28, 2026112818381427), after v3.0.0-beta1. The round didn't cause it, since C at 6685bcce takes the same time. No earlier pass saw it. Confirmed.
-	- Sweep: every `cmap_put` whose key more than one live entry can share. `w_settle_fence_name` has the same map for a setter, read only. `cmap_put`'s grow walks the chain again too.
-	- Note: High by the reading of 2026121520180462 and 2026122212024618, a C-only quadratic load. This file is only big, with many blocks of one name that each have a list. The other reading is Avg, since it takes tens of thousands of them.
-
-- A comment on or between the items of a list repeated under one name makes each repeat sort them all again, so a crafted 0.5 MB file takes 40 s to load in Python and a 1 MB one 17 s in Go
-	- ID: 2026122215024809
-	- Type: Bug
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-150248
-	- Opened by: me, in review pass 26 (2026122209395860)
-	- Related IDs: 2026122209395860, 2026122210391128, 2026121520180462
-	- Target OS: all
-	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "print('a:\n\t- x # c\n'*80000, end='')" > f.shcl`, then `time shcl check f.shcl`. With no comment it's the control. `c-p26-fold-scale.py WORKDIR 30000 notes NAME=CLI...` in the private tools folder does it at 3 sizes, and `among` in place of `notes` has the comment on a line between 2 items.
-	- Incorrect behavior: user CPU time for `check` at 20,000, 40,000 and 80,000 repeats, the last 0.96 MB: C 0.28, 1.04 and 3.9 s, Rust 0.10, 0.46 and 1.6, and Go 1.1, 4.3 and 17.3. Python takes 10 and 40.6 s at 20,000 and 40,000. Twice the file is about 4 times the time. The controls at 80,000 take 0.04, 0.06, 0.11 and 3.9 s. With a comment between items, C takes 16 s at 120,000 against 0.19.
-	- Expected behavior: about linear time, as with no comments, since README.md says an untrusted file is safe to read.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
-	- Possible cause: each repeat of the list folds into the first one, and `fold_node_into` then sorts all of that one's item comments, `notes` and `among`. A profile of the C CLI has 96% of the time in `notes_sort`, and 95% in `among_sort` when the comments are between items.
-	- Estimated effort: Low
-	- Origin: d0b200c5 (2026-09-24) for the comments between items, so v3.0.0-beta1 has it, and 7c90c42d (2026-10-05) for the ones on an item. The round didn't cause it, since C at 6685bcce takes the same time. No earlier pass timed folds with comments. Confirmed.
-	- Sweep: both sorts in `fold_node_into` and its twins, and the same 2 sorts in the merge of a layer (Rust `bt.among` and `bt.notes`, with their twins), read only.
-	- Note: High by the reading of 2026122210391128, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody repeats one list tens of thousands of times.
-
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
@@ -3740,6 +3698,136 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- The Go test for nested pairs in an old file, dgzn0, fails about one run in 3, so the quick gate goes red
+	- ID: 2026122218550899
+	- Type: Bug
+	- Status: Closed
+	- Severity: Avg
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-185508
+	- Opened by: me, while fixing 2026122215024809
+	- Related IDs: 2026122212024581
+	- Incorrect behavior: `dgzn0` allows the file with pairs 8 times the time of its control, and Go takes 7 to 9 times. It failed the quick gate, 4 of 14 runs alone here, and 2 of 6 at a2d8f8bc, before this round's changes.
+	- Reproduced: Yes, 20261222.
+	- Origin: e12dfae3. Confirmed.
+	- Caused by: 2026122212024581
+	- Actual effort: Low
+	- Actual cause: the bound was set at what the fixed code takes. The code before that fix takes over 80 times the control.
+	- Actual fix: the bound is 24 times, in the Rust and C twins too. Rust and C didn't fail.
+	- Swept: the 3 timed twins, `dgzmz`, `dgzn0` and `dgzn2`. Python's `dgzn1` counts parses.
+	- Decisions:
+		- me, 20261222: a wider bound rather than a counter in Go, since 24 is well clear of both sides, and `df011` uses the same one.
+		- me, 20261222: the assert's old value was 8 and the new one is 24. What else the tests check stays.
+	- Verified: 12 of 12 runs pass. With the new bound, the test still fails on f2481ffd's code, at 85 to 130 times.
+	- Branch: dec22b-2026122215024809
+	- Commit: 26dd019c
+	- Test case: `dgzn0`
+	- Acceptance signoff: Self-closed: a test's bound, seen to fail on the slow code and pass on the fast.
+	- Closed: 20261222-190544
+	- Closed reason: Done
+
+- Writing a list with a comment on every item takes quadratic time, so fmt of a 1 MB file takes over a minute in Python
+	- ID: 2026122218393554
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-183935
+	- Opened by: me, while fixing 2026122215024809
+	- Related IDs: 2026122215024809, 2026122209395860
+	- Target OS: all
+	- Version and build: dec22b at a2d8f8bc. The Rust, Go and C release CLIs and the Python CLI. v3.0.0-beta1 does it too
+	- Steps to reproduce: `python3 -c "print('a:'); [print(f'\t- x{i} # c') for i in range(40000)]" > f.shcl`, then `time shcl fmt f.shcl > /dev/null`. With no comments it's the control.
+	- Incorrect behavior: user CPU time at 20,000, 40,000 and 80,000 items, the last 1.1 MB: Rust 0.42, 1.4 and 5.9 s, Go 0.40, 1.3 and 3.8, and C 0.24, 0.85 and 3.4. Python takes 2.9 and 13 s at 10,000 and 20,000, and was stopped after a minute at 40,000. The controls at the largest take 0.09, 0.15, 0.07 and 0.94 s. Twice the file is about 4 times the time.
+	- Expected behavior: about linear time, as with no comments, or with them on lines between the items.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 40 on 32 cores, each beside a control of the same length in the same run.
+	- Origin: 7c90c42d (2026-10-05), so v3.0.0-beta1 has it. No earlier pass timed it. Confirmed.
+	- Note: High by the reading of 2026122215024809. This file has no repeats, only one long list. The other reading is Avg, since a list that long is rarely written by hand.
+	- Actual effort: Low
+	- Actual cause: for each item, the emitter looked through all of the list's comments for the ones on it.
+	- Actual fix: the comments are in item order, so the emitter keeps its place in them, as it did for the lines between items. In all 4 bindings.
+	- Swept: every read of the comments on a list's items, in all 4. The others read the list once, in order.
+	- Verified: 40,000 items take 0.04 s in Rust, 0.07 in Go and 0.03 in C, against 0.03, 0.05 and 0.02 for the controls. 10,000 take 0.27 s in Python, against 0.22. The output check on 2026122215024809 covers this one.
+	- Branch: dec22b-2026122215024809
+	- Commit: 82f980a8
+	- Test case: `dgzy0` (Rust), `dgzy1` (Go), `dgzy2` (Python), `dgzy3` (C). 40,000 items with comments stay under 5 times the CPU of as many without, and Python counts the steps on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and every read of the list was looked at.
+	- Closed: 20261222-190544
+	- Closed reason: Done
+
+- C loads a file with many stacked lists of one name in quadratic time, so a 1 MB file takes 11 s and a 2 MB one 43 s, where Rust takes a fraction of a second
+	- ID: 2026122215024841
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-150248
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026121520180462, 2026122212024618, 2026112818381427
+	- Target OS: all
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The C CLI with gcc -O2, so the C++ interface too
+	- Steps to reproduce: `python3 -c "print(''.join(f'a:\n\t- x{i}\n' for i in range(80000)), end='')" > f.shcl`, then `time shcl check f.shcl` with the C CLI. With `a{i}:` in place of `a:` it's the control. `c-p26-fold-scale.py WORKDIR 40000 lists NAME=CLI...` in the private tools folder does it at 3 sizes.
+	- Incorrect behavior: 0.66, 2.6, 10.8 and 43 s of CPU at 20,000, 40,000, 80,000 and 160,000 lists. The control takes 0.32 s at the last size. On the slow file there Rust takes 0.24 s and Go 0.42.
+	- Expected behavior: about linear time, as in the other 3 bindings, and as in C with the lists in brackets, 0.10 s at 80,000.
+	- Reproduced: Yes, 20261222, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: `settle_fence_trailing` puts every stacked list in a map keyed by name alone, and `cmap_put` walks to the end of the chain to add one, so lists of one name are one long chain. It runs twice for a block. A copy of `shcl.h` without that insert takes 0.08 s at 80,000 (not a fix proposal, since `unstack_joined` needs the map). Rust, Go and Python keep a list per name.
+	- Estimated effort: Low
+	- Origin: 964dd0bb (2026-11-28, 2026112818381427), after v3.0.0-beta1. The round didn't cause it, since C at 6685bcce takes the same time. No earlier pass saw it. Confirmed.
+	- Sweep: every `cmap_put` whose key more than one live entry can share. `w_settle_fence_name` has the same map for a setter, read only. `cmap_put`'s grow walks the chain again too.
+	- Note: High by the reading of 2026121520180462 and 2026122212024618, a C-only quadratic load. This file is only big, with many blocks of one name that each have a list. The other reading is Avg, since it takes tens of thousands of them.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: C keeps a list per name in both settles, as the other 3 do. The load's map has one entry per name, which gives that name's list, and the setter has only one name.
+	- Swept: every `cmap_put` in `shcl.h`, 34 sites. The 2 in the settles were the only ones that added an entry beside a live one of the same key without a bound. The rest look the key up first, or their entries for a key are one node's or fold into one. `main.c` has none.
+	- Decisions:
+		- me, 20261222: a list per name rather than a key of name and value, which is the smaller change. That would hash each list of the name again on every set, and the other 3 bindings have a list per name.
+		- me, 20261222: no changelog entry, since no release has the slow step.
+	- Verified: `c-p26-fold-scale.py` with `lists`: 0.04, 0.06 and 0.17 s at 20,000, 40,000 and 80,000 lists, against 0.21 for the control. Files where the lists are followed by array lines with fields under them, up to 40,000 of each, take 0.30 to 0.45 s, against 0.33 to 0.44. The old C took 2.9 to 5.4 s on those.
+	- Note: the output check, the sanitizers and the pipeline runs are on 2026122215024809, since the 2 were fixed together.
+	- Branch: dec22b-2026122215024809
+	- Commit: be4bc536
+	- Test case: `dgzxz` (C), which failed on the old code. 40,000 lists of one name stay under 3 times the CPU of as many names.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-190544
+	- Closed reason: Done
+
+- A comment on or between the items of a list repeated under one name makes each repeat sort them all again, so a crafted 0.5 MB file takes 40 s to load in Python and a 1 MB one 17 s in Go
+	- ID: 2026122215024809
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-150248
+	- Opened by: me, in review pass 26 (2026122209395860)
+	- Related IDs: 2026122209395860, 2026122210391128, 2026121520180462
+	- Target OS: all
+	- Version and build: dec22 at 86031939, whose source/ is e12dfae3's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('a:\n\t- x # c\n'*80000, end='')" > f.shcl`, then `time shcl check f.shcl`. With no comment it's the control. `c-p26-fold-scale.py WORKDIR 30000 notes NAME=CLI...` in the private tools folder does it at 3 sizes, and `among` in place of `notes` has the comment on a line between 2 items.
+	- Incorrect behavior: user CPU time for `check` at 20,000, 40,000 and 80,000 repeats, the last 0.96 MB: C 0.28, 1.04 and 3.9 s, Rust 0.10, 0.46 and 1.6, and Go 1.1, 4.3 and 17.3. Python takes 10 and 40.6 s at 20,000 and 40,000. Twice the file is about 4 times the time. The controls at 80,000 take 0.04, 0.06, 0.11 and 3.9 s. With a comment between items, C takes 16 s at 120,000 against 0.19.
+	- Expected behavior: about linear time, as with no comments, since README.md says an untrusted file is safe to read.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: each repeat of the list folds into the first one, and `fold_node_into` then sorts all of that one's item comments, `notes` and `among`. A profile of the C CLI has 96% of the time in `notes_sort`, and 95% in `among_sort` when the comments are between items.
+	- Estimated effort: Low
+	- Origin: d0b200c5 (2026-09-24) for the comments between items, so v3.0.0-beta1 has it, and 7c90c42d (2026-10-05) for the ones on an item. The round didn't cause it, since C at 6685bcce takes the same time. No earlier pass timed folds with comments. Confirmed.
+	- Sweep: both sorts in `fold_node_into` and its twins, and the same 2 sorts in the merge of a layer (Rust `bt.among` and `bt.notes`, with their twins), read only.
+	- Note: High by the reading of 2026122210391128, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody repeats one list tens of thousands of times.
+	- Actual effort: Low
+	- Actual cause: as above. In C, the insertion sort was also quadratic on 2 long lists with comments, one after the other.
+	- Actual fix: a fold only puts the later list's comments after the first one's. The parser sorts each node's once, after its last fold and before the settle that reads them. A setter still sorts after each fold. C's 2 sorts go through `qsort` with the old place as the tie-break.
+	- Swept: both sorts in the fold, and the 2 in the merge of a layer, now go through one helper in each binding (`sort_item_lines`, Go `sortItemLines`). A merge sorts once per matched node, so it stays as it was but for C's sort. The callers of the fold are the parser, the 2 setter ones, and a list that joins an empty binding, which has no such comments left by then. The reads of both lists are the settles, the emitter, the clone and the kept-line counts, and in the parser nothing reads their order before the sort.
+	- Decisions:
+		- me, 20261222: one sort after the parse rather than a merge into place at each fold, which still moves the rest of the list each time. A sort that keeps ties gives the same order either way.
+		- me, 20261222: the emitter's own slow walk over the same comments is a bug of its own, 2026122218393554, fixed in the same round.
+	- Verified: at 80,000 repeats, `check` takes 0.12 s in Rust, 0.25 in Go, 0.14 in C and 4.7 in Python, against 0.11, 0.19, 0.10 and 4.3 for the controls. With the comment between items it's 0.18, 0.30, 0.19 and 6.1, against 0.13, 0.22, 0.12 and 5.1. Lists of 2 items, nested ones, comments at both ends, 2 names in turn, a field between each, and 2 long lists are linear too, in all 4.
+	- Verified: no output changed. The old and new Rust, Go and C CLIs gave the same stdout, stderr, exit code and written file for 21 commands on each of the 695 corpus files, and for 1,200, 1,500 and 2,700 generated ones dense in commented repeats. Python did on 100 of those. `cli-array-under-fuzz.py`, 1,500 at 22260001, has no find. `format-late-fold-index.py`, 600 at 22270001, has one, the same as before the fix, which is open Bug 2026122213113739.
+	- Verified: the quick run of all 5 areas is clean. cli-regress, crosscheck, perf-gate and sanitize-c pass. The 2M fuzz, cppcheck, codeql-scan and analyze-c run at the end of the round.
+	- Branch: dec22b-2026122215024809
+	- Commit: a2617603
+	- Test case: `dgzxv` (Rust), `dgzxw` (Go), `dgzxx` (Python), `dgzxy` (C). 40,000 repeats stay under 3 times the CPU of as many other lists, and Python counts the steps on 1,000. They also check the order of the comments after a load and a set, which fails with either sort taken out.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-190544
+	- Closed reason: Done
 
 - C on Windows: a load that runs out of memory reading the file's time ends the process through SHCL_OOM, where it should return NULL
 	- ID: 2026122215222199

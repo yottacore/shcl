@@ -1172,7 +1172,9 @@ def _fold_node_into(arena, survivor, loser):
 	"""Merge a later instance into an earlier one under the in-file merge rule:
 	children and trivia move over, first trailing wins (a second demotes to a
 	leading line), first spelling stays. The caller drops the loser from the
-	parent's child list; it keeps its arena slot, unreferenced."""
+	parent's child list; it keeps its arena slot, unreferenced. It also calls
+	_sort_item_lines before anything reads those lines in order: the parser once,
+	after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809)."""
 	# Lists are references: after each move, point the loser at a fresh empty
 	# list so the two nodes never share one.
 	kids = arena[loser].children
@@ -1200,9 +1202,14 @@ def _fold_node_into(arena, survivor, loser):
 		st.after.extend(lt.after)
 		st.inside.extend(lt.inside)
 		st.among.extend(lt.among)
-		st.among.sort(key=lambda a: a[0])
 		st.notes.extend(lt.notes)
-		st.notes.sort(key=lambda a: a[0])
+
+
+def _sort_item_lines(nd):
+	"""The lines among a list's items and the comments on them, back in item order after another list's went on the end."""
+	if nd.trivia is not None:
+		nd.trivia.among.sort(key=lambda a: a[0])
+		nd.trivia.notes.sort(key=lambda a: a[0])
 
 
 def _settle_block(arena, n, start):
@@ -7285,6 +7292,10 @@ class _Parser:
 				self._remap_child(n, _merge_key(nd.name, nd.value), (nd.name, _disp_key(nd.value)))
 		for n in list(self.holes):
 			self._close_holes(n)
+		# Every node, if anything folded. The settle below reads the lines in order.
+		if self.kin_seq:
+			for nd in self.arena:
+				_sort_item_lines(nd)
 		for n in range(len(self.arena)):
 			_settle_block(self.arena, n, 1)
 		self._emit_repeated_leaf_hints()
@@ -9557,7 +9568,7 @@ class Document:
 			among = node.among()
 			notes = node.notes()
 			column = "\t" * (depth + 1)
-			nxt = 0
+			nxt = noted = 0
 			for i, el in enumerate(v.els):
 				while nxt < len(among) and among[nxt][0] <= i:
 					_push_leads(self, e, (among[nxt][1],), depth + 1, (idx, "among", nxt))
@@ -9565,10 +9576,10 @@ class Document:
 				out.append(column)
 				out.append("- ")
 				out.append(_emit_scalar(el))
-				for at, note in notes:
-					if at == i:
-						out.append("  ")
-						out.append(note)
+				while noted < len(notes) and notes[noted][0] == i:
+					out.append("  ")
+					out.append(notes[noted][1])
+					noted += 1
 				out.append("\n")
 				e.placed(column)
 				if depth < len(e.lv):
@@ -10489,6 +10500,7 @@ class Document:
 		left, blank = _beside_kept(self.arena[loser], False)
 		moved = list(self.arena[loser].children)
 		_fold_node_into(self.arena, survivor, loser)
+		_sort_item_lines(self.arena[survivor])
 		keep = [c for c in self.arena[parent].children if c != loser]
 		self.arena[parent].children = keep
 		self._adopt(self._heir_at(parent, at), left, blank)
@@ -10562,6 +10574,7 @@ class Document:
 					left.extend(mine)
 					moved = list(self.arena[c].children)
 					_fold_node_into(self.arena, survivor, c)
+					_sort_item_lines(self.arena[survivor])
 					ix = self._index
 					if ix is not None:
 						ix.unlink(_name_key(parent, self.arena[c].name), c)
@@ -11604,9 +11617,8 @@ class Document:
 				n.blank_before = True
 			bt.head.append(n)
 		bt.among.extend((pos, _Lead(c.text, c.blank_before, c.depth, kept=c.kept)) for pos, c in st.among)
-		bt.among.sort(key=lambda a: a[0])
 		bt.notes.extend(st.notes)
-		bt.notes.sort(key=lambda a: a[0])
+		_sort_item_lines(self.arena[base])
 
 	def _overlay(self, base_parent, over, over_parent):
 		"""Explicit stack rather than recursion, for the same reason _clone_subtree

@@ -2055,29 +2055,44 @@ static ShclStr spelled(ShclArena *a, ShclStr name, ShclStr name_src) {
 	return s_eq(name_src, name) ? s_empty() : s_dup(a, name_src);
 }
 
-/* Stable order by position: an insertion sort, since the lists are short and
-   mostly in order already. */
-static void among_sort(ShclVecAmong *v) {
-	for (size_t i = 1; i < v->len; i++) {
-		ShclAmong x = v->data[i];
-		size_t j = i;
-		while (j > 0 && v->data[j - 1].before > x.before) { v->data[j] = v->data[j - 1]; j--; }
-		v->data[j] = x;
-	}
+/* The lines among a list's items and the comments on them, back in item order after another list's went on the end. Ties stay as they were, which qsort alone doesn't promise. An insertion sort is quadratic on 2 long lists end to end. */
+typedef struct { size_t at, was; } ShclItemAt;
+static int item_at_cmp(const void *x, const void *y) { // NOLINT(bugprone-easily-swappable-parameters): qsort's signature
+	const ShclItemAt *a = (const ShclItemAt *)x, *b = (const ShclItemAt *)y;
+	if (a->at != b->at) return a->at < b->at ? -1 : 1;
+	return (a->was > b->was) - (a->was < b->was);
 }
-static void notes_sort(ShclVecNote *v) {
-	for (size_t i = 1; i < v->len; i++) {
-		ShclNote x = v->data[i];
-		size_t j = i;
-		while (j > 0 && v->data[j - 1].at > x.at) { v->data[j] = v->data[j - 1]; j--; }
-		v->data[j] = x;
-	}
+static void among_sort(ShclArena *t, ShclVecAmong *v) {
+	size_t n = 1;
+	while (n < v->len && v->data[n - 1].before <= v->data[n].before) n++;
+	if (n >= v->len) return;
+	ShclItemAt *at = (ShclItemAt *)arena_alloc(t, v->len * sizeof *at);
+	ShclAmong *was = (ShclAmong *)arena_alloc(t, v->len * sizeof *was);
+	for (size_t i = 0; i < v->len; i++) { at[i].at = v->data[i].before; at[i].was = i; was[i] = v->data[i]; }
+	qsort(at, v->len, sizeof *at, item_at_cmp);
+	for (size_t i = 0; i < v->len; i++) v->data[i] = was[at[i].was];
+}
+static void notes_sort(ShclArena *t, ShclVecNote *v) {
+	size_t n = 1;
+	while (n < v->len && v->data[n - 1].at <= v->data[n].at) n++;
+	if (n >= v->len) return;
+	ShclItemAt *at = (ShclItemAt *)arena_alloc(t, v->len * sizeof *at);
+	ShclNote *was = (ShclNote *)arena_alloc(t, v->len * sizeof *was);
+	for (size_t i = 0; i < v->len; i++) { at[i].at = v->data[i].at; at[i].was = i; was[i] = v->data[i]; }
+	qsort(at, v->len, sizeof *at, item_at_cmp);
+	for (size_t i = 0; i < v->len; i++) v->data[i] = was[at[i].was];
+}
+static void sort_item_lines(shcl_doc *d, size_t node) {
+	ShclTrivia *t = NODE(d, node).trivia;
+	if (t) { among_sort(&d->scratch, &t->among); notes_sort(&d->scratch, &t->notes); }
 }
 
 /* Merge a later instance into an earlier one under the in-file merge rule:
    children and trivia move over, first trailing wins (a second demotes to a
    leading line), first spelling stays. The caller drops the loser from the
-   parent's child list; it keeps its arena slot, unreferenced. */
+   parent's child list; it keeps its arena slot, unreferenced. It also calls
+   sort_item_lines before anything reads those lines in order: the parser once,
+   after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809). */
 static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLINT(bugprone-easily-swappable-parameters): survivor first, as in the Rust twin
 	ShclArena *a = &d->arena;
 	ShclVecSize kids = NODE(d, loser).children;
@@ -2113,10 +2128,8 @@ static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLI
 			ShclVecLead_push(a, &st->inside, lt->inside.data[k]);
 		for (size_t k = 0; k < lt->among.len; k++)
 			ShclVecAmong_push(a, &st->among, lt->among.data[k]);
-		among_sort(&st->among);
 		for (size_t k = 0; k < lt->notes.len; k++)
 			ShclVecNote_push(a, &st->notes, lt->notes.data[k]);
-		notes_sort(&st->notes);
 	}
 }
 
@@ -7358,39 +7371,51 @@ static int kept_head_value(shcl_doc *d, const ShclNode *nd, ShclValue *out) {
 	return 1;
 }
 
-/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `lists` holds the stacked lists before `c` by name. */
-static void unstack_joined(shcl_doc *d, const ShclCMap *lists, size_t c) {
+/* A field written from its kept array line (E028) after a stacked list of that value: a reload joins the line to the list and puts the fields under it among the items, so the list goes in brackets, which the line joins and opens a field of its own beside (2026112818381427). `earlier` holds the stacked lists of its name before `c`. */
+static void unstack_joined(shcl_doc *d, const ShclVecSize *earlier, size_t c) {
+	if (!earlier->len) return;
 	ShclStr name = NODE(d, c).name;
-	uint64_t h = cmap_hash(name, s_empty());
-	if (!cmap_first(lists, h)) return;
 	ShclValue v;
 	if (!kept_head_value(d, &NODE(d, c), &v)) return;
-	for (ShclCMapEnt *e = cmap_first(lists, h); e; e = cmap_next(e, h)) {
-		ShclNode *l = &NODE(d, e->val);
-		if (s_eq(l->name, name) && stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
+	for (size_t k = 0; k < earlier->len; k++) {
+		ShclNode *l = &NODE(d, earlier->data[k]);
+		if (stacks(l) && merge_eq(name, &l->value, name, &v)) unstack(d, l);
 	}
 }
 
 /* A raw block after an empty binding of its name is written with the fence on
    the binding's line, where no comment can follow it, so the emitter writes its
    trailing comment on a line of its own above, after the node's blank. A
-   reload files that line as a leading comment, so file it there now. The
-   empties map lives in scratch, like the emitter's. True when a list joined
-   an empty binding. */
+   reload files that line as a leading comment, so file it there now. The maps
+   live in scratch, like the emitter's. True when a list joined an empty
+   binding. */
 static int settle_fence_trailing(shcl_doc *d, size_t n) {
 	ShclVecSize kids = NODE(d, n).children;
 	size_t k = 0;
 	while (k < kids.len && !(NODE(d, kids.data[k]).value.kind == V_RAW && triv_trailing(&NODE(d, kids.data[k])).n) && !stacks(&NODE(d, kids.data[k]))) k++;
 	if (k == kids.len) return 0;
 	ShclCMap empties; memset(&empties, 0, sizeof empties);
-	ShclCMap lists; memset(&lists, 0, sizeof lists);
+	/* A list of them per name. With an entry each, the lists of one name are one chain, and every put walks it (2026122215024841). */
+	ShclCMap by_name; memset(&by_name, 0, sizeof by_name);
+	ShclVecSize *lists = NULL; size_t nl = 0, cl = 0;
 	size_t folded = 0;
 	for (size_t i = 0; i < kids.len; i++) {
 		size_t c = kids.data[i];
-		unstack_joined(d, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		uint64_t h = cmap_hash(nd->name, s_empty());
-		if (stacks(nd)) cmap_put(&d->scratch, &lists, h, c);
+		size_t li = NIL;
+		for (ShclCMapEnt *e = cmap_first(&by_name, h); e; e = cmap_next(e, h))
+			if (s_eq(NODE(d, lists[e->val].data[0]).name, nd->name)) { li = e->val; break; }
+		if (li != NIL) unstack_joined(d, &lists[li], c);
+		if (stacks(nd)) {
+			if (li == NIL) {
+				if (nl == cl) { size_t nc = cl ? cl * 2 : 8; lists = (ShclVecSize *)arena_grow(&d->scratch, lists, cl, nc, sizeof(ShclVecSize)); cl = nc; }
+				memset(&lists[nl], 0, sizeof lists[nl]);
+				li = nl++;
+				cmap_put(&d->scratch, &by_name, h, li);
+			}
+			ShclVecSize_push(&d->scratch, &lists[li], c);
+		}
 		size_t empty = NIL; /* entries name the empty sibling, so a hit verifies */
 		for (ShclCMapEnt *e = cmap_first(&empties, h); e; e = cmap_next(e, h))
 			if (s_eq(NODE(d, e->val).name, nd->name)) { empty = e->val; break; }
@@ -9469,7 +9494,8 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 	P.stack.len = 1;
 	close_list(&P);
 	fold_late_twins(&P);
-	for (size_t n = 0; n < own->nkin; n++) close_holes(&P, n);
+	/* Every node, if anything folded. The settle below reads the lines in order. */
+	for (size_t n = 0; n < own->nkin; n++) { close_holes(&P, n); sort_item_lines(d, n); }
 	for (size_t n = 0; n < d->nodes.len; n++) settle_block(d, n, 1);
 	emit_repeated_leaf_hints(&P);
 	/* Before the cap entry, which ends the list. */
@@ -10502,12 +10528,11 @@ static void w_settle_fence_name(shcl_doc *d, size_t parent, ShclStr name) {
 	ShclVecSize cands = {0};
 	children_named(d, &d->scratch, parent, name, &cands);
 	size_t empty = NIL;
-	ShclCMap lists; memset(&lists, 0, sizeof lists);
-	uint64_t h = cmap_hash(name, s_empty());
+	ShclVecSize lists = {0};
 	for (size_t k = 0; k < cands.len; k++) {
 		size_t c = cands.data[k];
 		unstack_joined(d, &lists, c);
-		if (stacks(&NODE(d, c))) cmap_put(&d->scratch, &lists, h, c);
+		if (stacks(&NODE(d, c))) ShclVecSize_push(&d->scratch, &lists, c);
 		ShclNode *nd = &NODE(d, c);
 		if (empty != NIL && nd->value.kind == V_RAW && nd->trivia && nd->trivia->trailing.n) trailing_to_leading(d, nd);
 		else if (empty != NIL && stacks(nd)) {
@@ -10566,6 +10591,7 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 				blank = beside_kept(d, &NODE(d, c), &left, blank);
 				ShclVecSize moved = NODE(d, c).children;
 				fold_node_into(d, survivor, c);
+				sort_item_lines(d, survivor);
 				if (d->index_built == 1) {
 					index_unlink(d, name_key(parent, NODE(d, c).name), c);
 					for (size_t m = 0; m < moved.len; m++) {
@@ -10620,6 +10646,7 @@ static void w_collapse_dup(shcl_doc *d, size_t node) {
 	int blank = beside_kept(d, &NODE(d, loser), &left, 0);
 	ShclVecSize moved = NODE(d, loser).children;
 	fold_node_into(d, survivor, loser);
+	sort_item_lines(d, survivor);
 	ShclVecSize *pk = &NODE(d, parent).children;
 	size_t w = 0;
 	for (size_t k = 0; k < pk->len; k++) if (pk->data[k] != loser) pk->data[w++] = pk->data[k];
@@ -12082,12 +12109,11 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 		am.lead = lead_moved(a, &st->among.data[i].lead);
 		ShclVecAmong_push(a, &bt->among, am);
 	}
-	among_sort(&bt->among);
 	for (size_t i = 0; i < st->notes.len; i++) {
 		ShclNote no; no.at = st->notes.data[i].at; no.text = s_dup(a, st->notes.data[i].text);
 		ShclVecNote_push(a, &bt->notes, no);
 	}
-	notes_sort(&bt->notes);
+	sort_item_lines(d, base);
 }
 
 /* True when child pos of kids has lines under its block at its own level that
@@ -13823,7 +13849,8 @@ static void emit_line(shcl_doc *d, size_t idx, size_t pos, size_t depth, int wou
 		emit_trailing(a, out, trailing);
 		sb_putc(a, out, '\n');
 		ShclVecAmong am = triv_among(node);
-		size_t next = 0;
+		ShclVecNote notes = triv_notes(node);
+		size_t next = 0, noted = 0;
 		for (size_t i = 0; i < v->nels; i++) {
 			size_t from = next;
 			while (next < am.len && am.data[next].before <= i) next++;
@@ -13832,9 +13859,7 @@ static void emit_line(shcl_doc *d, size_t idx, size_t pos, size_t depth, int wou
 			sb_putS(a, out, column);
 			sb_puts(a, out, "- ");
 			sb_putS(a, out, emit_scalar(a, &v->els[i]));
-			ShclVecNote notes = triv_notes(node);
-			for (size_t k = 0; k < notes.len; k++)
-				if (notes.data[k].at == i) emit_trailing(a, out, notes.data[k].text);
+			for (; noted < notes.len && notes.data[noted].at == i; noted++) emit_trailing(a, out, notes.data[noted].text);
 			sb_putc(a, out, '\n');
 			emit_placed(e, column);
 			if (depth < e->lv.len) e->lv.data[depth] |= LV_ITEMS;

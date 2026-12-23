@@ -1126,7 +1126,9 @@ type lazyLevel struct {
 // foldNodeInto merges a later instance into an earlier one under the in-file
 // merge rule: children and trivia move over, first trailing wins (a second
 // demotes to a leading line), first spelling stays. The caller drops the loser
-// from the parent's child list; it keeps its arena slot, unreferenced.
+// from the parent's child list; it keeps its arena slot, unreferenced. It also
+// calls sortItemLines before anything reads those lines in order: the parser once,
+// after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809).
 func foldNodeInto(arena []nodeData, survivor, loser int) {
 	kids := arena[loser].children
 	arena[loser].children = nil
@@ -1158,9 +1160,15 @@ func foldNodeInto(arena []nodeData, survivor, loser int) {
 		st.after = append(st.after, lt.after...)
 		st.inside = append(st.inside, lt.inside...)
 		st.among = append(st.among, lt.among...)
-		sort.SliceStable(st.among, func(i, j int) bool { return st.among[i].before < st.among[j].before })
 		st.notes = append(st.notes, lt.notes...)
-		sort.SliceStable(st.notes, func(i, j int) bool { return st.notes[i].at < st.notes[j].at })
+	}
+}
+
+// sortItemLines puts the lines among a list's items and the comments on them back in item order after another list's went on the end.
+func sortItemLines(nd *nodeData) {
+	if t := nd.trivia; t != nil {
+		sort.SliceStable(t.among, func(i, j int) bool { return t.among[i].before < t.among[j].before })
+		sort.SliceStable(t.notes, func(i, j int) bool { return t.notes[i].at < t.notes[j].at })
 	}
 }
 
@@ -9305,8 +9313,10 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 			p.remapChild(n, mergeHash(nd.name, &nd.value), dispHash(nd.name, &nd.value))
 		}
 	}
+	// Every node, if anything folded. The settle below reads the lines in order.
 	for n := range p.kin {
 		p.closeHoles(n)
+		sortItemLines(&p.arena[n])
 	}
 	for n := range p.arena {
 		settleBlock(p.arena, n, 1)
@@ -11928,7 +11938,7 @@ func (d *Document) emitLine(idx, pos, depth int, wouldMerge bool, e *emit) {
 		// Stacked, with the kept lines where they sat.
 		writeTrailing(out, node.trailing())
 		out.WriteByte('\n')
-		among := node.among()
+		among, notes := node.among(), node.notes()
 		next := 0
 		for i := range node.value.els {
 			from := next
@@ -11942,10 +11952,9 @@ func (d *Document) emitLine(idx, pos, depth int, wouldMerge bool, e *emit) {
 			out.WriteString(column)
 			out.WriteString("- ")
 			out.WriteString(emitScalar(&node.value.els[i]))
-			for _, n := range node.notes() {
-				if n.at == i {
-					writeTrailing(out, n.text)
-				}
+			for len(notes) > 0 && notes[0].at == i {
+				writeTrailing(out, notes[0].text)
+				notes = notes[1:]
 			}
 			out.WriteByte('\n')
 			e.placed(column)
@@ -15438,6 +15447,7 @@ func (d *Document) collapseDup(node int) {
 	left, blank := besideKept(&d.arena[loser], false)
 	moved := append([]int(nil), d.arena[loser].children...)
 	foldNodeInto(d.arena, survivor, loser)
+	sortItemLines(&d.arena[survivor])
 	keep := d.arena[parent].children[:0]
 	for _, c := range d.arena[parent].children {
 		if c != loser {
@@ -15533,6 +15543,7 @@ func (d *Document) foldDupsBelow(start int) {
 				left = append(left, mine...)
 				moved := append([]int(nil), d.arena[c].children...)
 				foldNodeInto(d.arena, survivor, c)
+				sortItemLines(&d.arena[survivor])
 				if ix := d.index.Load(); ix != nil {
 					ix.unlink(nameKey(parent, d.arena[c].name), c)
 					for _, k := range moved {
@@ -16936,9 +16947,8 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 		bt.head = append(bt.head, o)
 	}
 	bt.among = append(bt.among, st.among...)
-	sort.SliceStable(bt.among, func(i, j int) bool { return bt.among[i].before < bt.among[j].before })
 	bt.notes = append(bt.notes, st.notes...)
-	sort.SliceStable(bt.notes, func(i, j int) bool { return bt.notes[i].at < bt.notes[j].at })
+	sortItemLines(&d.arena[base])
 }
 
 // mergeTop: the top of a layer's file joins the top of this one, as its

@@ -1219,7 +1219,9 @@ struct Lazy<'a> {
 /// Merge a later instance into an earlier one under the in-file merge rule:
 /// children and trivia move over, first trailing wins (a second demotes to a
 /// leading line), first spelling stays. The caller drops the loser from the
-/// parent's child list; it keeps its arena slot, unreferenced.
+/// parent's child list; it keeps its arena slot, unreferenced. It also calls
+/// `sort_item_lines` before anything reads those lines in order: the parser once,
+/// after its last fold, since a list repeated 80,000 times was sorted each time (2026122215024809).
 fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 	let kids = std::mem::take(&mut arena[loser].children);
 	for &k in &kids {
@@ -1250,9 +1252,15 @@ fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 		st.after.append(&mut lt.after);
 		st.inside.append(&mut lt.inside);
 		st.among.append(&mut lt.among);
-		st.among.sort_by_key(|a| a.0);
 		st.notes.append(&mut lt.notes);
-		st.notes.sort_by_key(|n| n.0);
+	}
+}
+
+/// The lines among a list's items and the comments on them, back in item order after another list's went on the end.
+fn sort_item_lines(nd: &mut NodeData) {
+	if let Some(t) = nd.trivia.as_deref_mut() {
+		t.among.sort_by_key(|a| a.0);
+		t.notes.sort_by_key(|n| n.0);
 	}
 }
 
@@ -9203,8 +9211,10 @@ impl<'a> Parser<'a> {
 				self.remap_child(n, key, disp);
 			}
 		}
+		// Every node, if anything folded. The settle below reads the lines in order.
 		for n in 0..self.kin.len() {
 			self.close_holes(n);
+			sort_item_lines(&mut self.arena[n]);
 		}
 		for n in 0..self.arena.len() {
 			settle_block(&mut self.arena, n, 1);
@@ -10288,6 +10298,7 @@ impl Document {
 				e.out.push('\n');
 				let among = node.among();
 				let mut next = 0;
+				let mut notes = node.notes().iter().peekable();
 				for (i, el) in els.iter().enumerate() {
 					let from = next;
 					while next < among.len() && among[next].0 <= i {
@@ -10306,7 +10317,7 @@ impl Document {
 					e.out.push_str(&column);
 					e.out.push_str("- ");
 					e.out.push_str(&emit_scalar(el));
-					for (_, n) in node.notes().iter().filter(|n| n.0 == i) {
+					while let Some((_, n)) = notes.next_if(|n| n.0 == i) {
 						push_trailing(&mut e.out, n);
 					}
 					e.out.push('\n');
@@ -15696,6 +15707,7 @@ impl Document {
 		// The fold appends, so what moved is the survivor's new tail.
 		let kept = self.arena[survivor].children.len();
 		fold_node_into(&mut self.arena, survivor, loser);
+		sort_item_lines(&mut self.arena[survivor]);
 		self.arena[parent].children.retain(|&c| c != loser);
 		self.adopt(self.heir_at(parent, at), left, blank);
 		self.settle(parent, 1);
@@ -15776,6 +15788,7 @@ impl Document {
 						left.append(&mut mine);
 						let kept = self.arena[s].children.len();
 						fold_node_into(&mut self.arena, s, c);
+						sort_item_lines(&mut self.arena[s]);
 						if let Some(ix) = self.index.get_mut() {
 							ix.unlink(name_key(parent, &self.arena[c].name), c);
 							for &k in &self.arena[s].children[kept..] {
@@ -17114,9 +17127,8 @@ impl Document {
 			bt.head.push(o);
 		}
 		bt.among.extend_from_slice(&st.among);
-		bt.among.sort_by_key(|a| a.0);
 		bt.notes.extend_from_slice(&st.notes);
-		bt.notes.sort_by_key(|n| n.0);
+		sort_item_lines(&mut self.arena[base]);
 	}
 
 	fn overlay(
@@ -21438,6 +21450,74 @@ mod kept_gate {
 			});
 			assert!(fine, "{second}: the 2 took {tries:?}");
 		}
+	}
+
+	/// A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn repeats_of_a_commented_list_cost_what_other_lists_do() {
+		let _id = test_id("dgzxv");
+		let (one, two) = (
+			"a:\n\t- x # 1\n\t# m1\n\t- y # 2\n",
+			"a:\n\t- x # 3\n\t# m2\n\t- y # 4\n",
+		);
+		let want = "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n";
+		let got = Document::parse(&format!("{one}{two}")).to_canonical();
+		assert!(got.starts_with(want), "{got}");
+		let under = |t: &str| t.replace("a:", "\ta:").replace("\n\t", "\n\t\t");
+		let mut doc = Document::parse(&format!("p: q\n{}p: r\n{}", under(one), under(two)));
+		assert_eq!(doc.set_string("p(1)", "q"), SetStatus::Ok);
+		let got = doc.to_canonical();
+		assert!(got.starts_with(&format!("p: q\n{}", under(want))), "{got}");
+		let n = 40_000;
+		let text = |other: bool| -> String {
+			(0..n)
+				.map(|i| {
+					let name = if other { i.to_string() } else { String::new() };
+					format!("a{name}:\n\t- x # c\n\t# m\n\t- y # d\n")
+				})
+				.collect()
+		};
+		let (same, others) = (text(false), text(true));
+		let run = |text: &str, fields: usize| {
+			let t = std::time::Instant::now();
+			let doc = Document::parse(text);
+			let took = t.elapsed();
+			assert_eq!(doc.arena[ROOT].children.len(), fields);
+			took
+		};
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let (a, b) = (run(&same, 1), run(&others, n));
+			tries.push((a, b));
+			a < b * 3
+		});
+		assert!(fine, "repeats and other lists took {tries:?}");
+	}
+
+	/// A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn a_long_list_with_a_comment_on_each_item_writes_in_linear_time() {
+		let _id = test_id("dgzy0");
+		let n = 40_000;
+		let docs = [" # c", ""].map(|note| {
+			let items: String = (0..n).map(|i| format!("\t- x{i}{note}\n")).collect();
+			Document::parse(&format!("a:\n{items}"))
+		});
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let took = [&docs[0], &docs[1]].map(|doc| {
+				let t = std::time::Instant::now();
+				let text = doc.to_canonical();
+				let took = t.elapsed();
+				assert_eq!(text.matches("\t- x").count(), n);
+				took
+			});
+			tries.push(took);
+			took[0] < took[1] * 5
+		});
+		assert!(fine, "with comments and without took {tries:?}");
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";

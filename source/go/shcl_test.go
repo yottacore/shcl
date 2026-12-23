@@ -3303,7 +3303,7 @@ func TestAFarKeptLineCostsAnEditNothing(t *testing.T) {
 	}
 }
 
-// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and C runners, and Python counts the parses.
+// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 24 times each other. They run about 8 times apart in Go, and over 80 on the old code. Same files in the Rust and C runners, and Python counts the parses.
 func TestAnOldFilesNestedPairsConvertInAFewParses(t *testing.T) {
 	defer testID(t, "dgzn0")
 	if raceOn {
@@ -3346,7 +3346,7 @@ func TestAnOldFilesNestedPairsConvertInAFewParses(t *testing.T) {
 				}
 			}
 			tries = append(tries, took)
-			fine = took[0] < 8*took[1]
+			fine = took[0] < 24*took[1]
 		}
 		if !fine {
 			t.Errorf("%s: pairs and plain took %v", kind, tries)
@@ -9722,6 +9722,80 @@ func TestFieldsByIndexUnderManyArrayLinesCostWhatPlainOnesDo(t *testing.T) {
 			t.Errorf("%q: the 2 took %v", pair[0], tries)
 		}
 	}
+}
+
+// A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Rust and C runners, and Python counts the steps.
+func TestRepeatsOfACommentedListCostWhatOtherListsDo(t *testing.T) {
+	defer testID(t, "dgzxw")
+	const one, two = "a:\n\t- x # 1\n\t# m1\n\t- y # 2\n", "a:\n\t- x # 3\n\t# m2\n\t- y # 4\n"
+	const want = "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n"
+	if got := Parse(one + two).ToCanonical(); !strings.HasPrefix(got, want) {
+		t.Fatalf("loaded as %q", got)
+	}
+	under := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, "a:", "\ta:"), "\n\t", "\n\t\t")
+	}
+	doc := Parse("p: q\n" + under(one) + "p: r\n" + under(two))
+	if st := doc.SetString("p(1)", "q"); st != SetOk {
+		t.Fatalf("set: %v", st)
+	}
+	if got := doc.ToCanonical(); !strings.HasPrefix(got, "p: q\n"+under(want)) {
+		t.Fatalf("set to %q", got)
+	}
+	const n = 40000
+	var same, others strings.Builder
+	for i := 0; i < n; i++ {
+		same.WriteString("a:\n\t- x # c\n\t# m\n\t- y # d\n")
+		fmt.Fprintf(&others, "a%d:\n\t- x # c\n\t# m\n\t- y # d\n", i)
+	}
+	run := func(text string, fields int) time.Duration {
+		start := time.Now()
+		doc := Parse(text)
+		took := time.Since(start)
+		if got := len(doc.arena[root].children); got != fields {
+			t.Fatalf("%d fields, want %d", got, fields)
+		}
+		return took
+	}
+	var tries []time.Duration
+	for k := 0; k < 3; k++ {
+		a, b := run(same.String(), 1), run(others.String(), n)
+		if a < 3*b {
+			return
+		}
+		tries = append(tries, a, b)
+	}
+	t.Fatalf("repeats and other lists took %v", tries)
+}
+
+// A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files in the Rust and C runners, and Python counts the steps.
+func TestALongListWithACommentOnEachItemWritesInLinearTime(t *testing.T) {
+	defer testID(t, "dgzy1")
+	const n = 40000
+	run := func(note string) time.Duration {
+		var b strings.Builder
+		b.WriteString("a:\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\t- x%d%s\n", i, note)
+		}
+		doc := Parse(b.String())
+		start := time.Now()
+		text := doc.ToCanonical()
+		took := time.Since(start)
+		if got := strings.Count(text, "\t- x"); got != n {
+			t.Fatalf("%d items, want %d", got, n)
+		}
+		return took
+	}
+	var tries []time.Duration
+	for k := 0; k < 3; k++ {
+		a, b := run(" # c"), run("")
+		if a < 5*b {
+			return
+		}
+		tries = append(tries, a, b)
+	}
+	t.Fatalf("with comments and without took %v", tries)
 }
 
 // A load with Migrate and a from before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save refuses with *SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from, and the lines given E031.

@@ -7767,6 +7767,72 @@ def main():
 		if AuFolded.steps > 20 * au_n:
 			raise SystemExit(f"fields by index: {au_second!r}: {AuFolded.steps} steps for {au_n} array lines")
 
+	test_id("dgzxx", "repeats_of_a_commented_list_cost_what_other_lists_do")
+	# A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
+	class RcLines(list):
+		steps = 0
+
+		def sort(self, *args, **kwargs):
+			RcLines.steps += len(self)
+			list.sort(self, *args, **kwargs)
+
+		def __iter__(self):
+			RcLines.steps += len(self)
+			return list.__iter__(self)
+
+		def __getitem__(self, at):
+			RcLines.steps += 1
+			return list.__getitem__(self, at)
+
+	rc_trivia = shcl._Trivia
+
+	class RcTrivia(shcl._Trivia):
+		__slots__ = ()
+
+		def __init__(self):
+			super().__init__()
+			self.among, self.notes = RcLines(), RcLines()
+
+	rc_one, rc_two = "a:\n\t- x # 1\n\t# m1\n\t- y # 2\n", "a:\n\t- x # 3\n\t# m2\n\t- y # 4\n"
+	rc_want = "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n"
+
+	def rc_under(t: str) -> str:
+		return t.replace("a:", "\ta:").replace("\n\t", "\n\t\t")
+
+	rc_got = shcl.Document.parse(rc_one + rc_two).to_canonical()
+	if not rc_got.startswith(rc_want):
+		raise SystemExit(f"repeats of a list: loaded as {rc_got!r}")
+	rc_doc = shcl.Document.parse("p: q\n" + rc_under(rc_one) + "p: r\n" + rc_under(rc_two))
+	rc_doc.set_string("p(1)", "q")
+	if not rc_doc.to_canonical().startswith("p: q\n" + rc_under(rc_want)):
+		raise SystemExit(f"repeats of a list: set to {rc_doc.to_canonical()!r}")
+	rc_n = 1000
+	shcl._Trivia = RcTrivia  # type: ignore[misc]
+	try:
+		rc_doc = shcl.Document.parse("a:\n\t- x # c\n\t# m\n\t- y # d\n" * rc_n)
+	finally:
+		shcl._Trivia = rc_trivia  # type: ignore[misc]
+	rc_t = rc_doc.arena[rc_doc.arena[0].children[0]].trivia
+	if rc_t is None or not isinstance(rc_t.notes, RcLines) or (len(rc_t.among), len(rc_t.notes)) != (rc_n, 2 * rc_n):
+		raise SystemExit("repeats of a list: the comments didn't all go to the first")
+	# The old way took over 1,000 steps a repeat here.
+	if RcLines.steps > 20 * rc_n:
+		raise SystemExit(f"repeats of a list: {RcLines.steps} steps for {rc_n} repeats")
+
+	test_id("dgzy2", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time")
+	# A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files as in the other runners, but smaller, and the looks through the comments are counted, so load can't flake it.
+	shcl._Trivia = RcTrivia  # type: ignore[misc]
+	try:
+		li_doc = shcl.Document.parse("a:\n" + "".join(f"\t- x{i} # c\n" for i in range(rc_n)))
+	finally:
+		shcl._Trivia = rc_trivia  # type: ignore[misc]
+	RcLines.steps = 0
+	if li_doc.to_canonical().count("  # c\n") != rc_n or not RcLines.steps:
+		raise SystemExit(f"a long list: comments missing, or {RcLines.steps} steps")
+	# The old way took 1,000 steps an item here.
+	if RcLines.steps > 20 * rc_n:
+		raise SystemExit(f"a long list: {RcLines.steps} steps for {rc_n} items")
+
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.
 	ks_rows = [

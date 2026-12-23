@@ -10275,7 +10275,7 @@ int main(int argc, char **argv) {
 	}
 	test_id("dgzn2", "an_old_files_nested_pairs_convert_in_a_few_parses");
 	{
-		/* A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and Go runners, and Python counts the parses. */
+		/* A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 24 times each other. They run about 8 times apart in Go, and over 80 on the old code. Same files in the Rust and Go runners, and Python counts the parses. */
 		enum { LEVELS = 150, FILL = 3000 };
 		static const char *const kinds[] = {"lists first", "scalars first", "flat"};
 		SeqBuf text[2] = {{0}, {0}};
@@ -10306,9 +10306,9 @@ int main(int argc, char **argv) {
 					if (!m.text || strstr(m.text, "k: x\n")) { fail("nested pairs", kinds[kind]); return 1; }
 					free(m.text);
 				}
-				fine = took[0] < 8 * took[1];
+				fine = took[0] < 24 * took[1];
 			}
-			if (!fine) fail("nested pairs took over 8 times the CPU of plain lines", kinds[kind]);
+			if (!fine) fail("nested pairs took over 24 times the CPU of plain lines", kinds[kind]);
 		}
 		free(text[0].p); free(text[1].p);
 	}
@@ -10399,6 +10399,88 @@ int main(int argc, char **argv) {
 			}
 			if (!fine) fail("fields by index took over 3 times the CPU of the control", seconds[kind][0]);
 		}
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzxy", "repeats_of_a_commented_list_cost_what_other_lists_do");
+	{
+		/* A list repeated under one name with comments on its items and between them costs what as many lists of other names do: every repeat sorted all of the first one's comments again, so 80,000 took seconds here and minutes in Python (2026122215024809). The comments still come out in item order, from a load and from a set that makes 2 fields one. Same files in the Rust and Go runners, and Python counts the steps. */
+		static const char *const rows[2][2] = {
+			{"a:\n\t- x # 1\n\t# m1\n\t- y # 2\na:\n\t- x # 3\n\t# m2\n\t- y # 4\n", "a:\n\t- x  # 1  # 3\n\t# m1\n\t# m2\n\t- y  # 2  # 4\n"},
+			{"p: q\n\ta:\n\t\t- x # 1\n\t\t# m1\n\t\t- y # 2\np: r\n\ta:\n\t\t- x # 3\n\t\t# m2\n\t\t- y # 4\n", "p: q\n\ta:\n\t\t- x  # 1  # 3\n\t\t# m1\n\t\t# m2\n\t\t- y  # 2  # 4\n"},
+		};
+		for (int k = 0; k < 2; k++) {
+			shcl_doc *doc = shcl_parse(rows[k][0], strlen(rows[k][0]));
+			if (!doc) { fail("repeats of a list", "parse"); return 1; }
+			if (k && shcl_set_string(doc, "p(1)", 4, "q", 1) != SHCL_SET_OK) fail("repeats of a list", "set");
+			shcl_str got = shcl_to_canonical(doc);
+			if (got.n < strlen(rows[k][1]) || memcmp(got.p, rows[k][1], strlen(rows[k][1])) != 0) fail("repeats of a list out of item order", rows[k][0]);
+			shcl_free(doc);
+		}
+		enum { REPEATS = 40000 };
+		SeqBuf text[2] = {{0}, {0}};
+		for (size_t i = 0; i < REPEATS; i++) { seq_puts(&text[0], "a:\n\t- x # c\n\t# m\n\t- y # d\n"); seq_line(&text[1], "a", i, ":\n\t- x # c\n\t# m\n\t- y # d\n"); }
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!doc) { fail("repeats of a list", "parse"); return 1; }
+				if (doc->nodes.data[0].children.len != (size_t)(k ? REPEATS : 1)) fail("repeats of a list", "fields");
+				shcl_free(doc);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("repeats of a list", "over 3 times the CPU of other lists");
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzxz", "many_lists_of_one_name_cost_what_lists_of_many_names_do");
+	{
+		/* The stacked lists of one name were one long chain in a map, and adding each walked all of it, which C alone did, so 80,000 took 11 s (2026122215024841). */
+		enum { LISTS = 40000 };
+		SeqBuf text[2] = {{0}, {0}};
+		for (size_t i = 0; i < LISTS; i++) { seq_line(&text[0], "a:\n\t- x", i, "\n"); seq_line(&text[1], "a", i, ":\n\t- x\n"); }
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!doc) { fail("many lists of one name", "parse"); return 1; }
+				if (doc->nodes.data[0].children.len != LISTS) fail("many lists of one name", "fields");
+				shcl_free(doc);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("many lists of one name", "over 3 times the CPU of as many names");
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzy3", "a_long_list_with_a_comment_on_each_item_writes_in_linear_time");
+	{
+		/* A list with a comment on every item is written in time linear in its length: each item looked through all of the comments for its own, so 60,000 took over a minute in Python (2026122218393554). Same files in the Rust and Go runners, and Python counts the steps. */
+		enum { ITEMS = 40000 };
+		SeqBuf text[2] = {{0}, {0}};
+		for (int k = 0; k < 2; k++) {
+			seq_puts(&text[k], "a:\n");
+			for (size_t i = 0; i < ITEMS; i++) seq_line(&text[k], "\t- x", i, k ? "\n" : " # c\n");
+		}
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+				if (!doc) { fail("a long list", "parse"); return 1; }
+				clock_t t0 = clock();
+				shcl_str out = shcl_to_canonical(doc);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (out.n < text[k].n) fail("a long list", "written short");
+				shcl_free(doc);
+			}
+			fine = took[0] < 5 * took[1];
+		}
+		if (!fine) fail("a long list", "over 5 times the CPU of one with no comments");
 		free(text[0].p); free(text[1].p);
 	}
 	test_id("dg5c3", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
