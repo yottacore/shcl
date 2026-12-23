@@ -15951,7 +15951,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 27: C core and C CLI
 	- ID: 2026122219082128
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-190821
@@ -15971,6 +15971,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p27 on dec22b at ed3369e4, whose `source/` is e860ea46's. `main.c` is the same as in passes 24 and 26, so this pass read `shcl.h`'s changes since e12dfae3: f7ee24c5, 3b056f38, 4feddcc0, 1da8f401 and e860ea46. The C CLI and probes were built with clang's ASan and UBSan over `SHCL_ARENA_MALLOC`, and at -O2 with the bump arenas, beside probes built on e12dfae3's `shcl.h` and the release Rust CLI. The tools named below are in the private tools folder.
+		- Found: nothing to file. No bug that this round's fixes brought in.
+		- Read line by line: the whole `shcl.h` diff of the 5 commits, about 1,500 lines. That's `among_sort`, `notes_sort` and `sort_item_lines`, the lists per name in `settle_fence_trailing` and `w_join_fence_name`, `refile_pair` by owner, `ShclPlaces` and its 4 calls, `adopt_by`, `adopt_here`, `heir_below`, `still_from`, `hold_leads`, `unhold_leads`, `hand_on`, `drop_dead`, `join_emptied`, the second half of `shcl_try_remove`, `banner_spans`, `take_banners`, `restamp_leads`, `repeats` and its 3 callers, `settle_kept_once`, `settle_array_run`, `settle_arrays_once`, the array line's record in `fold_pair` and `array_under`, the raw block with no field over it in `parse_body`, and the out of memory answers of `s_file_expects` and `s_file_mtime`. Beside it `arena_grow`, `name_index`, `index_unlink`, `fold_list_into_empty`, `shcl_save_file_with` and the Windows half of `s_write_file_atomic`.
+			- Child lists with gaps: a slot table entry is checked against the list on each use, and a gap is always looked up after its list is in the table. The name index is never built while a list has a gap, or it would keep a removed node.
+			- `hold_leads` sets a list's room to its new length, but `arena_grow` still grows the last allocation in place, over the part set aside. It does no harm, since every push onto a held list puts that part back first, which writes the same lines where they already are. A new push onto a list `shcl_try_remove` may hold needs `unhold_leads` before it.
+			- No new code pushes a node, so no `NODE` pointer in it can go stale. `c-nodeptr-check.py` only gives its count.
+		- New method, one set of cases on both kinds of arena (`c-p27-arena-modes.c` with `c-p27-gen.h`, new): wildcard removes, sets, merges, the info block and compacts on documents built from kept array lines, misplaced lines, raw bodies, stamps and lists. The bump arenas and the sanitized malloc ones gave the same output in all of 3,700 cases at 27200001, 2,500 at 29500001 and 9,000 of lists at 29400001. e12dfae3's `shcl.h` did too, in 41,000, 18,000 and 25,000 cases at the same seeds. Watched to fail.
+			- Each edited or merged document was also held to its reload. No path, value or comment is apart. A comment's indent is, in up to 1 case in 550, the same on the old header, which is open Lows 2026112811200997 and 2026112820225101.
+			- Under libFuzzer with ASan and UBSan, 67,000 runs, and 17,700 with the bump arenas: no find.
+		- New method, a document used again after a hook longjmps out of an edit (`c-p27-oom-after.c`, new). A wildcard remove, a merge, the info block and a set each run out of memory at up to 60 points, then the document is read, written, edited, merged, compacted and freed. 18,700 failures and no crash. An edit cut short can lose comments, about as often as on the old header (195 of 3,394 against 194 of 3,168). Watched to fail.
+		- New method, live memory and CPU against size on random repeated lines (`c-p27-scale.c`, new), the C twin of `rust-scale-fuzz` with the arenas' memory counted: 36,000 units at 31000001 to 34000001 with no find. With index lines left in, 11 units are quadratic in time, and all 11 have them. Those were left alone in pass 26 too. `cli-p27-edit-scale.py` is linear in its 6 shapes.
+		- On b29w, pass 26's Not covered line: 2, 3 and 6 processes saving one file through the library for 15 to 25 s (`winbox-c-fault/c-p27-save-race.c`, new), 3,397 saves and 342 refused as Changed. No save was lost, no load saw half a file, and no temp or lock file stayed. Without the check under the lock, saves are lost. `c-p26-lock-oom.c` leaves no lock in 25 allocations.
+		- Older tools at new seeds, C under ASan and UBSan, with no find: `fold-cli-diff.py` with `REMOVES=1` beside Rust (500 documents at 27500001), `cli-array-under-fuzz.py` beside Rust (900 at 27700001), `cli-mutdiff.py` with `STAMPS=1` beside Rust (350 at 27710001), `cli-save-reload.py` with `STAMPS=1` (500 at 27720001, 445 writes read back), `c-p26-prefix-prop.c` with `COMMENTS=1` (40,000 at 27730001), `c-edit-sweep.c` (12,900 edits), `c-oom-sweep.c` on 2 files, 4,702 points, `c-p26-oom-migrate.c` (13,124 runs), and `c-interleave-prop.c` under libFuzzer, 61,000 runs at 27600021.
+		- Not covered: no case here reached the lines of `settle_kept_once` that take a misplaced line out from among a list's items, or `settle_arrays_once` on such lines, so those were only read. The join in `join_emptied` wasn't reached either, which 2026120516053993 says no input can do. `main.c` wasn't read again. cppcheck, analyze-c, codeql-scan and the 2M fuzz run apart from this item. MSVC's C++ build stays with 2026113012554159.
+	- Progress log:
+		- 20261223: filed nothing. Pass 27 has 7 Highs from its other areas, so it isn't clean.
+	- Branch: dec22b-2026122219082128
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261223-015559
+	- Closed reason: Done
 
 - Whole-tree review pass 27: format detection, migrate and upgrade
 	- ID: 2026122219082175
