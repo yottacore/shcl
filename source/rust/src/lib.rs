@@ -850,14 +850,25 @@ fn is_field(text: &str) -> bool {
 }
 
 /// The last array line a node's level was opened by, and what the node had
-/// before it: its leading line count, whether it had a trailing comment, and
-/// its blank.
+/// before it: its leading line count and its blank.
 struct ArrayLine {
 	line: usize,
 	leads: usize,
-	trailing: bool,
+	// None when the node had no trailing comment before it, so the line's own is that one. Else where the line's own comment is among the leading lines, if it has one.
+	note: Option<usize>,
 	// The blank above the line, which a re-mention owes the line after it.
 	blank: bool,
+	// How many leading lines the node had when a stacked list of the same value joined it, which then gives it its value too. usize::MAX with none.
+	upto: usize,
+	// Where the line's own record is in `folded`, None for a line that made its node. Looking for it took a walk per array line (2026122215024774).
+	rec: Option<usize>,
+}
+
+impl ArrayLine {
+	/// True when another line gave `nd` this line's value too, so a field under this one opens beside it.
+	fn beside(&self, nd: &NodeData) -> bool {
+		self.line != nd.line || self.upto != usize::MAX
+	}
 }
 
 /// A pending whole-line comment during parse: text, source indent (used only
@@ -1068,6 +1079,10 @@ pub struct Document {
 	// written before it, which can sit anywhere above it, so every edit
 	// settles while one is held.
 	walked: bool,
+	// Only folds_apart()'s parse sets it, where any 2 instances were joined at the end.
+	late_folds: bool,
+	// Only v2_fold_scalars()'s parses set it, and it takes it back out.
+	pairs: Option<Box<Pairs>>,
 	// The parse's multi-line bindings, from the binding line to the last
 	// line each took. Edits leave it alone; only a reparse reads it.
 	ends: Vec<(usize, usize)>,
@@ -1142,6 +1157,27 @@ impl NameIndex {
 		self.next_same[node] = NIL;
 	}
 }
+
+/// A child's place in its parent's list, kept once a fold has taken a child out of one. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128).
+#[derive(Clone, Copy)]
+struct Kin {
+	prev: usize,
+	next: usize,
+	// Rises along every list, since a child only ever goes at the end of one. NIL once a fold took the child.
+	seq: usize,
+	// How many of its own children were taken and are still in its list.
+	holes: usize,
+	// A fold has its new children still to do.
+	open: bool,
+}
+
+const NO_KIN: Kin = Kin {
+	prev: NIL,
+	next: NIL,
+	seq: NIL,
+	holes: 0,
+	open: false,
+};
 
 fn name_key(parent: usize, name: &str) -> u64 {
 	let mut h = Fnv::new();
@@ -4419,7 +4455,92 @@ fn v2_reads_body_otherwise(lines: &[&str], ch: u8, len: usize) -> bool {
 			.any(|v| v2_raw_body(lines, ch, len, v).iter().any(Option::is_some))
 }
 
-/// 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then. None when nothing changes, else the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761).
+/// What the pass before read, for a parse in v2_fold_scalars() that takes each scalar beside a list of it alone as that list. So a run of them, or one under another, is one pass rather than one each (2026122212024581).
+#[derive(Debug, Clone)]
+struct Pairs {
+	was: Document,
+	// Parent and merge_hash() to the child, for each list of one and each node with children.
+	kids: HashMap<(usize, u64), usize>,
+	// A node of this parse, to where its parent was and where it was. Its value changing takes it out.
+	at: HashMap<usize, (usize, Option<usize>)>,
+	// The line at hand has one plain value.
+	plain: bool,
+	// The lines read as a list, and what each value is written as.
+	wrote: Vec<(usize, String)>,
+	// Each one's parent, name and text, for kept().
+	beside: Vec<(usize, String, String)>,
+	// How many lines that were a list already each list has, and where a folded node went.
+	lists: HashMap<usize, usize>,
+	into: HashMap<usize, usize>,
+	// An index line picked an instance after one of them, or none, which could differ pass by pass.
+	index: bool,
+}
+
+impl Pairs {
+	fn of(was: Document) -> Box<Pairs> {
+		let mut kids = HashMap::new();
+		for (p, nd) in was.arena.iter().enumerate() {
+			for &c in &nd.children {
+				let kid = &was.arena[c];
+				if !kid.children.is_empty() || matches!(&kid.value, Value::Array(e) if e.len() == 1)
+				{
+					kids.entry((p, merge_hash(&kid.name, &kid.value)))
+						.or_insert(c);
+				}
+			}
+		}
+		Box::new(Pairs {
+			was,
+			kids,
+			at: HashMap::new(),
+			plain: false,
+			wrote: Vec::new(),
+			beside: Vec::new(),
+			lists: HashMap::new(),
+			into: HashMap::new(),
+			index: false,
+		})
+	}
+
+	/// Whether each line read as a list still has one beside it that was a list already. A list can go once the lines under a scalar move, and passes one at a time would have stopped there.
+	fn kept(&self, doc: &Document) -> bool {
+		let end = |mut n: usize| {
+			while let Some(&m) = self.into.get(&n) {
+				n = m;
+			}
+			n
+		};
+		let mut there: HashSet<(usize, &str, &str)> = HashSet::new();
+		let stacked = (0..doc.arena.len()).filter(|&n| doc.arena[n].star_list);
+		let written = self.lists.iter().filter(|l| *l.1 > 0).map(|l| *l.0);
+		for n in stacked.chain(written) {
+			let nd = &doc.arena[end(n)];
+			if let Value::Array(els) = &nd.value
+				&& els.len() == 1
+			{
+				there.insert((end(nd.parent), &nd.name, &els[0].text));
+			}
+		}
+		!self.index
+			&& self
+				.beside
+				.iter()
+				.all(|(p, name, text)| there.contains(&(end(*p), name, text)))
+	}
+
+	fn step(&self, at: usize, name: &str, v: &Value) -> Option<usize> {
+		let c = *self.kids.get(&(at, merge_hash(name, v)))?;
+		let kid = &self.was.arena[c];
+		merge_eq(&kid.name, &kid.value, name, v).then_some(c)
+	}
+}
+
+/// Whether a line's value is one the fold can write in brackets.
+fn one_plain(tok: &Tokens) -> bool {
+	tok.fault.is_none() && tok.sep.is_some() && tok.array.is_none() && tok.elements.len() == 1
+}
+
+/// 1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a list of `x` alone under the same parent were one instance, which a fold made where the list closed. A list isn't a scalar now, so they read as 2. Each such scalar is written as an array of one, and the text read again, since a line of the same scalar that folded into it reads apart then, and the lines under it can make a new pair. None when nothing changes, else the text, the lines written, and the lines of each such scalar left as it was because its line holds a child's value, as `k[x].c: 1` does (2026120111534761), or because FOLD_PASSES ran out.
 fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>, Vec<usize>)> {
 	// Only a stacked list or brackets make an array.
 	if !text.contains('-') && !text.contains('[') {
@@ -4429,10 +4550,19 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>, Vec<usize>)> {
 	let mut tok = Tokens::default();
 	let mut wrote_at: Vec<usize> = Vec::new();
 	let mut held: Vec<usize> = Vec::new();
-	// Each pass writes at least one scalar, which is then an array, so the
-	// passes are fewer than the lines.
-	for _ in 0..lines.len() {
-		let doc = Document::parse(&lines.join("\n"));
+	let mut was: Option<Document> = None;
+	for pass in 1..=FOLD_PASSES {
+		let joined = lines.join("\n");
+		let mut folded = Vec::new();
+		let fast = was.take().filter(|_| pass > FOLD_PLAIN).and_then(|was| {
+			let mut parser = Parser::new();
+			parser.pairs = Some(Pairs::of(was));
+			let mut doc = parser.parse(&joined, Strictness::Standard);
+			let pairs = doc.pairs.take().filter(|p| p.kept(&doc))?;
+			folded = pairs.wrote;
+			Some(doc)
+		});
+		let doc = fast.unwrap_or_else(|| Document::parse(&joined));
 		let mut hits: Vec<(usize, String)> = Vec::new();
 		let mut stack = vec![ROOT];
 		while let Some(p) = stack.pop() {
@@ -4457,50 +4587,70 @@ fn v2_fold_scalars(text: &str) -> Option<(String, Vec<usize>, Vec<usize>)> {
 				{
 					// A selector line made the instance, and the value on it is a child's.
 					if nd.children.iter().any(|&k| doc.arena[k].line == nd.line) {
-						if !held.contains(&nd.line) {
-							held.push(nd.line);
-						}
+						held.push(nd.line);
 					} else {
-						hits.push((nd.line - 1, emit_array(std::slice::from_ref(e))));
+						hits.push((nd.line, emit_array(std::slice::from_ref(e))));
 					}
 				}
 			}
 		}
-		let before = wrote_at.len();
-		for (i, with) in hits {
-			let Some(line) = lines.get(i) else {
-				continue;
-			};
-			let bom = if i == 0 && line.starts_with('\u{feff}') {
-				"\u{feff}"
-			} else {
-				""
-			};
-			let body = line[bom.len()..].trim_end_matches('\r');
-			let indent = leading_ws(body);
-			let rest = trim_wsp_end(&body[indent.len()..]);
-			lex_line(rest, b':', false, Lex::Current, &mut tok);
-			if tok.fault.is_some()
-				|| tok.sep.is_none()
-				|| tok.array.is_some()
-				|| tok.elements.len() != 1
-			{
-				continue;
+		// The parse read these as written already, so only a hit needs another.
+		for (at, with) in &folded {
+			if write_folded(&mut lines, *at, with, &mut tok, true) {
+				wrote_at.push(*at);
 			}
-			let at = bom.len() + indent.len();
-			lines[i] = format!(
-				"{}{with}{}",
-				&line[..at + tok.value.0],
-				&line[at + tok.value.1..]
-			);
-			wrote_at.push(i + 1);
 		}
-		if wrote_at.len() == before {
+		let mut again = false;
+		for (at, with) in &hits {
+			let last = pass == FOLD_PASSES;
+			if write_folded(&mut lines, *at, with, &mut tok, !last) {
+				let to = if last { &mut held } else { &mut wrote_at };
+				to.push(*at);
+				again = true;
+			}
+		}
+		if !again {
 			break;
 		}
+		was = Some(doc);
 	}
 	held.sort_unstable();
+	held.dedup();
 	(!wrote_at.is_empty() || !held.is_empty()).then(|| (lines.join("\n"), wrote_at, held))
+}
+
+/// The first passes read the text alone, so what they settle comes out as it always did. After them each reads what the one before found too. With lines left after the last, those count as lost, and the upgrade writes nothing.
+const FOLD_PLAIN: usize = 8;
+const FOLD_PASSES: usize = 16;
+
+/// Writes `with` as the value of line `at`, or with `write` false only says whether it can be.
+fn write_folded(
+	lines: &mut [String],
+	at: usize,
+	with: &str,
+	tok: &mut Tokens,
+	write: bool,
+) -> bool {
+	let Some(line) = at.checked_sub(1).and_then(|i| lines.get_mut(i)) else {
+		return false;
+	};
+	let bom = if at == 1 && line.starts_with('\u{feff}') {
+		"\u{feff}".len()
+	} else {
+		0
+	};
+	let body = line[bom..].trim_end_matches('\r');
+	let indent = leading_ws(body);
+	let rest = trim_wsp_end(&body[indent.len()..]);
+	lex_line(rest, b':', false, Lex::Current, tok);
+	if !one_plain(tok) {
+		return false;
+	}
+	if write {
+		let start = bom + indent.len();
+		line.replace_range(start + tok.value.0..start + tok.value.1, with);
+	}
+	true
 }
 
 /// `beta` takes a file naming this format as 2.x too, which only `upgrade`
@@ -4734,6 +4884,22 @@ fn migrate_text(
 		split_at.sort_unstable();
 		split_at.dedup();
 	}
+	// An index line that counted 2 equal instances as 2, or a line between them, reads otherwise now, so it counts lost and is named, and the upgrade writes nothing (2026122212024657). The text can load clean.
+	let apart = folds_apart(&out);
+	if !apart.is_empty() {
+		// One that may be 3.0 counts only what the rewrite gave.
+		let had = if st.from_v2 || st.v2 != V2Read::Either {
+			Vec::new()
+		} else {
+			folds_apart(body_text)
+		};
+		for l in apart.into_iter().filter(|l| !had.contains(l)) {
+			st.lost += 1;
+			split_at.push(l);
+		}
+		split_at.sort_unstable();
+		split_at.dedup();
+	}
 	// 2.x let a comma list head lines of its own, and nothing spells that
 	// now: in brackets it is E028, and as one string it reads as another
 	// value.
@@ -4812,6 +4978,67 @@ fn fields_beside_items(text: &str) -> Vec<usize> {
 	at
 }
 
+/// The lines that read otherwise now that 2 equal blocks or lists of one name are one instance from the line that makes them equal. 1.1 to 3.0-a37 joined them at the end of the parse, and 1.0 never did, so an index on a line before that counted both, and a line between put its fields ahead of the second one's.
+fn folds_apart(text: &str) -> Vec<usize> {
+	// A fence or a stacked list under its field's line is what joins late.
+	if !text.contains("~~~") && !text.contains("```") && !text.contains('-') {
+		return Vec::new();
+	}
+	let mut parser = Parser::new();
+	parser.late = true;
+	let then = parser.parse(text, Strictness::Standard);
+	if !then.late_folds {
+		return Vec::new();
+	}
+	let now = Document::parse(text);
+	let mut at = Vec::new();
+	let mut open = vec![(ROOT, ROOT)];
+	while let Some((a, b)) = open.pop() {
+		// By name, since the order of 2 names is nothing a read sees.
+		let by_name = |doc: &Document, n: usize| {
+			let mut kids = doc.arena[n].children.clone();
+			kids.sort_by(|&x, &y| doc.arena[x].name.cmp(&doc.arena[y].name));
+			kids
+		};
+		let (was, is) = (by_name(&then, a), by_name(&now, b));
+		let (mut i, mut j) = (0, 0);
+		while i < was.len() || j < is.len() {
+			let (w, n) = (
+				was.get(i).map(|&c| &then.arena[c]),
+				is.get(j).map(|&c| &now.arena[c]),
+			);
+			match (w, n) {
+				(Some(w), Some(n)) if merge_eq(&w.name, &w.value, &n.name, &n.value) => {
+					open.push((was[i], is[j]));
+					i += 1;
+					j += 1;
+				}
+				_ => {
+					// The first of a name says it, so on to the next name.
+					let name = match (w, n) {
+						(Some(w), Some(n)) => w.name.as_str().min(n.name.as_str()),
+						(Some(d), None) | (None, Some(d)) => d.name.as_str(),
+						(None, None) => break,
+					};
+					let first = w.filter(|d| d.name == name).or(n);
+					at.extend(first.map(|d| d.line));
+					i += was[i..]
+						.iter()
+						.take_while(|&&c| then.arena[c].name == name)
+						.count();
+					j += is[j..]
+						.iter()
+						.take_while(|&&c| now.arena[c].name == name)
+						.count();
+				}
+			}
+		}
+	}
+	at.sort_unstable();
+	at.dedup();
+	at
+}
+
 /// What `upgrade` made of a document, and `upgrade_file` of a file.
 #[derive(Debug, Clone)]
 pub struct Upgrade {
@@ -4845,7 +5072,7 @@ pub struct Upgrade {
 	/// With `from`, the input's lines still in error once converted. With
 	/// `from` or without, a line the old format refused, where these rules
 	/// open or close a raw block on it and that format didn't, or the other
-	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
+	/// way, alone. Without `from` or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance. In a file found to be older than 3.0-9ef, with or without `from`, an index line that counted 2 equal blocks or lists as 2, which are one from the line that makes them equal now, and a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`. In a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`.
 	/// Nonempty means nothing is written and `text` is the input, since the
 	/// next run with `from` would take the fresh text for that format again.
 	pub errors_left: Vec<usize>,
@@ -6452,13 +6679,8 @@ struct Parser<'a> {
 	// line and a plain text file parses in quadratic time.
 	pend_marks: Vec<(usize, usize)>,
 	saw_blank: bool, // a blank line waits to become the next bound node's blank_before
-	// An open stacked list defers its merge-key remap (rebuilding the key per
-	// element is O(list^2) time); (node, key hash, display hash) at deferral
-	// start, flushed before any map lookup and at end of parse.
+	// An open stacked list, with its key and display hashes from before its first item. close_list() rekeys it once no more items can join, since the key of a list half read could match another's.
 	star_open: Option<(usize, u64, u64)>,
-	// Parents where a remap ended up on a key a sibling already held: the only
-	// places a duplicate can survive the keyed lookup, so the fold starts here.
-	late_dups: Vec<usize>,
 	// Each fold or re-mention, for adopt_folded(): the node a later line
 	// joined, that line, and the blank above it.
 	folded: Vec<(usize, usize, bool)>,
@@ -6480,6 +6702,16 @@ struct Parser<'a> {
 	// (E028).
 	src: Rc<Vec<&'a str>>,
 	array_line: HashMap<usize, ArrayLine>,
+	// Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
+	listed: HashSet<usize>,
+	// Empty until the first fold, then one per node.
+	kin: Vec<Kin>,
+	kin_seq: usize,
+	// Set to join equal blocks and lists at the end, as 1.1 to beta1 did, for folds_apart(). late_twins has the ones left to join.
+	late: bool,
+	late_twins: Vec<usize>,
+	// Set for v2_fold_scalars(), to read a scalar beside a list of it as that list.
+	pairs: Option<Box<Pairs>>,
 	// parse_limited's caps, 0 = uncapped: nodes counted against the arena
 	// (root excluded) plus `held`, elements against a single value's cell,
 	// diagnostics against the list. Past the diagnostic cap nothing is
@@ -6594,7 +6826,6 @@ impl<'a> Parser<'a> {
 			pend_marks: Vec::new(),
 			saw_blank: false,
 			star_open: None,
-			late_dups: Vec::new(),
 			folded: Vec::new(),
 			reentered: HashMap::new(),
 			lost: 0,
@@ -6604,6 +6835,12 @@ impl<'a> Parser<'a> {
 			kept_arrays: false,
 			src: Rc::default(),
 			array_line: HashMap::new(),
+			listed: HashSet::new(),
+			kin: Vec::new(),
+			kin_seq: 0,
+			late: false,
+			late_twins: Vec::new(),
+			pairs: None,
 			max_nodes: 0,
 			held: 0,
 			max_elements: 0,
@@ -6724,6 +6961,17 @@ impl<'a> Parser<'a> {
 	/// opens on its own. Returns the field, which takes the level.
 	fn array_under(&mut self, node: usize) -> usize {
 		let mark = self.array_line.remove(&node);
+		if let Some(p) = self.pairs.as_deref_mut()
+			&& let Some(m) = &mark
+			&& p.wrote.binary_search_by_key(&m.line, |w| w.0).is_err()
+			&& let Some(n) = p.lists.get_mut(&node)
+		{
+			*n = n.saturating_sub(1);
+		}
+		if mark.is_none() && self.listed.contains(&node) {
+			// An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
+			return self.open_beside(node, self.arena[node].line);
+		}
 		let line = mark.as_ref().map_or(self.arena[node].line, |m| m.line);
 		let Some(src) = line.checked_sub(1).and_then(|k| self.src.get(k).copied()) else {
 			return node;
@@ -6736,34 +6984,32 @@ impl<'a> Parser<'a> {
 		);
 		self.kept_owed += 1;
 		self.kept_arrays = true;
-		if let Some(m) = mark.filter(|m| m.line != self.arena[node].line) {
-			let (name, name_src, up) = (
-				self.arena[node].name.clone(),
-				self.arena[node].authored().to_string(),
-				self.arena[node].parent,
-			);
+		let mut tok = Tokens::default();
+		tokenize(&text, b':', false, Rules::Current, &mut tok);
+		let noted = tok.comment.is_some();
+		if let Some(m) = mark.filter(|m| m.beside(&self.arena[node])) {
 			// The lines this one brought to the binding it joined go with it,
 			// and so do its blank and its comment, which its kept text has.
-			let blank_before = m.blank;
-			if let Some(k) = self
-				.folded
-				.iter()
-				.rposition(|f| f.0 == node && f.1 == m.line)
-			{
+			let blank_before = m.blank && m.line != self.arena[node].line;
+			if let Some(k) = m.rec {
 				self.folded[k].2 = false;
 			}
 			let t = self.arena[node].triv_mut();
-			let mut moved = t.leading.split_off(m.leads.min(t.leading.len()));
-			if !m.trailing {
-				t.trailing.clear();
-			} else {
-				let mut tok = Tokens::default();
-				tokenize(&text, b':', false, Rules::Current, &mut tok);
-				if tok.comment.is_some() {
-					moved.pop();
+			let end = m.upto.min(t.leading.len());
+			let at = m.leads.min(end);
+			let mut moved: Vec<Lead> = t.leading.drain(at..end).collect();
+			match m.note {
+				Some(k) if noted && (at..end).contains(&k) => {
+					moved.remove(k - at);
 				}
+				None if noted => t.trailing.clear(),
+				// A later line's, and that line opened this field.
+				None if m.upto == usize::MAX && !t.trailing.is_empty() => {
+					moved.push(Lead::plain(std::mem::take(&mut t.trailing)));
+				}
+				_ => {}
 			}
-			let open = self.select_or_create(up, name, name_src, Value::Empty, line);
+			let open = self.open_beside(node, line);
 			moved.push(Lead {
 				depth: 0,
 				text,
@@ -6772,9 +7018,6 @@ impl<'a> Parser<'a> {
 				kept: false,
 			});
 			self.arena[open].triv_mut().leading.extend(moved);
-			if let Some(level) = self.stack.iter_mut().rev().find(|l| l.1 == node) {
-				level.1 = open;
-			}
 			return open;
 		}
 		let old_key = merge_hash(&self.arena[node].name, &self.arena[node].value);
@@ -6785,7 +7028,11 @@ impl<'a> Parser<'a> {
 		nd.src_set = false;
 		let blank_before = std::mem::take(&mut nd.blank_before);
 		let t = nd.triv_mut();
-		t.trailing.clear();
+		// The first line's own comment is always the trailing one. With none of its own, that's a later line's (2026122209534589).
+		let trailing = std::mem::take(&mut t.trailing);
+		if !noted && !trailing.is_empty() {
+			t.leading.push(Lead::plain(trailing));
+		}
 		t.leading.push(Lead {
 			depth: 0,
 			text,
@@ -6793,8 +7040,18 @@ impl<'a> Parser<'a> {
 			line,
 			kept: false,
 		});
-		self.remap_child(node, old_key, old_disp);
-		node
+		self.remap_child(node, old_key, old_disp)
+	}
+
+	/// Open the field beside an array that keeps its value, and give it the array's level.
+	fn open_beside(&mut self, node: usize, line: usize) -> usize {
+		let nd = &self.arena[node];
+		let (name, name_src, up) = (nd.name.clone(), nd.authored().to_string(), nd.parent);
+		let open = self.select_or_create(up, name, name_src, Value::Empty, line);
+		if let Some(level) = self.stack.iter_mut().rev().find(|l| l.1 == node) {
+			level.1 = open;
+		}
+		open
 	}
 
 	/// Find (or create by merge rule) the child of `parent` with this (name, value).
@@ -6806,7 +7063,7 @@ impl<'a> Parser<'a> {
 		value: Value,
 		line: usize,
 	) -> usize {
-		self.star_flush();
+		self.close_list();
 		let h = merge_hash(&name, &value);
 		if let Some(slot) = self.child_map[parent].as_deref().and_then(|m| m.get(&h))
 			&& let Some(c) = slot
@@ -6830,6 +7087,7 @@ impl<'a> Parser<'a> {
 			src_set: false,
 			src: None,
 		});
+		self.link_kid(parent, idx);
 		self.arena[parent].children.push(idx);
 		self.child_map.push(None);
 		self.disp_map.push(None);
@@ -6845,139 +7103,245 @@ impl<'a> Parser<'a> {
 		idx
 	}
 
-	/// Apply an open stacked list's deferred remap. Runs before any map lookup
-	/// (and at end of parse), so both maps are always fresh when queried.
-	fn star_flush(&mut self) {
-		if let Some((node, key, disp)) = self.star_open.take() {
+	/// Rekey the open stacked list once its level is closed, so no more items can join it. Runs before anything looks a sibling up, and at the end of the parse. A list whose level is still open keeps its old key: only a fence under it looks anything up then, for a raw value.
+	fn close_list(&mut self) {
+		if let Some((node, key, disp)) = self.star_open
+			&& !self.stack.iter().any(|l| l.1 == node)
+		{
+			self.star_open = None;
 			self.remap_child(node, key, disp);
 		}
 	}
 
-	/// A node's value mutated in place (empty field filled, star element added):
-	/// move its map entry from the old key to the new one. First-wins on both
-	/// sides so lookups keep matching the earliest sibling, like the scan did.
-	fn remap_child(&mut self, node: usize, old_key: u64, old_disp: u64) {
-		let parent = self.arena[node].parent;
-		if let Some(m) = self.child_map[parent].as_deref_mut()
-			&& let Some(slot) = m.get_mut(&old_key)
-			&& slot.remove(node)
-		{
-			m.remove(&old_key);
-		}
-		let new_key = merge_hash(&self.arena[node].name, &self.arena[node].value);
-		let already = self.child_map[parent]
+	/// The child of `parent` with the same name and value as `node`, itself included.
+	fn twin_of(&self, parent: usize, key: u64, node: usize) -> Option<usize> {
+		let nd = &self.arena[node];
+		self.child_map[parent]
 			.as_deref()
-			.and_then(|m| m.get(&new_key))
+			.and_then(|m| m.get(&key))
 			.and_then(|s| {
 				s.first_match(|c| {
 					merge_eq(
 						&self.arena[c].name,
 						&self.arena[c].value,
-						&self.arena[node].name,
-						&self.arena[node].value,
+						&nd.name,
+						&nd.value,
 					)
 				})
-			});
-		if already.is_none() {
-			self.child_map[parent]
-				.get_or_insert_with(Default::default)
-				.entry(new_key)
-				.and_modify(|s| s.push(node))
-				.or_insert(Slot::One(node));
-		} else {
-			self.late_dups.push(parent);
-		}
-		if let Some(m) = self.disp_map[parent].as_deref_mut()
-			&& m.get(&old_disp) == Some(&node)
-		{
-			m.remove(&old_disp);
-		}
-		let new_disp = disp_hash(&self.arena[node].name, &self.arena[node].value);
+			})
+	}
+
+	/// Enter a child in its parent's maps. First-wins, so lookups keep
+	/// matching the earliest sibling, like the scan did.
+	fn key_child(&mut self, parent: usize, key: u64, node: usize) {
+		self.child_map[parent]
+			.get_or_insert_with(Default::default)
+			.entry(key)
+			.and_modify(|s| s.push(node))
+			.or_insert(Slot::One(node));
+		let disp = disp_hash(&self.arena[node].name, &self.arena[node].value);
 		self.disp_map[parent]
 			.get_or_insert_with(Default::default)
-			.entry(new_disp)
+			.entry(disp)
 			.or_insert(node);
 	}
 
-	/// A value that mutates after its sibling group was keyed - an empty field
-	/// filled by a fence, a stacked list closed - can end up on a key an earlier
-	/// sibling already holds, which the keyed lookup can no longer catch. Fold
-	/// those pairs so the tree matches a reparse of its own canonical text.
-	/// Only the parents remap_child flagged can hold one. Shallowest first,
-	/// since a fold hands the survivor more children and the order they
-	/// arrive in decides whose trailing comment wins; folding keeps depths.
-	fn fold_late_dups(&mut self) {
-		let mut parents: Vec<(usize, usize)> = std::mem::take(&mut self.late_dups)
-			.into_iter()
-			.map(|p| {
-				let (mut depth, mut n) = (0, p);
-				while n != ROOT {
-					n = self.arena[n].parent;
-					depth += 1;
-				}
-				(depth, p)
-			})
-			.collect();
-		parents.sort_unstable();
-		parents.dedup();
-		for (_, p) in parents {
-			self.fold_dups_from(p);
+	/// Take a child out of its parent's maps, under the keys it has there.
+	fn unkey_child(&mut self, parent: usize, key: u64, disp: u64, node: usize) {
+		if let Some(m) = self.child_map[parent].as_deref_mut()
+			&& let Some(slot) = m.get_mut(&key)
+			&& slot.remove(node)
+		{
+			m.remove(&key);
+		}
+		if let Some(m) = self.disp_map[parent].as_deref_mut()
+			&& m.get(&disp) == Some(&node)
+		{
+			m.remove(&disp);
 		}
 	}
 
-	/// Depth-first below start, and only into survivors: a fold moves the
-	/// loser's children up to join the survivor's, where they can pair. A fold
-	/// hints the way a merge at parse time does (select_or_create): when the
-	/// two were not next to each other, or sit under a hinted re-open
-	/// (20260923 item 11).
-	fn fold_dups_from(&mut self, start: usize) {
-		let mut stack = vec![start];
-		while let Some(parent) = stack.pop() {
-			let kids = std::mem::take(&mut self.arena[parent].children);
-			// Keyed to positions in keep, so a survivor's grew flag sits beside it.
-			let mut first: U64Map<Slot> =
-				U64Map::with_capacity_and_hasher(kids.len(), Default::default());
-			let mut keep: Vec<usize> = Vec::with_capacity(kids.len());
-			let mut grew: Vec<bool> = Vec::with_capacity(kids.len());
-			for c in kids {
-				let h = merge_hash(&self.arena[c].name, &self.arena[c].value);
-				let hit = first.get(&h).and_then(|s| {
-					s.first_match(|x| {
-						merge_eq(
-							&self.arena[keep[x]].name,
-							&self.arena[keep[x]].value,
-							&self.arena[c].name,
-							&self.arena[c].value,
-						)
-					})
-				});
-				match hit {
-					Some(i) => {
-						// Apart when a sibling kept since stands between them,
-						// as a merge at parse time asks of the newest child.
-						self.hint_fold(parent, keep[i], c, i + 1 != keep.len());
-						let nd = &self.arena[c];
-						self.folded.push((keep[i], nd.line, nd.blank_before));
-						fold_node_into(&mut self.arena, keep[i], c);
-						grew[i] = true;
-					}
-					None => {
-						first
-							.entry(h)
-							.and_modify(|s| s.push(keep.len()))
-							.or_insert(Slot::One(keep.len()));
-						keep.push(c);
-						grew.push(false);
-					}
-				}
-			}
-			for (i, &g) in grew.iter().enumerate() {
-				if g {
-					stack.push(keep[i]);
-				}
-			}
-			self.arena[parent].children = keep;
+	/// A node's value changed in place (an empty field filled by a fence, a
+	/// stacked list closed, an array line emptied): move its map entries from
+	/// the old key to the new one. A sibling that holds the new one already
+	/// is the same instance from here on, so the 2 fold now and not at the
+	/// end of the parse, or a later index would count both
+	/// (2026122123101355). Returns the node that stays.
+	fn remap_child(&mut self, node: usize, old_key: u64, old_disp: u64) -> usize {
+		let parent = self.arena[node].parent;
+		if let Some(p) = self.pairs.as_deref_mut() {
+			p.at.remove(&node);
 		}
+		self.unkey_child(parent, old_key, old_disp, node);
+		let key = merge_hash(&self.arena[node].name, &self.arena[node].value);
+		let Some(twin) = self.twin_of(parent, key, node) else {
+			self.key_child(parent, key, node);
+			return node;
+		};
+		if self.late {
+			self.late_twins.push(node);
+			return node;
+		}
+		// The later of the 2 goes.
+		self.track_kin();
+		let (kept, gone) = if self.kin[node].seq < self.kin[twin].seq {
+			(node, twin)
+		} else {
+			(twin, node)
+		};
+		let apart = self.kin[gone].prev != kept;
+		self.take_kid(parent, gone);
+		if kept == node {
+			let disp = disp_hash(&self.arena[twin].name, &self.arena[twin].value);
+			self.unkey_child(parent, key, disp, twin);
+			self.key_child(parent, key, node);
+		}
+		for level in self.stack.iter_mut().filter(|l| l.1 == gone) {
+			level.1 = kept;
+		}
+		// Only into nodes that stay: a fold moves the loser's children up to join the survivor's, where they can pair.
+		let mut open = vec![(kept, self.fold_pair(parent, kept, gone, apart))];
+		while let Some((up, first)) = open.pop() {
+			self.kin[up].open = false;
+			for c in self.arena[up].children.split_off(first) {
+				let key = merge_hash(&self.arena[c].name, &self.arena[c].value);
+				if let Some(t) = self.twin_of(up, key, c) {
+					let apart = self.arena[up].children.last() != Some(&t);
+					let first = self.fold_pair(up, t, c, apart);
+					// Two late twins can go into one node, whose first turn takes both's children (2026122213403175).
+					if !std::mem::replace(&mut self.kin[t].open, true) {
+						open.push((t, first));
+					}
+				} else {
+					self.link_kid(up, c);
+					self.arena[up].children.push(c);
+					self.key_child(up, key, c);
+				}
+			}
+		}
+		kept
+	}
+
+	/// Fill `kin` for the tree so far, at the first fold. Most files have none, and pay nothing for it.
+	fn track_kin(&mut self) {
+		if !self.kin.is_empty() {
+			return;
+		}
+		self.kin = vec![NO_KIN; self.arena.len()];
+		for nd in &self.arena {
+			let mut prev = NIL;
+			for &c in &nd.children {
+				self.kin[c] = Kin {
+					prev,
+					seq: self.kin_seq,
+					..NO_KIN
+				};
+				self.kin_seq += 1;
+				if prev != NIL {
+					self.kin[prev].next = c;
+				}
+				prev = c;
+			}
+		}
+	}
+
+	/// A child about to go at the end of its parent's list. The last one there is never a hole.
+	fn link_kid(&mut self, parent: usize, node: usize) {
+		if self.kin.is_empty() {
+			return;
+		}
+		if self.kin.len() <= node {
+			self.kin.resize(node + 1, NO_KIN);
+		}
+		let prev = self.arena[parent].children.last().copied().unwrap_or(NIL);
+		if prev != NIL {
+			self.kin[prev].next = node;
+		}
+		let k = &mut self.kin[node];
+		(k.prev, k.next, k.seq) = (prev, NIL, self.kin_seq);
+		self.kin_seq += 1;
+	}
+
+	/// Take a child out of its parent's list. It stays there as a hole until the holes are half the list, so a fold doesn't move the rest each time.
+	fn take_kid(&mut self, parent: usize, node: usize) {
+		let Kin { prev, next, .. } = self.kin[node];
+		if prev != NIL {
+			self.kin[prev].next = next;
+		}
+		if next != NIL {
+			self.kin[next].prev = prev;
+		}
+		self.kin[node].seq = NIL;
+		let kids = &mut self.arena[parent].children;
+		let mut holes = self.kin[parent].holes + 1;
+		while kids.last().is_some_and(|&c| self.kin[c].seq == NIL) {
+			kids.pop();
+			holes -= 1;
+		}
+		self.kin[parent].holes = holes;
+		if holes > kids.len() / 2 {
+			self.close_holes(parent);
+		}
+	}
+
+	fn close_holes(&mut self, parent: usize) {
+		if self.kin.get(parent).is_some_and(|k| k.holes > 0) {
+			self.kin[parent].holes = 0;
+			let kin = &self.kin;
+			self.arena[parent].children.retain(|&c| kin[c].seq != NIL);
+		}
+	}
+
+	/// A node's children but for the holes.
+	fn kids(&self, parent: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
+		let kids = self.arena[parent].children.iter().copied();
+		kids.filter(|&c| self.kin.get(c).is_none_or(|k| k.seq != NIL))
+	}
+
+	/// Fold one pair, hinting the way a merge at parse time does
+	/// (select_or_create): when the 2 were not next to each other, or sit
+	/// under a hinted re-open (20260923 item 11). Returns where the loser's
+	/// children start among the survivor's, not keyed there yet.
+	fn fold_pair(&mut self, parent: usize, kept: usize, gone: usize, apart: bool) -> usize {
+		self.hint_fold(parent, kept, gone, apart);
+		if let Some(p) = self.pairs.as_deref_mut() {
+			p.into.insert(gone, kept);
+			let n = p.lists.remove(&gone).unwrap_or(0);
+			*p.lists.entry(kept).or_default() += n;
+		}
+		if let Some(line) = self.reentered.remove(&gone) {
+			self.reentered.entry(kept).or_insert(line);
+		}
+		let nd = &self.arena[gone];
+		self.folded.push((kept, nd.line, nd.blank_before));
+		let leads = self.arena[kept].leading().len();
+		if let Some(mut m) = self.array_line.remove(&gone) {
+			m.leads += leads;
+			m.upto = m.upto.saturating_add(leads);
+			m.rec = (m.line == self.arena[gone].line).then(|| self.folded.len() - 1);
+			m.note = match m.note {
+				Some(k) => Some(k + leads),
+				// The fold puts it after the later one's leading lines.
+				None if !self.arena[kept].trailing().is_empty() => {
+					Some(leads + self.arena[gone].leading().len())
+				}
+				None => None,
+			};
+			self.array_line.insert(kept, m);
+		} else if let Some(m) = self.array_line.get_mut(&kept) {
+			m.upto = m.upto.min(leads);
+		}
+		let list = self.arena[gone].star_list || self.listed.contains(&gone);
+		if list && !self.arena[kept].star_list {
+			self.listed.insert(kept);
+		}
+		self.child_map[gone] = None;
+		self.disp_map[gone] = None;
+		self.kin[gone].seq = NIL;
+		self.close_holes(gone);
+		let first = self.arena[kept].children.len();
+		fold_node_into(&mut self.arena, kept, gone);
+		first
 	}
 
 	fn hint_fold(&mut self, parent: usize, kept: usize, gone: usize, apart: bool) {
@@ -7337,13 +7701,16 @@ impl<'a> Parser<'a> {
 		{
 			return false;
 		}
-		let Some(mut node) = self.held_node(parent) else {
+		let Some(mut node) = self.held_node(parent).and_then(|n| self.array_opens(n)) else {
 			return false;
 		};
 		for seg in steps {
 			match self.found_step(node, seg) {
 				Some(c) if self.arena[c].star_list => return true,
-				Some(c) => node = c,
+				Some(c) => match self.array_opens(c) {
+					Some(c) => node = c,
+					None => return false,
+				},
 				None => return false,
 			}
 		}
@@ -7362,10 +7729,10 @@ impl<'a> Parser<'a> {
 		while from > 1 && self.stack[from - 1].1 == LAZY {
 			from -= 1;
 		}
-		let mut node = self.stack[from - 1].1;
+		let mut node = self.array_opens(self.stack[from - 1].1)?;
 		for l in self.lazies.iter().filter(|l| l.at >= from) {
 			for seg in &l.segs {
-				node = self.found_step(node, seg)?;
+				node = self.array_opens(self.found_step(node, seg)?)?;
 			}
 		}
 		Some(node)
@@ -7406,14 +7773,15 @@ impl<'a> Parser<'a> {
 		if node == ROOT || nd.star_list || !matches!(nd.value, Value::Array(_)) {
 			return Some(node);
 		}
+		let empty = self.empty_child(nd.parent, &nd.name);
 		match self.array_line.get(&node) {
 			Some(m)
-				if m.line != nd.line
-					&& m.line.checked_sub(1).is_some_and(|k| k < self.src.len()) =>
+				if m.beside(nd) && m.line.checked_sub(1).is_some_and(|k| k < self.src.len()) =>
 			{
-				self.empty_child(nd.parent, &nd.name)
+				empty
 			}
-			_ => Some(node),
+			None if self.listed.contains(&node) => empty,
+			_ => empty.or(Some(node)),
 		}
 	}
 
@@ -7426,10 +7794,7 @@ impl<'a> Parser<'a> {
 			None => self.empty_child(cur, &seg.name),
 			Some(Selector::ByValue { text, .. }) => self.find_by_value(cur, &seg.name, text),
 			Some(Selector::ByIndex(n)) => index_usize(*n).and_then(|i| {
-				self.arena[cur]
-					.children
-					.iter()
-					.copied()
+				self.kids(cur)
 					.filter(|&c| self.arena[c].name == seg.name)
 					.nth(i)
 			}),
@@ -7479,14 +7844,13 @@ impl<'a> Parser<'a> {
 			return;
 		}
 		let parent = self.arena[node].parent;
-		let kids = &self.arena[parent].children;
-		let above = if self.arena[node].line == line {
-			kids.iter()
-				.rposition(|&c| c == node)
-				.and_then(|k| k.checked_sub(1))
-				.map(|k| kids[k])
-		} else {
-			kids.last().copied()
+		let above = {
+			let mut kids = self.kids(parent).rev();
+			if self.arena[node].line == line {
+				kids.find(|&c| c == node).and_then(|_| kids.next())
+			} else {
+				kids.next()
+			}
 		};
 		match above {
 			Some(a) => self.give_pending(a, indent, cut, Site::After),
@@ -7609,7 +7973,7 @@ impl<'a> Parser<'a> {
 		// Owned here and handed to the last segment once; Option so the loop
 		// can move it out without a clone.
 		let mut value = Some(value);
-		self.star_flush();
+		self.close_list();
 		let parent = if parent != ROOT
 			&& !self.arena[parent].star_list
 			&& matches!(self.arena[parent].value, Value::Array(_))
@@ -7680,14 +8044,18 @@ impl<'a> Parser<'a> {
 				}
 				(Some(Selector::ByIndex(n)), _) => {
 					let found = index_usize(n).and_then(|i| {
-						self.arena[cur]
-							.children
-							.iter()
-							.copied()
+						self.kids(cur)
 							.filter(|&c| self.arena[c].name == seg.name)
 							.nth(i)
 					});
 					if let Some(found) = found {
+						if let Some(p) = self.pairs.as_deref_mut()
+							&& p.wrote
+								.first()
+								.is_some_and(|w| self.arena[found].line >= w.0)
+						{
+							p.index = true;
+						}
 						// A bare number picks by position, so where another
 						// instance has it as its value, that may be the one
 						// meant (H010).
@@ -7751,7 +8119,12 @@ impl<'a> Parser<'a> {
 				(None, true) => {
 					let parent = cur;
 					let before = self.arena.len();
-					let v = value.take().unwrap_or(Value::Empty);
+					let mut v = value.take().unwrap_or(Value::Empty);
+					if self.pairs.is_some()
+						&& let Some(list) = self.paired(cur, &seg.name, &v, line)
+					{
+						v = list;
+					}
 					cur = self.select_or_create(cur, seg.name, seg.name_src, v, line);
 					// Two separately-written bindings just combined: legal (the
 					// merge rule), but only the parser can see it happened, so
@@ -7787,6 +8160,50 @@ impl<'a> Parser<'a> {
 			}
 		}
 		Some(cur)
+	}
+
+	/// The list a scalar line is read as, where the pass before had a list of it alone at the same path. A scalar there already is one the fold can't write, and the line is part of it.
+	fn paired(&mut self, parent: usize, name: &str, v: &Value, line: usize) -> Option<Value> {
+		let Value::Cell(e) = v else {
+			return None;
+		};
+		let pairs = self.pairs.as_deref_mut().filter(|p| p.plain)?;
+		let twin = self.child_map[parent]
+			.as_deref()
+			.and_then(|m| m.get(&merge_hash(name, v)))
+			.and_then(|s| {
+				s.first_match(|c| merge_eq(&self.arena[c].name, &self.arena[c].value, name, v))
+			});
+		if twin.is_some() {
+			return None;
+		}
+		let mut path = Vec::new();
+		let mut up = parent;
+		while up != ROOT {
+			path.push(up);
+			up = self.arena[up].parent;
+		}
+		let mut at = ROOT;
+		for n in path.into_iter().rev() {
+			let was = match pairs.at.get(&n) {
+				Some(&(under, was)) if under == at => was,
+				_ => {
+					let was = pairs.step(at, &self.arena[n].name, &self.arena[n].value);
+					pairs.at.insert(n, (at, was));
+					was
+				}
+			};
+			at = was?;
+		}
+		let list = Value::Array(vec![e.clone()]);
+		pairs.step(at, name, &list)?;
+		pairs
+			.wrote
+			.push((line, emit_array(std::slice::from_ref(e))));
+		pairs
+			.beside
+			.push((parent, name.to_string(), e.text.clone()));
+		Some(list)
 	}
 
 	/// The child of `cur` named `name` whose one plain value is the selector
@@ -7880,12 +8297,12 @@ impl<'a> Parser<'a> {
 			);
 			return None;
 		}
+		self.close_list();
 		if self.arena[parent].value.is_empty() {
 			let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 			let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 			self.arena[parent].value = value;
-			self.remap_child(parent, old_key, old_disp);
-			Some(parent)
+			Some(self.remap_child(parent, old_key, old_disp))
 		} else {
 			// Copied out: select_or_create takes the arena mutably.
 			let (name, name_src, grandparent) = (
@@ -7945,22 +8362,16 @@ impl<'a> Parser<'a> {
 			return false;
 		}
 		if self.arena[parent].value.is_empty() {
+			self.close_list();
 			let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 			let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 			self.arena[parent].value = Value::Array(vec![el]);
 			self.arena[parent].star_list = true;
-			// First element: remap now (Empty -> cell changes both keys), then
-			// open the deferral window with the current keys. Rebuilding the
-			// keys per appended element was O(list^2) time; the maps only need
-			// to be fresh when queried, and every query flushes first.
-			self.remap_child(parent, old_key, old_disp);
-			let k = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
-			let d = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
-			self.star_open = Some((parent, k, d));
+			self.star_open = Some((parent, old_key, old_disp));
 		} else {
 			// The item arm kept any other value's item (E011).
 			if !matches!(self.star_open, Some((n, _, _)) if n == parent) {
-				self.star_flush();
+				self.close_list();
 				let old_key = merge_hash(&self.arena[parent].name, &self.arena[parent].value);
 				let old_disp = disp_hash(&self.arena[parent].name, &self.arena[parent].value);
 				self.star_open = Some((parent, old_key, old_disp));
@@ -8325,8 +8736,12 @@ impl<'a> Parser<'a> {
 						self.pending.splice(0..0, moved);
 						self.give_pending(parent, base, count, Site::Inside);
 					}
+					// The line the block belongs to, which a fold of the filled field leaves.
+					let filled = (parent != ROOT && self.arena[parent].value.is_empty())
+						.then(|| self.arena[parent].line);
 					if let Some(node) = self.bind_block(parent, value, lineno, indent) {
-						self.ends.push((self.arena[node].line, next));
+						self.ends
+							.push((filled.unwrap_or(self.arena[node].line), next));
 						self.attach_trivia(node, indent, comment);
 					}
 				}
@@ -8552,6 +8967,7 @@ impl<'a> Parser<'a> {
 				None => value_side_fault(&tok, rest),
 				named => named,
 			};
+			self.close_list();
 			let listed = self.under_items(parent) || self.through_items(parent, &scan.segments);
 			if let Some(f) = fault {
 				let msg = match f.at {
@@ -8624,6 +9040,9 @@ impl<'a> Parser<'a> {
 			// An index that selects no instance bound before it: kept the same
 			// way, since an instance written above it later would make it bind.
 			if let Some(at) = self.index_miss(parent, &scan.segments) {
+				if let Some(p) = self.pairs.as_deref_mut() {
+					p.index |= !p.wrote.is_empty();
+				}
 				let msg = no_instance(&tok, rest, &scan.segments, at);
 				if line_fence(&tok, rest).is_some() {
 					self.refuse(lineno, "E003", msg, Outcome::Dropped, indent);
@@ -8676,6 +9095,9 @@ impl<'a> Parser<'a> {
 			let held_open = parent == LAZY;
 			let parent = self.open_lazy(parent);
 			let nsegs = scan.segments.len();
+			if let Some(p) = self.pairs.as_deref_mut() {
+				p.plain = one_plain(&tok);
+			}
 			if let Some(node) = self.attach_path(parent, scan.segments, value, lineno, indent) {
 				if !held_open {
 					// A kept line before a dotted line goes to its first name,
@@ -8713,12 +9135,8 @@ impl<'a> Parser<'a> {
 				}
 				// What the node had before this line, for an array line that
 				// turns out to have a field under it.
-				let mark = ArrayLine {
-					line: lineno,
-					leads: self.arena[node].leading().len(),
-					trailing: !self.arena[node].trailing().is_empty(),
-					blank: had_blank,
-				};
+				let leads = self.arena[node].leading().len();
+				let second = !self.arena[node].trailing().is_empty();
 				// A re-mention's blank goes on with what it leaves, in
 				// adopt_folded().
 				let again = self.arena[node].line != lineno;
@@ -8736,23 +9154,58 @@ impl<'a> Parser<'a> {
 				{
 					self.give_pending(self.head_of(node, nsegs), indent, k + 1, Site::Leading);
 				}
+				let rec = again.then_some(self.folded.len());
 				if again {
 					self.folded.push((node, lineno, had_blank));
 				}
 				self.attach_trivia(node, indent, comment);
 				self.stack.push((indent, node));
-				if tok.array.is_some() {
+				let paired = self
+					.pairs
+					.as_deref()
+					.is_some_and(|p| p.wrote.last().is_some_and(|w| w.0 == lineno));
+				if tok.array.is_some()
+					&& let Some(p) = self.pairs.as_deref_mut()
+				{
+					*p.lists.entry(node).or_default() += 1;
+				}
+				if tok.array.is_some() || paired {
+					let note = self.arena[node].leading().len().saturating_sub(1);
+					let mark = ArrayLine {
+						line: lineno,
+						leads,
+						note: second.then_some(note),
+						blank: had_blank,
+						upto: usize::MAX,
+						rec,
+					};
 					self.array_line.insert(node, mark);
 				}
 			}
 			i = next;
 		}
-		self.star_flush();
 		// Indented tail comments keep their block; only top-level ones orphan.
-		// Before the fold, which moves a dropped instance's comments over to
-		// the one it joins: after it they would hang on the dropped one.
+		// Before the last list closes, which can fold it into an earlier one:
+		// its own comments come first there.
 		self.hang_deeper_pending("");
-		self.fold_late_dups();
+		self.stack.truncate(1);
+		self.close_list();
+		self.late = false;
+		let late_folds = !self.late_twins.is_empty();
+		for n in std::mem::take(&mut self.late_twins) {
+			// An earlier one of these can have taken it along.
+			if self.kin.get(n).is_none_or(|k| k.seq != NIL) {
+				let nd = &self.arena[n];
+				let (key, disp) = (
+					merge_hash(&nd.name, &nd.value),
+					disp_hash(&nd.name, &nd.value),
+				);
+				self.remap_child(n, key, disp);
+			}
+		}
+		for n in 0..self.kin.len() {
+			self.close_holes(n);
+		}
 		for n in 0..self.arena.len() {
 			settle_block(&mut self.arena, n, 1);
 		}
@@ -8811,6 +9264,8 @@ impl<'a> Parser<'a> {
 			kept_near: Vec::new(),
 			kept_sum: 0,
 			walked: false,
+			late_folds,
+			pairs: self.pairs.take(),
 			ends: self.ends,
 			dropped: self.dropped,
 			source: None,
@@ -9280,7 +9735,8 @@ impl Document {
 			create_race::after_create_check(path);
 		}
 		let expect = if opts.create { Expect::Nothing } else { expect };
-		write_file_how(path, &text, expect, opts.mode)?;
+		let seen = (expect == Expect::Any && !opts.force).then_some(&*self.seen);
+		write_file_how(path, &text, expect, opts.mode, seen)?;
 		self.seen.saved = Some(text);
 		Ok(kept)
 	}
@@ -9442,6 +9898,12 @@ impl Document {
 		};
 		// Of the first node's children, only those written so far.
 		let mut upto = e.lv.get(base.map_or(0, |d| d + 1)).map_or(0, |l| l.pos + 1);
+		if let Some(l) = base.and_then(|d| e.lv.get(d)) {
+			node = self.written_opens(node, l.pos + 1);
+			if node != l.node {
+				upto = usize::MAX;
+			}
+		}
 		let mut held: Vec<Segment> = Vec::new();
 		for (indent, _) in tail {
 			let Some((_, text)) = e.lazies.iter().rev().find(|l| l.0 == *indent) else {
@@ -9456,7 +9918,7 @@ impl Document {
 		}
 		for seg in &held {
 			match self.written_step(node, upto, seg) {
-				Some(c) => node = c,
+				Some(c) => node = self.written_opens(c, upto),
 				// Opening it creates a field, with no instance under it.
 				None => return true,
 			}
@@ -9465,16 +9927,30 @@ impl Document {
 		let through = segs[..segs.len() - 1].iter().any(by_index);
 		for (i, seg) in segs.iter().enumerate() {
 			let found = self.written_step(node, upto, seg);
-			upto = usize::MAX;
+			let among = std::mem::replace(&mut upto, usize::MAX);
 			match found {
 				Some(c) if through && i + 1 < segs.len() && stacks(&self.arena[c]) => return true,
-				Some(c) => node = c,
+				Some(c) => node = self.written_opens(c, among),
 				None if by_index(seg) => return true,
 				// Created, so every index after it selects nothing.
 				None => return segs[i + 1..].iter().any(by_index),
 			}
 		}
 		false
+	}
+
+	/// The node a field under `node` binds in on a reload, as the parser's array_opens() finds it: under a bracket array, the instance of its name with no value among the parent's first `upto` children.
+	fn written_opens(&self, node: usize, upto: usize) -> usize {
+		let nd = &self.arena[node];
+		if !matches!(nd.value, Value::Array(_)) || stacks(nd) {
+			return node;
+		}
+		let kids = &self.arena[nd.parent].children;
+		kids[..upto.min(kids.len())]
+			.iter()
+			.copied()
+			.find(|&c| self.arena[c].value.is_empty() && self.arena[c].name == nd.name)
+			.unwrap_or(node)
 	}
 
 	/// The child a reload's path step selects under `cur` among its first
@@ -11819,7 +12295,7 @@ pub fn quote_segment(name: &str) -> String {
 /// calls this and parses the text itself.
 pub fn read_file(path: &str, max_bytes: usize) -> Result<String, FileStatus> {
 	use std::io::Read;
-	let f = std::fs::File::open(path).map_err(|e| {
+	let f = open_to_load(path).map_err(|e| {
 		if e.kind() == std::io::ErrorKind::NotFound {
 			FileStatus::NotFound
 		} else {
@@ -11841,6 +12317,33 @@ pub fn read_file(path: &str, max_bytes: usize) -> Result<String, FileStatus> {
 		return Err(FileStatus::Unreadable);
 	}
 	String::from_utf8(bytes).map_err(|_| FileStatus::Unreadable)
+}
+
+#[cfg(not(windows))]
+fn open_to_load(path: &str) -> std::io::Result<std::fs::File> {
+	std::fs::File::open(path)
+}
+
+/// A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+#[cfg(windows)]
+fn open_to_load(path: &str) -> std::io::Result<std::fs::File> {
+	let from = std::time::Instant::now();
+	let mut quiet = 0;
+	loop {
+		let r = std::fs::File::open(path);
+		if r.is_ok() || from.elapsed() >= LOAD_WAIT {
+			return r;
+		}
+		if being_saved(path) {
+			quiet = 0;
+			std::thread::sleep(LOCK_PAUSE);
+			continue;
+		}
+		quiet += 1;
+		if quiet == 2 {
+			return r;
+		}
+	}
 }
 
 /// PATH's mtime in Unix seconds, or None when it can't be read or is before
@@ -12117,15 +12620,20 @@ fn read_schema_file(path: &str) -> Result<String, (SchemaStatus, String)> {
 /// (otherwise a 600 config comes back at whatever the umask allows). Other hard
 /// links to the old inode cannot survive a rename and keep the old content.
 pub fn write_file_atomic(file: &str, data: &str) -> Result<(), WriteError> {
-	write_file_how(file, data, Expect::Any, 0).map_err(|e| match e {
+	write_file_how(file, data, Expect::Any, 0, None).map_err(|e| match e {
 		SaveError::Io(w) => w,
 		e => WriteError::new(WriteStatus::Other, e.to_string()),
 	})
 }
 
-/// write_file_atomic, plus what may be at the path and SaveOptions' mode. Only
-/// `Io`, `Exists` and `Changed` come back.
-fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(), SaveError> {
+/// write_file_atomic, plus what may be at the path, SaveOptions' mode, and what the save's changed check went by, when it made one. Only `Io`, `Exists` and `Changed` come back.
+fn write_file_how(
+	file: &str,
+	data: &str,
+	expect: Expect,
+	mode: u32,
+	seen: Option<&Seen>,
+) -> Result<(), SaveError> {
 	use std::io::Write;
 	let changed = || SaveError::Changed {
 		path: file.to_string(),
@@ -12154,11 +12662,7 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	// machine and failed on another. Bytes, not characters: 64 characters of four
 	// bytes each put it back over. A truncated name can collide; the exclusive
 	// create and the eight attempts already answer that.
-	let mut cut = base.len().min(TMP_NAME_BYTES);
-	while !base.is_char_boundary(cut) {
-		cut -= 1;
-	}
-	let base = &base[..cut];
+	let base = tmp_base(&base);
 	// Exclusive create: the name is predictable, so anything already sitting
 	// there - including a symlink someone else planted - must make this fail
 	// rather than be written through. Retry past a stale collision, then give
@@ -12178,6 +12682,8 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	let mode = mode & 0o777;
 	#[cfg(windows)]
 	let _ = mode;
+	#[cfg(not(windows))]
+	let _ = seen;
 	// Only a regular file is replaced. A rename over a FIFO or a device node
 	// swaps it for a regular file at exit 0. Save outcomes in design.md is the
 	// rule for what a save does with each thing it can find at the path.
@@ -12289,6 +12795,21 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 		return Err(SaveError::Io(WriteError::io(file, &e)));
 	}
 	drop(f);
+	// Held until this returns, so past the publish and the attributes after it.
+	#[cfg(windows)]
+	let _lock = match hold_save_lock(&target) {
+		Ok(lock) => lock,
+		Err(e) => {
+			let _ = std::fs::remove_file(&tmp);
+			return Err(SaveError::Io(WriteError::io(file, &e)));
+		}
+	};
+	// The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+	#[cfg(windows)]
+	if seen.is_some_and(|seen| seen.expects(file).is_none()) {
+		let _ = std::fs::remove_file(&tmp);
+		return Err(changed());
+	}
 	#[cfg(windows)]
 	if read_only {
 		set_read_only(&target, false);
@@ -12318,6 +12839,14 @@ fn write_file_how(file: &str, data: &str, expect: Expect, mode: u32) -> Result<(
 	})?;
 	sync_dir(dir);
 	Ok(())
+}
+
+fn tmp_base(name: &str) -> &str {
+	let mut cut = name.len().min(TMP_NAME_BYTES);
+	while !name.is_char_boundary(cut) {
+		cut -= 1;
+	}
+	&name[..cut]
 }
 
 fn not_regular(file: &str) -> WriteError {
@@ -12922,6 +13451,76 @@ fn publish_file(tmp: &std::path::Path, target: &std::path::Path) -> std::io::Res
 	})
 }
 
+/// How long a save waits for the others publishing the same file, how long a load does, and the pause between looks.
+#[cfg(windows)]
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(windows)]
+const LOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+#[cfg(windows)]
+const LOCK_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+#[cfg(windows)]
+const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(windows)]
+const ERROR_SHARING_VIOLATION: i32 = 32;
+
+/// The file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock.
+#[cfg(windows)]
+fn save_lock_name(target: &std::path::Path) -> std::path::PathBuf {
+	let name = target
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	let name = name.split(':').next().unwrap_or_default();
+	let name = tmp_base(name.trim_end_matches([' ', '.']));
+	target.with_file_name(format!(".{}.tmplock", name))
+}
+
+/// ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. None where the volume can't do this, and the save goes on without, as it did before there was a lock.
+#[cfg(windows)]
+fn hold_save_lock(target: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+	use std::os::windows::fs::OpenOptionsExt;
+	const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+	// a link someone put there is opened itself, never what it points to
+	const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+	let lock = save_lock_name(target);
+	let from = std::time::Instant::now();
+	loop {
+		let e = match std::fs::OpenOptions::new()
+			.write(true)
+			.create(true)
+			.truncate(false)
+			.share_mode(0)
+			.custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
+			.open(&lock)
+		{
+			Ok(f) => return Ok(Some(f)),
+			Err(e) => e,
+		};
+		if !matches!(
+			e.raw_os_error(),
+			Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+		) {
+			return Ok(None);
+		}
+		if from.elapsed() >= SAVE_WAIT {
+			return Err(std::io::Error::new(
+				e.kind(),
+				format!("another save still has it locked, at {}", lock.display()),
+			));
+		}
+		std::thread::sleep(LOCK_PAUSE);
+	}
+}
+
+/// A save is publishing the file at PATH now. A lock file nobody holds, left by a power cut, opens, and isn't one.
+#[cfg(windows)]
+fn being_saved(path: &str) -> bool {
+	resolve_target(path).is_ok_and(|target| {
+		std::fs::File::open(save_lock_name(&target))
+			.is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+	})
+}
+
 /// A scanner or an indexer that opens the fresh temp file blocks the replace and
 /// the rename both, for a moment, and one try made that a failed save.
 #[cfg(windows)]
@@ -13119,6 +13718,85 @@ mod windows_publish {
 		assert_eq!(text(&target).as_deref(), Some("new\n"));
 		assert!(!tmp.exists());
 		assert!(!root.join(".t.shcl.bak1.0").exists());
+		let _ = std::fs::remove_dir_all(&root);
+	}
+
+	// A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. A load waits for it, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner.
+	#[test]
+	fn a_file_moved_out_by_a_save_is_not_a_missing_one() {
+		let _id = test_id("dgzbq");
+		use std::os::windows::fs::OpenOptionsExt;
+		let root = scratch("moved");
+		let (target, away) = (root.join("t.shcl"), root.join(".t.shcl.bak1.0"));
+		let lock = root.join(".t.shcl.tmplock");
+		let p = target.to_string_lossy().into_owned();
+		std::fs::write(&target, "a: 1\nb: 2\n").unwrap();
+		let take_lock = || {
+			std::fs::OpenOptions::new()
+				.write(true)
+				.create(true)
+				.truncate(false)
+				.share_mode(0)
+				.custom_flags(0x0400_0000) // FILE_FLAG_DELETE_ON_CLOSE
+				.open(&lock)
+				.unwrap()
+		};
+		let move_out = || {
+			let held = take_lock();
+			std::fs::rename(&target, &away).unwrap();
+			let (target, away) = (target.clone(), away.clone());
+			std::thread::spawn(move || {
+				std::thread::sleep(std::time::Duration::from_millis(100));
+				// Without the replace flag, so a file made meanwhile stays to be seen.
+				let back = super::publish_new_file(&away, &target);
+				drop(held);
+				back
+			})
+		};
+
+		let back = move_out();
+		let (doc, st) = crate::Document::load_file(&p);
+		back.join().unwrap().unwrap();
+		assert_eq!(st, crate::FileStatus::Clean);
+		assert_eq!(doc.get_int("b"), Ok(2));
+
+		let back = move_out();
+		let mut fresh = crate::Document::parse("c: 3\n");
+		let saved = fresh.save_file(&p);
+		let back = back.join().unwrap();
+		assert_eq!(saved, Err(crate::SaveError::Changed { path: p.clone() }));
+		back.unwrap();
+		assert_eq!(text(&target).as_deref(), Some("a: 1\nb: 2\n"));
+
+		// A save that waited for one that wrote its own text is Changed too.
+		let (mut doc, _) = crate::Document::load_file(&p);
+		let held = take_lock();
+		let other = target.clone();
+		let wrote = std::thread::spawn(move || {
+			std::thread::sleep(std::time::Duration::from_millis(100));
+			std::fs::write(&other, "a: 9\n").unwrap();
+			drop(held);
+		});
+		let saved = doc.save_file(&p);
+		wrote.join().unwrap();
+		assert_eq!(saved, Err(crate::SaveError::Changed { path: p.clone() }));
+		assert_eq!(text(&target).as_deref(), Some("a: 9\n"));
+
+		// A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over.
+		std::fs::remove_file(&target).unwrap();
+		std::fs::write(&lock, "").unwrap();
+		let from = std::time::Instant::now();
+		assert_eq!(
+			crate::Document::load_file(&p).1,
+			crate::FileStatus::NotFound
+		);
+		assert!(from.elapsed() < super::LOAD_WAIT, "waited for a stale lock");
+		fresh.save_file(&p).unwrap();
+		let left: Vec<_> = std::fs::read_dir(&root)
+			.unwrap()
+			.map(|e| e.unwrap().file_name())
+			.collect();
+		assert_eq!(left, ["t.shcl"], "left behind");
 		let _ = std::fs::remove_dir_all(&root);
 	}
 
@@ -20687,6 +21365,79 @@ mod kept_gate {
 		);
 		// The old insert took minutes here, and the merge milliseconds, so the bound sits far from both.
 		assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+	}
+
+	/// `n` folds in a block another fold put out of order, or with `apart` as many lines that don't fold.
+	fn fold_text(n: usize, apart: bool) -> String {
+		use std::fmt::Write as _;
+		let (key, body) = ("\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n");
+		let mut t = format!("p:\n{key}p:\n");
+		(0..2 * n).for_each(|i| writeln!(t, "\ty{i}: 1").unwrap());
+		t.push_str("p(0):\n");
+		(0..n).for_each(|i| write!(t, "\tn{i}:\n{body}").unwrap());
+		(0..n).for_each(|i| writeln!(t, "\tn{i}:").unwrap());
+		write!(t, "p:\n{key}p(0):\n").unwrap();
+		let name = if apart { 'm' } else { 'n' };
+		(0..n).for_each(|i| write!(t, "\t{name}{i}:\n{body}").unwrap());
+		t
+	}
+
+	/// A fold costs the same however long the list it is in: 80,000 of them took over 10 times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn many_folds_in_one_block_cost_what_plain_lines_do() {
+		let _id = test_id("dgzjm");
+		let n = 80_000;
+		let (folds, plain) = (fold_text(n, false), fold_text(n, true));
+		let run = |text: &str, kids: usize| {
+			let t = std::time::Instant::now();
+			let doc = Document::parse(text);
+			let took = t.elapsed();
+			assert_eq!(doc.arena[doc.arena[ROOT].children[0]].children.len(), kids);
+			took
+		};
+		let mut tries = Vec::new();
+		let fine = (0..3).any(|_| {
+			let (a, b) = (run(&folds, 3 * n), run(&plain, 5 * n));
+			tries.push((a, b));
+			a < b * 3
+		});
+		assert!(fine, "folds and plain lines took {tries:?}");
+	}
+
+	/// An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files in the Go and C runners, and Python counts the steps. Off under Miri, where a clock is no test.
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn fields_by_index_under_many_array_lines_cost_what_plain_ones_do() {
+		let _id = test_id("dgzqe");
+		let n = 40_000;
+		for second in ["a:\n\t\t- ", "a: ["] {
+			let end = if second.ends_with('[') { "]" } else { "" };
+			let text = |item: &str| {
+				let mut t: String = (0..n)
+					.map(|i| format!("p{i}:\n\ta: [x]\n\t{second}{item}{end}\n"))
+					.collect();
+				t.push_str(&"z:\n".repeat(2 * n));
+				t.extend((0..n).map(|i| format!("p{i}.a(0).c: 1\n")));
+				t
+			};
+			let (same, plain) = (text("x"), text("y"));
+			let run = |text: &str| {
+				let t = std::time::Instant::now();
+				let doc = Document::parse(text);
+				let took = t.elapsed();
+				let under = doc.diagnostics().iter().filter(|d| d.code == "E028");
+				assert_eq!(under.count(), n);
+				took
+			};
+			let mut tries = Vec::new();
+			let fine = (0..3).any(|_| {
+				let (a, b) = (run(&same), run(&plain));
+				tries.push((a, b));
+				a < b * 3
+			});
+			assert!(fine, "{second}: the 2 took {tries:?}");
+		}
 	}
 
 	const BASE: &str = "x: 1\nr: [1, 2\ny: 3\n";

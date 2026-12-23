@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <setjmp.h>
+#include <dirent.h>
 #ifndef _WIN32
 	#include <locale.h>
 	#include <errno.h>
@@ -33,8 +35,11 @@ static void *failing_calloc(size_t a, size_t b) { if (--budget < 0) return NULL;
 static void *failing_realloc(void *p, size_t n) { if (--budget < 0) return NULL; return realloc(p, n); }
 
 // The default exits; this one says which path got there first and then does the
-// same, because a hook that returns is documented as broken.
-#define SHCL_OOM() do { fprintf(stderr, "FAIL oom_recover: SHCL_OOM reached\n"); exit(1); } while (0)
+// same, because a hook that returns is documented as broken. save_sweep's save
+// is allowed to get there, and jumps out as an embedder's hook may.
+static jmp_buf oom_out;
+static int oom_jumps = 0;
+#define SHCL_OOM() do { if (oom_jumps) longjmp(oom_out, 1); fprintf(stderr, "FAIL oom_recover: SHCL_OOM reached\n"); exit(1); } while (0)
 
 #define malloc failing_malloc
 #define calloc failing_calloc
@@ -106,6 +111,71 @@ static int test_id_end(int failed) {
 	printf("%-4s %s c %s\n", failed ? "FAIL" : "PASS", open_id, open_name);
 	fflush(stdout);
 	return failed ? 1 : 0;
+}
+
+// Files a save left beside NAME in DIR, a lock still held included. Removes what it can.
+static int left_beside(const char *dir, const char *name) {
+	DIR *dh = opendir(dir);
+	if (!dh) { fail("could not list the save sweep's folder"); return 0; }
+	int found = 0;
+	size_t n = strlen(name);
+	for (struct dirent *e; (e = readdir(dh)) != NULL;) {
+		if (e->d_name[0] != '.' || strncmp(e->d_name + 1, name, n) != 0 || e->d_name[n + 1] != '.') continue;
+		char at[1200];
+		int w = snprintf(at, sizeof at, "%s/%s", dir, e->d_name);
+		if (w > 0 && (size_t)w < sizeof at) remove(at);
+		fprintf(stderr, "oom_recover: a save left %s\n", e->d_name);
+		found++;
+	}
+	closedir(dh);
+	return found;
+}
+
+// One save with B allocations to go. *jumped is set when it got to the hook.
+static shcl_save_result save_within(shcl_doc *d, const char *path, long b, int *jumped) {
+	oom_jumps = 1;
+	if (SHCL_SETJMP(oom_out)) { *jumped = 1; return SHCL_SAVE_FAILED; }
+	budget = b;
+	return shcl_save_file(d, path, NULL);
+}
+
+// Each allocation of a save failed in turn, with a hook that longjmps. None may leave a temp file, or on windows the save lock, or every later save of the file waits for it and fails (2026122215024877). Only windows looks at the file again under a lock, so only there did this ever fail.
+static int save_sweep(void) {
+	test_id("dgzqj", "a_save_out_of_memory_leaves_no_lock_or_temp_file");
+	const int before = failures;
+	const char *dir = getenv("TMPDIR");
+	if (!dir) dir = getenv("TMP");
+	if (!dir) dir = getenv("TEMP");
+	if (!dir) dir = "/tmp";
+	char name[64], path[1024];
+	snprintf(name, sizeof name, "shcl-oom-save-%ld.shcl", (long)getpid());
+	int w = snprintf(path, sizeof path, "%s/%s", dir, name);
+	if (w < 0 || (size_t)w >= sizeof path) { fail("the save sweep's folder has too long a name"); return test_id_end(1); }
+	int hooked = 0, failed = 0, done = 0;
+	for (long b = 0; b < 400 && !done && failures == before; b++) {
+		// codeql[cpp/world-writable-file-creation] a test's scratch file, made the way fopen makes any file
+		FILE *f = fopen(
+			// codeql[cpp/path-injection] the test's own file, under the temp folder the environment names
+			path, "wb");
+		if (!f) { fail("could not write the save sweep's file"); break; }
+		fputs("a: 1\n", f); fclose(f);
+		shcl_file_status st = SHCL_FILE_CLEAN;
+		shcl_doc *d = shcl_load_file(path, &st);
+		if (!d || shcl_set_int(d, "a", 1, 2) != SHCL_SET_OK) { fail("the save sweep's document"); break; }
+		int jumped = 0;
+		shcl_save_result r = save_within(d, path, b, &jumped);
+		if (jumped) hooked++;
+		else if (r == SHCL_SAVE_OK && budget >= 0) done = 1;
+		else if (r == SHCL_SAVE_FAILED) failed++;
+		else if (r != SHCL_SAVE_OK) fail("a save out of memory gave neither Ok nor Failed");
+		oom_jumps = 0; budget = 1L << 30;
+		if (left_beside(dir, name)) fail("a save out of memory left a file");
+		else if (!done && shcl_save_file(d, path, NULL) != SHCL_SAVE_OK) fail("the save after one out of memory");
+		shcl_free(d);
+	}
+	if (!hooked || !failed || !done) fail("the save sweep never got to the hook, a failed save and a whole one");
+	remove(path);
+	return test_id_end(failures - before);
 }
 
 #ifndef _WIN32
@@ -263,6 +333,7 @@ int main(void) {
 	free(text);
 	if (failures == 0) printf("oom_recover: ok\n");
 	int rc = test_id_end(failures);
+	rc |= save_sweep();
 #ifndef _WIN32
 	rc |= cli_sweep();
 #endif

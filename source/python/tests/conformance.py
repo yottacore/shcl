@@ -644,6 +644,8 @@ def windows_publish_failures(td):
 	_failed_publish_loses_neither_file(td)
 	test_id("dcyed", "a_brief_hold_is_waited_out")
 	_brief_hold_is_waited_out(td)
+	test_id("dgzbs", "a_file_moved_out_by_a_save_is_not_a_missing_one")
+	_moved_out_is_not_missing(td)
 	test_id_end()
 
 
@@ -690,6 +692,96 @@ def _failed_publish_loses_neither_file(td):
 		raise SystemExit(f"a failed publish lost a file: {msg}")
 	if backup not in msg or tmp not in msg:
 		raise SystemExit(f"the error does not name both files: {msg}")
+
+
+def _moved_out_is_not_missing(td):
+	import ctypes
+	import threading
+
+	# A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. A load waits for it, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner.
+	at = "a file moved out by a save"
+	d = os.path.join(td, "pm")
+	os.makedirs(d)
+	target, away, lock = os.path.join(d, "t.shcl"), os.path.join(d, ".t.shcl.bak1.0"), os.path.join(d, ".t.shcl.tmplock")
+	text = "a: 1\nb: 2\n"
+	with open(target, "w", encoding="utf-8", newline="") as fh:
+		fh.write(text)
+	k32 = shcl._win32().k32
+	bad = ctypes.c_void_p(-1).value
+
+	def take_lock():
+		# GENERIC_WRITE, no sharing, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE
+		held = k32.CreateFileW(lock, 0x40000000, 0, None, 4, 0x04000000, None)
+		if held in (None, bad):
+			raise SystemExit(f"{at}: could not take the lock")
+		return held
+
+	def move_out():
+		held = take_lock()
+		os.rename(target, away)
+		failed = []
+
+		def put_back():
+			time.sleep(0.1)
+			# os.rename refuses a target that's there, so a file made meanwhile stays to be seen.
+			try:
+				os.rename(away, target)
+			except OSError as e:
+				failed.append(e)
+			k32.CloseHandle(held)
+
+		th = threading.Thread(target=put_back)
+		th.start()
+		return th, failed
+
+	th, failed = move_out()
+	doc, st = shcl.Document.load_file(target)
+	th.join()
+	if failed or st is not shcl.FileStatus.Clean or doc.get_int("b") != 2:
+		raise SystemExit(f"{at}: a load gave {st}, {failed}")
+	th, failed = move_out()
+	fresh = shcl.Document.parse("c: 3\n")
+	try:
+		fresh.save_file(target)
+		raise SystemExit(f"{at}: a save of a new file went through")
+	except shcl.SaveChanged:
+		pass
+	finally:
+		th.join()
+	if failed or _read(target) != text:
+		raise SystemExit(f"{at}: the file holds {_read(target)!r}, {failed}")
+	# A save that waited for one that wrote its own text is Changed too.
+	doc, _ = shcl.Document.load_file(target)
+	held = take_lock()
+
+	def write_other():
+		time.sleep(0.1)
+		with open(target, "w", encoding="utf-8", newline="") as fh:
+			fh.write("a: 9\n")
+		k32.CloseHandle(held)
+
+	th = threading.Thread(target=write_other)
+	th.start()
+	try:
+		doc.save_file(target)
+		raise SystemExit(f"{at}: a save wrote over the one it waited for")
+	except shcl.SaveChanged:
+		pass
+	finally:
+		th.join()
+	if _read(target) != "a: 9\n":
+		raise SystemExit(f"{at}: the file holds {_read(target)!r}")
+	# A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over.
+	os.remove(target)
+	with open(lock, "wb"):
+		pass
+	begun = time.monotonic()
+	st = shcl.Document.load_file(target)[1]
+	if st is not shcl.FileStatus.NotFound or time.monotonic() - begun >= shcl._LOAD_WAIT:
+		raise SystemExit(f"{at}: a missing file beside a stale lock gave {st}")
+	fresh.save_file(target)
+	if os.listdir(d) != ["t.shcl"]:
+		raise SystemExit(f"{at}: left behind {os.listdir(d)}")
 
 
 def _brief_hold_is_waited_out(td):
@@ -7562,6 +7654,118 @@ def main():
 	# The old insert read 9,000,000 lines here.
 	if K2Counted.reads > 3 * 2 * k2_many:
 		raise SystemExit(f"kept_2_ways read {K2Counted.reads} lines for {k2_many} kept and {k2_many} diagnostics")
+
+	test_id("dgzn1", "an_old_files_nested_pairs_convert_in_a_few_parses")
+	# A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). Same files as in the other runners, but the parses are counted, so load can't flake it.
+	np_parse = shcl._Parser.parse
+	np_count = [0]
+
+	def np_counted(*args, **kwargs):
+		np_count[0] += 1
+		return np_parse(*args, **kwargs)
+
+	def np_text(kind: str) -> str:
+		pads = ["" if kind == "flat" else "\t" * i for i in range(150)]
+		lists = "k: [x]\n" if kind == "flat" else "".join(f"{pad}k: [x]\n{pad}k:\n" for pad in pads)
+		scalars = "".join(f"{pad}k: x\n" for pad in pads)
+		fill = "".join(f"f{i}: value {i}\n" for i in range(100))
+		return (scalars + lists if kind == "scalars first" else lists + scalars) + fill
+
+	for np_kind in ("lists first", "scalars first", "flat"):
+		np_count[0] = 0
+		shcl._Parser.parse = np_counted
+		try:
+			np_got = shcl.migrate(np_text(np_kind), "3.0-a37").text
+		finally:
+			shcl._Parser.parse = np_parse
+		if "k: x\n" in np_got:
+			raise SystemExit(f"nested pairs, {np_kind}: a pair is left")
+		if np_count[0] > 30:
+			raise SystemExit(f"nested pairs, {np_kind}: {np_count[0]} parses")
+
+	test_id("dgzjp", "many_folds_in_one_block_cost_what_plain_lines_do")
+	# A fold costs the same however long the list it is in: each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file as in the other runners, but smaller, and the list steps are counted, so load can't flake it.
+	class MfKids(list):
+		steps = 0
+
+		def __contains__(self, item: object) -> bool:
+			MfKids.steps += len(self)
+			return list.__contains__(self, item)
+
+		def __iter__(self):
+			MfKids.steps += len(self)
+			return list.__iter__(self)
+
+		def index(self, *args):
+			MfKids.steps += len(self)
+			return list.index(self, *args)
+
+		def pop(self, at=-1):
+			MfKids.steps += 1 if at == -1 else len(self) - at
+			return list.pop(self, at)
+
+	mf_node = shcl._Node
+
+	def mf_counted(*args):
+		nd = mf_node(*args)
+		nd.children = MfKids(nd.children)
+		return nd
+
+	mf_n = 1000
+	mf_key, mf_body = "\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n"
+	mf_text = "p:\n" + mf_key + "p:\n" + "".join(f"\ty{i}: 1\n" for i in range(2 * mf_n)) + "p(0):\n"
+	mf_text += "".join(f"\tn{i}:\n{mf_body}" for i in range(mf_n)) + "".join(f"\tn{i}:\n" for i in range(mf_n))
+	mf_text += "p:\n" + mf_key + "p(0):\n" + "".join(f"\tn{i}:\n{mf_body}" for i in range(mf_n))
+	shcl._Node = mf_counted  # type: ignore[misc]
+	try:
+		mf_doc = shcl.Document.parse(mf_text)
+	finally:
+		shcl._Node = mf_node  # type: ignore[misc]
+	mf_kids = mf_doc.arena[mf_doc.arena[0].children[0]].children
+	if len(mf_kids) != 3 * mf_n or not isinstance(mf_kids, MfKids):
+		raise SystemExit(f"many folds: {len(mf_kids)} fields")
+	# The old way took over 8,000 steps a fold here.
+	if MfKids.steps > 100 * mf_n:
+		raise SystemExit(f"many folds: {MfKids.steps} list steps for {mf_n} folds")
+
+	test_id("dgzqg", "fields_by_index_under_many_array_lines_cost_what_plain_ones_do")
+	# An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files as in the other runners, but smaller, and the looks through those lines are counted, so load can't flake it.
+	class AuFolded(list):
+		steps = 0
+
+		def __iter__(self):
+			for f in list.__iter__(self):
+				AuFolded.steps += 1
+				yield f
+
+		def __reversed__(self):
+			for f in list.__reversed__(self):
+				AuFolded.steps += 1
+				yield f
+
+	au_parser = shcl._Parser
+
+	class AuParser(shcl._Parser):
+		def __init__(self, *args, **kwargs):
+			super().__init__(*args, **kwargs)
+			self.folded = AuFolded(self.folded)
+
+	au_n = 1000
+	for au_second in ("a:\n\t\t- x", "a: [x]"):
+		au_text = "".join(f"p{i}:\n\ta: [x]\n\t{au_second}\n" for i in range(au_n)) + "z:\n" * (2 * au_n)
+		au_text += "".join(f"p{i}.a(0).c: 1\n" for i in range(au_n))
+		AuFolded.steps = 0
+		shcl._Parser = AuParser  # type: ignore[misc]
+		try:
+			au_doc = shcl.Document.parse(au_text)
+		finally:
+			shcl._Parser = au_parser  # type: ignore[misc]
+		au_under = sum(d.code == "E028" for d in au_doc.diagnostics())
+		if au_under != au_n or not AuFolded.steps:
+			raise SystemExit(f"fields by index: {au_second!r}: {au_under} array lines, {AuFolded.steps} steps")
+		# The old way took over 2,000 steps a line here.
+		if AuFolded.steps > 20 * au_n:
+			raise SystemExit(f"fields by index: {au_second!r}: {AuFolded.steps} steps for {au_n} array lines")
 
 	test_id("dg5c2", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses")
 	# A load with migrate and a from_ before this major, of a file whose stamp names this major and that loads with an error, reads it as it is, where the upgrade with the same from_ takes it as that format. So each line that upgrade rewrites gets E031 and counts lost, and the save raises SaveOldFormat naming the first, whatever the options. A clean file, which the upgrade leaves, gets none (2026120116172612). Same rows in every runner: text, from_, and the lines given E031.

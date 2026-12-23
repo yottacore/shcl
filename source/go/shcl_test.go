@@ -3303,6 +3303,57 @@ func TestAFarKeptLineCostsAnEditNothing(t *testing.T) {
 	}
 }
 
+// A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and C runners, and Python counts the parses.
+func TestAnOldFilesNestedPairsConvertInAFewParses(t *testing.T) {
+	defer testID(t, "dgzn0")
+	if raceOn {
+		t.Skip("not timed under -race")
+	}
+	text := func(kind, val string) string {
+		var lists, scalars, fill strings.Builder
+		for i := 0; i < 150; i++ {
+			pad := strings.Repeat("\t", i)
+			if kind == "flat" {
+				pad = ""
+			}
+			fmt.Fprintf(&lists, "%sk: [x]\n%sk:\n", pad, pad)
+			fmt.Fprintf(&scalars, "%sk: %s\n", pad, val)
+		}
+		if kind == "flat" {
+			lists.Reset()
+			lists.WriteString("k: [x]\n")
+		}
+		for i := 0; i < 3000; i++ {
+			fmt.Fprintf(&fill, "f%d: value %d\n", i, i)
+		}
+		if kind == "scalars first" {
+			return scalars.String() + lists.String() + fill.String()
+		}
+		return lists.String() + scalars.String() + fill.String()
+	}
+	for _, kind := range []string{"lists first", "scalars first", "flat"} {
+		both := []string{text(kind, "x"), text(kind, "y")}
+		var tries [][2]time.Duration
+		fine := false
+		for k := 0; k < 3 && !fine; k++ {
+			var took [2]time.Duration
+			for i, tx := range both {
+				start := time.Now()
+				m := Migrate(tx, "3.0-a37")
+				took[i] = time.Since(start)
+				if strings.Contains(m.Text, "k: x\n") {
+					t.Fatalf("%s: a pair is left", kind)
+				}
+			}
+			tries = append(tries, took)
+			fine = took[0] < 8*took[1]
+		}
+		if !fine {
+			t.Errorf("%s: pairs and plain took %v", kind, tries)
+		}
+	}
+}
+
 // A load that re-opens every block after a kept line looked for each
 // re-opened node in its parent's list, and walked the siblings between it and
 // the kept line, so the time went with the square of the blocks
@@ -9583,6 +9634,93 @@ func TestKept2WaysMergesInLineOrderInNearLinearTime(t *testing.T) {
 	// The old insert took many seconds here unloaded, and the merge milliseconds, so the bound sits far from both.
 	if took > 5*time.Second {
 		t.Fatalf("took %v", took)
+	}
+}
+
+// A fold costs the same however long the list it is in: 80,000 of them took many times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Rust and C runners, and Python counts the steps.
+func TestManyFoldsInOneBlockCostWhatPlainLinesDo(t *testing.T) {
+	defer testID(t, "dgzjn")
+	const n = 80000
+	text := func(name string) string {
+		const key, body = "\t~~~\n\tq\n\t~~~\n", "\t\t~~~\n\t\t~~~\n"
+		var b strings.Builder
+		b.WriteString("p:\n" + key + "p:\n")
+		for i := 0; i < 2*n; i++ {
+			fmt.Fprintf(&b, "\ty%d: 1\n", i)
+		}
+		b.WriteString("p(0):\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\tn%d:\n%s", i, body)
+		}
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\tn%d:\n", i)
+		}
+		b.WriteString("p:\n" + key + "p(0):\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "\t%s%d:\n%s", name, i, body)
+		}
+		return b.String()
+	}
+	folds, plain := text("n"), text("m")
+	run := func(text string, kids int) time.Duration {
+		start := time.Now()
+		doc := Parse(text)
+		took := time.Since(start)
+		if got := len(doc.arena[doc.arena[root].children[0]].children); got != kids {
+			t.Fatalf("%d fields, want %d", got, kids)
+		}
+		return took
+	}
+	var tries []time.Duration
+	for k := 0; k < 3; k++ {
+		a, b := run(folds, 3*n), run(plain, 5*n)
+		if a < 3*b {
+			return
+		}
+		tries = append(tries, a, b)
+	}
+	t.Fatalf("folds and plain lines took %v", tries)
+}
+
+// An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files in the Rust and C runners, and Python counts the steps.
+func TestFieldsByIndexUnderManyArrayLinesCostWhatPlainOnesDo(t *testing.T) {
+	defer testID(t, "dgzqf")
+	const n = 40000
+	run := func(second string) time.Duration {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "p%d:\n\ta: [x]\n\t%s\n", i, second)
+		}
+		b.WriteString(strings.Repeat("z:\n", 2*n))
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "p%d.a(0).c: 1\n", i)
+		}
+		text := b.String()
+		start := time.Now()
+		doc := Parse(text)
+		took := time.Since(start)
+		under := 0
+		for _, d := range doc.Diagnostics() {
+			if d.Code == "E028" {
+				under++
+			}
+		}
+		if under != n {
+			t.Fatalf("%q: %d array lines with a field under them, want %d", second, under, n)
+		}
+		return took
+	}
+	for _, pair := range [][2]string{{"a:\n\t\t- x", "a:\n\t\t- y"}, {"a: [x]", "a: [y]"}} {
+		var tries []time.Duration
+		fine := false
+		for k := 0; k < 3 && !fine; k++ {
+			same, plain := run(pair[0]), run(pair[1])
+			fine = same < 3*plain
+			tries = append(tries, same, plain)
+		}
+		if !fine {
+			t.Errorf("%q: the 2 took %v", pair[0], tries)
+		}
 	}
 }
 

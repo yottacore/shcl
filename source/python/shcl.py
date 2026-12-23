@@ -3924,15 +3924,69 @@ def _v2_reads_body_otherwise(lines, ch, length):
 	)
 
 
+class _Pairs:
+	"""What the pass before read, for a parse in _v2_fold_scalars() that takes each scalar beside a list of it alone as that list. So a run of them, or one under another, is one pass rather than one each (2026122212024581)."""
+
+	def __init__(self, was):
+		# (parent, merge key) -> child, for each list of one and each node with children.
+		self.kids: dict[tuple[int, tuple], int] = {}
+		for p, nd in enumerate(was.arena):
+			for c in nd.children:
+				kid = was.arena[c]
+				if kid.children or (kid.value.kind == "array" and len(kid.value.els) == 1):
+					self.kids.setdefault((p, _merge_key(kid.name, kid.value)), c)
+		# A node of this parse, to where its parent was and where it was. Its value changing takes it out.
+		self.at: dict[int, tuple[int, int | None]] = {}
+		# The line at hand has one plain value.
+		self.plain = False
+		# The lines read as a list, to its parent, name and text, and what the value is written as.
+		self.wrote: dict[int, tuple[int, str, str, str]] = {}
+		self.first = 0
+		# How many lines that were a list already each list has, and where a folded node went.
+		self.lists: dict[int, int] = {}
+		self.into: dict[int, int] = {}
+		# An index line picked an instance after one of them, or none, which could differ pass by pass.
+		self.index = False
+
+	def end(self, n):
+		while n in self.into:
+			n = self.into[n]
+		return n
+
+	def kept(self, doc):
+		"""Whether each line read as a list still has one beside it that was a list already. A list can go once the lines under a scalar move, and passes one at a time would have stopped there."""
+		if self.index:
+			return False
+		there = set()
+		nodes = [n for n, nd in enumerate(doc.arena) if nd.star_list]
+		nodes += [n for n, lines in self.lists.items() if lines > 0]
+		for n in nodes:
+			nd = doc.arena[self.end(n)]
+			if nd.value.kind == "array" and len(nd.value.els) == 1:
+				there.add((self.end(nd.parent), nd.name, nd.value.els[0].text))
+		return all((self.end(parent), name, text) in there for parent, name, text, _ in self.wrote.values())
+
+
+def _one_plain(tok):
+	"""Whether a line's value is one the fold can write in brackets."""
+	return tok.fault is None and tok.sep is not None and tok.array is None and len(tok.elements) == 1
+
+
+# The first passes read the text alone, so what they settle comes out as it always did. After them each reads what the one before found too. With lines left after the last, those count as lost, and the upgrade writes nothing.
+_FOLD_PLAIN = 8
+_FOLD_PASSES = 16
+
+
 def _v2_fold_scalars(text):
 	"""1.0 to 3.0-a37 keyed an instance by its strings alone, so `k: x` and a
 	list of `x` alone under the same parent were one instance, which a fold made
 	where the list closed. A list isn't a scalar now, so they read as 2. Each
 	such scalar is written as an array of one, and the text read again, since a
-	line of the same scalar that folded into it reads apart then. None when
-	nothing changes, else the text, the lines written, and the lines of each
-	such scalar left as it was because its line holds a child's value, as
-	`k[x].c: 1` does (2026120111534761)."""
+	line of the same scalar that folded into it reads apart then, and the lines
+	under it can make a new pair. None when nothing changes, else the text, the
+	lines written, and the lines of each such scalar left as it was because its
+	line holds a child's value, as `k[x].c: 1` does (2026120111534761), or
+	because _FOLD_PASSES ran out."""
 	# Only a stacked list or brackets make an array.
 	if "-" not in text and "[" not in text:
 		return None
@@ -3940,10 +3994,22 @@ def _v2_fold_scalars(text):
 	tok = Tokens()
 	wrote_at: list[int] = []
 	held: set[int] = set()
-	# Each pass writes at least one scalar, which is then an array, so the
-	# passes are fewer than the lines.
-	for _ in range(len(lines)):
-		arena = Document.parse("\n".join(lines)).arena
+	was = None
+	for turn in range(1, _FOLD_PASSES + 1):
+		joined = "\n".join(lines)
+		doc = None
+		folded: list[tuple[int, str]] = []
+		if was is not None and turn > _FOLD_PLAIN:
+			parser = _Parser()
+			pairs = parser.pairs = _Pairs(was)
+			doc = parser.parse(joined, Strictness.Standard)
+			if pairs.kept(doc):
+				folded = [(line, w[3]) for line, w in pairs.wrote.items()]
+			else:
+				doc = None
+		if doc is None:
+			doc = Document.parse(joined)
+		arena = doc.arena
 		hits = []
 		stack = [_ROOT]
 		while stack:
@@ -3963,27 +4029,43 @@ def _v2_fold_scalars(text):
 					if any(arena[k].line == nd.line for k in nd.children):
 						held.add(nd.line)
 					else:
-						hits.append((nd.line - 1, _emit_array(nd.value.els[:1])))
-		before = len(wrote_at)
-		for i, with_ in hits:
-			if i >= len(lines):
-				continue
-			line = lines[i]
-			bom = "\ufeff" if i == 0 and line.startswith("\ufeff") else ""
-			body = line[len(bom):].rstrip("\r")
-			indent = _leading_ws(body)
-			rest = _trim_wsp_end(body[len(indent):])
-			_lex_line(rest, ":", False, _Lex.Current, tok)
-			if tok.fault is not None or tok.sep is None or tok.array is not None or len(tok.elements) != 1:
-				continue
-			b = rest.encode("utf-8", "surrogatepass")
-			new = b[:tok.value[0]] + with_.encode("utf-8", "surrogatepass") + b[tok.value[1]:]
-			at = len(bom) + len(indent) + len(rest)
-			lines[i] = bom + indent + new.decode("utf-8", "surrogatepass") + line[at:]
-			wrote_at.append(i + 1)
-		if len(wrote_at) == before:
+						hits.append((nd.line, _emit_array(nd.value.els[:1])))
+		# The parse read these as written already, so only a hit needs another.
+		for at, with_ in folded:
+			if _write_folded(lines, at, with_, tok, True):
+				wrote_at.append(at)
+		again = False
+		last = turn == _FOLD_PASSES
+		for at, with_ in hits:
+			if _write_folded(lines, at, with_, tok, not last):
+				again = True
+				if last:
+					held.add(at)
+				else:
+					wrote_at.append(at)
+		if not again:
 			break
+		was = doc
 	return ("\n".join(lines), wrote_at, sorted(held)) if wrote_at or held else None
+
+
+def _write_folded(lines, at, with_, tok, write):
+	"""Writes with_ as the value of line at, or with write False only says whether it can be."""
+	if at < 1 or at > len(lines):
+		return False
+	line = lines[at - 1]
+	bom = "\ufeff" if at == 1 and line.startswith("\ufeff") else ""
+	body = line[len(bom):].rstrip("\r")
+	indent = _leading_ws(body)
+	rest = _trim_wsp_end(body[len(indent):])
+	_lex_line(rest, ":", False, _Lex.Current, tok)
+	if not _one_plain(tok):
+		return False
+	if write:
+		b = rest.encode("utf-8", "surrogatepass")
+		new = b[:tok.value[0]] + with_.encode("utf-8", "surrogatepass") + b[tok.value[1]:]
+		lines[at - 1] = bom + indent + new.decode("utf-8", "surrogatepass") + line[len(bom) + len(indent) + len(rest):]
+	return True
 
 
 def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, ambiguous_at=None):
@@ -4143,6 +4225,19 @@ def _migrate_text(text, from_v2, stamp, beta, step, keep_whole, split_at=None, a
 				split_at.append(line)
 		if split_at is not None:
 			split_at[:] = sorted(set(split_at))
+	# An index line that counted 2 equal instances as 2, or a line between them, reads otherwise now, so it counts lost and is named, and the upgrade writes nothing (2026122212024657). The text can load clean.
+	apart = _folds_apart("".join(out))
+	if apart:
+		# One that may be 3.0 counts only what the rewrite gave.
+		had = set(_folds_apart(text)) if not st.from_v2 and st.v2 is _V2Read.EITHER else set()
+		for line in apart:
+			if line in had:
+				continue
+			st.lost += 1
+			if split_at is not None:
+				split_at.append(line)
+		if split_at is not None:
+			split_at[:] = sorted(set(split_at))
 	# 2.x let a comma list head lines of its own, and nothing spells that
 	# now: in brackets it is E028, and as one string it reads as another
 	# value.
@@ -4190,6 +4285,46 @@ def _fields_beside_items(text):
 	return sorted({d.line for d in Document.parse(text).diagnostics() if d.code == "E001"})
 
 
+def _folds_apart(text):
+	"""The lines that read otherwise now that 2 equal blocks or lists of one name are one instance from the line that makes them equal. 1.1 to 3.0-a37 joined them at the end of the parse, and 1.0 never did, so an index on a line before that counted both, and a line between put its fields ahead of the second one's."""
+	# A fence or a stacked list under its field's line is what joins late.
+	if "~~~" not in text and "```" not in text and "-" not in text:
+		return []
+	parser = _Parser()
+	parser.late = True
+	then = parser.parse(text, Strictness.Standard)
+	if not parser.late_twins:
+		return []
+	now = Document.parse(text)
+
+	def by_name(doc, n):
+		# By name, since the order of 2 names is nothing a read sees.
+		names: dict[str, list[int]] = {}
+		for c in doc.arena[n].children:
+			names.setdefault(doc.arena[c].name, []).append(c)
+		return names
+
+	at = set()
+	todo = [(_ROOT, _ROOT)]
+	while todo:
+		a, b = todo.pop()
+		was, now_has = by_name(then, a), by_name(now, b)
+		for name in was.keys() | now_has.keys():
+			olds, news = was.get(name, []), now_has.get(name, [])
+			for k in range(max(len(olds), len(news))):
+				w = then.arena[olds[k]] if k < len(olds) else None
+				n = now.arena[news[k]] if k < len(news) else None
+				if w is not None and n is not None and _merge_key(name, w.value) == _merge_key(name, n.value):
+					todo.append((olds[k], news[k]))
+					continue
+				# The first of a name says it.
+				first = w or n
+				if first is not None:
+					at.add(first.line)
+				break
+	return sorted(at)
+
+
 class Upgrade:
 	"""What upgrade() made of a document, and upgrade_file() of a file.
 
@@ -4212,7 +4347,7 @@ class Upgrade:
 	from upgrade(), and when nothing was written. errors_left: with from_, the
 	input's lines still in error once converted, and with from_ or without, a
 	line the old format refused, where these rules open or close a raw block
-	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`; nonempty means nothing is
+	on it and that format didn't, or the other way, alone, and without from_ or a Format line, in a file found to be 1.0 to 2.0, a scalar's line where the rewrite gives it a list of it alone under the same parent, as a `*` list of `x` beside `k: x`, since those formats read the 2 as one instance, and in a file found to be older than 3.0-9ef, with or without from_, an index line that counted 2 equal blocks or lists as 2, which are one from the line that makes them equal now, and a field line beside a `- ` item under one parent that these rules give E001 and that format read, as `c: 1` after `* a`, and in a file found to be 3.0-9ef, every line these rules give E001, since 3.0-9ef kept its field, as `srv(0).tls: on` after `- web`; nonempty means nothing is
 	written and text is the input, since the next run with from_ would take
 	the fresh text for that format again. bad_from: from_ names no format
 	known_format() takes, such as `1.2` or `2.0.0`, so nothing was converted
@@ -5572,13 +5707,8 @@ class _Parser:
 		# line and a plain text file parses in quadratic time.
 		self.pend_marks = []
 		self.saw_blank = False  # a blank line waits to become the next bound node's blank_before
-		# An open stacked list defers its merge-key remap (rebuilding the key per
-		# element is O(list^2) time); (node, map key, display key) at deferral
-		# start, flushed before any map lookup and at end of parse.
+		# An open stacked list, with its map and display keys from before its first item. _close_list() rekeys it once no more items can join, since the key of a list half read could match another's.
 		self.star_open = None
-		# Parents where a remap ended up on a key a sibling already held: the only
-		# places a duplicate can survive the keyed lookup, so the fold starts here.
-		self.late_dups = []
 		# Each fold or re-mention, for _adopt_folded(): the node a later line
 		# joined, that line, and the blank above it.
 		self.folded: list[list] = []
@@ -5599,9 +5729,24 @@ class _Parser:
 		self.kept_arrays = False
 		# The text's lines, and the last array line each node's level was
 		# opened by, for one found to have a field under it after it bound
-		# (E028): (line, leading line count, had a trailing comment, blank).
+		# (E028): (line, leading line count, note, blank, upto, rec). The note is None when the node had no trailing comment before the line, so the line's own is that one. Else it's where the line's own comment is among the leading lines, if it has one.
+		# rec is where the line's own record is in folded, None for a line that made its node. Looking for it took a walk per array line (2026122215024774).
 		self.src: list[str] = []
-		self.array_lines: dict[int, tuple[int, int, bool, bool]] = {}
+		self.array_lines: dict[int, tuple[int, int, int | None, bool, int | None, int | None]] = {}
+		# Nodes a bracket line made that a stacked list joined. The list still gives them their value once an E028 took the bracket line.
+		self.listed: set[int] = set()
+		# Each child's neighbors in its parent's list and when it was put there, kept from the first fold on. Finding the child there, and moving the rest down over it, each took a walk of the list per fold (2026122210391128). The last rises along every list, since a child only ever goes at the end of one, and it's _NIL once a fold took the child.
+		self.kin_prev: list[int] = []
+		self.kin_next: list[int] = []
+		self.kin_seq: list[int] = []
+		self.kin_made = 0
+		# Parent -> how many children a fold took that are still in its list.
+		self.holes: dict[int, int] = {}
+		# Set to join equal blocks and lists at the end, as 1.1 to beta1 did, for _folds_apart(). late_twins has the ones left to join.
+		self.late = False
+		self.late_twins: list[int] = []
+		# Set for _v2_fold_scalars(), to read a scalar beside a list of it as that list.
+		self.pairs: _Pairs | None = None
 		# parse_limited's caps, 0 = uncapped: nodes counted against the arena
 		# (root excluded) plus held, elements against a single value's cell,
 		# diagnostics against the list. Past the diagnostic cap nothing is
@@ -5655,6 +5800,11 @@ class _Parser:
 		the same value, that one keeps its value and the field opens on its
 		own. Returns the field, which takes the level."""
 		mark = self.array_lines.pop(node, None)
+		if self.pairs is not None and mark is not None and self.pairs.lists.get(node) and mark[0] not in self.pairs.wrote:
+			self.pairs.lists[node] -= 1
+		if mark is None and node in self.listed:
+			# An earlier line under it took the bracket line, and what is left is the list's (2026122209534733).
+			return self._open_beside(node, self.arena[node].line)
 		line = mark[0] if mark is not None else self.arena[node].line
 		if line < 1 or line > len(self.src):
 			return node
@@ -5662,35 +5812,34 @@ class _Parser:
 		self._err(line, "E028", "an array on a field with lines under it; the field takes one plain value or none")
 		self.kept_owed += 1
 		self.kept_arrays = True
-		if mark is not None and mark[0] != self.arena[node].line:
-			_, leads, trailing, blank = mark
+		ttok = Tokens()
+		tokenize(text, ":", False, Rules.Current, ttok)
+		noted = ttok.comment is not None
+		if mark is not None and self._beside(mark, self.arena[node]):
+			_, leads, note, blank, upto, rec = mark
 			nd = self.arena[node]
-			name, name_src, up = nd.name, nd.name_src, nd.parent
 			# The lines this one brought to the binding it joined go with it,
 			# and so do its blank and its comment, which its kept text has.
-			blank_before = blank
-			for f in reversed(self.folded):
-				if f[0] == node and f[1] == mark[0]:
-					f[2] = False
-					break
+			blank_before = blank and mark[0] != nd.line
+			if rec is not None:
+				self.folded[rec][2] = False
 			t = nd._triv()
-			at = min(leads, len(t.leading))
-			moved = t.leading[at:]
-			del t.leading[at:]
-			if not trailing:
+			end = len(t.leading) if upto is None else min(upto, len(t.leading))
+			at = min(leads, end)
+			moved = t.leading[at:end]
+			del t.leading[at:end]
+			if noted:
+				if note is None:
+					t.trailing = ""
+				elif at <= note < end:
+					del moved[note - at]
+			elif note is None and upto is None and t.trailing:
+				# A later line's, and that line opened this field.
+				moved.append(_Lead(t.trailing, False))
 				t.trailing = ""
-			else:
-				ttok = Tokens()
-				tokenize(text, ":", False, Rules.Current, ttok)
-				if ttok.comment is not None and moved:
-					moved.pop()
-			opened = self._select_or_create(up, name, name_src, _empty(), line)
+			opened = self._open_beside(node, line)
 			moved.append(_Lead(text, blank_before, 0, line))
 			self.arena[opened]._triv().leading.extend(moved)
-			for k in range(len(self.stack) - 1, -1, -1):
-				if self.stack[k][1] == node:
-					self.stack[k] = (self.stack[k][0], opened)
-					break
 			return opened
 		nd = self.arena[node]
 		old_key = _merge_key(nd.name, nd.value)
@@ -5701,14 +5850,26 @@ class _Parser:
 		blank_before = nd.blank_before
 		nd.blank_before = False
 		t = nd._triv()
+		# The first line's own comment is always the trailing one. With none of its own, that's a later line's (2026122209534589).
+		if t.trailing and not noted:
+			t.leading.append(_Lead(t.trailing, False))
 		t.trailing = ""
 		t.leading.append(_Lead(text, blank_before, 0, line))
-		self._remap_child(node, old_key, old_disp)
-		return node
+		return self._remap_child(node, old_key, old_disp)
+
+	def _open_beside(self, node, line):
+		"""Open the field beside an array that keeps its value, and give it the array's level."""
+		nd = self.arena[node]
+		opened = self._select_or_create(nd.parent, nd.name, nd.name_src, _empty(), line)
+		for k in range(len(self.stack) - 1, -1, -1):
+			if self.stack[k][1] == node:
+				self.stack[k] = (self.stack[k][0], opened)
+				break
+		return opened
 
 	def _select_or_create(self, parent, name, name_src, value, line):
 		"""Find (or create by merge rule) the child of `parent` with this (name, value)."""
-		self._star_flush()
+		self._close_list()
 		map_key = _merge_key(name, value)
 		cmap = self.child_map[parent]
 		if cmap is not None:
@@ -5718,6 +5879,7 @@ class _Parser:
 		idx = len(self.arena)
 		node = _Node(name, value, parent, line, name_src)
 		self.arena.append(node)
+		self._link_kid(parent, idx)
 		self.arena[parent].children.append(idx)
 		self.child_map.append(None)
 		self.disp_map.append(None)
@@ -5730,85 +5892,196 @@ class _Parser:
 		dmap.setdefault((name, _disp_key(node.value)), idx)
 		return idx
 
-	def _star_flush(self):
-		"""Apply an open stacked list's deferred remap. Runs before any map lookup
-		(and at end of parse), so both maps are always fresh when queried."""
-		if self.star_open is not None:
-			node, key, disp = self.star_open
-			self.star_open = None
-			self._remap_child(node, key, disp)
+	@staticmethod
+	def _beside(mark, nd):
+		"""True when another line gave `nd` the array line's value too, so a field under that one opens beside it. The mark's fifth part is how many leading lines the node had when a stacked list of the same value joined it, None with none."""
+		return mark[0] != nd.line or mark[4] is not None
 
-	def _remap_child(self, node, old_key, old_disp):
-		"""A node's value mutated in place (empty field filled, star element added):
-		move its map entry from the old key to the new one. First-wins on both
-		sides so lookups keep matching the earliest sibling, like the scan did."""
-		parent = self.arena[node].parent
-		name = self.arena[node].name
+	def _close_list(self):
+		"""Rekey the open stacked list once its level is closed, so no more items can join it. Runs before anything looks a sibling up, and at the end of the parse. A list whose level is still open keeps its old key: only a fence under it looks anything up then, for a raw value."""
+		if self.star_open is None:
+			return
+		node, key, disp = self.star_open
+		if any(n == node for _, n in self.stack):
+			return
+		self.star_open = None
+		self._remap_child(node, key, disp)
+
+	def _key_child(self, parent, key, node):
+		"""Enter a child in its parent's maps. First-wins, so lookups keep
+		matching the earliest sibling, like the scan did."""
 		cmap = self.child_map[parent]
 		if cmap is None:
 			cmap = self.child_map[parent] = {}
-		if cmap.get(old_key) == node:
-			del cmap[old_key]
-		if cmap.setdefault(_merge_key(name, self.arena[node].value), node) != node:
-			self.late_dups.append(parent)
+		cmap[key] = node
 		dmap = self.disp_map[parent]
 		if dmap is None:
 			dmap = self.disp_map[parent] = {}
-		if dmap.get(old_disp) == node:
-			del dmap[old_disp]
-		dmap.setdefault((name, _disp_key(self.arena[node].value)), node)
+		dmap.setdefault((self.arena[node].name, _disp_key(self.arena[node].value)), node)
 
-	def _fold_late_dups(self):
-		"""A value that mutates after its sibling group was keyed - an empty field
-		filled by a fence, a stacked list closed - can end up on a key an earlier
-		sibling already holds, which the keyed lookup can no longer catch. Fold
-		those pairs so the tree matches a reparse of its own canonical text.
-		Only the parents _remap_child flagged can hold one. Shallowest first,
-		since a fold hands the survivor more children and the order they arrive
-		in decides whose trailing comment wins; folding keeps depths."""
-		parents = set()
-		for n in self.late_dups:
-			depth, up = 0, n
-			while up != _ROOT:
-				up = self.arena[up].parent
-				depth += 1
-			parents.add((depth, n))
-		self.late_dups = []
-		for _, n in sorted(parents):
-			self._fold_dups_from(n)
+	def _unkey_child(self, parent, key, disp, node):
+		"""Take a child out of its parent's maps, under the keys it has there."""
+		cmap = self.child_map[parent]
+		if cmap is not None and cmap.get(key) == node:
+			del cmap[key]
+		dmap = self.disp_map[parent]
+		if dmap is not None and dmap.get(disp) == node:
+			del dmap[disp]
 
-	def _fold_dups_from(self, start):
-		"""Depth-first below start, and only into survivors: a fold moves the
-		loser's children up to join the survivor's, where they can pair. A fold
-		hints the way a merge at parse time does (_select_or_create): when the
-		two were not next to each other, or sit under a hinted re-open
-		(20260923 item 11)."""
-		# Explicit stack: parse-side walks stay iterative so depth can't blow
-		# Python's recursion limit.
-		stack = [start]
-		while stack:
-			parent = stack.pop()
-			kids = self.arena[parent].children
-			# Keyed to positions in keep, so a survivor's grew flag sits beside it.
-			first: dict = {}
-			keep: list[int] = []
-			grew: list[bool] = []
-			for c in kids:
+	def _remap_child(self, node, old_key, old_disp):
+		"""A node's value changed in place (an empty field filled by a fence, a
+		stacked list closed, an array line emptied): move its map entries from
+		the old key to the new one. A sibling that holds the new one already is
+		the same instance from here on, so the 2 fold now and not at the end of
+		the parse, or a later index would count both (2026122123101355).
+		Returns the node that stays."""
+		nd = self.arena[node]
+		parent = nd.parent
+		if self.pairs is not None:
+			self.pairs.at.pop(node, None)
+		self._unkey_child(parent, old_key, old_disp, node)
+		key = _merge_key(nd.name, nd.value)
+		cmap = self.child_map[parent]
+		twin = None if cmap is None else cmap.get(key)
+		if twin is None:
+			self._key_child(parent, key, node)
+			return node
+		if self.late:
+			self.late_twins.append(node)
+			return node
+		# The later of the 2 goes.
+		self._track_kin()
+		kept, gone = (node, twin) if self.kin_seq[node] < self.kin_seq[twin] else (twin, node)
+		apart = self.kin_prev[gone] != kept
+		self._take_kid(parent, gone)
+		if kept == node:
+			self._unkey_child(parent, key, (nd.name, _disp_key(nd.value)), twin)
+			self._key_child(parent, key, node)
+		for i, (ind, n) in enumerate(self.stack):
+			if n == gone:
+				self.stack[i] = (ind, kept)
+		# Only into nodes that stay: a fold moves the loser's children up to
+		# join the survivor's, where they can pair. An explicit stack, so depth
+		# can't blow Python's recursion limit.
+		grown = [(kept, self._fold_pair(parent, kept, gone, apart))]
+		opened = {kept}
+		while grown:
+			up, first = grown.pop()
+			opened.discard(up)
+			keep = self.arena[up].children
+			moved = keep[first:]
+			del keep[first:]
+			for c in moved:
 				key = _merge_key(self.arena[c].name, self.arena[c].value)
-				i = first.get(key)
-				if i is not None:
-					# Apart when a sibling kept since stands between them, as a
-					# merge at parse time asks of the newest child.
-					self._hint_fold(parent, keep[i], c, i + 1 != len(keep))
-					self.folded.append([keep[i], self.arena[c].line, self.arena[c].blank_before])
-					_fold_node_into(self.arena, keep[i], c)
-					grew[i] = True
+				cmap = self.child_map[up]
+				t = None if cmap is None else cmap.get(key)
+				if t is not None:
+					start = self._fold_pair(up, t, c, not keep or keep[-1] != t)
+					# Two late twins can go into one node, whose first turn takes both's children (2026122213403175).
+					if t not in opened:
+						opened.add(t)
+						grown.append((t, start))
 				else:
-					first[key] = len(keep)
+					self._link_kid(up, c)
 					keep.append(c)
-					grew.append(False)
-			stack.extend(k for k, g in zip(keep, grew) if g)
-			self.arena[parent].children = keep
+					self._key_child(up, key, c)
+		return kept
+
+	def _track_kin(self):
+		"""Fill the kin lists for the tree so far, at the first fold. Most files have none, and pay nothing for it."""
+		if self.kin_seq:
+			return
+		n = len(self.arena)
+		self.kin_prev, self.kin_next, self.kin_seq = [_NIL] * n, [_NIL] * n, [_NIL] * n
+		for nd in self.arena:
+			prev = _NIL
+			for c in nd.children:
+				self.kin_prev[c] = prev
+				self.kin_seq[c] = self.kin_made
+				self.kin_made += 1
+				if prev != _NIL:
+					self.kin_next[prev] = c
+				prev = c
+
+	def _link_kid(self, parent, node):
+		"""A child about to go at the end of its parent's list. The last one there is never a hole."""
+		if not self.kin_seq:
+			return
+		while len(self.kin_seq) <= node:
+			self.kin_prev.append(_NIL)
+			self.kin_next.append(_NIL)
+			self.kin_seq.append(_NIL)
+		kids = self.arena[parent].children
+		prev = kids[-1] if kids else _NIL
+		if prev != _NIL:
+			self.kin_next[prev] = node
+		self.kin_prev[node], self.kin_next[node], self.kin_seq[node] = prev, _NIL, self.kin_made
+		self.kin_made += 1
+
+	def _take_kid(self, parent, node):
+		"""Take a child out of its parent's list. It stays there as a hole until the holes are half the list, so a fold doesn't move the rest each time."""
+		prev, after = self.kin_prev[node], self.kin_next[node]
+		if prev != _NIL:
+			self.kin_next[prev] = after
+		if after != _NIL:
+			self.kin_prev[after] = prev
+		self.kin_seq[node] = _NIL
+		kids = self.arena[parent].children
+		holes = self.holes.get(parent, 0) + 1
+		while kids and self.kin_seq[kids[-1]] == _NIL:
+			kids.pop()
+			holes -= 1
+		self.holes[parent] = holes
+		if holes > len(kids) // 2:
+			self._close_holes(parent)
+
+	def _close_holes(self, parent):
+		if self.holes.pop(parent, 0):
+			kids = self.arena[parent].children
+			kids[:] = [c for c in kids if self.kin_seq[c] != _NIL]
+
+	def _kids(self, parent):
+		"""A node's children but for the holes."""
+		kids = self.arena[parent].children
+		return [c for c in kids if self.kin_seq[c] != _NIL] if self.holes.get(parent) else kids
+
+	def _fold_pair(self, parent, kept, gone, apart):
+		"""Fold one pair, hinting the way a merge at parse time does
+		(_select_or_create): when the 2 were not next to each other, or sit
+		under a hinted re-open (20260923 item 11). Returns where the loser's
+		children start among the survivor's, not keyed there yet."""
+		self._hint_fold(parent, kept, gone, apart)
+		if self.pairs is not None:
+			self.pairs.into[gone] = kept
+			self.pairs.lists[kept] = self.pairs.lists.get(kept, 0) + self.pairs.lists.pop(gone, 0)
+		line = self.reentered.pop(gone, None)
+		if line is not None:
+			self.reentered.setdefault(kept, line)
+		self.folded.append([kept, self.arena[gone].line, self.arena[gone].blank_before])
+		leads = len(self.arena[kept].leading())
+		mark = self.array_lines.pop(gone, None)
+		if mark is not None:
+			at, before, note, blank, upto, _ = mark
+			if note is not None:
+				note += leads
+			elif self.arena[kept].trailing():
+				# The fold puts it after the later one's leading lines.
+				note = leads + len(self.arena[gone].leading())
+			rec = len(self.folded) - 1 if at == self.arena[gone].line else None
+			self.array_lines[kept] = (at, before + leads, note, blank, None if upto is None else upto + leads, rec)
+		else:
+			mark = self.array_lines.get(kept)
+			if mark is not None and mark[4] is None:
+				self.array_lines[kept] = (*mark[:4], leads, mark[5])
+		if (self.arena[gone].star_list or gone in self.listed) and not self.arena[kept].star_list:
+			self.listed.add(kept)
+		self.child_map[gone] = None
+		self.disp_map[gone] = None
+		self.kin_seq[gone] = _NIL
+		self._close_holes(gone)
+		first = len(self.arena[kept].children)
+		_fold_node_into(self.arena, kept, gone)
+		return first
 
 	def _hint_fold(self, parent, kept, gone, apart):
 		at, line = self.arena[kept].line, self.arena[gone].line
@@ -6080,14 +6353,16 @@ class _Parser:
 		if not any(s.selector is not None and s.selector[0] == "idx" for s in steps):
 			return False
 		node = self._held_node(parent)
-		if node is None:
-			return False
+		if node is not None:
+			node = self._array_opens(node)
 		for seg in steps:
-			node = self._found_step(node, seg)
+			if node is not None:
+				node = self._found_step(node, seg)
 			if node is None:
 				return False
 			if self.arena[node].star_list:
 				return True
+			node = self._array_opens(node)
 		return False
 
 	def _held_node(self, parent):
@@ -6099,14 +6374,15 @@ class _Parser:
 		start = len(self.stack) - 1
 		while start > 1 and self.stack[start - 1][1] == _LAZY:
 			start -= 1
-		node = self.stack[start - 1][1]
+		node = self._array_opens(self.stack[start - 1][1])
 		for lz in self.lazies:
 			if lz[0] < start:
 				continue
 			for seg in lz[1]:
-				node = self._found_step(node, seg)
-				if node is None:
-					return None
+				if node is not None:
+					node = self._found_step(node, seg)
+				if node is not None:
+					node = self._array_opens(node)
 		return node
 
 	def _index_miss(self, parent, segs):
@@ -6136,9 +6412,12 @@ class _Parser:
 		nd = self.arena[node]
 		if node == _ROOT or nd.star_list or nd.value.kind != "array":
 			return node
+		empty = self._empty_child(nd.parent, nd.name)
 		mark = self.array_lines.get(node)
-		if mark is not None and mark[0] != nd.line and 1 <= mark[0] <= len(self.src):
-			return self._empty_child(nd.parent, nd.name)
+		if empty is not None or (mark is None and node in self.listed):
+			return empty
+		if mark is not None and self._beside(mark, nd) and 1 <= mark[0] <= len(self.src):
+			return None
 		return node
 
 	def _found_step(self, cur, seg):
@@ -6152,7 +6431,7 @@ class _Parser:
 			return self._find_by_value(cur, seg.name, sel[1])
 		if sel[0] == "idx":
 			seen = 0
-			for c in self.arena[cur].children:
+			for c in self._kids(cur):
 				if self.arena[c].name == seg.name:
 					if seen == sel[1]:
 						return c
@@ -6183,7 +6462,7 @@ class _Parser:
 		if cut == 0:
 			return
 		parent = self.arena[node].parent
-		kids = self.arena[parent].children
+		kids = self._kids(parent)
 		above = None
 		if self.arena[node].line == line:
 			k = next((j for j in range(len(kids) - 1, -1, -1) if kids[j] == node), None)
@@ -6255,7 +6534,7 @@ class _Parser:
 	def _attach_path(self, parent, segs, value, line, indent):
 		"""Walk path segments under `parent`, select-or-creating; returns the node
 		for the last segment with `value`. None aborts the line (diagnosed)."""
-		self._star_flush()
+		self._close_list()
 		if parent != _ROOT and not self.arena[parent].star_list and self.arena[parent].value.kind == "array":
 			parent = self._array_under(parent)
 		# Nesting cap: parent depth plus the segments this line adds. Checked
@@ -6299,13 +6578,15 @@ class _Parser:
 				k = sel[1]
 				found = None
 				seen = 0
-				for c in self.arena[cur].children:
+				for c in self._kids(cur):
 					if self.arena[c].name == seg.name:
 						if seen == k:
 							found = c
 							break
 						seen += 1
 				if found is not None:
+					if self.pairs is not None and self.pairs.wrote and self.arena[found].line >= self.pairs.first:
+						self.pairs.index = True
 					# A bare number picks by position, so where another instance
 					# has it as its value, that may be the one meant (H010).
 					named = self._find_by_value(cur, seg.name, str(k))
@@ -6333,6 +6614,8 @@ class _Parser:
 			else:
 				parent = cur
 				before = len(self.arena)
+				if self.pairs is not None:
+					value = self._paired(cur, seg.name, value, line)
 				cur = self._select_or_create(cur, seg.name, seg.name_src, value, line)
 				# Two separately-written bindings just combined: legal (the
 				# merge rule), but only the parser can see it happened, so
@@ -6354,6 +6637,36 @@ class _Parser:
 							"H002"))
 						self.reentered[cur] = line
 		return cur
+
+	def _paired(self, parent, name, value, line):
+		"""The list a scalar line is read as, where the pass before had a list of it alone at the same path, else the value as it is. A scalar there already is one the fold can't write, and the line is part of it."""
+		pairs = self.pairs
+		if pairs is None or value.kind != "cell" or not pairs.plain:
+			return value
+		cmap = self.child_map[parent]
+		if cmap is not None and _merge_key(name, value) in cmap:
+			return value
+		path = []
+		up = parent
+		while up != _ROOT:
+			path.append(up)
+			up = self.arena[up].parent
+		at = _ROOT
+		for n in reversed(path):
+			was = pairs.at.get(n)
+			if was is None or was[0] != at:
+				was = pairs.at[n] = (at, pairs.kids.get((at, _merge_key(self.arena[n].name, self.arena[n].value))))
+			at = was[1]
+			if at is None:
+				return value
+		text = value.els[0].text
+		listed = _array(value.els[:1])
+		if (at, _merge_key(name, listed)) not in pairs.kids:
+			return value
+		if not pairs.wrote:
+			pairs.first = line
+		pairs.wrote[line] = (parent, name, text, _emit_array(value.els[:1]))
+		return listed
 
 	def _find_by_value(self, cur, name, text):
 		"""The child of `cur` named `name` whose one plain value is the selector
@@ -6406,13 +6719,13 @@ class _Parser:
 		if parent == _ROOT:
 			self._refuse(line, "E006", "raw block with no parent field", _OUT_DROPPED, indent)
 			return None
+		self._close_list()
 		if self.arena[parent].value.is_empty():
 			pnode = self.arena[parent]
 			old_key = _merge_key(pnode.name, pnode.value)
 			old_disp = (pnode.name, _disp_key(pnode.value))
 			pnode.value = value
-			self._remap_child(parent, old_key, old_disp)
-			return parent
+			return self._remap_child(parent, old_key, old_disp)
 		name = self.arena[parent].name
 		name_src = self.arena[parent].name_src
 		grandparent = self.arena[parent].parent
@@ -6448,22 +6761,14 @@ class _Parser:
 			return False
 		node = self.arena[parent]
 		if node.value.kind == "empty":
-			old_key = _merge_key(node.name, node.value)
-			old_disp = (node.name, _disp_key(node.value))
+			self._close_list()
+			self.star_open = (parent, _merge_key(node.name, node.value), (node.name, _disp_key(node.value)))
 			node.value = _array([el])
 			node.star_list = True
-			# First element: remap now (Empty -> cell changes both keys), then
-			# open the deferral window with the current keys. Rebuilding the
-			# keys per appended element was O(list^2) time; the maps only need
-			# to be fresh when queried, and every query flushes first.
-			self._remap_child(parent, old_key, old_disp)
-			k = _merge_key(node.name, node.value)
-			d = (node.name, _disp_key(node.value))
-			self.star_open = (parent, k, d)
 		else:
 			# The item arm kept any other value's item (E011).
 			if self.star_open is None or self.star_open[0] != parent:
-				self._star_flush()
+				self._close_list()
 				old_key = _merge_key(node.name, node.value)
 				old_disp = (node.name, _disp_key(node.value))
 				self.star_open = (parent, old_key, old_disp)
@@ -6695,9 +7000,11 @@ class _Parser:
 						misplaced = [p for p in self.pending[:k + 1] if p.text.startswith((" ", "\t"))]
 						self.pending[:k + 1] = moved + misplaced
 						self._give_pending(parent, base, len(moved), "inside")
+					# The line the block belongs to, which a fold of the filled field leaves.
+					filled = self.arena[parent].line if parent != _ROOT and self.arena[parent].value.is_empty() else None
 					node = self._bind_block(parent, value, lineno, indent)
 					if node is not None:
-						self.ends.append((self.arena[node].line, nxt))
+						self.ends.append((self.arena[node].line if filled is None else filled, nxt))
 						self._attach_trivia(node, indent, comment)
 				i = nxt
 				continue
@@ -6832,6 +7139,7 @@ class _Parser:
 			f = _name_fault(tok)
 			if f is None and not tok.capped:
 				f = _value_side_fault(tok)
+			self._close_list()
 			listed = self._under_items(parent) or self._through_items(parent, segments)
 			if f is not None:
 				msg = f.msg if f.at is None else f"{f.msg}, at column {len(indent) + lead + f.at + 1}"
@@ -6870,6 +7178,8 @@ class _Parser:
 			# way, since an instance written above it later would make it bind.
 			miss = self._index_miss(parent, segments)
 			if miss is not None:
+				if self.pairs is not None and self.pairs.wrote:
+					self.pairs.index = True
 				msg = _no_instance(tok, segments, miss)
 				if _line_fence(tok) is not None:
 					self._refuse(lineno, "E003", msg, _OUT_DROPPED, indent)
@@ -6904,6 +7214,8 @@ class _Parser:
 			held_open = parent == _LAZY
 			parent = self._open_lazy(parent)
 			nsegs = len(segments)
+			if self.pairs is not None:
+				self.pairs.plain = _one_plain(tok)
 			node = self._attach_path(parent, segments, value, lineno, indent)
 			if node is not None:
 				if not held_open:
@@ -6933,7 +7245,7 @@ class _Parser:
 				# turns out to have a field under it.
 				# Its blank is the blank above the line, which a re-mention owes
 				# the line after it.
-				mark = (lineno, len(self.arena[node].leading()), self.arena[node].trailing() != "", had_blank)
+				leads, second = len(self.arena[node].leading()), self.arena[node].trailing() != ""
 				# A re-mention's blank goes on with what it leaves, in
 				# _adopt_folded().
 				again = self.arena[node].line != lineno
@@ -6948,19 +7260,31 @@ class _Parser:
 					k = next((j for j in range(len(self.pending) - 1, -1, -1) if _is_field(self.pending[j].text)), None)
 					if k is not None:
 						self._give_pending(self._head_of(node, nsegs), indent, k + 1, "leading")
+				rec = len(self.folded) if again else None
 				if again:
 					self.folded.append([node, lineno, had_blank])
 				self._attach_trivia(node, indent, comment)
 				self.stack.append((indent, node))
-				if tok.array is not None:
-					self.array_lines[node] = mark
+				if self.pairs is not None and tok.array is not None:
+					self.pairs.lists[node] = self.pairs.lists.get(node, 0) + 1
+				if tok.array is not None or (self.pairs is not None and lineno in self.pairs.wrote):
+					note = max(len(self.arena[node].leading()) - 1, 0) if second else None
+					self.array_lines[node] = (lineno, leads, note, had_blank, None, rec)
 			i = nxt
-		self._star_flush()
 		# Indented tail comments keep their block; only top-level ones orphan.
-		# Before the fold, which moves a dropped instance's comments over to
-		# the one it joins: after it they would hang on the dropped one.
+		# Before the last list closes, which can fold it into an earlier one:
+		# its own comments come first there.
 		self._hang_deeper_pending("")
-		self._fold_late_dups()
+		del self.stack[1:]
+		self._close_list()
+		self.late = False
+		for n in self.late_twins:
+			# An earlier one of these can have taken it along.
+			if not self.kin_seq or self.kin_seq[n] != _NIL:
+				nd = self.arena[n]
+				self._remap_child(n, _merge_key(nd.name, nd.value), (nd.name, _disp_key(nd.value)))
+		for n in list(self.holes):
+			self._close_holes(n)
 		for n in range(len(self.arena)):
 			_settle_block(self.arena, n, 1)
 		self._emit_repeated_leaf_hints()
@@ -8655,7 +8979,7 @@ class Document:
 			want = _Expect.NOTHING
 		elif want is _Expect.NO_FILE:
 			_after_create_check(path)
-		_save_text(path, text, want, opts.mode)
+		_save_text(path, text, want, opts.mode, self._file if want is _Expect.ANY and not opts.force else None)
 		self._file.saved = text
 		return kept
 
@@ -8886,6 +9210,10 @@ class Document:
 			return False
 		# Of the first node's children, only those written so far.
 		upto = e.lv[open_ + 1][4] + 1 if open_ + 1 < len(e.lv) else 0
+		if open_ >= 0:
+			node = self._written_opens(node, e.lv[open_][4] + 1)
+			if node != e.lv[open_][3]:
+				upto = -1
 		held = []
 		for indent, _ in tail:
 			text = next((lz[1] for lz in reversed(e.lazies) if lz[0] == indent), None)
@@ -8903,21 +9231,32 @@ class Document:
 			if node is None:
 				# Opening it creates a field, with no instance under it.
 				return True
+			node = self._written_opens(node, upto)
 			upto = -1
 		through = any(_by_index(g) for g in segs[:-1])
 		for i, seg in enumerate(segs):
 			found = self._written_step(node, upto, seg)
-			upto = -1
+			among, upto = upto, -1
 			if found is not None:
 				if through and i + 1 < len(segs) and _stacks(self.arena[found]):
 					return True
-				node = found
+				node = self._written_opens(found, among)
 			elif _by_index(seg):
 				return True
 			else:
 				# Created, so every index after it selects nothing.
 				return any(_by_index(g) for g in segs[i + 1:])
 		return False
+
+	def _written_opens(self, node, upto):
+		"""The node a field under `node` binds in on a reload, as the parser's _array_opens() finds it: under a bracket array, the instance of its name with no value among the parent's first `upto` children (all of them for -1)."""
+		nd = self.arena[node]
+		if nd.value.kind != "array" or _stacks(nd):
+			return node
+		kids = self.arena[nd.parent].children
+		if upto >= 0:
+			kids = kids[:upto]
+		return next((c for c in kids if self.arena[c].value.kind == "empty" and self.arena[c].name == nd.name), node)
 
 	def _written_step(self, cur, upto, seg):
 		"""The child a reload's path step selects under `cur` among its first
@@ -12404,11 +12743,11 @@ def _failed(file, e: BaseException) -> WriteError:
 	return WriteError(f"{file}: {getattr(e, 'strerror', None) or e}", _write_status_of(e))
 
 
-def _save_text(path, text, want=_Expect.ANY, mode=0):
+def _save_text(path, text, want=_Expect.ANY, mode=0, seen=None):
 	"""write_file_atomic for a save, which raises SaveFailed, or what want
 	says."""
 	try:
-		_write_file_how(path, text, want, mode)
+		_write_file_how(path, text, want, mode, seen)
 	except WriteError as e:
 		raise SaveFailed(str(e), e.status) from None
 
@@ -12579,6 +12918,96 @@ _PUBLISH_TRIES = 5
 _PUBLISH_PAUSE_MS = 50
 
 
+def _tmp_base(name):
+	raw = os.fsencode(name)
+	cut = min(len(raw), _TMP_NAME_BYTES)
+	while 0 < cut < len(raw) and (raw[cut] & 0xC0) == 0x80:
+		cut -= 1
+	return os.fsdecode(raw[:cut])
+
+
+# How long a save waits for the others publishing the same file, how long a load does, and the pause between looks, in seconds. Windows only.
+_SAVE_WAIT = 10
+_LOAD_WAIT = 1
+_LOCK_PAUSE = 0.005
+_ERROR_ACCESS_DENIED = 5
+_ERROR_SHARING_VIOLATION = 32
+
+
+def _save_lock_name(target):
+	# The file a save holds open while it publishes. Every binding uses this name. Windows drops a trailing dot or blank and takes what's after a `:` as a stream, so those come off, and each spelling of a file has the one lock.
+	d, name = os.path.split(target)
+	name = _tmp_base(name.split(":", 1)[0].rstrip(" ."))
+	return os.path.join(d, f".{name}.tmplock")
+
+
+def _hold_save_lock(target):
+	# ReplaceFile moves the old file out before the new one goes in, so a save that makes a new file could publish in between, and the one with the file out then wrote over it, or lost to it (2026122121253805). So one save at a time publishes a file. The lock is a file nobody else can open, and windows removes it when the handle closes, a killed process's too. Taken once the temp file is written, which shows the folder takes files, so a refusal here is another save's lock. The handle to close, or None where the volume can't do this, and the save goes on without, as it did before there was a lock. POSIX needs none, since a rename never has the file out.
+	if os.name != "nt":
+		return None
+	import ctypes
+
+	GENERIC_WRITE = 0x40000000
+	OPEN_ALWAYS = 4
+	FILE_FLAG_DELETE_ON_CLOSE = 0x04000000
+	# a link someone put there is opened itself, never what it points to
+	FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+	k32 = _win32().k32
+	lock = _save_lock_name(target)
+	end = time.monotonic() + _SAVE_WAIT
+	while True:
+		h = k32.CreateFileW(lock, GENERIC_WRITE, 0, None, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, None)
+		if h is not None and h != ctypes.c_void_p(-1).value:
+			return h
+		code = ctypes.get_last_error()  # type: ignore[attr-defined]
+		if code not in (_ERROR_ACCESS_DENIED, _ERROR_SHARING_VIOLATION):
+			return None
+		if time.monotonic() >= end:
+			raise PermissionError(errno.EACCES, f"another save still has it locked, at {lock}")
+		time.sleep(_LOCK_PAUSE)
+
+
+def _being_saved(path):
+	# A save is publishing the file at path now. A lock file nobody holds, left by a power cut, opens, and isn't one. Not through open(), whose error doesn't say a sharing violation from any other refusal.
+	import ctypes
+
+	GENERIC_READ = 0x80000000
+	FILE_SHARE_ALL = 0x7
+	OPEN_EXISTING = 3
+	try:
+		lock = _save_lock_name(_resolve_target(path))
+	except (OSError, ValueError):
+		return False
+	k32 = _win32().k32
+	h = k32.CreateFileW(lock, GENERIC_READ, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
+	if h is None or h == ctypes.c_void_p(-1).value:
+		return ctypes.get_last_error() == _ERROR_SHARING_VIOLATION  # type: ignore[attr-defined]
+	k32.CloseHandle(h)
+	return False
+
+
+def _open_to_load(path):
+	# A save on windows has the file out of its path for a moment, and then the open finds nothing, or is refused. Neither is the answer while that save holds its lock, so wait for it and look again (2026122121253805). 2 looks with no lock held settle it, since the save can finish between a look and the one at its lock.
+	if os.name != "nt":
+		return open(path, "rb")
+	end = time.monotonic() + _LOAD_WAIT
+	quiet = 0
+	while True:
+		try:
+			return open(path, "rb")
+		except OSError:
+			if time.monotonic() >= end:
+				raise
+			if _being_saved(path):
+				quiet = 0
+			else:
+				quiet += 1
+				if quiet == 2:
+					raise
+		if not quiet:
+			time.sleep(_LOCK_PAUSE)
+
+
 def _windows_publish_file(tmp, target):
 	# ReplaceFile is given a backup name, because without one a failure between
 	# its two moves deletes the old file (1176) or leaves it under a name nobody
@@ -12732,7 +13161,7 @@ def read_file(path: str | os.PathLike[str], max_bytes: int = 0) -> tuple[str | N
 	# it.
 	path = os.fspath(path)
 	try:
-		with open(path, "rb") as f:
+		with _open_to_load(path) as f:
 			# One byte past the cap is read, so a file exactly at it passes and
 			# one over is caught without trusting a length from stat.
 			data = _read_capped(f, max_bytes + 1) if max_bytes > 0 else f.read()
@@ -12919,8 +13348,9 @@ def write_file_atomic(file: str | os.PathLike[str], data: str) -> None:
 	_write_file_how(file, data, _Expect.ANY, 0)
 
 
-def _write_file_how(file, data, want, mode):
-	"""write_file_atomic, plus what may be at the path and SaveOptions' mode."""
+def _write_file_how(file, data, want, mode, seen=None):
+	"""write_file_atomic, plus what may be at the path, SaveOptions' mode, and
+	what the save's changed check went by, when it made one."""
 	# The data is synced before the rename so a crash cannot publish an empty
 	# file.
 	#
@@ -12958,13 +13388,9 @@ def _write_file_how(file, data, want, mode):
 	# machine and failed on another. Bytes, not characters: 64 characters of four
 	# bytes each put it back over. A truncated name can collide; the exclusive
 	# create and the eight attempts already answer that.
-	raw = os.fsencode(base)
-	cut = min(len(raw), _TMP_NAME_BYTES)
-	while 0 < cut < len(raw) and (raw[cut] & 0xC0) == 0x80:
-		cut -= 1
 	# A cut that backs off to nothing leaves nothing, as in the other three: the
 	# empty-name fallback above is for a name that was never there.
-	base = os.fsdecode(raw[:cut])
+	base = _tmp_base(base)
 	# Exclusive create: the name is predictable, so anything already sitting
 	# there - including a symlink someone else planted - must make this fail
 	# rather than be written through. Retry past a stale collision, then give
@@ -13068,33 +13494,44 @@ def _write_file_how(file, data, want, mode):
 	except (OSError, ValueError) as e:
 		_remove_quietly(tmp)
 		raise _failed(file, e) from None
-	if read_only:
-		_set_read_only(target, False)
+	lock = None
 	try:
-		# Nothing was at the path when the save started, so nothing that turns
-		# up before the publish is written over. A failed replace decides for
-		# itself whether the temp file can go, since on windows it may be all
-		# that is left.
-		if existing is None:
-			_publish_new_file(tmp, target)
-		else:
-			_publish_file(tmp, target)
-	except OSError as e:
+		try:
+			lock = _hold_save_lock(target)
+		except OSError as e:
+			_remove_quietly(tmp)
+			raise _failed(file, e) from None
+		# The wait for the lock can be long, and the save it waited for put its own text there, so the changed check is made again under the lock.
+		if os.name == "nt" and seen is not None and seen.expects(file) is None:
+			_remove_quietly(tmp)
+			raise SaveChanged(file)
+		if read_only:
+			_set_read_only(target, False)
+		try:
+			# Nothing was at the path when the save started, so nothing that turns up before the publish is written over. A failed replace decides for itself whether the temp file can go, since on windows it may be all that is left.
+			if existing is None:
+				_publish_new_file(tmp, target)
+			else:
+				_publish_file(tmp, target)
+		except OSError as e:
+			if carried:
+				_restore_attrs(target, carried)
+			if read_only:
+				_set_read_only(target, True)
+			if existing is None:
+				_remove_quietly(tmp)
+			if want is _Expect.NOTHING and isinstance(e, FileExistsError):
+				raise SaveExists(file) from None
+			if want is _Expect.NO_FILE and isinstance(e, FileExistsError):
+				raise SaveChanged(file) from None
+			raise _failed(file, e) from None
 		if carried:
 			_restore_attrs(target, carried)
 		if read_only:
 			_set_read_only(target, True)
-		if existing is None:
-			_remove_quietly(tmp)
-		if want is _Expect.NOTHING and isinstance(e, FileExistsError):
-			raise SaveExists(file) from None
-		if want is _Expect.NO_FILE and isinstance(e, FileExistsError):
-			raise SaveChanged(file) from None
-		raise _failed(file, e) from None
-	if carried:
-		_restore_attrs(target, carried)
-	if read_only:
-		_set_read_only(target, True)
+	finally:
+		if lock is not None:
+			_win32().k32.CloseHandle(lock)
 	_sync_dir(d)
 
 

@@ -1261,6 +1261,7 @@ static void seq_put(SeqBuf *b, const char *s, size_t n) {
 }
 static void seq_puts(SeqBuf *b, const char *s) { seq_put(b, s, strlen(s)); }
 static void seq_num(SeqBuf *b, size_t n) { char t[24]; snprintf(t, sizeof t, "%zu", n); seq_puts(b, t); }
+static void seq_line(SeqBuf *b, const char *before, size_t n, const char *after) { seq_puts(b, before); seq_num(b, n); seq_puts(b, after); }
 static const char *const seq_names[] = {"a", "b", "m"};
 
 /* Lines that have comments and blanks somewhere a later step can move them:
@@ -1854,6 +1855,44 @@ static void *create_once(void *arg) {
 	shcl_save_result r = shcl_save_file_with(d, create_path, o, NULL, NULL);
 	shcl_free(d);
 	return (void *)(intptr_t)r;
+}
+#endif
+
+#ifdef _WIN32
+/* A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. */
+typedef struct { char target[320], away[320], lock[320]; HANDLE held, thread; int back; } MovedOut;
+static DWORD WINAPI put_back(void *arg) {
+	MovedOut *m = arg;
+	Sleep(100);
+	/* Without the replace flag, so a file made meanwhile stays to be seen. */
+	m->back = MoveFileExA(m->away, m->target, 0) != 0;
+	CloseHandle(m->held);
+	return 0;
+}
+/* Another save's own text, in place of its move. */
+static DWORD WINAPI write_other(void *arg) {
+	MovedOut *m = arg;
+	Sleep(100);
+	put_file(m->target, "a: 9\n");
+	m->back = 1;
+	CloseHandle(m->held);
+	return 0;
+}
+static void take_lock(const char *at, MovedOut *m) {
+	m->back = 0;
+	m->held = CreateFileA(m->lock, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+	if (m->held == INVALID_HANDLE_VALUE) fail(at, "could not take the lock");
+}
+static void move_out(const char *at, MovedOut *m) {
+	take_lock(at, m);
+	if (!MoveFileExA(m->target, m->away, 0)) fail(at, "setup failed");
+	m->thread = CreateThread(NULL, 0, put_back, m, 0, NULL);
+	if (!m->thread) fail(at, "CreateThread failed");
+}
+static void came_back(const char *at, MovedOut *m) {
+	WaitForSingleObject(m->thread, INFINITE);
+	CloseHandle(m->thread);
+	if (!m->back) fail(at, "the file could not go back");
 }
 #endif
 
@@ -8876,6 +8915,51 @@ int main(int argc, char **argv) {
 		shcl_free(doc);
 		dir_clear(rdir);
 	}
+#ifdef _WIN32
+	test_id("dgzbt", "a_file_moved_out_by_a_save_is_not_a_missing_one");
+	{
+		/* A load waits for the save that has the file out, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner. */
+		const char *at = "moved_out", *text = "a: 1\nb: 2\n";
+		char rdir[256];
+		MovedOut m;
+		up_dir(rdir, sizeof rdir, "movedout");
+		snprintf(m.target, sizeof m.target, "%s/t.shcl", rdir);
+		snprintf(m.away, sizeof m.away, "%s/.t.shcl.bak1.0", rdir);
+		snprintf(m.lock, sizeof m.lock, "%s/.t.shcl.tmplock", rdir);
+		put_file(m.target, text);
+		move_out(at, &m);
+		shcl_file_status st;
+		shcl_doc *d = shcl_load_file(m.target, &st);
+		came_back(at, &m);
+		if (st != SHCL_FILE_CLEAN || shcl_get_int_or(d, "b", 1, 0) != 2) fail(at, "a load took the file for a missing one");
+		shcl_free(d);
+		move_out(at, &m);
+		d = shcl_parse("c: 3\n", 5);
+		shcl_save_result r = shcl_save_file(d, m.target, NULL);
+		came_back(at, &m);
+		if (r != SHCL_SAVE_CHANGED) fail(at, "a save made the file while another had it out");
+		if (!file_is(m.target, text)) fail(at, "the file lost its text");
+		/* A save that waited for one that wrote its own text is Changed too. */
+		shcl_doc *old = shcl_load_file(m.target, NULL);
+		take_lock(at, &m);
+		m.thread = CreateThread(NULL, 0, write_other, &m, 0, NULL);
+		if (!m.thread) fail(at, "CreateThread failed");
+		r = shcl_save_file(old, m.target, NULL);
+		came_back(at, &m);
+		if (r != SHCL_SAVE_CHANGED || !file_is(m.target, "a: 9\n")) fail(at, "a save wrote over the one it waited for");
+		shcl_free(old);
+		/* A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over. */
+		if (remove(m.target) != 0) fail(at, "remove failed");
+		put_file(m.lock, "");
+		ULONGLONG from = GetTickCount64();
+		shcl_free(shcl_load_file(m.target, &st));
+		if (st != SHCL_FILE_NOT_FOUND || GetTickCount64() - from >= SHCL_LOAD_WAIT_MS) fail(at, "a missing file beside a stale lock");
+		if (shcl_save_file(d, m.target, NULL) != SHCL_SAVE_OK) fail(at, "a save beside a stale lock");
+		if (dir_entries(rdir) != 1) fail(at, "left something behind");
+		shcl_free(d);
+		dir_clear(rdir);
+	}
+#endif
 	test_id("dfz1g", "a_save_to_a_name_that_is_not_utf8_fails_on_windows");
 	{
 		/* Windows can't spell a name that isn't UTF-8, so every save to one fails with EINVAL, create-only too, where it used to end the process as out of memory (2026112811091721). Elsewhere the bytes are the name. */
@@ -10188,6 +10272,134 @@ int main(int argc, char **argv) {
 		if (took >= 5.0) fail("kept_2_ways", "over 5 s of CPU for 200,000 kept beside 200,000 diagnostics");
 		free(lines);
 		shcl_free(doc);
+	}
+	test_id("dgzn2", "an_old_files_nested_pairs_convert_in_a_few_parses");
+	{
+		/* A scalar beside a list of it alone in an older file is written as a list, and that can make a new pair below it or on a later line. The text was read again for each, 150 times here, so a small file took minutes (2026122212024581). A file of the same size with no pair is the control, and the 2 take under 8 times each other. Same files in the Rust and Go runners, and Python counts the parses. */
+		enum { LEVELS = 150, FILL = 3000 };
+		static const char *const kinds[] = {"lists first", "scalars first", "flat"};
+		SeqBuf text[2] = {{0}, {0}};
+		for (int kind = 0; kind < 3; kind++) {
+			for (int k = 0; k < 2; k++) {
+				SeqBuf *t = &text[k];
+				t->n = 0;
+				for (int part = 0; part < 2; part++) {
+					int scalars = part == (kind != 1);
+					if (!scalars && kind == 2) { seq_puts(t, "k: [x]\n"); continue; }
+					for (int i = 0; i < LEVELS; i++) {
+						int pad = kind == 2 ? 0 : i;
+						for (int line = 0; line < (scalars ? 1 : 2); line++) {
+							for (int tab = 0; tab < pad; tab++) seq_puts(t, "\t");
+							seq_puts(t, scalars ? (k ? "k: y\n" : "k: x\n") : line ? "k:\n" : "k: [x]\n");
+						}
+					}
+				}
+				for (size_t i = 0; i < FILL; i++) { seq_line(t, "f", i, ": "); seq_line(t, "value ", i, "\n"); }
+			}
+			int fine = 0;
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				double took[2];
+				for (int k = 0; k < 2; k++) {
+					clock_t t0 = clock();
+					shcl_migration m = shcl_migrate(text[k].p, text[k].n, "3.0-a37");
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					if (!m.text || strstr(m.text, "k: x\n")) { fail("nested pairs", kinds[kind]); return 1; }
+					free(m.text);
+				}
+				fine = took[0] < 8 * took[1];
+			}
+			if (!fine) fail("nested pairs took over 8 times the CPU of plain lines", kinds[kind]);
+		}
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzn3", "scalars_beside_many_lists_of_one_convert_in_linear_time");
+	{
+		/* Each scalar was compared with every list of one under its parent, which C alone did (2026122212024618). 40,000 of each took about 9 times what the same file with no scalar did. */
+		enum { EACH = 40000 };
+		SeqBuf text[2] = {{0}, {0}};
+		for (int k = 0; k < 2; k++) {
+			for (size_t i = 0; i < EACH; i++) seq_line(&text[k], "a", 100000 + i, ": [x]\n");
+			for (size_t i = 0; i < EACH; i++) seq_line(&text[k], "b", 100000 + i, k ? ": [y]\n" : ": 1\n");
+		}
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_migration m = shcl_migrate(text[k].p, text[k].n, "3.0-a37");
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!m.text) { fail("many lists of one", "migrate"); return 1; }
+				free(m.text);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("many lists of one", "over 3 times the CPU of the same lines with no scalar");
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzjq", "many_folds_in_one_block_cost_what_plain_lines_do");
+	{
+		/* A fold costs the same however long the list it is in: 80,000 of them took many times what as many plain lines do, since each looked its place up in a list out of order and moved the rest down (2026122210391128). Same file in the Rust and Go runners, and Python counts the steps. */
+		enum { FOLDS = 80000 };
+		const char *key = "\t~~~\n\tq\n\t~~~\n", *body = "\t\t~~~\n\t\t~~~\n";
+		SeqBuf text[2] = {{0}, {0}};
+		for (int k = 0; k < 2; k++) {
+			SeqBuf *t = &text[k];
+			seq_puts(t, "p:\n"); seq_puts(t, key); seq_puts(t, "p:\n");
+			for (size_t i = 0; i < 2 * FOLDS; i++) seq_line(t, "\ty", i, ": 1\n");
+			seq_puts(t, "p(0):\n");
+			for (size_t i = 0; i < FOLDS; i++) { seq_line(t, "\tn", i, ":\n"); seq_puts(t, body); }
+			for (size_t i = 0; i < FOLDS; i++) seq_line(t, "\tn", i, ":\n");
+			seq_puts(t, "p:\n"); seq_puts(t, key); seq_puts(t, "p(0):\n");
+			for (size_t i = 0; i < FOLDS; i++) { seq_line(t, k ? "\tm" : "\tn", i, ":\n"); seq_puts(t, body); }
+		}
+		int fine = 0;
+		for (int tries = 0; tries < 3 && !fine; tries++) {
+			double took[2];
+			for (int k = 0; k < 2; k++) {
+				clock_t t0 = clock();
+				shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+				took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+				if (!doc) { fail("many folds", "parse"); return 1; }
+				if (doc->nodes.data[doc->nodes.data[0].children.data[0]].children.len != (size_t)(k ? 5 : 3) * FOLDS) fail("many folds", "fields");
+				shcl_free(doc);
+			}
+			fine = took[0] < 3 * took[1];
+		}
+		if (!fine) fail("many folds", "over 3 times the CPU of plain lines");
+		free(text[0].p); free(text[1].p);
+	}
+	test_id("dgzqh", "fields_by_index_under_many_array_lines_cost_what_plain_ones_do");
+	{
+		/* An array line given a field by index costs the same however many lines joined a field before it: each one looked through all of those for its own (2026122215024774). A stacked list or the same bracket line again gives the field its value too, and in the control it's another value. Same files in the Rust and Go runners, and Python counts the steps. */
+		enum { ARRAYS = 40000 };
+		static const char *const seconds[2][2] = {{"\ta:\n\t\t- x\n", "\ta:\n\t\t- y\n"}, {"\ta: [x]\n", "\ta: [y]\n"}};
+		SeqBuf text[2] = {{0}, {0}};
+		for (int kind = 0; kind < 2; kind++) {
+			for (int k = 0; k < 2; k++) {
+				SeqBuf *t = &text[k];
+				t->n = 0;
+				for (size_t i = 0; i < ARRAYS; i++) { seq_line(t, "p", i, ":\n\ta: [x]\n"); seq_puts(t, seconds[kind][k]); }
+				for (int i = 0; i < 2 * ARRAYS; i++) seq_puts(t, "z:\n");
+				for (size_t i = 0; i < ARRAYS; i++) seq_line(t, "p", i, ".a(0).c: 1\n");
+			}
+			int fine = 0;
+			for (int tries = 0; tries < 3 && !fine; tries++) {
+				double took[2];
+				for (int k = 0; k < 2; k++) {
+					clock_t t0 = clock();
+					shcl_doc *doc = shcl_parse(text[k].p, text[k].n);
+					took[k] = (double)(clock() - t0) / CLOCKS_PER_SEC;
+					if (!doc) { fail("fields by index", "parse"); return 1; }
+					size_t under = 0;
+					for (size_t i = 0; i < shcl_diag_count(doc); i++) under += !strcmp(shcl_diag_code(doc, i), "E028");
+					if (under != ARRAYS) fail("fields by index", "array lines");
+					shcl_free(doc);
+				}
+				fine = took[0] < 3 * took[1];
+			}
+			if (!fine) fail("fields by index took over 3 times the CPU of the control", seconds[kind][0]);
+		}
+		free(text[0].p); free(text[1].p);
 	}
 	test_id("dg5c3", "a_migrate_load_from_older_of_a_major_3_stamp_names_the_lines_and_its_save_refuses");
 	{

@@ -6,6 +6,7 @@
 package shcl
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,6 +163,108 @@ func TestBriefHoldIsWaitedOut(t *testing.T) {
 	}
 	if isThere(tmp) || isThere(filepath.Join(root, ".t.shcl.bak1.0")) {
 		t.Error("the temp or the backup was left behind")
+	}
+}
+
+// A save that has the file out of its path, as ReplaceFile does, holding its lock as every binding does. A load waits for it, and a save that would make the file is Changed, where the first said the file was missing and the second put a file with only its own text there (2026122121253805). Same rows in every runner.
+func TestAFileMovedOutByASaveIsNotAMissingOne(t *testing.T) {
+	defer testID(t, "dgzbr")
+	root := t.TempDir()
+	target, away := filepath.Join(root, "t.shcl"), filepath.Join(root, ".t.shcl.bak1.0")
+	lock := filepath.Join(root, ".t.shcl.tmplock")
+	const text = "a: 1\nb: 2\n"
+	if err := os.WriteFile(target, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	takeLock := func() syscall.Handle {
+		p, perr := syscall.UTF16PtrFromString(lock)
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		const fileFlagDeleteOnClose = 0x04000000
+		held, herr := syscall.CreateFile(p, syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_ALWAYS, fileFlagDeleteOnClose, 0)
+		if herr != nil {
+			t.Fatal(herr)
+		}
+		return held
+	}
+	moveOut := func() chan error {
+		held := takeLock()
+		if err := os.Rename(target, away); err != nil {
+			t.Fatal(err)
+		}
+		back := make(chan error, 1)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			// Without the replace flag, so a file made meanwhile stays to be seen.
+			err := windowsPublishNewFile(away, target)
+			syscall.CloseHandle(held)
+			back <- err
+		}()
+		return back
+	}
+
+	back := moveOut()
+	doc, st := LoadFile(target)
+	if err := <-back; err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := doc.GetInt("b"); st != FileClean || b != 2 {
+		t.Errorf("a load while a save had the file out: %v, b = %d", st, b)
+	}
+
+	back = moveOut()
+	fresh := Parse("c: 3\n")
+	err := fresh.SaveFile(target)
+	if berr := <-back; berr != nil {
+		t.Errorf("the file could not go back: %v", berr)
+	}
+	var changed *SaveChanged
+	if !errors.As(err, &changed) {
+		t.Errorf("a save of a new file while a save had the file out: %v", err)
+	}
+	if got, _ := readText(target); got != text {
+		t.Errorf("the file holds %q", got)
+	}
+
+	// A save that waited for one that wrote its own text is Changed too.
+	doc, _ = LoadFile(target)
+	held := takeLock()
+	wrote := make(chan error, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		werr := os.WriteFile(target, []byte("a: 9\n"), 0o644)
+		syscall.CloseHandle(held)
+		wrote <- werr
+	}()
+	err = doc.SaveFile(target)
+	if werr := <-wrote; werr != nil {
+		t.Fatal(werr)
+	}
+	if got, _ := readText(target); !errors.As(err, &changed) || got != "a: 9\n" {
+		t.Errorf("a save that waited for another's text: %v, the file holds %q", err, got)
+	}
+
+	// A lock file nobody holds is in nobody's way: a missing file is still missing, with no wait, and a save takes the lock over.
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Now()
+	if _, st := LoadFile(target); st != FileNotFound || time.Since(from) >= loadWait {
+		t.Errorf("a missing file beside a stale lock: %v in %v", st, time.Since(from))
+	}
+	if err := fresh.SaveFile(target); err != nil {
+		t.Fatal(err)
+	}
+	left, rerr := os.ReadDir(root)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if len(left) != 1 || left[0].Name() != "t.shcl" {
+		t.Errorf("left behind: %v", left)
 	}
 }
 
