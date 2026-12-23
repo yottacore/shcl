@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- A field repeated with a kept line before it, among many other fields, takes quadratic time to load, so a crafted 0.6 MB file takes 24 s in Python and a 3 MB one 13 s in Go
+	- ID: 2026122219521686
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-195216
+	- Opened by: me, in review pass 27 (2026122219082302)
+	- Related IDs: 2026122219082302, 2026122215024809, 2026110613470305
+	- Target OS: all
+	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('* x\na: 1\nc%d: 1' % i) for i in range(160000)]" > f.shcl`, then `time shcl check f.shcl`. Without the `* x` lines, or without the `a: 1` ones, it's a control.
+	- Incorrect behavior: user CPU time for `check` at 40,000, 80,000 and 160,000 repeats, the last 3.1 MB: Rust 0.61, 1.9 and 6.2 s, C 0.56, 1.8 and 6.4, and Go 1.2, 4.0 and 12.8. Python takes 2.3, 7.3 and 24.4 s at 7,500, 15,000 and 30,000, the last 0.6 MB. Both controls grow with the file, and at the largest take under 0.5 s in Rust and C, 0.9 in Go and 2.2 in Python.
+	- Expected behavior: about linear time, as in the controls.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of about 50 on 32 cores. The times are CPU, and each ran beside its controls.
+	- Possible cause: each repeat folds into the first `a`, and its kept line moves to the field after it. `adopt` then calls `refile` for that field, which looks for its place from the start of the parent's list each time. A debugger stopped the Rust CLI in that search. `adopt_folded` already has the place.
+	- Estimated effort: Low
+	- Origin: the call is from d1106c72 (2026-11-17) and the search from 1bbee68b (2026-11-11), by blame. Whether v3.0.0-beta1 is slow here wasn't checked. 2026110613470305 made the same kind of file linear, with values that differ and no other fields between. Confirmed.
+	- Sweep: every caller of `refile` and its twins that runs once per field, such as the merge's loop over the lists it puts in brackets, and the one in `settle_kept_once`.
+	- Note: High by the reading of 2026122215024809, a quadratic load on a crafted file in every binding. The other reading is Avg, since nobody writes such a file by hand.
+	- Note: the merge's loop is slow the same way, with one file and no folds. A layer of N lists such as `l1:` with `- x # c` under it, merged with a one-line file, takes 0.65, 2.2 and 7.9 s in Rust at 40,000, 80,000 and 160,000 lists, 1.1, 3.6 and 14.1 in Go, and 0.52, 1.9 and 7.4 in C. With no comments the largest takes 1.2, 1.1 and 0.6 s. A test needs both.
+
+- Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
+	- ID: 2026122219461340
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-194613
+	- Opened by: me, in review pass 27 (2026122219082302)
+	- Related IDs: 2026122219082302, 2026122219082220, 2026122218393554
+	- Target OS: all
+	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('# p%d' % i) for i in range(10000)]; print('\na: 1')" > lower.shcl`, the same with `q` in place of `p` for upper.shcl, then `time shcl fmt --layer=lower.shcl upper.shcl > /dev/null`. `cli-p27-layer-comments-scale.py WORKDIR N head NAME=CLI...` in the private tools folder does it at 3 sizes beside a control. `foot` has the comments at the end of the file, and `inhead` at the top of a block. A library merge of the 2 does it too.
+	- Incorrect behavior: user CPU time for 10,000, 20,000 and 40,000 comment lines a file at the top, the last 0.3 MB each: Rust 0.33, 0.84 and 4.3 s, C 0.58, 1.6 and 7.6, and Go 1.3, 3.6 and 14.2. Python takes 2.7, 10.4 and 39.6 s at 2,500, 5,000 and 10,000. The end of the file is the same, and so is the top of a block in Rust, C and Go. The controls, with the comments above a field, take 0.02 to 0.10 s at the largest.
+	- Expected behavior: about linear time, as when the comments are above a field.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 20 to 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: the merge leaves out a line the lower file already has, and for each line of the upper one it looks through all of the lower one's to find out.
+	- Estimated effort: Low
+	- Origin: the footer's walk is from d7d0b1fc (2026-09-02) or before, and v3.0.0-beta1 has it (read only). The top of a block came with a842b311 (2026-11-23). No earlier pass timed a merge of comments. Confirmed.
+	- Sweep: 3 sites in each binding, the footer, the top of the file and the top of a block. In Rust they're in `merge`, `merge_top` and `adopt_trivia`, each a call of `repeat_line`.
+	- Note: High by the reading of 2026122215024809 and 2026122210391128, time that grows without bound in every binding on files README.md says are safe to read. The other reading is Avg, since both files have to be large: over a program's own short defaults, one crafted file costs only its length times theirs.
+	- Note: a trial build of the Rust library that looks the lines up in a set, keyed by text and depth with one key for any Format line and one for any stamp, has no other slow merge in 10,944 random units (`rust-scale-fuzz` in `merge` mode, seed 35300001). Before it 22 of 433 were slow, all through these 3 sites.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -15754,7 +15798,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 27: Rust parse and read half
 	- ID: 2026122219082302
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261222-190823
@@ -15774,6 +15818,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p27 on dec22b at dd830767, whose `source/` is 3b056f38's. Since pass 26's ed78121c, `lib.rs` changed here in f2481ffd, e12dfae3, f7ee24c5 and 3b056f38. Release builds of the Rust, Go and C CLIs, a Rust CLI with overflow checks, `rust-read-probe`, and the Python CLI from source. The tools named below are in the private tools folder.
+		- Pass 25's Not covered lines first: `H001`, `H002` and `H009` in the structure oracle, and fragments in the init oracle. Windows, upgrade and the save steps aren't this area's, as before.
+		- New method, the 3 merge hints worked out from spec.md on top of pass 26's raw structure model (`cli-p27-hint-oracle.py`, new). Rust CLI: 30,000 documents at 32100001 and 20,000 at 32300001 with `HEAVY=1`, 15,591 `H001`, 14,618 `H002` and 204 `H009`. All 4: 2,000 at 32200001. No find. Watched to fail with `FAULT=1`, which takes a merge with the newest sibling as a distant one, and `FAULT=2`, which drops `H009`.
+		- New method, a schema with fragments against the same one with each mount written out (`cli-p27-fragment-equiv.py`, new), through `init` and `check --schema` at the 3 levels, with fragments that mount themselves or each other. Rust CLI: 25,000 schemas at 34100001. All 4: 700 at 34200001. No find. The finds on the way were the script's own: a mount asks for its fields only where the mount is, a repeat in a fragment nothing mounts still drops `H001`, and a fault names the path inside its fragment. Watched to fail with `FAULT=1`, 215 of 400.
+		- New method, random units of 1 to 6 lines written N and 4N times and timed by thread CPU (`rust-scale-fuzz/`, new), for loads, reads, the canonical text, `validate`, `generate` and a merge. It led to both Bugs. Without index lines, the 744 units at N=5,000 (36300001) have one more slow one, in the second Bug's class, and one read that is linear when timed at larger sizes. On a trial build with the first Bug's walk indexed, 624 merges at N=4,000 (36400001) have none. Watched to fail with `FAULT=1`.
+			- At its first size of 500 it misses a walk that is quadratic but cheap per step, so use `N0=5000`.
+		- 24 long lines and long bodies through the 4 CLIs at 2 sizes, such as an array, quotes, dots, comments and an open block: each is linear.
+		- Read line by line: 3b056f38's Rust half, the parse loop and its end, `array_under`, `remap_child`, `fold_pair`, `hint_fold`, `take_kid`, `close_holes`, `open_lazy`, `through_items`, `index_miss`, `array_opens`, `attach_path`, `find_by_value`, `bind_block`, `add_star_element`, `emit_repeated_leaf_hints`, `adopt_folded`, `refile`, `generate`, `gen_path_text`, `gen_selector_text`, `expand_mounts`, `v_contexts`, `v_check_from`, `v_repeated`, `v_node` and `v_unknown`. The sort after the last fold runs whenever anything folded, and nothing in the parser reads the order before it. Only `refile`'s search looked wrong.
+		- Pass 26's 2 fixed shapes, `notes` and `lists` of `c-p26-fold-scale.py`, are linear in Rust, Go and C up to 80,000.
+		- The earlier oracles at new seeds, Rust CLI: `cli-p26-raw-structure-oracle.py` with `FMT=1` 25,000 at 31100001, and 4,000 at 31300001 with overflow checks, `cli-p25-structure-oracle.py` with `FMT=1` 20,000 at 31400001, `cli-p25-init-oracle.py` 6,000 at 31500001, `cli-p24-schema-oracle.py` 8,000 at 35500001, `cli-p24-value-oracle.py` 2,500 at 35600001, `cli-p24-lookup-oracle.py` 1,000 at 35700001 and `cli-fence-spelling-diff.py` 1,500 at 35900001. All 4: `cli-p26-raw-structure-oracle.py` 2,500 at 31200001 and `cli-array-under-fuzz.py` 700 at 35800001. No find outside the filed classes.
+		- Reload properties at new seeds (`rust-read-probe`, on the corpus): `api` 300,000 at 47110001, `inline` 200,000 at 47120001, `meta` 200,000 at 47130001, `caps` 200,000 at 47140001, `diags` 80,000 at 47150001, `validate` 200,000 at 47160001, `schema` 200,000 at 47170001, `slots` 80,000 at 47180001, `fieldpaths` 80,000 at 47190001 and `qsel` with `ODD=1` 300,000 at 47200001. `diags` gives only error codes that a canonical save clears, which weren't read one by one. The rest have no finding.
+		- Looked at and left alone: many index lines beside many siblings are still quadratic, as earlier reviews left it on purpose. The new times are on 2026100307163919, with the schema selectors that are slow the same way. By the reading that made the 2 Bugs High, this one would be too.
+		- Found: 2026122219461340 and 2026122219521686 (High). So pass 27 isn't clean.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above. Miri wasn't run, since the newest code has no unsafe code. The scaling fuzz ran on the Rust library alone.
+	- Branch: dec22b-2026122219082302
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed.
+	- Closed reason: Done
+	- Closed: 20261222-195538
+	- Commit: 0445000b
 
 - The placement property takes a blank between lines a list replace moves up for the field's, when a moved comment is above it
 	- ID: 2026112711395535
@@ -33920,6 +33985,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Lookups by name and by value scale with the matches rather than the siblings.
 	- Note: 20261008, 2026100717500019 folded in here (JC). Its timings from 20261007: `children_named` collects every same-named child before a `(k)` or `(value)` selector picks one. Reading `rep(i).v` for each of 20,000 instances took 4.8 s by index and 13 s by value in Rust. C and Go are close. 40,000 creating `set_int("rep(kI).v")` calls took 42 s. Wildcard reads and `instance_paths()` stay fast.
 	- Note: performance ideas wait until 3.0.0 is out. Reopen then, or when a user reports a file with thousands of instances.
+	- Note: 20261222, review pass 27 (2026122219082302): `check --schema` and `init` are slow through it too. A schema of N fields such as `a(v1).b`, each with its own value, walks every `a` for each one. `init` on 9,999 of them, just under its cap, is 2.9 s in Rust, 1.7 in C and 5.0 in Go, and 3,000 take 3.9 s in Python against 0.7 with plain names. An index on a file line walks its siblings the same way: 80,000 lines of `c(1):`, each with a `b: N` after it, 1.2 MB, were stopped at 65 s of CPU in Rust, Go and C. Reviews before this one left that alone on purpose (2026122209395930, 2026122210391128).
 
 - Say which layer a value or diagnostic came from
 	- ID: 2026102911041666
