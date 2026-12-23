@@ -374,7 +374,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: Rust parse and read half
 	- ID: 2026122314320262
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143202
@@ -395,6 +395,26 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p28 on dec23 at 5f7c4eaa, whose `source/` is dec22b's. Since pass 27's 3b056f38, `lib.rs` changed in 4feddcc0, 1da8f401, e860ea46 and a82c70f7. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and `rust-read-probe`. The tools named below are in the private tools folder.
+		- The Not covered lines of passes 26 and 27 name Windows and the upgrade and save steps, which aren't this area's, Miri, and the scaling fuzz on the Rust library alone. The scaling half over 4 bindings is Task 2026122314295075's. Miri wasn't run again, since the new code has no unsafe code.
+		- New method, coverage-guided fuzzing of the read half (`rust-cov-fuzz/`, new), where every earlier pass here drew its inputs from a fixed generator. Rust and C run in one libFuzzer program, both instrumented, and have to give the same bytes for the diagnostics, the lost count, the canonical text, 23 reads of each instance path, path, `(*)` form and up to 6 lookups from the input, `validate`, both hint suppressors and `generate`, at the 3 levels and with the 3 caps. The Rust half also checks that a canonical save with nothing lost reads the same and is a fixpoint, and that generated text loads clean and fits its schema. Overflow checks and debug asserts were on.
+			- 3.3 million runs from the corpus and 1,800 generated documents and schemas, at input lengths up to 3,000, 1,500, 300 and 120. Rust and C never differ. The 9,264 inputs it kept by then also pass with AddressSanitizer on the C half.
+			- One find, a comment's indent that moves on the second `fmt`, with no edit. It's in the class of 2026112820225101 and is noted there.
+			- Watched to fail with `FAULT=1`, and with a fault put in the `H008` test, which it found by itself in 2 minutes at length 300. It hadn't in 90 seconds at 1,500, so it was run at the short lengths too.
+		- New method, a field of a new name put in front of lines that bound a field (`rust-read-probe` mode `weave`, new). It's plain, a block, an array, a stacked list or a raw block, at the line's own indent. No path, value, line number, error or lost count of the rest changes: 1,740,000 documents, 1,260,000 of them with such a line, from the corpus at 49100001 (top level only), 49200001, 49500001 and 49600001 and from 3,000 generated ones with folds, lists and fences at 49400001 and 50600001, the last at Strict. Watched to fail with `FAULT=1`.
+		- Read line by line: the parts of 4feddcc0, 1da8f401 and e860ea46 that a load reaches, which are `settle_pairs`, `refile_pair`, `settle_fence_trailing`, `Places`, `still_from`, `adopt_folded`, `adopt_by`, `heir_below`, `adopt_here`, `settle_array_run` and the lead moves in `settle_arrays_once` and `settle_kept_once`. Then the tokenizer from `blank_len` to `lex_line`, `resolve_marks`, `escape_text`, `invisible_at`, `flag_tag`, the merge and display hashes, the fence tests, `scan_lookup`, `locate_in`, `hang_deeper_pending`, `misplaced`, `hold_open`, `open_lazy`, the parse loop and its end, `resolve_from`, the instance path walk, `build_schema`, `parse_field`, `validate` and the checks it runs, `PathTrie` and `SuggestNames`. Nothing wrong found.
+		- Hand cases through the 4 CLIs: 21 spellings of `repeat`, and 28 bounds, allowed values, units and types at the 3 levels. No disagreement. Fragments mounted twice at each of 14 and 16 levels are `V096` in Rust in 0.04 s.
+		- `rust-scale-fuzz` with `N0=5000` at 52100001: 302 loads, 222 merges and 522 schemas, none slow, where pass 27 had 2 Highs. Index lines were left out, since they're the Task's.
+		- The earlier oracles at new seeds, Rust CLI: `cli-p27-hint-oracle.py` 9,000 at 37100001 and 30,000 at 37300001 with `HEAVY=1`, `cli-p27-fragment-equiv.py` 5,000 at 37110001 and 15,000 at 37310001, `cli-p26-raw-structure-oracle.py` with `FMT=1` 9,000 at 37130001 and 25,000 at 37330001, `cli-p25-structure-oracle.py` with `FMT=1` 20,000 at 37390001, `cli-p25-init-oracle.py` 3,000 at 37140001 and 9,000 at 37340001, `cli-p24-schema-oracle.py` 12,000 at 37380001, `cli-p24-value-oracle.py` 1,200 at 37150001, `cli-p24-lookup-oracle.py` 500 at 37120001 and `cli-fence-spelling-diff.py` 1,500 at 37400001. All 4: the hint oracle 700 at 37160001, `cli-array-under-fuzz.py` 300 at 37170001, the schema oracle 500 at 37180001 and the fragments 200 at 37190001. No find outside the filed classes. The init oracle printed one, seed 37140868, which is the quoting half of 2026122123101522.
+		- Reload properties at new seeds (`rust-read-probe`, on the corpus): `api` 200,000 at 48110001 and 100,000 at Loose at 48220001, `inline` 150,000 at 48120001, `meta` 150,000 at 48130001, `caps` 150,000 at 48140001, `diags` 60,000 at 48150001, `validate` 150,000 at 48160001 and 100,000 at Strict at 48210001, `schema` 150,000 at 48170001, `slots` 60,000 at 48180001, `fieldpaths` 60,000 at 48190001 and `qsel` with `ODD=1` 200,000 at 48200001. Only `diags` has finds: error codes that a save clears or changes. The ones it changes, `E011` to `E008` and `E012` to `E018`, are in 2026112911231065. The cleared ones weren't read one by one.
+		- Found: nothing new. No Critical or High in this area.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above. The coverage-guided run has no Go or Python in it.
+	- Branch: `dec23-2026122314320262`
+	- Test case: n/a, a review. Its probes are `rust-cov-fuzz/` and `rust-read-probe/` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261223-155014
+	- Closed reason: Done
 
 - Upgrade moves the fields under a plain value to a raw block of its name, at exit 0, when a list of that value alone is beside them
 	- ID: 2026122213113739
@@ -3323,6 +3343,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261130, review 2026112908555110: found again with a kept error line in the run. `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1 MUTS=8` at seed 92125542 (the init corpus input, mutated): `host`'s trailing lines are `## int, required`, a blank, then `## string, required` and `zone: ]` (`E025`) 2 tabs deep. A `set_raw` adds `z` after `host`. The canonical text moves `zone: ]` up right under `host`, away from the comment above it, and leaves `## string, required` 2 tabs deep above `z`, and fmt then writes that comment at 1 tab. Every value and line stays, so it stays Low.
 	- 20261130, review 2026112908555120: reached through a merge too, at 6512a9a5. `rust-reload-fuzz` with `MERGE=1 FIXPOINT=1 NOCOMMENTS=1` at seed 98265049 fails with no edit: the merged canonical text holds a stamp line 2 tabs deep under a comment set off by a blank under `g`, and fmt writes it at 1 tab. Seeds 98214435 and 98224843 do the same after a setter. No value or line is lost, so it stays Low.
 	- 20261201, review pass 4 (2026113016302764): a comment one level under a kept `E007` line goes first in the canonical text, still one level deep, with no blank. `printf 'srv: a\n- 1\n\t#port: x\nsrv: b\n' > f.shcl; printf 'string-array\tsrv(1)\nstring-array\tsrv(0)\n' | shcl set --write f.shcl; shcl fmt --check f.shcl`. All 4 CLIs write `\t#port: x`, `srv: []`, `- 1` and the stamp, and `fmt --check` exits 6, since fmt writes the comment at column 0. `srv` reads `[]` and line 3 keeps its `E007` before and after. Found by `rust-reload-fuzz` with `FIXPOINT=1 NOCOMMENTS=1` at seed 64270417. No value or line is lost, so it stays Low.
+	- 20261223, review pass 28 (2026122314320262): `fmt` alone does it, with no edit, when a parent named twice gives the leaf its new sibling. `printf 'e:\n\tx: 1\n\t# a\n\n\t\t# b\ne:\n\tm: 1\n' > f.shcl`, then `shcl fmt --write f.shcl` and `shcl fmt --check f.shcl`. The first writes `# b` at 2 tabs, and the check exits 6, since the next `fmt` writes it at 1. In all 4 CLIs, with the same bytes. With one `e:` line it's stable. No value or line is lost, so it stays Low.
 
 - A line an edit comments out isn't one of the next field's comments in the edited document, but is once its text is reloaded
 	- ID: 2026112818362981
