@@ -35,116 +35,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
-- Python: migrate and upgrade copy the rest of the file for each raw block, so a 1.4 MB file of 80,000 blocks takes 60 s
-	- ID: 2026122300393437
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261223-003934
-	- Opened by: me, in review pass 27 (2026122219082175)
-	- Related IDs: 2026122219082175, 2026122212024581
-	- Target OS: all
-	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Python CLI under 3.13
-	- Steps to reproduce: `python3 -c "for i in range(80000): print('q%d: ~~~\nx\n~~~' % i)" > g.shcl`, then `time shcl migrate g.shcl > /dev/null` with the Python CLI.
-	- Incorrect behavior: `migrate` takes 5.3, 14.6 and 60.6 s of CPU time for 20,000, 40,000 and 80,000 blocks. With `--from=2.0` it takes 9.1 and 29.8 s for 40,000 and 80,000, and over 89 for 120,000.
-	- Expected behavior: time about linear in the file's size. As many plain lines take 5.3, 10.7 and 16.8 s with `--from=2.0` for the same 3 sizes.
-	- Reproduced: Yes, 20261223, at a load of 14 to 20 on 32 cores. The plain lines are the control, and Rust, Go and C take 0.2 to 0.4 s for 40,000 blocks.
-	- Possible cause: `_migrate_text` passes `lines[i + 1:]` to `_v2_raw_body`, and again to `_v2_reads_body_otherwise` with no `--from`. Each is a copy of every line after the block's first. The other 3 pass a view.
-	- Estimated effort: Low
-	- Origin: 4ecf81eb and 4607415d (2026-11-20), by blame. Not from this round's fixes: the Python CLI at cc2f5980 takes 34.9 s for a file that takes 37.8 here. Confirmed.
-	- Sweep: both copies in `_migrate_text`, and in Rust's `migrate_text` the 3 `had.contains` filters, which search a list for each line. Those only show at a much larger size: a 6.3 MB file of 320,000 fields beside list items takes 16.7 s, where 160,000 take 6.0 and 80,000 take 2.5. Python and C keep those lines in a set or a table, and Go searches a sorted list.
-	- Note: High by the reading on 2026122212024581, a crafted file that holds up an upgrade or `migrate` for longer and longer as it grows. The other reading is Avg, since only an old file goes through it, and once.
-	- Actual effort: Low
-	- Actual cause: as above, in both calls.
-	- Actual fix: `_v2_raw_body` and `_v2_reads_body_otherwise` take the lines and where to start, so nothing is copied. Rust's 3 filters look in a set, as Python's do.
-	- Decisions:
-		- me, 20261223: the 3 Rust filters are fixed here too, since each is a line or 2 and measured. No changelog entry, since no release has either.
-	- Swept: both copies in `_migrate_text`, which are the only calls of the 2 functions, and the 3 `had.contains` filters in Rust's `migrate_text`. Nothing is left from the Sweep. Go and C weren't changed.
-	- Verified: CPU time at a load of 14 to 28 on 32 cores. Python's `migrate` takes 7.0 and 14.1 s for 40,000 and 80,000 blocks, where the first took 16.5 before, and 5.6 and 11.8 with `--from=2.0`. In Rust, 320,000 fields beside one list item take 2.5 s, where they took 12.4, and 320,000 lists with a field beside each take 8.1, where they took 17.4.
-	- Verified: no output changed. The Python library before and after gives the same `migrate` for 6 formats and the same `upgrade_dated` for 3 dates on 3,672 random documents, 3,456 of them with a raw block. `cli-old-new-diff.py` gives the same bytes from the Rust CLI before and after on the 695 corpus files and 700 random documents. check-migrate and crosscheck pass.
-	- Branch: dec22b-2026122300393384
-	- Commit: e860ea46
-	- Test case: `dh09h` (Python) counts the lines copied for 1,000 blocks, with and without `from`, and in `dh09n` (Rust) 160,000 fields beside an item take under 3 times the CPU of other fields. Each failed on the old code, Python with 3,003,000 lines against a bound of 20,000, and Rust with 3.9 s against 0.99.
-	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
-	- Closed: 20261223-011158
-	- Closed reason: Done
-
-- A comment and a raw block with no field over it, over and over, take quadratic time to load in Python, Go and C, so a 0.3 MB file takes 23 s in Python and a 1.1 MB one 5 s in Go
-	- ID: 2026122300393384
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261223-003933
-	- Opened by: me, in review pass 27 (2026122219082175)
-	- Related IDs: 2026122219082175, 2026122210391128
-	- Target OS: all
-	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "print('# c\n~~~\nx\n~~~\n' * 16000, end='')" > f.shcl`, then `time shcl check f.shcl > /dev/null`.
-	- Incorrect behavior: user CPU time for `check`. Python takes 0.64, 2.4, 9.4 and 23 s for 4,000, 8,000, 16,000 and 24,000 of them. Go takes 0.36, 1.4 and 5.3 s for 20,000, 40,000 and 80,000, and C 0.19, 0.75 and 3.1. Rust takes 0.03, 0.05 and 0.10. `fmt` is about the same as `check`, and `migrate` and `upgrade` take 2 to 3 times as long, since they load the text more than once.
-	- Expected behavior: a load takes time about linear in the file's size, as in Rust. The same file with `a: 1` in place of each raw block takes 0.69 s in Python for 24,000, and 0.11 in Go and 0.05 in C for 80,000.
-	- Reproduced: Yes, 20261223, in the Python, Go and C CLIs, at a load of 14 to 21 on 32 cores. Rust and the file with fields are the controls.
-	- Possible cause: such a block is refused (E006), so the comments above it keep waiting for a field. For each block, the 3 parsers look back through all the waiting lines for a kept field line before they ask whether the block's parent is the top of the file, where the answer isn't used. Rust asks that first. A profile of Go has 98% of the time in that walk.
-	- Estimated effort: Low
-	- Origin: adc5777b (2026-10-02), by blame. Not from this round's fixes: the C CLI at cc2f5980 is as slow. Confirmed.
-	- Sweep: the walk over the waiting lines at a raw block with no field line of its own, in Go's `parse`, C's `parse_body` and Python's `parse`, and the same walk at a dotted line and at a raw block on a field line in all 4.
-	- Note: under a field or a value the same lines are linear in all 4, and so are a comment and a junk line, a stray item or a misplaced line in the Rust, Go and C CLIs.
-	- Actual effort: Low
-	- Actual cause: as above. The answer is only used for a block under a field, and the 3 parsers looked for it first.
-	- Actual fix: the 3 parsers ask whether the block is at the top of the file first, as Rust does, and look back only when it isn't.
-	- Swept: the look back at a raw block with no field line in Go's `parse`, C's `parse_body` and Python's `parse`. The one at a dotted line and at a raw block on a field line, which is the same code, runs only for a line that binds, and that line takes what was waiting, so it stays in all 4. Rust's 2 were right already.
-	- Verified: user CPU for `check`, at a load of 14 to 28 on 32 cores. 80,000 of them take 0.20 s in Go, 0.04 in C and 0.06 in Rust, and 24,000 take 0.39 in Python.
-	- Verified: no output changed. `cli-old-new-diff.py` gives the same bytes from the CLIs before and after, in Rust, Go and C, on the 695 corpus files and on 700 random documents full of raw blocks. The Python library gives the same on 3,672 random documents, 2,760 of them with such a block. The 4 CLIs agree in crosscheck, 24,243 comparisons.
-	- Verified: the quick run of the rust, go, python and c areas, cli-regress, perf-gate, sanitize-c and codeql-scan pass, and `format-upgrade-scale-fuzz.py` with `BARE=1` has no find in 427 units, plus 35 in Python.
-	- Branch: dec22b-2026122300393384
-	- Commit: e860ea46
-	- Test case: `dh09d` (Rust), `dh09e` (Go), `dh09g` (Python), `dh09f` (C). 80,000 blocks take under 8 times the CPU of as many fields, and Python counts the looks on 1,000. Go, Python and C each failed on the old parser: Go took 8 s against 0.17, and Python 501,500 looks against a bound of 20,000. Rust never had the bug, and its test fails with the 2 questions swapped.
-	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
-	- Closed: 20261223-011135
-	- Closed reason: Done
-
-- The Python load puts a blank or a comment in another place than the other 3 do, when repeated fields fold in 2 blocks
-	- ID: 2026122223534791
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.0.0
-	- Opened: 20261222-235347
-	- Opened by: me, in review pass 27 (2026122219082259)
-	- Related IDs: 2026122219082259, 2026122219521686
-	- Target OS: all
-	- Version and build: dec22b at 3c38e32c. The Python CLI and library, against the Rust, Go and C release CLIs
-	- Steps to reproduce: `printf 'a:\n\tb: 1\n\n\tb: 1\n# c\nk: 1\n\n# d\nk: 1\n' > f.shcl`, then `shcl fmt f.shcl` in each CLI.
-	- Incorrect behavior: Python writes a blank line above `# c`. Rust, Go and C write none. On a longer file with a misplaced line kept at the end of a block, Python writes a comment above that line where the other 3 write it below. Every value, comment and kept line is still there.
-	- Expected behavior: the same bytes from all 4.
-	- Reproduced: Yes, 20261222, in the 4 CLIs.
-	- Possible cause: `_adopt_folded` hands on the lines of every parent first, and settles the parents after that. Rust, Go and C settle each parent before they go to the next one's lines. On a trial copy of `shcl.py` that settles in their order, every differing record gives what Rust gives. The other 3 also drop that parent from the place table when its settle moved fields, which the Python fix needs too.
-	- Estimated effort: Low
-	- Origin: 26e14d09 (2026-11-17), the first commit where Python and Rust differ on this file, built and run on both sides of it. The 2 orders are from 5922ef64 (2026-11-04), but v3.0.0-beta1 gives the same bytes in both. None of this round's speed fixes changed it. Confirmed.
-	- Sweep: the other places in `shcl.py` that settle more than one parent in a loop, such as the merge's.
-	- Note: Low by the rule for a comment or blank in a different place. It's rare: 13 of about 102,000 random documents that fold a lot.
-	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
-
-- Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
-	- ID: 2026122220441234
-	- Type: Bug
-	- Status: Queued
-	- Severity: Low
-	- Target version: v3.1.0
-	- Opened: 20261222-204412
-	- Opened by: me, in review pass 27 (2026122219082220)
-	- Related IDs: 2026122219082220, 2026110114020101
-	- Target OS: all
-	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: write `aN: 1` for N under 40,000 to f.shcl and `remove<TAB>aN` for each to ops, then `time shcl set f.shcl < ops > /dev/null`.
-	- Incorrect behavior: user CPU time for 20,000 and 40,000 removes: Rust 2.0 and 8.4 s, Go 2.0 and 7.9, and C 1.4 and 5.9. Python takes 5.3 and 21.3 s for 5,000 and 10,000. As many sets, new fields or comments take 0.1 s or less in Rust.
-	- Expected behavior: about linear time, as for the setters.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 15 to 30 on 32 cores.
-	- Possible cause: each remove builds its parent's list again. By reading only.
-	- Estimated effort: Avg
-	- Note: Low and v3.1.0, as 2026110114020101 is, since one remove takes under a millisecond and only a program that makes thousands of them sees it.
-
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -281,93 +171,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222 (JC): silent wrong data or data loss is High only when a normal setup can trigger it. The template notes have the rule. It applies from pass 26 on, and the 3 open Highs are still fixed first.
 	- 20261222: pass 26 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, and one more, 2026122213403175, came up while fixing them. 6 of the 8 are fixed in round dec22. 2026122215024809 and 2026122215024841 are open for the next round, and the Go, C++ and installers areas weren't reached. Pass 27 is the first of a new pair.
 
-- Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
-	- ID: 2026122219461340
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-194613
-	- Opened by: me, in review pass 27 (2026122219082302)
-	- Related IDs: 2026122219082302, 2026122219082220, 2026122218393554
-	- Target OS: all
-	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('# p%d' % i) for i in range(10000)]; print('\na: 1')" > lower.shcl`, the same with `q` in place of `p` for upper.shcl, then `time shcl fmt --layer=lower.shcl upper.shcl > /dev/null`. `cli-p27-layer-comments-scale.py WORKDIR N head NAME=CLI...` in the private tools folder does it at 3 sizes beside a control. `foot` has the comments at the end of the file, and `inhead` at the top of a block. A library merge of the 2 does it too.
-	- Incorrect behavior: user CPU time for 10,000, 20,000 and 40,000 comment lines a file at the top, the last 0.3 MB each: Rust 0.33, 0.84 and 4.3 s, C 0.58, 1.6 and 7.6, and Go 1.3, 3.6 and 14.2. Python takes 2.7, 10.4 and 39.6 s at 2,500, 5,000 and 10,000. The end of the file is the same, and so is the top of a block in Rust, C and Go. The controls, with the comments above a field, take 0.02 to 0.10 s at the largest.
-	- Expected behavior: about linear time, as when the comments are above a field.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 20 to 35 on 32 cores, each beside a control of the same size in the same run.
-	- Possible cause: the merge leaves out a line the lower file already has, and for each line of the upper one it looks through all of the lower one's to find out.
-	- Estimated effort: Low
-	- Origin: the footer's walk is from d7d0b1fc (2026-09-02) or before, and v3.0.0-beta1 has it (read only). The top of a block came with a842b311 (2026-11-23). No earlier pass timed a merge of comments. Confirmed.
-	- Sweep: 3 sites in each binding, the footer, the top of the file and the top of a block. In Rust they're in `merge`, `merge_top` and `adopt_trivia`, each a call of `repeat_line`.
-	- Note: High by the reading of 2026122215024809 and 2026122210391128, time that grows without bound in every binding on files README.md says are safe to read. The other reading is Avg, since both files have to be large: over a program's own short defaults, one crafted file costs only its length times theirs.
-	- Note: a trial build of the Rust library that looks the lines up in a set, keyed by text and depth with one key for any Format line and one for any stamp, has no other slow merge in 10,944 random units (`rust-scale-fuzz` in `merge` mode, seed 35300001). Before it 22 of 433 were slow, all through these 3 sites.
-	- Actual effort: Low
-	- Actual cause: as above.
-	- Actual fix: the merge puts the lower file's lines in a set once, keyed by depth and text, with one key for any Format line and one for any stamp, and looks each of the upper file's up there (`repeats` and its twins). The line by line test it replaces is gone.
-	- Swept: the 3 sites in each binding, the footer, the top of the file and the top of a block, all use it. No other step of the merge compares one file's comments with the other's.
-	- Verified: at 80,000 lines a file, at each of the 3 places, the merge takes 0.04 to 0.05 s in Rust, 0.11 to 0.15 in Go and 0.02 to 0.03 in C, and at 16,000 0.12 to 0.14 in Python. The controls take 0.03, 0.10 to 0.11, 0.01 to 0.02 and 0.10 to 0.11. User CPU, at a load of 13 to 25 on 32 cores.
-	- Verified: no output changed. `rust-oldnew-diff` has a new `BANNERS=1` kind for it, with runs of comments, stamps, info blocks, titles and kept lines at the top, at the end and in blocks, the info block turned on and off as an edit, and a merge each way with another such document. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths and lost counts on 1,100,000 of those (61000001, 62000001, 65000001) and 200,000 of its first kind (63000001). It was watched to fail with 3 faults put in the new code. The old and new Rust, Go and C CLIs gave the same stdout, stderr, exit code and written file for 26 commands, 5 of them with the info block, on 1,100 generated files and the 695 corpus files, and the Python one on 121 generated files.
-	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
-	- Branch: dec22b-2026122219461340
-	- Commit: 1da8f401
-	- Test case: `dh04t` (Rust), `dh04v` (Go), `dh04w` (Python), `dh04x` (C). Merges of 40,000 lines a file, half of them in both, at each of the 3 places, stay under 12 times the CPU of a merge with the lines above a field, 20 in Go. Python counts the reads of a line's text on 1,000.
-	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
-	- Closed: 20261222-231138
-	- Closed reason: Done
-
-- Adding the info block to a file with many old Format lines or stamps writes the whole text out once for each, so a 55 KB file takes 16 s in Python and a 450 KB one 45 s in Go
-	- ID: 2026122220441202
-	- Type: Bug
-	- Status: Closed
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-204412
-	- Opened by: me, in review pass 27 (2026122219082220)
-	- Related IDs: 2026122219082220, 2026120908123388
-	- Target OS: all
-	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
-	- Steps to reproduce: `python3 -c "[print('## SHCL format 2.0\na%d: 1' % i) for i in range(4000)]" > f.shcl`, then `printf 'banner\ton\n' | shcl set f.shcl > /dev/null`. With `formal` for `format` it's a control. `cli-p27-edit-scale.py WORKDIR 1000 stamps NAME=CLI...` in the private tools folder does it at 3 sizes. `set_banner(true)` and a save with the banner option run the same code.
-	- Incorrect behavior: user CPU time for 4,000, 8,000 and 16,000 stamp lines, the last 450 KB: Rust 1.4, 6.3 and 31.7 s, C 1.9, 9.0 and 39.1, and Go 2.8, 12.1 and 45.3. Python takes 0.76, 3.0 and 16.4 s for 500, 1,000 and 2,000. The controls take 0.05 s or less at the largest, and 0.13 in Python.
-	- Expected behavior: about linear time, as in the control.
-	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 13 to 28 on 32 cores.
-	- Actual cause: `restamp_leads` finds the line the save would rewrite by changing each Format line and stamp in turn and writing the whole text to compare. When no line counts, as here, it tries them all.
-	- Estimated effort: Low
-	- Origin: e0bbb325 (2026-11-18), by blame, after v3.0.0-beta1. Reviews of the stamp rule read this loop and saw that it tries ignored lines too, but didn't time it. Confirmed.
-	- Sweep: `restamp_leads` in the 4 libraries, and any other loop that writes the text or parses it once per line. In Rust, no other setter does.
-	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
-	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
-	- Actual effort: Low
-	- Actual cause: also, taking the lines out of a list moved the rest of it down for each, which in Go took 21 s for 16,000 stamps among comments at the end of a file. And the look for an info block's end started over at each title line, so 16,000 titles took about 0.6 s in Rust and Go, and 4,000 took 1.2 s in Python.
-	- Actual fix: the emitter notes which comment each line came from, so `restamp_leads` writes the text once and goes straight to the line the save would rewrite. `take_banners` takes all the lines out in one pass, and `banner_spans` keeps the end it found for the titles before it. The same in all 4 bindings.
-	- Decisions:
-		- me, 20261222: the 2 other slow steps are fixed here rather than as items of their own, since the same command on the same kind of file reaches them.
-		- me, 20261222: turning the info block on writes the text once more than before when the file has no old stamp. For 200,000 fields the whole command takes 0.26 s in C against 0.22, and the same in Rust and Go.
-	- Swept: `restamp_leads`, `take_banners` and `banner_spans` in the 4 libraries. In Rust, every call that writes the whole text, parses one or reads its stamp was looked at, and none of the others sits in a loop over lines.
-	- Verified: 16,000 stamps take 0.05 s in Rust, 0.06 in Go and 0.04 in C, and 4,000 take 0.25 in Python, against 0.04, 0.06, 0.03 and 0.22 for the controls. The same number among comments at the end takes 0.03 s or less, and 0.10 in Python. User CPU.
-	- Verified: no output changed, by the runs on 2026122219461340.
-	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
-	- Branch: dec22b-2026122219461340
-	- Commit: 1da8f401
-	- Test case: `dh04y` (Rust), `dh04z` (Go), `dh050` (Python), `dh051` (C). 16,000 stamps, beta1 Format lines or titles, above fields or at the end, stay under 12 times the CPU of comments that aren't stamps. Python counts the texts written and the reads of a line on 1,000.
-	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
-	- Closed: 20261222-231138
-	- Closed reason: Done
-
-- Whole-tree review pass 26: installers
-	- ID: 2026122209395757
+- Whole-tree review pass 27: installers
+	- ID: 2026122219081973
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-093957
+	- Opened: 20261222-190819
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485187, 2026122015461436
-	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -377,26 +194,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122219081973
-	- Closed: 20261222-190832
-	- Test case: none, a review task
-	- 20261222: Superseded by pass 27's matching area, 2026122219081973, since pass 26 filed 7 Highs before this one was reached.
 
-- Whole-tree review pass 26: C++ interface
-	- ID: 2026122209395792
+- Whole-tree review pass 27: C++ interface
+	- ID: 2026122219082029
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-093957
+	- Opened: 20261222-190820
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485224, 2026122015461467
-	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -406,26 +218,21 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122219082029
-	- Closed: 20261222-190832
-	- Test case: none, a review task
-	- 20261222: Superseded by pass 27's matching area, 2026122219082029, since pass 26 filed 7 Highs before this one was reached.
 
-- Whole-tree review pass 26: Go binding and CLI
-	- ID: 2026122209395826
+- Whole-tree review pass 27: Go binding and CLI
+	- ID: 2026122219082082
 	- Type: Task
-	- Status: Closed
+	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-093958
+	- Opened: 20261222-190820
 	- Opened by: me
 	- Parent ID: 2026112509394527
 	- Related IDs: 2026122116485259, 2026122015461499
-	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -435,11 +242,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
-	- Closed reason: Superseded
-	- Superseded by ID: 2026122219082082
-	- Closed: 20261222-190832
-	- Test case: none, a review task
-	- 20261222: Superseded by pass 27's matching area, 2026122219082082, since pass 26 filed 7 Highs before this one was reached.
 
 - Upgrade moves the fields under a plain value to a raw block of its name, at exit 0, when a list of that value alone is beside them
 	- ID: 2026122213113739
@@ -1136,6 +938,47 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The `_or` doc says a repeat gives the default, and points to that read.
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- The Python load puts a blank or a comment in another place than the other 3 do, when repeated fields fold in 2 blocks
+	- ID: 2026122223534791
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261222-235347
+	- Opened by: me, in review pass 27 (2026122219082259)
+	- Related IDs: 2026122219082259, 2026122219521686
+	- Target OS: all
+	- Version and build: dec22b at 3c38e32c. The Python CLI and library, against the Rust, Go and C release CLIs
+	- Steps to reproduce: `printf 'a:\n\tb: 1\n\n\tb: 1\n# c\nk: 1\n\n# d\nk: 1\n' > f.shcl`, then `shcl fmt f.shcl` in each CLI.
+	- Incorrect behavior: Python writes a blank line above `# c`. Rust, Go and C write none. On a longer file with a misplaced line kept at the end of a block, Python writes a comment above that line where the other 3 write it below. Every value, comment and kept line is still there.
+	- Expected behavior: the same bytes from all 4.
+	- Reproduced: Yes, 20261222, in the 4 CLIs.
+	- Possible cause: `_adopt_folded` hands on the lines of every parent first, and settles the parents after that. Rust, Go and C settle each parent before they go to the next one's lines. On a trial copy of `shcl.py` that settles in their order, every differing record gives what Rust gives. The other 3 also drop that parent from the place table when its settle moved fields, which the Python fix needs too.
+	- Estimated effort: Low
+	- Origin: 26e14d09 (2026-11-17), the first commit where Python and Rust differ on this file, built and run on both sides of it. The 2 orders are from 5922ef64 (2026-11-04), but v3.0.0-beta1 gives the same bytes in both. None of this round's speed fixes changed it. Confirmed.
+	- Sweep: the other places in `shcl.py` that settle more than one parent in a loop, such as the merge's.
+	- Note: Low by the rule for a comment or blank in a different place. It's rare: 13 of about 102,000 random documents that fold a lot.
+	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
+
+- Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
+	- ID: 2026122220441234
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.1.0
+	- Opened: 20261222-204412
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026110114020101
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: write `aN: 1` for N under 40,000 to f.shcl and `remove<TAB>aN` for each to ops, then `time shcl set f.shcl < ops > /dev/null`.
+	- Incorrect behavior: user CPU time for 20,000 and 40,000 removes: Rust 2.0 and 8.4 s, Go 2.0 and 7.9, and C 1.4 and 5.9. Python takes 5.3 and 21.3 s for 5,000 and 10,000. As many sets, new fields or comments take 0.1 s or less in Rust.
+	- Expected behavior: about linear time, as for the setters.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 15 to 30 on 32 cores.
+	- Possible cause: each remove builds its parent's list again. By reading only.
+	- Estimated effort: Avg
+	- Note: Low and v3.1.0, as 2026110114020101 is, since one remove takes under a millisecond and only a program that makes thousands of them sees it.
 
 - Python on Windows: a save that loses the race to make a file on a network share says access is denied, rather than that the file changed
 	- ID: 2026122211375172
@@ -3897,6 +3740,235 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python: migrate and upgrade copy the rest of the file for each raw block, so a 1.4 MB file of 80,000 blocks takes 60 s
+	- ID: 2026122300393437
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-003934
+	- Opened by: me, in review pass 27 (2026122219082175)
+	- Related IDs: 2026122219082175, 2026122212024581
+	- Target OS: all
+	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Python CLI under 3.13
+	- Steps to reproduce: `python3 -c "for i in range(80000): print('q%d: ~~~\nx\n~~~' % i)" > g.shcl`, then `time shcl migrate g.shcl > /dev/null` with the Python CLI.
+	- Incorrect behavior: `migrate` takes 5.3, 14.6 and 60.6 s of CPU time for 20,000, 40,000 and 80,000 blocks. With `--from=2.0` it takes 9.1 and 29.8 s for 40,000 and 80,000, and over 89 for 120,000.
+	- Expected behavior: time about linear in the file's size. As many plain lines take 5.3, 10.7 and 16.8 s with `--from=2.0` for the same 3 sizes.
+	- Reproduced: Yes, 20261223, at a load of 14 to 20 on 32 cores. The plain lines are the control, and Rust, Go and C take 0.2 to 0.4 s for 40,000 blocks.
+	- Possible cause: `_migrate_text` passes `lines[i + 1:]` to `_v2_raw_body`, and again to `_v2_reads_body_otherwise` with no `--from`. Each is a copy of every line after the block's first. The other 3 pass a view.
+	- Estimated effort: Low
+	- Origin: 4ecf81eb and 4607415d (2026-11-20), by blame. Not from this round's fixes: the Python CLI at cc2f5980 takes 34.9 s for a file that takes 37.8 here. Confirmed.
+	- Sweep: both copies in `_migrate_text`, and in Rust's `migrate_text` the 3 `had.contains` filters, which search a list for each line. Those only show at a much larger size: a 6.3 MB file of 320,000 fields beside list items takes 16.7 s, where 160,000 take 6.0 and 80,000 take 2.5. Python and C keep those lines in a set or a table, and Go searches a sorted list.
+	- Note: High by the reading on 2026122212024581, a crafted file that holds up an upgrade or `migrate` for longer and longer as it grows. The other reading is Avg, since only an old file goes through it, and once.
+	- Actual effort: Low
+	- Actual cause: as above, in both calls.
+	- Actual fix: `_v2_raw_body` and `_v2_reads_body_otherwise` take the lines and where to start, so nothing is copied. Rust's 3 filters look in a set, as Python's do.
+	- Decisions:
+		- me, 20261223: the 3 Rust filters are fixed here too, since each is a line or 2 and measured. No changelog entry, since no release has either.
+	- Swept: both copies in `_migrate_text`, which are the only calls of the 2 functions, and the 3 `had.contains` filters in Rust's `migrate_text`. Nothing is left from the Sweep. Go and C weren't changed.
+	- Verified: CPU time at a load of 14 to 28 on 32 cores. Python's `migrate` takes 7.0 and 14.1 s for 40,000 and 80,000 blocks, where the first took 16.5 before, and 5.6 and 11.8 with `--from=2.0`. In Rust, 320,000 fields beside one list item take 2.5 s, where they took 12.4, and 320,000 lists with a field beside each take 8.1, where they took 17.4.
+	- Verified: no output changed. The Python library before and after gives the same `migrate` for 6 formats and the same `upgrade_dated` for 3 dates on 3,672 random documents, 3,456 of them with a raw block. `cli-old-new-diff.py` gives the same bytes from the Rust CLI before and after on the 695 corpus files and 700 random documents. check-migrate and crosscheck pass.
+	- Branch: dec22b-2026122300393384
+	- Commit: e860ea46
+	- Test case: `dh09h` (Python) counts the lines copied for 1,000 blocks, with and without `from`, and in `dh09n` (Rust) 160,000 fields beside an item take under 3 times the CPU of other fields. Each failed on the old code, Python with 3,003,000 lines against a bound of 20,000, and Rust with 3.9 s against 0.99.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261223-011158
+	- Closed reason: Done
+
+- A comment and a raw block with no field over it, over and over, take quadratic time to load in Python, Go and C, so a 0.3 MB file takes 23 s in Python and a 1.1 MB one 5 s in Go
+	- ID: 2026122300393384
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-003933
+	- Opened by: me, in review pass 27 (2026122219082175)
+	- Related IDs: 2026122219082175, 2026122210391128
+	- Target OS: all
+	- Version and build: dec22b at 965151bd, whose source/ is 1da8f401's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "print('# c\n~~~\nx\n~~~\n' * 16000, end='')" > f.shcl`, then `time shcl check f.shcl > /dev/null`.
+	- Incorrect behavior: user CPU time for `check`. Python takes 0.64, 2.4, 9.4 and 23 s for 4,000, 8,000, 16,000 and 24,000 of them. Go takes 0.36, 1.4 and 5.3 s for 20,000, 40,000 and 80,000, and C 0.19, 0.75 and 3.1. Rust takes 0.03, 0.05 and 0.10. `fmt` is about the same as `check`, and `migrate` and `upgrade` take 2 to 3 times as long, since they load the text more than once.
+	- Expected behavior: a load takes time about linear in the file's size, as in Rust. The same file with `a: 1` in place of each raw block takes 0.69 s in Python for 24,000, and 0.11 in Go and 0.05 in C for 80,000.
+	- Reproduced: Yes, 20261223, in the Python, Go and C CLIs, at a load of 14 to 21 on 32 cores. Rust and the file with fields are the controls.
+	- Possible cause: such a block is refused (E006), so the comments above it keep waiting for a field. For each block, the 3 parsers look back through all the waiting lines for a kept field line before they ask whether the block's parent is the top of the file, where the answer isn't used. Rust asks that first. A profile of Go has 98% of the time in that walk.
+	- Estimated effort: Low
+	- Origin: adc5777b (2026-10-02), by blame. Not from this round's fixes: the C CLI at cc2f5980 is as slow. Confirmed.
+	- Sweep: the walk over the waiting lines at a raw block with no field line of its own, in Go's `parse`, C's `parse_body` and Python's `parse`, and the same walk at a dotted line and at a raw block on a field line in all 4.
+	- Note: under a field or a value the same lines are linear in all 4, and so are a comment and a junk line, a stray item or a misplaced line in the Rust, Go and C CLIs.
+	- Actual effort: Low
+	- Actual cause: as above. The answer is only used for a block under a field, and the 3 parsers looked for it first.
+	- Actual fix: the 3 parsers ask whether the block is at the top of the file first, as Rust does, and look back only when it isn't.
+	- Swept: the look back at a raw block with no field line in Go's `parse`, C's `parse_body` and Python's `parse`. The one at a dotted line and at a raw block on a field line, which is the same code, runs only for a line that binds, and that line takes what was waiting, so it stays in all 4. Rust's 2 were right already.
+	- Verified: user CPU for `check`, at a load of 14 to 28 on 32 cores. 80,000 of them take 0.20 s in Go, 0.04 in C and 0.06 in Rust, and 24,000 take 0.39 in Python.
+	- Verified: no output changed. `cli-old-new-diff.py` gives the same bytes from the CLIs before and after, in Rust, Go and C, on the 695 corpus files and on 700 random documents full of raw blocks. The Python library gives the same on 3,672 random documents, 2,760 of them with such a block. The 4 CLIs agree in crosscheck, 24,243 comparisons.
+	- Verified: the quick run of the rust, go, python and c areas, cli-regress, perf-gate, sanitize-c and codeql-scan pass, and `format-upgrade-scale-fuzz.py` with `BARE=1` has no find in 427 units, plus 35 in Python.
+	- Branch: dec22b-2026122300393384
+	- Commit: e860ea46
+	- Test case: `dh09d` (Rust), `dh09e` (Go), `dh09g` (Python), `dh09f` (C). 80,000 blocks take under 8 times the CPU of as many fields, and Python counts the looks on 1,000. Go, Python and C each failed on the old parser: Go took 8 s against 0.17, and Python 501,500 looks against a bound of 20,000. Rust never had the bug, and its test fails with the 2 questions swapped.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261223-011135
+	- Closed reason: Done
+
+- Layering 2 files that each have thousands of comment lines at the top or the end takes quadratic time, so 2 files of 80 KB take 40 s in Python and 2 of 0.3 MB take 14 s in Go
+	- ID: 2026122219461340
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-194613
+	- Opened by: me, in review pass 27 (2026122219082302)
+	- Related IDs: 2026122219082302, 2026122219082220, 2026122218393554
+	- Target OS: all
+	- Version and build: dec22b at dd830767, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('# p%d' % i) for i in range(10000)]; print('\na: 1')" > lower.shcl`, the same with `q` in place of `p` for upper.shcl, then `time shcl fmt --layer=lower.shcl upper.shcl > /dev/null`. `cli-p27-layer-comments-scale.py WORKDIR N head NAME=CLI...` in the private tools folder does it at 3 sizes beside a control. `foot` has the comments at the end of the file, and `inhead` at the top of a block. A library merge of the 2 does it too.
+	- Incorrect behavior: user CPU time for 10,000, 20,000 and 40,000 comment lines a file at the top, the last 0.3 MB each: Rust 0.33, 0.84 and 4.3 s, C 0.58, 1.6 and 7.6, and Go 1.3, 3.6 and 14.2. Python takes 2.7, 10.4 and 39.6 s at 2,500, 5,000 and 10,000. The end of the file is the same, and so is the top of a block in Rust, C and Go. The controls, with the comments above a field, take 0.02 to 0.10 s at the largest.
+	- Expected behavior: about linear time, as when the comments are above a field.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 20 to 35 on 32 cores, each beside a control of the same size in the same run.
+	- Possible cause: the merge leaves out a line the lower file already has, and for each line of the upper one it looks through all of the lower one's to find out.
+	- Estimated effort: Low
+	- Origin: the footer's walk is from d7d0b1fc (2026-09-02) or before, and v3.0.0-beta1 has it (read only). The top of a block came with a842b311 (2026-11-23). No earlier pass timed a merge of comments. Confirmed.
+	- Sweep: 3 sites in each binding, the footer, the top of the file and the top of a block. In Rust they're in `merge`, `merge_top` and `adopt_trivia`, each a call of `repeat_line`.
+	- Note: High by the reading of 2026122215024809 and 2026122210391128, time that grows without bound in every binding on files README.md says are safe to read. The other reading is Avg, since both files have to be large: over a program's own short defaults, one crafted file costs only its length times theirs.
+	- Note: a trial build of the Rust library that looks the lines up in a set, keyed by text and depth with one key for any Format line and one for any stamp, has no other slow merge in 10,944 random units (`rust-scale-fuzz` in `merge` mode, seed 35300001). Before it 22 of 433 were slow, all through these 3 sites.
+	- Actual effort: Low
+	- Actual cause: as above.
+	- Actual fix: the merge puts the lower file's lines in a set once, keyed by depth and text, with one key for any Format line and one for any stamp, and looks each of the upper file's up there (`repeats` and its twins). The line by line test it replaces is gone.
+	- Swept: the 3 sites in each binding, the footer, the top of the file and the top of a block, all use it. No other step of the merge compares one file's comments with the other's.
+	- Verified: at 80,000 lines a file, at each of the 3 places, the merge takes 0.04 to 0.05 s in Rust, 0.11 to 0.15 in Go and 0.02 to 0.03 in C, and at 16,000 0.12 to 0.14 in Python. The controls take 0.03, 0.10 to 0.11, 0.01 to 0.02 and 0.10 to 0.11. User CPU, at a load of 13 to 25 on 32 cores.
+	- Verified: no output changed. `rust-oldnew-diff` has a new `BANNERS=1` kind for it, with runs of comments, stamps, info blocks, titles and kept lines at the top, at the end and in blocks, the info block turned on and off as an edit, and a merge each way with another such document. The old and new Rust libraries gave the same statuses, diagnostics, both texts, paths and lost counts on 1,100,000 of those (61000001, 62000001, 65000001) and 200,000 of its first kind (63000001). It was watched to fail with 3 faults put in the new code. The old and new Rust, Go and C CLIs gave the same stdout, stderr, exit code and written file for 26 commands, 5 of them with the info block, on 1,100 generated files and the 695 corpus files, and the Python one on 121 generated files.
+	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
+	- Branch: dec22b-2026122219461340
+	- Commit: 1da8f401
+	- Test case: `dh04t` (Rust), `dh04v` (Go), `dh04w` (Python), `dh04x` (C). Merges of 40,000 lines a file, half of them in both, at each of the 3 places, stay under 12 times the CPU of a merge with the lines above a field, 20 in Go. Python counts the reads of a line's text on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-231138
+	- Closed reason: Done
+
+- Adding the info block to a file with many old Format lines or stamps writes the whole text out once for each, so a 55 KB file takes 16 s in Python and a 450 KB one 45 s in Go
+	- ID: 2026122220441202
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-204412
+	- Opened by: me, in review pass 27 (2026122219082220)
+	- Related IDs: 2026122219082220, 2026120908123388
+	- Target OS: all
+	- Version and build: dec22b at 86c78f53, whose source/ is 3b056f38's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `python3 -c "[print('## SHCL format 2.0\na%d: 1' % i) for i in range(4000)]" > f.shcl`, then `printf 'banner\ton\n' | shcl set f.shcl > /dev/null`. With `formal` for `format` it's a control. `cli-p27-edit-scale.py WORKDIR 1000 stamps NAME=CLI...` in the private tools folder does it at 3 sizes. `set_banner(true)` and a save with the banner option run the same code.
+	- Incorrect behavior: user CPU time for 4,000, 8,000 and 16,000 stamp lines, the last 450 KB: Rust 1.4, 6.3 and 31.7 s, C 1.9, 9.0 and 39.1, and Go 2.8, 12.1 and 45.3. Python takes 0.76, 3.0 and 16.4 s for 500, 1,000 and 2,000. The controls take 0.05 s or less at the largest, and 0.13 in Python.
+	- Expected behavior: about linear time, as in the control.
+	- Reproduced: Yes, 20261222, in all 4 CLIs, at a load of 13 to 28 on 32 cores.
+	- Actual cause: `restamp_leads` finds the line the save would rewrite by changing each Format line and stamp in turn and writing the whole text to compare. When no line counts, as here, it tries them all.
+	- Estimated effort: Low
+	- Origin: e0bbb325 (2026-11-18), by blame, after v3.0.0-beta1. Reviews of the stamp rule read this loop and saw that it tries ignored lines too, but didn't time it. Confirmed.
+	- Sweep: `restamp_leads` in the 4 libraries, and any other loop that writes the text or parses it once per line. In Rust, no other setter does.
+	- Note: the stamp rule only ever rewrites beta1's `Format 3` line, so lines naming anything else needn't be tried. By reading only. `upgrade` leaves such a file alone in 0.02 s.
+	- Note: High by the reading of 2026122219461340. The other reading is Avg, since the program has to ask for the block.
+	- Actual effort: Low
+	- Actual cause: also, taking the lines out of a list moved the rest of it down for each, which in Go took 21 s for 16,000 stamps among comments at the end of a file. And the look for an info block's end started over at each title line, so 16,000 titles took about 0.6 s in Rust and Go, and 4,000 took 1.2 s in Python.
+	- Actual fix: the emitter notes which comment each line came from, so `restamp_leads` writes the text once and goes straight to the line the save would rewrite. `take_banners` takes all the lines out in one pass, and `banner_spans` keeps the end it found for the titles before it. The same in all 4 bindings.
+	- Decisions:
+		- me, 20261222: the 2 other slow steps are fixed here rather than as items of their own, since the same command on the same kind of file reaches them.
+		- me, 20261222: turning the info block on writes the text once more than before when the file has no old stamp. For 200,000 fields the whole command takes 0.26 s in C against 0.22, and the same in Rust and Go.
+	- Swept: `restamp_leads`, `take_banners` and `banner_spans` in the 4 libraries. In Rust, every call that writes the whole text, parses one or reads its stamp was looked at, and none of the others sits in a loop over lines.
+	- Verified: 16,000 stamps take 0.05 s in Rust, 0.06 in Go and 0.04 in C, and 4,000 take 0.25 in Python, against 0.04, 0.06, 0.03 and 0.22 for the controls. The same number among comments at the end takes 0.03 s or less, and 0.10 in Python. User CPU.
+	- Verified: no output changed, by the runs on 2026122219461340.
+	- Verified: the quick run of the rust, go, python, c and cli areas, crosscheck, cli-regress, perf-gate and sanitize-c pass, and so do analyze-c and the Miri run of `format_version_caps_at_32_bits`. `rust-scale-fuzz` in `merge` mode (71000001) has one find in 1,079 units, 50 ms, and `edit` (72000001) and `doc` (73000001) have 6, all 100 ms or less. The merge one and a `validate` one were run again at larger sizes and are linear. `c-p26-fold-scale.py` and `cli-file-place-scale.py` show no time that grows faster than the file. The 2M fuzz, cppcheck and codeql-scan run at the end of the round.
+	- Branch: dec22b-2026122219461340
+	- Commit: 1da8f401
+	- Test case: `dh04y` (Rust), `dh04z` (Go), `dh050` (Python), `dh051` (C). 16,000 stamps, beta1 Format lines or titles, above fields or at the end, stay under 12 times the CPU of comments that aren't stamps. Python counts the texts written and the reads of a line on 1,000.
+	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
+	- Closed: 20261222-231138
+	- Closed reason: Done
+
+- Whole-tree review pass 26: installers
+	- ID: 2026122209395757
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-093957
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485187, 2026122015461436
+	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122219081973
+	- Closed: 20261222-190832
+	- Test case: none, a review task
+	- 20261222: Superseded by pass 27's matching area, 2026122219081973, since pass 26 filed 7 Highs before this one was reached.
+
+- Whole-tree review pass 26: C++ interface
+	- ID: 2026122209395792
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-093957
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485224, 2026122015461467
+	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122219082029
+	- Closed: 20261222-190832
+	- Test case: none, a review task
+	- 20261222: Superseded by pass 27's matching area, 2026122219082029, since pass 26 filed 7 Highs before this one was reached.
+
+- Whole-tree review pass 26: Go binding and CLI
+	- ID: 2026122209395826
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261222-093958
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122116485259, 2026122015461499
+	- Problem description: one area of the twenty-sixth whole-tree review 2026112509394527. Pass 25 filed 2 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec22's branch after its fixes for Highs 2026122201121995, 2026122123101355 and 2026122121253805. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122219082082
+	- Closed: 20261222-190832
+	- Test case: none, a review task
+	- 20261222: Superseded by pass 27's matching area, 2026122219082082, since pass 26 filed 7 Highs before this one was reached.
 
 - Removing the last field under an array line with many raw blocks kept below it takes quadratic time, and in C quadratic memory, so a 105 KB file takes 4 GB
 	- ID: 2026122220441124
@@ -15875,78 +15947,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Closed reason: Done
 	- Closed: 20261222-095930
 	- Commit: f77465c8
-
-- Whole-tree review pass 27: installers
-	- ID: 2026122219081973
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190819
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485187, 2026122015461436
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 27: C++ interface
-	- ID: 2026122219082029
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190820
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485224, 2026122015461467
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
-
-- Whole-tree review pass 27: Go binding and CLI
-	- ID: 2026122219082082
-	- Type: Task
-	- Status: Queued
-	- Severity: High
-	- Target version: v3.0.0-beta.2
-	- Opened: 20261222-190820
-	- Opened by: me
-	- Parent ID: 2026112509394527
-	- Related IDs: 2026122116485259, 2026122015461499
-	- Problem description: one area of the twenty-seventh whole-tree review 2026112509394527. Pass 26 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
-	- Requirements:
-		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec22b's branch after its fixes for Highs 2026122215024809, 2026122215024841 and 2026122218393554. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
-		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
-		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
-		- The stamp rule from round dec9b still stands (2026120908123388).
-		- Use the severity rule and its reading notes in the template notes.
-		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
-		- Don't fix findings here. Each Bug joins the queue.
-		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
-		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
-	- Estimated effort: Medium
 
 - Whole-tree review pass 27: C core and C CLI
 	- ID: 2026122219082128
