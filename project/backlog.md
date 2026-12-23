@@ -171,6 +171,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261222 (JC): silent wrong data or data loss is High only when a normal setup can trigger it. The template notes have the rule. It applies from pass 26 on, and the 3 open Highs are still fixed first.
 	- 20261222: pass 26 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, and one more, 2026122213403175, came up while fixing them. 6 of the 8 are fixed in round dec22. 2026122215024809 and 2026122215024841 are open for the next round, and the Go, C++ and installers areas weren't reached. Pass 27 is the first of a new pair.
 	- 20261223: pass 27 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, 5 from the Rust areas and 2 from format. All 7 are fixed in round dec22b, with pass 26's last 2 and 2026122218393554, found while fixing those. All 10 are work that grows with the square of the file, on a crafted or very large one. The Go, C++ and installers areas weren't reached, so pass 28 is the first of a new pair.
+	- 20261223 (JC): a slow load, merge or edit that takes a crafted or very large file is Avg for v3.0.0. The template notes have the rule. It applies from pass 28 on, and Task 2026122314295075 covers the class.
 
 - Whole-tree review pass 27: installers
 	- ID: 2026122219081973
@@ -817,6 +818,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Possible cause: the parser holds the kept line as pending for the next line that binds. A kept value-fault line binds nothing unless a line opens under it, so the pending line goes on to the next block or to the file's tail.
 	- Estimated effort: Avg
 	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
+
+- Go over every load, merge, edit and upgrade whose time grows with the square of a crafted file
+	- ID: 2026122314295075
+	- Type: Task
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261223-142950
+	- Opened by: me
+	- Related IDs: 2026112509394527, 2026100307163919, 2026122220441234
+	- Problem description: slow work on a crafted or very large file is Avg since 2026-12-23, and gets fixed as one class here rather than one Bug at a time. Many index lines beside many siblings are the known case left, 40 s in Rust for 80,000 of each.
+	- Requirements:
+		- Run the scale tools over all 4 bindings, with index lines left in, and list what is still quadratic before fixing any of it.
+		- Fix the causes they share once in each binding. Output must not change for any input.
+		- Say in README.md or spec.md what stays slow, if anything does, since README.md calls SHCL safe on untrusted input.
+	- Estimated effort: High
 
 - The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
 	- ID: 2026113014094511
@@ -44056,6 +44073,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Avg: wrong behavior with a diagnostic or an easy workaround. Tooling, CI, docs and test gaps go no higher than Avg, unless they block a release: a required release gate is red, or the release can't be built, signed or installed.
 		- Low: cosmetic, slow, or rare and harmless.
 		- Silent wrong data or data loss is High only when a normal setup can trigger it. Anything rarer is Avg, with target v3.0.0, such as one that needs a parent process to set `PIPE_NOWAIT` on a pipe itself (JC, 2026-12-22). Bugs already rated High before that date stay High.
+		- A load, merge or edit that's slow only on a crafted or very large file is Avg, with target v3.0.0. It's High when a file a person or program would normally have is slow, or when memory runs out (JC, 2026-12-23). A find in this class goes on Task 2026122314295075.
 		- No release goes out with an open Critical or High bug anywhere in the code base.
 
 	- How the severity rule is read, from 2026-11-29 (me):
