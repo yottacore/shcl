@@ -35,6 +35,50 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C: listing the top level with a NULL path of length 0 adds 0 to a null pointer, which UBSan reports
+	- ID: 2026122322485540
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-224855
+	- Opened by: me, in review pass 29 (2026122319590294)
+	- Related IDs: 2026122319590294
+	- Target OS: all
+	- Version and build: dec23 at 5d0f78d6, the C library
+	- Steps to reproduce: build `c-p29-null-args.c` from the private tools folder as its header says, with clang's `-fsanitize=undefined`, and run it. In short, `shcl_children(d, NULL, 0, &out)`, `shcl_read_children(d, NULL, 0)`, or `shcl_read_child_fields(d, NULL, 0)`.
+	- Incorrect behavior: UBSan reports `applying zero offset to null pointer` in `s_slice`. The answer is right.
+	- Expected behavior: no report. The header says an empty path is the top level, and NULL with 0 is how a C caller often passes one.
+	- Reproduced: Yes, 20261223, with clang 19. gcc's UBSan doesn't check for it.
+	- Possible cause: both calls trim the path before they look at its length, and the trim slices the caller's pointer.
+	- Estimated effort: Low
+	- Decisions: me, 20261223: Low, as 2026112811591850 was for the same kind of report. Nothing goes wrong but the report itself.
+	- Origin: c62b3a5a (2026-09-24) for the trim in `shcl_read_children`. Confirmed.
+	- Sweep: every C call that takes a pointer and a length, 144 calls on an empty and a full document. Only these 3 report.
+	- Test case: none yet. `c-p29-null-args.c` finds it.
+
+- C: an array set that a field with lines under it refuses leaves about 1.4 KB each time, until a read or another write
+	- ID: 2026122322485502
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-224855
+	- Opened by: me, in review pass 29 (2026122319590294)
+	- Related IDs: 2026122319590294
+	- Target OS: all
+	- Version and build: dec23 at 5d0f78d6, the C library. v3.0.0-beta1 does it too
+	- Steps to reproduce: build `c-p29-refused-array.c` from the private tools folder as its first line says, and run it with 1000000. It parses `a: 1` with `b: 2` under it, then calls `shcl_set_int_array` on `a` that many times, with no other call between.
+	- Incorrect behavior: each call answers HasChildren, as it should, and 1.4 GB is held at the end. The first read after that gives it back. With a read after every set, it stays at 0.2 MB. The bool and string array setters and `shcl_set_literal` with an array do the same, and a path of 60 names leaves about 23 KB a call.
+	- Expected behavior: a refused set leaves nothing behind, as every other refusal does.
+	- Reproduced: Yes, 20261223, on this tree and on v3.0.0-beta1's header.
+	- Possible cause: the HasChildren arm of `w_set_marked_as` gives back the document's arena and not the scratch one, where `w_write_target` and `value_reads_back` left the path's scan. `w_refuse` resets it for the refusals about the value, and `w_place` for the ones about the path.
+	- Estimated effort: Low
+	- Decisions: me, 20261223: Low. It takes a program that repeats a refused set and never reads or writes anything else in between. Any other call that resolves a path gives the memory back.
+	- Origin: at least v3.0.0-beta1. Confirmed.
+	- Sweep: the other setters' refusals. 27 kinds of refused or idle edit were run 20,000 times each, and only the 2 array ones here grow. The C++ interface runs on this code. Rust, Go and Python have no arena.
+	- Test case: none yet. `c-p29-steady.c` in the private tools folder finds it.
+
 - Python: `set_literal_default` and `set_raw_default` give a status, not a TypeError, for a value of the wrong type at a path that matches several fields
 	- ID: 2026122321284603
 	- Type: Bug
@@ -254,7 +298,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 29: C core and C CLI
 	- ID: 2026122319590294
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-195902
@@ -275,6 +319,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p29 on dec23 at 5d0f78d6, whose `source/` is 6bc58b78's. Since pass 28, `main.c` is the same, and `shcl.h` changed in 6bc58b78 alone: `scan_piece`, `v2_lone_backslash` and `v2_element_text`. The C library was built with clang 19's ASan and UBSan over `SHCL_ARENA_MALLOC`, and with the bump arenas, beside a release Rust CLI. The tools named below are in the private tools folder.
+		- Found: Low 2026122322485502, an array set refused for the lines under its field keeps memory until the next read. Low 2026122322485540, a UBSan report on a NULL path of length 0. No Critical or High in this area, and nothing that the round's 2 fixes brought in.
+		- Read line by line: 6bc58b78's C code with the rest of `scan_piece`, `quote_close`, `v2_quotes`, `value_edits`, `v2_edge_edits`, `v2_split_cuts_pair`, `v2_array_text` and `migrate_line`, then `w_set_marked_as`, `w_refuse` and `w_write_target`. Only the refusal in the first Low looked wrong. The other fix, the zeros in an exponent, only added a test in C.
+		- That fix, on text cut off mid-character (`c-p29-cut-bytes.c`, new): every 2.x value, item and selector of up to 5 characters from 12, with a backslash, blanks, a comma, a `#`, quotes and lone halves of longer characters, from 1.0, 1.1 and 2.0. 2.4 million runs, each text in a block of its own length. No find. Watched to fail with `FAULT=1`.
+		- New method, every answer the library hands out, held and looked at again after each later call (`c-p29-held.c`, new): 240,000 cases and 5.4 million calls at 31200001 to 31500001 on the bump arenas, and 16,000 cases at 31700001 to 32000001 under ASan. An answer stays as it was until the call the header names. Watched to fail with `FAULT=1` and `FAULT=2`.
+		- New method, the int, float, bool, datetime and array setters and their defaults held to what the header says (`c-p29-typed-model.c`, new), most of which pass 29's Rust write area left out of its tree model. 1.3 million sets at 32100001 to 37100001, and 130,000 at 33100001 to 33400001 under ASan. Each value reads back bit for bit, in memory and from both texts, no other field changes, and a refused set changes nothing. Watched to fail with `FAULT=1` and `FAULT=2`.
+		- New method, those setters and every typed read, C against Rust under libFuzzer (`c-p29-typed-diff/`, new, from `rust-cov-fuzz-edit`): 153,000 runs at lengths up to 1,500, and 8,000 with C under ASan. No find. Watched to fail with `FAULT=1`.
+		- New method, what one call leaves in memory when it's made over and over on one document (`c-p29-steady.c`, new): 51 kinds of call at up to 14 paths of each corpus input up to 6 KB. It found the first Low. Every other read, check and refused edit leaves nothing. Watched to fail with `FAULT=1`.
+		- New method, NULL and 0 for every pointer and length, 144 calls on an empty and a full document (`c-p29-null-args.c`, new). It found the second Low.
+		- New method, text nobody wrote as SHCL (`cli-p29-foreign-text.py`, new): this repo's own source, docs and scripts, up to the 5.6 MB backlog, through 15 commands in the C and Rust CLIs. 2,369 texts and 71,070 runs, and 2,193 corpus texts with C under ASan. No difference, and no run over 2 seconds. Watched to fail with `FAULT=1`.
+		- A raw block of 2 GB parses, reads, saves, loads and migrates right. One of 4 GB parses and reads right. Its canonical text wasn't checked, since it ran into the 34 GB cap set for the run.
+		- Older tools at new seeds, C under ASan and UBSan, with no find: `c-upgrade-era-fuzz.c` (154,000 runs at 29970001 to 29970003), `c-p28-invariants.c` (103,000 at 29980001 and 29980002), `cli-mutdiff.py` with `STAMPS=1` beside Rust (500 at 29940001), `cli-save-reload.py` with `STAMPS=1` (400 at 29950001, 361 writes read back), and `cli-array-under-fuzz.py` beside Rust (300 at 29960001).
+		- Not covered: Windows and the other boxes, since the file code is the same as in pass 27. `main.c` wasn't read again. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item. MSVC's C++ build stays with 2026113012554159.
+	- Progress log:
+		- 20261223: filed 2 Lows and no High.
+	- Branch: dec23-2026122319590294
+	- Test case: n/a, a review. Its probes are in the private tools folder, and each Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its 2 finds filed.
+	- Closed: 20261223-225545
+	- Closed reason: Done
 
 - Whole-tree review pass 29: format detection, migrate and upgrade
 	- ID: 2026122319590330
