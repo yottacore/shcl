@@ -35,6 +35,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- upgrade from 1.0 to 2.0 keeps a no-break space or form feed at the edge of a bracket selector, which those formats trimmed, so the line makes a second instance
+	- ID: 2026122317575066
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261223-175750
+	- Opened by: me, in review pass 28 (2026122314320158)
+	- Related IDs: 2026110312163206, 2026120311082264, 2026122314320158
+	- Version and build: dec23 at de99a166, the 4 CLIs
+	- Steps to reproduce: `printf 'servers: web\nservers[web\xc2\xa0].port: 80\n' > s.shcl`, then `shcl upgrade --from=2.0 s.shcl > f.shcl; shcl count f.shcl servers; shcl get f.shcl 'servers(web).port'`. The same without `--from` after `touch -d '2026-09-01 12:00 UTC' s.shcl`.
+	- Incorrect behavior: exit 0 in all 4 CLIs, with nothing reported lost. The line becomes `servers("web ").port: 80`, with the no-break space in the quotes, so there are 2 instances, and `servers(web).port` has no value. v1.0.0, v1.1.0 and v2.0.0 read one instance, with 80. A form feed, a vertical tab, U+0085, U+2028 and U+3000 do the same, at either edge. The shorthand `a:[x]` keeps one too, so `a` reads as `x` with a no-break space before it, where 2.0 read `x`. A load with `migrate` reads the same as the upgrade.
+	- Expected behavior: the blank goes, as it does at the edges of a value since 2026110312163206, or the line is refused.
+	- Reproduced: Yes, 20261223, the 4 CLIs against the old CLIs of all 3 formats. `format-odd-char-oracle.py` finds it with `KNOWN=1`, in the private tools folder.
+	- Possible cause: 1.0 to 2.0 trimmed every `White_Space` character off a selector body. The 2.x scan takes only a space, a tab and a CR off it, since `migrate_line` finds the brackets from the body by its own offsets. 2026110312163206 left selector bodies that way and says so in its `Swept:` row.
+	- Estimated effort: Low
+	- Decisions: me, 20261223: Avg, since it takes a rare blank typed inside the brackets of an old file.
+	- Sweep: `migrate_line` and its Go, C and Python twins, both for a selector and for `name:[disc]`, and the backward and forward walks to the `[` and `]`.
+
 - Python: at Loose, an int read of a decimal whose exponent starts with thousands of zeros raises ValueError
 	- ID: 2026122317203569
 	- Type: Bug
@@ -120,6 +139,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: a lone backslash before a gap and a comma has no bare spelling, since `a\,` would escape the comma. Quote that item, as `"a\"` (a backslash is text in any quote), or refuse the line.
 	- Note: gitsby works around it in `trim2xEdges` (cfgformat.go) since 8aa35a5. It writes each edge space as a plain one before the upgrade, and refuses the list case.
 	- Note: the other divergence gitsby found the same day, a quote mid-item in a list (`dev, O'Brien, work`), already converts right at dev 949d1299, so it isn't filed.
+	- 20261223: still there at de99a166, in all 4 CLIs and from each of 1.0, 1.1 and 2.0 (review pass 28, 2026122314320158). `format-odd-char-oracle.py` with `KNOWN=1` finds it often, in the private tools folder. The plain-space form is one a person would type, a list of Windows folders: `dirs: C:\Logs\ , D:\Data\ , x` becomes `["C:\Logs\ ", "D:\Data\ ", x]` at exit 0, where v2.0.0 reads both folders without the space. A lone value and a `*` item with a plain space there convert right.
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there
 	- ID: 2026113012554159
@@ -346,7 +366,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: format detection, migrate and upgrade
 	- ID: 2026122314320158
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143201
@@ -367,6 +387,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p28 on dec23 at de99a166, whose `source/` is dec22b's. Release builds of the 4 CLIs and the 4 libraries from `git archive` of that tree, plus the CLIs of every tag and pin in the format versions doc. The tools named below are in the private tools folder.
+		- Found: Avg 2026122317575066, a no-break space or form feed at a bracket selector's edge. Notes went on High 2026120311082264, which a plain list of Windows folders reaches, and on Task 2026122314295075, for Python on one very long line. No new Critical or High in this area.
+		- What changed since pass 27: e860ea46 and a82c70f7. In this area that is the 3 sets in Rust's `migrate_text`, Python's `_v2_raw_body` and `_v2_reads_body_otherwise` taking a start line in place of a slice, and the root check at a raw block in the Go, C and Python parsers. All read, with both Python callers.
+		- Read line by line, which no format pass named: `migrate_line`, `quoted_name_now`, `pin_escapes`, `pin_bad_quoted` and `old_refused` in Go, C and Python against Rust. They make the same checks in the same order. Also Python's `_migrate_text`, `_folds_apart`, `_v2_fold_scalars` and `_upgrade_at` against Rust, and Rust's stamp and format pick, `migrate_text`, `upgrade_at`, `unconverted_line`, `kept_by_stamp`, `write_backup` and `upgrade_file`.
+		- A new method, `format-odd-char-oracle.py` (new): values, `*` items, quoted names and selectors drawn a character at a time, with quotes, backslashes, brackets, control characters and blanks past ASCII, dated in each of the 8 formats from 1.0 to 3.0-a37, v1.2.0 included. The old CLI says which lines are clean and what each reads as. It found the 2 trim bugs above. With those left out, about 100,000 reads at seeds 28003, 28004 and 28008 have one find, the `name:[disc]` form of the new Bug. The Go, C and Python upgrades matched Rust's byte for byte where they ran beside it, the C one also under ASan and UBSan with no report. Watched to fail with `FAULT=1`.
+			- Upgrades that say a line is lost weren't judged. The ones looked at are a selector on a comma list, which is reported by design.
+		- A new method, `format-upgrade-together.py` (new): 4 `upgrade --write` or `migrate --write` of one file at the same moment, from one CLI or a mix, 200 rounds. FILE is always the whole fresh text, with a whole backup of the original and nothing else left. The runs that lose exit 8 or say there's nothing to do. Watched to fail with `FAULT=1`.
+		- A new method, `format-long-line-scale.py` (new): CPU time and memory against the length of one line. 9,243 lines through Rust, Go and C at seed 28401 with no find. Python has none in 1,351 at seeds 28402 and 28403, and the note on the Task came from the read. Watched to fail with `FAULT=1`.
+		- A new method: loads with `migrate` at Loose and Strict, through `format-load-4way/` with `LEVEL=1` and `LEVEL=3` (new). 9,600 loads each at seeds 28100001 and 28100002, and the 4 libraries agree on all. A Strict load compares the lines and codes it's refused for.
+		- Power loss, from pass 27's Not covered line: the system calls of `upgrade --write` and `migrate --write` in the 4 CLIs. Each syncs the backup, then the new file, then renames it, then syncs the folder. That is the order a crash needs, but no power loss was tried.
+		- Python's time against size, from the same line: `format-upgrade-scale-fuzz.py`, 92 units at 4,000 copies (seed 28003), 102 with `BARE=1` at 4,000 and 2,000 (28007 and 28009), and 8 at 24,000 (28002). No find, and still far fewer units than the other 3 get.
+		- Older checks at new seeds, with no find: `format-upgrade-scale-fuzz.py` in Rust, Go and C (964 units at 28005, and 723 at 28006 with `BARE=1`, which pass 27 left out), `format-cli4-era-diff.py` (30 documents, 9,240 runs at 28100021), `format-savegate-5way/` (4,000 files at 28300101) and `format-unstamped-5way/` (9,600 cases at 28300001), both with the C side under ASan and UBSan, `c-rs-stamp-diff/` (2,898 cases), and `format-metamorph.py` in Go and Rust (4,200 cases for each property at 28500201 and 28500202). `format-load-vs-era.py` with `CUR=go`, 260 documents at 28600001, has 4 `BAD` and no `UPBAD`. They are a clean 1.0 or 1.1 file with no `from`, and a clean file with beta1's stamp under a 1.x `from`, both recorded rules.
+		- Not covered: Windows, b29w and macOS, as in pass 27, and `upgrade_file` against the save lock, which is open Avg 2026122210393420.
+	- Progress log:
+		- 20261223: filed Avg 2026122317575066. No Critical or High filed.
+	- Branch: dec23-2026122314320158
+	- Test case: n/a, a review. Its probes are `format-odd-char-oracle.py`, `format-upgrade-together.py` and `format-long-line-scale.py`, in the private tools folder, and the Bug has its own command.
+	- Acceptance signoff: Self-closed: review done, its finding is filed.
+	- Closed: 20261223-175821
+	- Closed reason: Done
 
 - Whole-tree review pass 28: Rust write half and CLI
 	- ID: 2026122314320192
@@ -1097,6 +1138,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Fix the causes they share once in each binding. Output must not change for any input.
 		- Say in README.md or spec.md what stays slow, if anything does, since README.md calls SHCL safe on untrusted input.
 	- Estimated effort: High
+	- 20261223: from review pass 28 (2026122314320158), Python alone, in the length of one line rather than the number of lines. `upgrade --from=3.0-b10` on a double-quoted value of 50,000, 100,000 and 200,000 `\u00e9` escapes, a line of 292 KB to 1.2 MB, takes 0.5, 1.7 and 6.0 s, against 0.04 s for the last in Rust. `_pin_escapes` and `_pin_bad_quoted` copy the rest of the text for each escape, as `raw[i:]`. `format-long-line-scale.py` in the private tools folder grows one line, and has no find in Rust, Go or C.
 
 - The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
 	- ID: 2026113014094511
