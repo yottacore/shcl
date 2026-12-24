@@ -35,6 +35,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: at Loose, an int read of a decimal whose exponent starts with thousands of zeros raises ValueError
+	- ID: 2026122317203569
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261223-172035
+	- Opened by: me, in review pass 28 (2026122314320228)
+	- Related IDs: 2026122314320228, 2026112810190744, 2026122016575729
+	- Target OS: all
+	- Version and build: dec23 at 72c696d2. The Python library and CLI, under Python 3.9.25, 3.10.22, 3.13.5, 3.14.11 and 3.15.3
+	- Steps to reproduce: `python3 -c 'print("a: 1e" + "0" * 4300 + "1")' > f.shcl`, then `shcl get --int --strictness=loose f.shcl a` in each CLI. In the library, `read_int`, `read_int_array`, `set_int_default`, and `validate` with a `type: int` field, on the same text loaded at Loose.
+	- Incorrect behavior: Python raises `ValueError: Exceeds the limit (4300 digits) for integer string conversion`, and the CLI exits 1 with a traceback. Rust, Go and C print 10.
+	- Expected behavior: 10, as in the other 3. A read answers with a status, and never raises for the file's text.
+	- Reproduced: Yes, 20261223, in the 4 CLIs and the Python library.
+	- Possible cause: `_round_decimal_text` checks the length of the exponent with its leading zeros off, then calls `int()` on the exponent as written. CPython counts the zeros toward its limit.
+	- Estimated effort: Low
+	- Test case: none yet. A Python conformance test with this text through the 4 calls would pin it. `py-p28-probes/stretch.py` in the private tools folder finds it at seed 144000829, and with `SCHEMA=1` at 171004053.
+	- Origin: 3ab65fa0 (2026-11-28). The commit before it prints 10, and so does v3.0.0-beta1. No earlier pass saw it, since their long digit runs had no leading zeros in an exponent. Confirmed.
+	- Caused by: 2026112810190744
+	- Decisions:
+		- me, 20261223: High by the severity rule, which counts a crash in a binding whatever file it takes, and README.md calls SHCL safe on untrusted input. Against that, it needs Loose, which isn't the default, and an exponent no person writes.
+	- Sweep: every `int()` on text in `shcl.py` and `main.py`. By reading, the others have a length check on what they convert, or convert hex, octal or binary digits, which CPython doesn't limit. The 2 with neither take the test clock's setting and a number from the library's own message.
+
 - The C CLI leaves out a lower layer's hints when a strict load fails on a later layer
 	- ID: 2026122316320180
 	- Type: Bug
@@ -394,7 +418,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: Python binding and CLI
 	- ID: 2026122314320228
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143202
@@ -415,6 +439,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p28 on dec23 at 72c696d2, whose `source/` is dec22b's. Since pass 27's 3c38e32c, `main.py` is the same, and `shcl.py` changed only in e860ea46. The Python library and CLI from `git archive` of that tree, beside release builds of the Rust, Go and C CLIs. The tools named below are in the private tools folder, under `py-p28-probes/` (new) unless a folder is named.
+		- Found: High 2026122317203569, a ValueError out of a Loose int read. Nothing that this round's or the last round's fixes brought in.
+		- New method, every small input rather than a sample (`exhaust.py`, `run.bash`), through the Python library and Rust: diagnostics, texts, paths, typed reads, edits and upgrades. No difference and no exception. Watched to fail with `FAULT=1`.
+			- Every value of up to 5 characters from 16, and of up to 6 from 10: 2.2 million values, read as every type at Standard.
+			- Every run of up to 4 from 26 number, date and size words: 475,000 values, quoted at Loose and bare at Standard.
+			- Every path of up to 4 pieces from 17, and of up to 5 from 9, each through one of 8 setters and removes: 155,000.
+			- Every document of up to 4 lines from 19, and of up to 5 from 2 sets of 12, with an edit or a merge: 1.36 million runs.
+			- Every document of up to 4 raw block lines from 16, and of up to 5 from 10, with an edit and an upgrade from one of 6 formats or none: 362,000 runs. That covers e860ea46's change to `_v2_raw_body` and to a block with no field over it.
+			- Every document of up to 2 lines from 18 merged over every other, half with a wildcard remove after it: 117,649.
+		- New method, one short run of text stretched to 641 to 9,000 characters (`stretch.py`), for limits only Python has. 10,062 documents at 141000001 to 145000001 found the High twice. On a trial copy with that fixed, 20,828 documents (151000001 to 156000001) give what Rust gives, a third of them with the digit limit at its lowest, 640. With `SCHEMA=1`, 14,283 schemas and documents (182000001 to 185000001) through `validate`, `generate` and `load_and_validate` raise nothing.
+		- New method, peak memory against the file's size (`mem.py`): 130 random units through loads, reads, edits, merges, upgrades and schemas at 100 and 400 lines (131000001 to 135000001). The one that grew faster is linear up to 3,200. The most was 539 bytes for each byte of text. Watched to fail with `FAULT=1`. `fmt` on ordinary files of 1 to 4 MB peaks at 55 to 140 times the file in Python, and 11 to 68 times in Rust, and both grow with the file.
+		- New method, Python 3.15.3, which no pass ran and which has UTF-8 mode on by default. The conformance suite passes, 225 cases, plain, with `-X dev -W error`, with `-O -bb` and with `-X utf8=0`. `py-locale-argv/cli-sweep.py` under Latin-1, EUC-JP, Big5 and GB18030, with UTF-8 mode off and as it comes: 440 cases each, none differ. cli-regress fails the same 3 of 1,075 checks as 3.13 does there, all of them read-only folders under root.
+		- Read line by line: e860ea46's Python half, which keeps the same body lines without the copy. Beside it about 3,000 lines, most of them in functions no Python pass had named: the scan (`_scan_piece`, `_quote_close`, `_blank_len`, `_v2_quotes`, `_scan_value`, `_end_value`, `_scan_array`), `_path_of`, `_selector_of`, `_scan_lookup`, `_locate_in`, `_hang_deeper_pending`, `_attach_trivia`, `_refuse`, `_misplaced`, `_hold_open`, `_open_lazy`, every number, duration, size and date parse, the read-back checks, `_resolve_from`, `_resolve_slots`, `_read_array`, `_probe_write`, `_new_child`, `_new_child_under`, `_comment_out_kept`, `_collapse_dup`, `_push_leads`, `_keep_lines_as`, `_near_sum`, the `init` selector and path text, the hint suppressors, and `check_opts` in `main.py`. Only `_round_decimal_text` looked wrong.
+		- Older checks at new seeds, with no find: `py-p26-probes/guided` (28,105 at 161000001), `py-merge-reload-fuzz.py` (6,000 at 162000001), `py-api-exc-fuzz.py` (1,200 at 163000001), `py-p27-probes/oldnew.py` against 3c38e32c (4,174 at 164000001), `py-p25-probes/save-model.py` (1,500 at 174000001), `cli-write-difffuzz-allops.py` on all 4 (250 at 175000001), `py-schema-gen-fuzz.py` (1,500 at 176000001) and `py-p27-probes/scale.py` (68 units at 177000001).
+		- Not covered: pass 26's line, the save lock on a share on another box, which needs a second host with a share. No Windows or macOS box was used, since the file code is the same as in pass 26, and Python 3.15 wasn't run on Windows.
+	- Progress log: 20261223: filed High 2026122317203569, so pass 28 isn't clean.
+	- Branch: `dec23-2026122314320228`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p28-probes/`, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261223-172136
+	- Closed reason: Done
 
 - Whole-tree review pass 28: Rust parse and read half
 	- ID: 2026122314320262
