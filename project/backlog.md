@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C: a remove, or a set that joins 2 blocks, that runs out of memory under an SHCL_OOM hook that longjmps leaves the block with no fields, and the next save writes that at SHCL_SAVE_OK
+	- ID: 2026122318320495
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261223-183204
+	- Opened by: me, in review pass 28 (2026122314320123)
+	- Related IDs: 2026122314320123, 2026113009070085, 2026122215024877
+	- Target OS: all
+	- Version and build: dec23 at 2d803aa0, whose `shcl.h` is a82c70f7's
+	- Steps to reproduce: build `c-p28-oom-lost.c` from the private tools folder as its header says, with `-DSHCL_ARENA_MALLOC`. `printf 'host: web\nport: 80\n# about ports\n\n# general\n\ntimeout: 5\nlast: 1\n' > d1.shcl`, then `SAVE=s.shcl c-p28-oom-lost d1.shcl remove port`. `printf 's: v\n\tk: 1\ns: b\n\tk: 1\n\tj: 3\nport: 80\n' > e1.shcl`, then `c-p28-oom-lost e1.shcl set 's(b)'`. It fails each allocation of the edit in turn.
+	- Incorrect behavior: with allocation 19 or 20 failed, the remove leaves the document with no fields. `shcl_lost_count` is 0, a read still finds `host`, and `shcl_save_file` gives `SHCL_SAVE_OK` and leaves only the stamp in the file. The set loses the fields of the joined block for 3 of its 33 allocations. The default arenas do the same on a bigger file: 2 of 6 allocations on 400 fields and 3,000 comment lines, and 4 of 23 when 2 blocks of 3,000 fields join. A remove cut short a little earlier leaves the field in the text while a read misses it, so a set after it writes the field twice.
+	- Expected behavior: an edit cut short leaves every other field in the document, as `shcl_compact` leaves the document as it was, or a save after it is refused.
+	- Reproduced: Yes, 20261223, on b23 with clang 19, under ASan and without it. The control is the header before 1bbee68b, where neither case loses a field.
+	- Possible cause: `shcl_try_remove` and `w_fold_dups_below` set the parent's `children.len` to 0 while they rebuild its list, and put the list back at the end. `beside_kept`, `adopt` and the fold's map allocate in between, and a hook that longjmps skips the step that puts it back. Lookups go through the name index, which still has the fields.
+	- Estimated effort: Low
+	- Origin: 1bbee68b (2026-11-11). No earlier pass saw it: pass 27's `c-p27-oom-after.c` counted comments, not fields. Confirmed.
+	- Sweep: every place in `shcl.h` that takes a list or a node off the tree and allocates before it's put back, the `DEAD` marks of `shcl_try_remove` and `join_emptied` included. The other 3 bindings don't have such a hook.
+	- Note: Avg, since it takes a failed allocation in the middle of one edit, a hook that longjmps, and a save after it. The default hook exits, and neither the CLI nor `shcl.hpp` sets another. An edit cut short can lose comments too, which pass 27 counted.
+
 - upgrade from 1.0 to 2.0 keeps a no-break space or form feed at the edge of a bracket selector, which those formats trimmed, so the line makes a second instance
 	- ID: 2026122317575066
 	- Type: Bug
@@ -343,7 +364,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: C core and C CLI
 	- ID: 2026122314320123
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143201
@@ -364,6 +385,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p28 on dec23 at 2d803aa0. `main.c` is the same as in passes 24 to 27, and `shcl.h` is e860ea46's but for a comment, so this pass had no new code to read. It worked pass 27's Not covered lines and new methods. The C library and CLI were built with clang 19's ASan and UBSan over `SHCL_ARENA_MALLOC`, and with the bump arenas, beside a release Rust CLI. The tools named below are in the private tools folder.
+		- Found: Avg 2026122318320495, a remove or a joining set that runs out of memory leaves its block with no fields. It's from 2026-11-11, not from this round or the last. No Critical or High in this area.
+		- Pass 27's Not covered lines: the lines of `settle_kept_once` that take a kept line out from among a list's items ran 397 times in the inputs below, and each of those inputs passed the checks. The arm of `settle_arrays_once` for lines among items never ran. It needs such lines on a node that isn't a list with items, and the first check below never found one, so it looks out of reach.
+		- New method, what the caches and flags promise, checked against the tree after each call (`c-p28-invariants.h` and `c-p28-invariants.c`, new): each node in one list, the name index against a scan, an edit that skipped the settle against the settle, and the flags for kept lines, array lines and bracketed lists. It ran after the load, each op, each merge and a compact now and then.
+			- Under libFuzzer with the inputs of `rust-cov-fuzz-edit`: 500,000 runs at lengths up to 300, 600 and 900 (28200001 to 28200003), and 449,000 with `-DCAPS`, on documents that small caps cut short (28300001 to 28300006). No find. 8,000 of pass 27's documents at 29100001 pass too.
+			- Watched to fail on 3 faults: the settle skipped, an index entry not moved on, and the array flag not taken from a layer.
+			- With the settle never skipped, 24,000 of `c-p27-arena-modes.c`'s cases at 28100001 give the same output.
+		- New method, which fields are left when an edit runs out of memory (`c-p28-oom-lost.c`, new), where pass 27 counted comments. 4 kinds of edit on random documents from 29700001 to 29702001, then 11 kinds from 29800001 to 29805001, 241,000 failed allocations. 334 lose a field, all of them removes, 43 with nothing counted lost. In the second set, the next edit after each is written and reads back. The set that joins 2 blocks came from a hand case, which the random ones didn't reach.
+		- New method, setters handed text the same document gave out, uncopied, against copies (`c-p28-alias-prop.c`, new): 13,500 cases and 87,500 calls at 30400001 to 30450001, on both kinds of arena. No find. Watched to fail with `FAULT=1`.
+		- New method, which conditions no input made decide a branch alone (`c-mcdc-left.py`, new, on clang's MC/DC report), over 6,000 of the inputs above. The ones left in the settle, emit, fold, remove and merge code were read. Most are guards no input can turn false. The rest looked right.
+		- New here, the same program at -O0 and at -O3 for this CPU with unsigned `char`, by gcc 12 and 15 with link-time optimization, and by clang 19: 4,000 cases at 30100001 give the same output.
+		- `rust-cov-fuzz-edit` with the C half under ASan and UBSan over `SHCL_ARENA_MALLOC`: 273,000 runs at lengths up to 600. No find.
+		- Read line by line: all the code of `main.c`, less its help and code tables. In `shcl.h`, `shcl_resolve_path` and `shcl_resolve_target`, the publish calls, `s_write_file_atomic`, the read and load calls, `s_file_expects`, `shcl_save_file_with`, the backup and `shcl_upgrade_file`, `shcl_compact`, `shcl_merge`, the emit model, `push_leads`, the settle, `near_sum`, `ShclPlaces`, the name index, `comment_out_kept`, `w_new_child_under`, `shcl_try_remove`, `w_fold_dups_below` and `round_decimal_text`. Only the 2 rebuilds in the Bug looked wrong. High 2026122317203569, a Loose int with thousands of zeros in its exponent, isn't in C.
+		- Older tools at new seeds, C under ASan and UBSan, with no find: `cli-write.py` on 1,500 of the fuzz inputs beside Rust (30300001), `cli-p28-merge-oracle.py` 500 (30310001), `cli-save-reload.py` with `STAMPS=1` 400, 354 writes read back (30320001), and `cli-array-under-fuzz.py` 400 beside Rust (30330001).
+		- Not covered: Windows and the other boxes, since the file code is the same as in pass 27. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item. MSVC's C++ build stays with 2026113012554159.
+	- Progress log:
+		- 20261223: filed 1 Avg and no High.
+	- Branch: dec23-2026122314320123
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261223-183402
+	- Closed reason: Done
 
 - Whole-tree review pass 28: format detection, migrate and upgrade
 	- ID: 2026122314320158
