@@ -283,7 +283,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 29: Rust write half and CLI
 	- ID: 2026122319590366
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-195903
@@ -304,6 +304,25 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p29 on dec23 at f0131baf, whose `source/` is 6bc58b78's. Since pass 28's f7337c07, `main.rs` is the same, and `lib.rs` changed in 6bc58b78 alone: the 2.0 trim in `scan_piece`, `v2_lone_backslash` and `v2_element_text`. None of it is in the setters, the settle, the emitter, the merge or the save. Release builds of the Rust, Go and C CLIs and the Rust library from `git archive` of that tree. The tools named below are in the private tools folder.
+		- Found: nothing new, so no Critical or High in this area.
+		- New method, the edits and the merge held to a tree model (`rust-tree-model/`, new). A document is read through the public reads into a tree of names, values, line numbers and comments. Each edit, and a merge, is done on that tree by spec.md's rules, in code that shares nothing with the library, and the library's tree has to come out the same. Earlier passes held an edit to a reload, to the other bindings, or to a text editor on well-formed files, and a merge to an oracle on well-formed layers. This one takes corpus documents with lines changed, errors and kept lines included.
+			- The 14 draws give 11 kinds of call: the string, int, literal, raw, empty and stacked setters, a string default, a comment, a clear, a remove and the info block. A target is one instance, a plain name, its value, a new name, or for a remove a wildcard step too. A refused setter has to leave both texts, the diagnostics, the lost count and the tree as they were. No setter, default or comment op may take a comment out of the text.
+			- No find in 200,000 documents of up to 5 edits (30000001), 6,000 of 4 to 11 documents joined with 40 edits (`BIG=1`, 29900001), and 400,000 of nested blocks of 2 names, for the folds an edit starts (`FOLDS=1`, 31200001). 700,000 merges of 2 corpus documents (`MERGE=1`, 29500001) and 400,000 of nested blocks (31300001), no find. 700,000 more edit documents ran on earlier versions of it (29600001 and 29700001), no find.
+			- Watched to fail with `FAULT=1`, and with 4 faults put in the library one at a time: no fold after a set, no fold below a fold, no raw fill in a merge, and a remove that stops at 3 fields. The second one showed only once `FOLDS=1` was added.
+			- The first runs differed where the model was wrong or simpler than the rules: the order of new names in a merge, a raw block after an empty field of its own layer, and a field only a kept line opens, which goes with its last field. For that last one, and for the place of a new field, the model takes the library's word. It does for a default that writes and a comment that makes a field too, so those are only checked for lost comments.
+			- It counts, and doesn't judge, a comment that belongs to another field after an edit. About 1 to 3 in 100 setter calls do that. The 20 or so read are a kept line that became a comment, lines from among a list's items, or a kept `E028` line's, which is open Avg 2026121713441778. After a remove the comments aren't checked at all.
+		- 6bc58b78 at the write step. A 2.0 file with a backslash before a blank inside a list, at the end of a value and before a `#`, through `upgrade` and `migrate` with `--from` 2.0 and 1.0 in the Rust, Go and C CLIs: the print is what `--write` leaves, a second run changes nothing, a `set --write` after it works, and the 3 write the same bytes. `rust-migrate-save-probe` with `BLANKS=1` (new) puts such lines in its documents: 45,000 with `CURRENT=1 MEMORY=1` (29210000, 29310000 and 29410000), 24,869 saves. The 957 finds on undated files are the tells-alone case dec3c saves on purpose. The other 4 are a load with `migrate` and no `from` on a file the upgrade calls current. The 2 of them read are a raw body's shared indent, the class of open Avg 2026112914090753. It compares the load with the upgrade, which share the trim, so it can't tell whether the trim is what 2.0 did.
+		- Read line by line: 6bc58b78's Rust half, and in `lib.rs` all of `keep_lines_as`, with `units_of`, `group_units`, `splice_value`, `splice_group`, `authored_head`, `write_run`, `note_indent`, `indent_for` and `heads_only`. Then `push_leads`, `try_remove`, `next_kept`, `still_from`, `probe_write`, `place`, `set_child`, `set_value_as`, `same_instance`, `comment_out_kept`, `kept_named`, `new_child`, `new_child_under`, `collapse_dup`, `join_fence_name`, `fold_dups_below`, `overlay`, `save_file_with`, `write_file_how`, `resolve_target` and the POSIX `publish_new_file`. In `main.rs`, `do_set`, `write_back`, `path_absent`, `unchanged_since_read`, `gone_since_read`, `write_target_ok`, `read_input`, `older_line` and `load_from`. Nothing looked wrong.
+		- Older checks at new seeds, with no find: `rust-reload-fuzz` with `NOCOMMENTS=1 MERGE=1` (25,000 at 29210001) and `LOSSCHECK=1` (20,000 at 29220001), and `cli-hand-edit-oracle.py` on Rust (1,500 at 73200001).
+		- Edit scaling, `rust-scale-fuzz` `edit` with the removes left out: 470 units at N=3,000 (73100001). It named 12, all but one under 50 ms. 5 files made after those units, at 40,000 and 160,000 through the Rust CLI's `set`, take under 5 times as long for 4 times the lines, so none is quadratic.
+		- Not covered: Windows, so the save model through the Go, C and Python libraries there and the save lock on a network share are still open. No box was used, and the save code is the same as in pass 26. Miri and the fault sweeps weren't run again. The tree model ran on the Rust library alone, and leaves out the array, datetime and float setters.
+	- Branch: `dec23-2026122319590366`
+	- Test case: n/a, a review that filed no Bug. Its probe is `rust-tree-model/` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, nothing to file.
+	- Closed: 20261223-205925
+	- Closed reason: Done
 
 - Whole-tree review pass 29: Python binding and CLI
 	- ID: 2026122319590403
