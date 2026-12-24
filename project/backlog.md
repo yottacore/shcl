@@ -161,7 +161,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805, 2026122201121995, 2026122209534589, 2026122210391128, 2026122212024581, 2026122212024618, 2026122215024774, 2026122215024809, 2026122215024841, 2026122219521686, 2026122219461340, 2026122220441124, 2026122220441168, 2026122220441202, 2026122300393384, 2026122300393437
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805, 2026122201121995, 2026122209534589, 2026122210391128, 2026122212024581, 2026122212024618, 2026122215024774, 2026122215024809, 2026122215024841, 2026122219521686, 2026122219461340, 2026122220441124, 2026122220441168, 2026122220441202, 2026122300393384, 2026122300393437, 2026122317203569
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -219,6 +219,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261223: pass 27 isn't clean. Its Rust read, Rust write, Python, format and C areas closed. They filed 7 Highs, 5 from the Rust areas and 2 from format. All 7 are fixed in round dec22b, with pass 26's last 2 and 2026122218393554, found while fixing those. All 10 are work that grows with the square of the file, on a crafted or very large one. The Go, C++ and installers areas weren't reached, so pass 28 is the first of a new pair.
 	- 20261223 (JC): a slow load, merge or edit that takes a crafted or very large file is Avg for v3.0.0. The template notes have the rule. It applies from pass 28 on, and Task 2026122314295075 covers the class.
 	- 20261223: pass 28, the first of a new pair, is filed as 2026122314320020 to 2026122314320262. Pass 27's Go, C++ and installers areas closed unworked as Superseded by it.
+	- 20261223: pass 28 isn't clean. Its Python area filed High 2026122317203569 (an int read at Loose crashes on an exponent with thousands of leading zeros). It's fixed after the pass's last area, then pass 29 is the first of a new pair.
 
 - Whole-tree review pass 28: installers
 	- ID: 2026122314320020
