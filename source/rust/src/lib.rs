@@ -2202,16 +2202,20 @@ fn scan_piece(
 			}
 		}
 	}
-	// 2.x shielded a backslash in value text only. A bare selector body ran to
-	// its first `]`, the same as now, so shielding one here would hide the `]`.
-	// Now a backslash is text.
+	// 2.x shielded a backslash in value text only. A bare selector body ran to its first `]`, the same as now, so shielding one here would hide the `]`. Now a backslash is text.
 	let shield = rules == Lex::V2 && term == b',';
 	let mut content_end = start;
 	while pos < s.len() {
 		let b = s[pos];
 		if shield && b == b'\\' && pos + 1 < s.len() {
-			pos += 1 + utf8_len(s[pos + 1]);
-			content_end = pos.min(s.len());
+			// It trimmed a piece before it read the escapes, so a blank after the backslash is an edge until more text follows.
+			let edge = pos + 1;
+			pos = edge + utf8_len(s[edge]);
+			content_end = if blank_len(s, edge, edges) > 0 {
+				edge
+			} else {
+				pos.min(s.len())
+			};
 			continue;
 		}
 		// 2.0 read a quote inside a piece as text, but a comma or a `#`
@@ -5863,14 +5867,26 @@ fn v2_split_cuts_pair(text: &str, tok: &Tokens) -> bool {
 	false
 }
 
-/// One 2.x element, as the text 2.x read, the way the writer writes it,
-/// unless its quoted spelling already reads the same.
+/// True for a 2.x item that ends in a lone backslash with a blank and a comma after it. Bare, 2.x would read `a\,` as an escaped comma, so it goes in quotes.
+fn v2_lone_backslash(text: &str, p: &Piece, st: &Migrating) -> bool {
+	let s = text.as_bytes();
+	let run = s[p.start..p.end]
+		.iter()
+		.rev()
+		.take_while(|&&b| b == b'\\')
+		.count();
+	let mut after = p.end;
+	skip_blank(s, &mut after, Lex::V2);
+	st.rules == Lex::V2 && run % 2 == 1 && s.get(after) == Some(&b',')
+}
+
+/// One 2.x element, as the text 2.x read, the way the writer writes it, unless its quoted spelling already reads the same.
 fn v2_element_text(text: &str, p: &Piece, st: &Migrating) -> String {
 	let logical = old_text(&text[p.start..p.end], p.quote, st);
 	let quoted = matches!(p.quote, Quote::Single | Quote::Double);
 	if quoted && reads_same(&text[p.start - 1..p.end + 1], true, &logical) {
 		text[p.start - 1..p.end + 1].to_string()
-	} else if p.quote == Quote::None && !needs_quotes(&logical) {
+	} else if p.quote == Quote::None && !needs_quotes(&logical) && !v2_lone_backslash(text, p, st) {
 		logical
 	} else {
 		quote_text(&logical)

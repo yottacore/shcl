@@ -6438,6 +6438,8 @@ func TestTheWriterQuotesAColonOrComma(t *testing.T) {
 func TestLooseIntRoundsALongDecimalFromItsDigits(t *testing.T) {
 	defer testID(t, "dfyb4")
 	text := "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n"
+	// s has more leading zeros in its exponent than Python's int() takes (2026122317203569).
+	text += "s: 1e" + strings.Repeat("0", 5000) + "1\n"
 	loose, err := ParseWith(text, Loose)
 	if err != nil {
 		t.Fatal(err)
@@ -6464,6 +6466,7 @@ func TestLooseIntRoundsALongDecimalFromItsDigits(t *testing.T) {
 		{"p", 3, true},
 		{"q", 1, true},
 		{"r", 0, true},
+		{"s", 10, true},
 	} {
 		r := loose.ReadInt(c.path)
 		if c.good && (r.Status != Good || r.Value != c.want) {
@@ -6969,6 +6972,41 @@ func TestMigrateWritesTheText2xRead(t *testing.T) {
 	}
 	if got, _ := back.GetString("t"); got != "C:\temp" {
 		t.Fatalf("t: %q", got)
+	}
+}
+
+// 2.x trimmed a piece before it read the escapes, so a blank behind a backslash went at every edge, whichever White_Space character it was (2026120311082264).
+func TestMigrateTrimsABlankBehindABackslash(t *testing.T) {
+	defer testID(t, "dh1cf")
+	for _, c := range " \t\u000b\u000c\u0085\u00a0\u1680\u2003\u2028\u2029\u202f\u205f\u3000" {
+		b := string(c)
+		text := strings.ReplaceAll("v: x\\@\nh: x\\@# n\nl: a\\@, b\\@@, c\\@\ni:\n\t* x\\@\nk: x\\@y\n", "@", b)
+		for _, from := range []string{"1.0", "1.1", "2.0"} {
+			m := Migrate(text, from)
+			if m.Ambiguous != 0 || m.Lost != 0 {
+				t.Fatalf("%U %s: ambiguous %d lost %d", c, from, m.Ambiguous, m.Lost)
+			}
+			back := Parse(m.Text)
+			if d := back.Diagnostics(); len(d) != 0 {
+				t.Fatalf("%U: %v in %q", c, d, m.Text)
+			}
+			for _, w := range [][2]string{{"v", "x\\"}, {"h", "x\\"}, {"k", "x\\" + b + "y"}} {
+				if got, _ := back.GetString(w[0]); got != w[1] {
+					t.Fatalf("%U %s: %q", c, w[0], got)
+				}
+			}
+			if got, _ := back.GetStringArray("l"); !reflect.DeepEqual(got, []string{"a\\", "b\\", "c\\"}) {
+				t.Fatalf("%U l: %q", c, got)
+			}
+			if got, _ := back.GetStringArray("i"); !reflect.DeepEqual(got, []string{"x\\"}) {
+				t.Fatalf("%U i: %q", c, got)
+			}
+		}
+	}
+	m := Migrate("dirs: C:\\Logs\\ , D:\\Data\\ , x\ne: a\\ , b\nf: a\\\\ , b\ng: a\\ ,\nh: a\\\\\\ , \"q\" \\ , c\ni: p\\ q\nj: a, b\\ # c\n", "2.0")
+	want := "dirs: [\"C:\\Logs\\\", \"D:\\Data\\\", x]\ne: [\"a\\\", b]\nf: [a\\, b]\ng: \"a\\\"\nh: [\"a\\\\\", '\"q\" \\', c]\ni: p\\ q\nj: [a, b\\] # c\n"
+	if !strings.HasPrefix(m.Text, want) {
+		t.Fatalf("got %q\nwant %q", m.Text, want)
 	}
 }
 

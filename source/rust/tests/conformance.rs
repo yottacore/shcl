@@ -6067,8 +6067,11 @@ fn loose_reads_a_quoted_thousands_number_with_a_trailing_dot() {
 fn loose_int_rounds_a_long_decimal_from_its_digits() {
 	let _id = test_id("dfyb3");
 	let text = "a: 9007199254740993.0\nb: 4503599627370496.5\nc: 92233720368547758070%\nd: -4503599627370496.5\ne: 9223372036854775807.4\nf: 9223372036854775807.5\ng: -9223372036854775808.4\nh: 0.49999999999999999999\ni: 90071992547409931e-1\nj: \"9,007,199,254,740,993.5\"\nk: $9007199254740993.0\nm: 0.0e99999999999999999999\nn: 1e-99999999999999999999\no: 1e99999999999999999999\np: 250%\nq: .5\nr: -0.4\n";
-	let loose = Document::parse_with(text, Strictness::Loose).unwrap();
+	// `s` has more leading zeros in its exponent than Python's int() takes (2026122317203569).
+	let text = format!("{text}s: 1e{}1\n", "0".repeat(5000));
+	let loose = Document::parse_with(&text, Strictness::Loose).unwrap();
 	for (path, want) in [
+		("s", Some(10)),
 		("a", Some(9_007_199_254_740_993)),
 		("b", Some(4_503_599_627_370_497)),
 		("c", Some(922_337_203_685_477_581)),
@@ -6335,6 +6338,39 @@ fn migrate_writes_the_text_2x_read() {
 	let back = Document::parse(&up.text);
 	assert_eq!(back.get_string("p").unwrap(), "C:\\new");
 	assert_eq!(back.get_string("t").unwrap(), "C:\temp");
+}
+
+// 2.x trimmed a piece before it read the escapes, so a blank behind a backslash went at every edge, whichever White_Space character it was (2026120311082264).
+#[test]
+fn migrate_trims_a_blank_behind_a_backslash() {
+	let _id = test_id("dh1ce");
+	for c in
+		" \t\u{b}\u{c}\u{85}\u{a0}\u{1680}\u{2003}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}".chars()
+	{
+		let text = format!(
+			"v: x\\{c}\nh: x\\{c}# n\nl: a\\{c}, b\\{c}{c}, c\\{c}\ni:\n\t* x\\{c}\nk: x\\{c}y\n"
+		);
+		for from in ["1.0", "1.1", "2.0"] {
+			let m = migrate(&text, Some(from));
+			assert_eq!((m.ambiguous, m.lost), (0, 0), "{c:?} {from}");
+			let back = Document::parse(&m.text);
+			assert!(back.diagnostics().is_empty(), "{c:?} {:?}", m.text);
+			assert_eq!(back.get_string("v").unwrap(), "x\\", "{c:?}");
+			assert_eq!(back.get_string("h").unwrap(), "x\\", "{c:?}");
+			assert_eq!(
+				back.get_string_array("l").unwrap(),
+				["a\\", "b\\", "c\\"],
+				"{c:?}"
+			);
+			assert_eq!(back.get_string_array("i").unwrap(), ["x\\"], "{c:?}");
+			assert_eq!(back.get_string("k").unwrap(), format!("x\\{c}y"), "{c:?}");
+		}
+	}
+	let m = migrate(
+		"dirs: C:\\Logs\\ , D:\\Data\\ , x\ne: a\\ , b\nf: a\\\\ , b\ng: a\\ ,\nh: a\\\\\\ , \"q\" \\ , c\ni: p\\ q\nj: a, b\\ # c\n",
+		Some("2.0"),
+	);
+	assert!(m.text.starts_with("dirs: [\"C:\\Logs\\\", \"D:\\Data\\\", x]\ne: [\"a\\\", b]\nf: [a\\, b]\ng: \"a\\\"\nh: [\"a\\\\\", '\"q\" \\', c]\ni: p\\ q\nj: [a, b\\] # c\n"), "{}", m.text);
 }
 
 // A file that does not say it is 2.x could be a 3.0 one, where a backslash

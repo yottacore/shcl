@@ -2188,16 +2188,19 @@ func scanPiece(s string, pos int, term byte, rules lex, comments, array bool) (P
 			}
 		}
 	}
-	// 2.x shielded a backslash in value text only. A bare selector body ran to
-	// its first `]`, the same as now, so shielding one here would hide the `]`.
-	// Now a backslash is text.
+	// 2.x shielded a backslash in value text only. A bare selector body ran to its first `]`, the same as now, so shielding one here would hide the `]`. Now a backslash is text.
 	shield := rules == lexV2 && term == ','
 	contentEnd := start
 	for pos < len(s) {
 		b := s[pos]
 		if shield && b == '\\' && pos+1 < len(s) {
-			pos += 1 + utf8Len(s, pos+1)
+			// It trimmed a piece before it read the escapes, so a blank after the backslash is an edge until more text follows.
+			edge := pos + 1
+			pos = edge + utf8Len(s, edge)
 			contentEnd = clamp(pos)
+			if blankLen(s, edge, edges) > 0 {
+				contentEnd = edge
+			}
 			continue
 		}
 		// 2.0 read a quote inside a piece as text, but a comma or a `#`
@@ -6167,15 +6170,24 @@ func v2SplitCutsPair(text string, tok *Tokens) bool {
 	return false
 }
 
-// v2ElementText is one 2.x element, as the text 2.x read, the way the writer
-// writes it, unless its quoted spelling already reads the same.
+// v2LoneBackslash is true for a 2.x item that ends in a lone backslash with a blank and a comma after it. Bare, 2.x would read `a\,` as an escaped comma, so it goes in quotes.
+func v2LoneBackslash(text string, p *Piece, st *migrating) bool {
+	run := 0
+	for run < p.End-p.Start && text[p.End-1-run] == '\\' {
+		run++
+	}
+	after := skipBlank(text, p.End, lexV2)
+	return st.rules == lexV2 && run%2 == 1 && after < len(text) && text[after] == ','
+}
+
+// v2ElementText is one 2.x element, as the text 2.x read, the way the writer writes it, unless its quoted spelling already reads the same.
 func v2ElementText(text string, p *Piece, st *migrating) string {
 	logical := oldText(text[p.Start:p.End], p.Quote, st)
 	quoted := p.Quote == QuoteSingle || p.Quote == QuoteDouble
 	switch {
 	case quoted && readsSame(text[p.Start-1:p.End+1], true, logical):
 		return text[p.Start-1 : p.End+1]
-	case p.Quote == QuoteNone && !needsQuotes(logical):
+	case p.Quote == QuoteNone && !needsQuotes(logical) && !v2LoneBackslash(text, p, st):
 		return logical
 	default:
 		return quoteText(logical)
