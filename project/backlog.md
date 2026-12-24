@@ -35,6 +35,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- The C CLI leaves out a lower layer's hints when a strict load fails on a later layer
+	- ID: 2026122316320180
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-163201
+	- Opened by: me, in review pass 28 (2026122314320192)
+	- Related IDs: 2026122314320192
+	- Target OS: all
+	- Version and build: dec23 at f7337c07. The C CLI, against the Rust, Go and Python CLIs
+	- Steps to reproduce: `printf 'a: 1\na: 2\n' > lo.shcl; printf 'b: [x\n' > hi.shcl; shcl fmt --strictness=strict --layer=lo.shcl hi.shcl` in each CLI.
+	- Incorrect behavior: C prints only the `E019` for hi.shcl. The other 3 print the `H001` for line 2 of lo.shcl first. `H006` for a layer of a newer format goes missing the same way. All 4 exit 6 and print nothing on stdout.
+	- Expected behavior: the same stderr from all 4.
+	- Reproduced: Yes, 20261223, in the 4 CLIs.
+	- Possible cause: `load_layered_from` in `main.c` loads every layer before `say_layered_diagnostics` prints any, so a layer that fails the strict load returns first. The other 3 print each layer's as it loads.
+	- Estimated effort: Low
+	- Origin: before v3.0.0-beta1, whose C and Rust CLIs differ the same way. It wasn't on the backlog before. Confirmed.
+	- Sweep: each command that takes `--layer` goes through the one function.
+	- Note: spec.md's Layered loading says a strict failure in a lower layer means only that layer's diagnostics are reported. That's about the layers after it, so the fix needs a word there on the ones before it.
+	- Test case: none yet. A cli-regress row with these 2 files would hold all 4 to it. `rust-cov-fuzz-edit/cli-write.py` in the private tools folder found it, and now leaves hints out of that compare.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -324,13 +346,13 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: Rust write half and CLI
 	- ID: 2026122314320192
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143201
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122219082220, 2026122209395930
+	- Related IDs: 2026122219082220, 2026122209395930, 2026122316320180
 	- Problem description: one area of the twenty-eighth whole-tree review 2026112509394527. Pass 27 filed 7 Highs, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
 	- Requirements:
 		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
@@ -345,6 +367,29 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p28 on dec23 at f7337c07, whose `source/` is dec22b's. Since pass 27's 3b056f38, `main.rs` is the same, and `lib.rs` changed in 4feddcc0, 1da8f401 and e860ea46, none of it in the save or file calls. Release builds of the Rust, Go and C CLIs from `git archive` of that tree, the Python CLI from source, and the Rust library at 3b056f38 as a control. The tools named below are in the private tools folder.
+		- Found: Low 2026122316320180, the C CLI's missing hints under Strict with a layer. Notes went on Lows 2026122210393459 and 2026122223534791. No Critical or High in this area.
+		- New method, coverage-guided fuzzing of the edits (`rust-cov-fuzz-edit/`, new), where every earlier pass here drew its edits from a fixed generator. Rust and C run in one libFuzzer program, both instrumented. An input is a document, up to 10 ops of 24 kinds and a layer. After the load, each op and a merge over the layer, both have to give the same status, counts, canonical and kept-lines texts, comments, lines and paths. The Rust half also checks that both texts read as the document does. Overflow checks and debug asserts were on.
+			- 2.2 million runs at input lengths up to 300, 600 and 1,500. Rust and C never differ, and both texts always read back. `FAULT=1` was seen to fail.
+			- The 17,401 inputs it kept, its generated seeds among them, give the same answers in the Go library and in the Rust library at 3b056f38, so the speed fixes changed no edit there. A twelfth of them, twice, went through Python, with one find, 2026122223534791's.
+			- A Go coverage profile of those inputs showed which arms of the settle, fold, remove and merge code they missed. `replay/main.rs gen` makes small documents for those. 970,000 inputs from 62000001, 62100001, 64100001 and 65100001 have no find. 42,000 more (63000001, 64000001 and 65000001) are the same in Go and the old Rust library, and a sixth or so of them in Python.
+			- `FIX=1` also holds the canonical text to a fixpoint, but for a comment's indent and blank lines. 100,000 of those, and 400,000 at 66100001, have one find, 2026122210393459's. With no exception, 6 of 30,000 fail, and only by what `FIX=1` lets through.
+			- 6 faults put in the library one at a time: the reload check found 1, and 5 of the 6 differ from the real library on the generated documents. The one neither saw is a missing `refile_by` in `settle_kept_once`.
+			- Arms no input reached: a list that joins an empty binding, which can't happen per pass 9, lines among the items of a list that isn't stacked, and the tail `hand_on` keeps held, which pass 28's Go area reached with `HANDS=1`.
+		- New method, those inputs through the CLIs' write commands (`rust-cov-fuzz-edit/cli-write.py`, new): `set`, `set --write`, `fmt --write`, `fmt --check`, `fmt --layer` and `set --layer`. 8,500 inputs through Rust, Go and C, and 400 through Rust and Python. Exit codes, stdout, stderr and the bytes left agree but for the Low. On Rust, a write leaves what the print gives, an empty script after it changes nothing, `fmt --check` passes after `fmt --write`, and nothing is left beside the file. Watched to fail with `FAULT=1`.
+		- New method, an oracle for the merge from spec.md's Layered loading section, not from a binding (`cli-p28-merge-oracle.py`, new): leaf override, wrapper mention, instance match, raw fill, order, and comments above and on lines, over 2 or 3 layers. 12,000 cases on Rust (61100001), 1,200 on Rust, Go and C (61200001) and 200 on Rust and Python (61300001), no find. Watched to fail with `FAULT=1`. It leaves out kept lines, blank lines, footers and stacked lists.
+			- Its first runs differed from the CLI in 2 places where the model was wrong or the spec says little: a leaf name the base lacks goes in file order with the other new ones, and a second comment on a line moves above it.
+		- Read line by line: the parts of 4feddcc0, 1da8f401 and e860ea46 in the write half, which are `refile_pair`, `Places`, `Held`, `still_from`, `try_remove`, `drop_dead`, `hand_on`, `hold`, `unhold`, `adopt_by`, `adopt_here`, `heir_below`, `heir_at`, `join_fence_name`, `take_banners`, `banner_spans`, `restamp_leads`, `repeats`, `merge_top`, `adopt_trivia`, `settle_array_run`, `settle_arrays_once` and `settle_kept_once`. Beside them `swap_banner`, `collapse_dup`, `fold_dups_below`, `comment_out_kept`, `kept_named`, `new_child_under`, `merge`, all of `overlay` and `clone_subtree`. Nothing looked wrong.
+		- Read line by line in `main.rs`: `asked_for`, `parse_opts`, `set_value_opt`, `allowed_opts`, `check_opts`, `split_set`, `say_index_hints`, `refusal`, `load_layered_from`, `write_back`, `op_text`, `apply_op`, `do_set`, `do_fmt`, `do_migrate`, `migrate_would_refuse`, `do_upgrade` and `do_init`. Nothing looked wrong.
+		- Pass 27's Not covered line on edit scaling: `cli-p27-edit-scale.py`'s 6 shapes at 10,000 to 40,000 are linear in Rust, Go and C, and `rust-scale-fuzz` `edit` timed 63 units at N=3,000 (72100001), none slow. Python's edits weren't timed.
+		- Older checks at new seeds, with no new find: `rust-save-model` (4,000 at 71100001), `rust-undo-prop` (60,000 at 71200001, the same 32 as on 3b056f38), `rust-reload-fuzz` with `NOCOMMENTS=1 MERGE=1` (25,000 at 71400001) and `LOSSCHECK=1` (20,000 at 71500001), and `cli-adopt-compose.py` on Rust (400 at 71300001).
+		- Not covered: Windows, so the save model through the Go, C and Python libraries there and the save lock on a network share are still open. No box was used, and the save code is the same as in pass 26. Miri wasn't run, and the fault sweeps weren't run again.
+	- Branch: `dec23-2026122314320192`
+	- Test case: n/a, a review. Its probes are `rust-cov-fuzz-edit/` and `cli-p28-merge-oracle.py` in `private/claude_simple/tools/`, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261223-164312
+	- Closed reason: Done
 
 - Whole-tree review pass 28: Python binding and CLI
 	- ID: 2026122314320228
@@ -1148,6 +1193,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 26e14d09 (2026-11-17), the first commit where Python and Rust differ on this file, built and run on both sides of it. The 2 orders are from 5922ef64 (2026-11-04), but v3.0.0-beta1 gives the same bytes in both. None of this round's speed fixes changed it. Confirmed.
 	- Sweep: the other places in `shcl.py` that settle more than one parent in a loop, such as the merge's.
 	- Note: Low by the rule for a comment or blank in a different place. It's rare: 13 of about 102,000 random documents that fold a lot.
+	- 20261223, review pass 28 (2026122314320192): `printf 'server.host:\n\nreplicas:\n\nserver.host:\n*## x\n## y\nreplicas:\n'` through `fmt` is a smaller file that shows it. Python writes no blank line above `## y`, and the other 3 write one.
 	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
 
 - Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
@@ -1231,6 +1277,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Origin: not bisected. Confirmed.
 	- Note: Low, since the list's value and every line stay. `rust-oldnew-diff` with `PROPS=1` found it twice in 2,000,000 documents.
+	- 20261223, review pass 28 (2026122314320192): a setter gets there too, when it writes a field under the second `a` rather than `a` itself. `printf 'a:\n\t- x\n\tk: [1, 2\na: [x\na:\n' > f.shcl`, then `shcl set '--set=a(1).a=x' f.shcl` leaves the list stacked, and `fmt` of that puts it in brackets. The 4 CLIs agree. So the sweep takes in the setters, for the name of each parent on the path. `rust-cov-fuzz-edit/replay` found it once in 400,000 inputs with `FIX=1`.
 	- Sweep: `try_remove` in the 4 libraries, for each name beside what it took.
 
 - cli-regress can fail set-option-skips-stdin with exit 141 when the CLI exits before the row's stdin is written
