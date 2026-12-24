@@ -333,7 +333,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 29: Rust parse and read half
 	- ID: 2026122319590440
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-195904
@@ -354,6 +354,30 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p29 on dec23 at 7962b6d0. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and the library through the probes. The tools named below are in the private tools folder.
+		- Since pass 28's 5f7c4eaa, `lib.rs` changed only in 6bc58b78, in the 2.x scan of a value and how the upgrade writes it. Read: no load reaches either, since the scan's change is behind the 2.x rules. The Python fix's text agrees in all 4: 840 Loose and Standard numbers with up to 5,000 zeros in the exponent, through `check --schema` as int and float.
+		- The Not covered lines of passes 27 and 28: Windows and the upgrade and save steps aren't this area's. Miri wasn't run, since no unsafe code here is new. The other 2 were worked, as below.
+			- The coverage-guided run had no Go or Python. `rust-cov-fuzz/replay.py` (new) runs its kept inputs through the CLIs, and 3,000 of them give the same `fmt`, `paths`, `check`, `init` and `get` in Rust, Go and Python.
+			- The error codes a canonical save clears weren't read. `rust-nest-probe` in `kept` mode (new) looks for each line that has an error in the canonical text: 1,500,000 documents at the 3 levels (95300001, 96300001 and 98300001), with none gone while the lost count is 0. The codes that go are lines a save repairs or writes as a comment, and design.md lists both, but for 2 equal `E028` lines, noted below.
+		- New method, moving or renaming the whole document (`rust-nest-probe/`, new). Each mode was watched to fail with `FAULT=1`.
+			- `nest`: every line a tab deeper under a new parent. 900,000 documents at the 3 levels (75400001, 76400001 and 78400001), 751,244 compared. Every read, line number, code and lost count is the same, but that an item with no field is `E007` at the root and `E008` under a parent, as it should be. The canonical text has the same lines, and in 4,265 a kept line, a comment or a blank goes in another place.
+			- `swap`: 2 top-level blocks trade places, 70,478 times in 900,000 documents (70400001, 75400001 and 76400001). Nothing differs but line numbers.
+			- `rename`: every letter moved by one step, 900,000 documents at the same seeds. No difference.
+			- `vnest` and `sperm`: a schema nested with its document, 491,521 pairs, and one with its entries in another order, 515,813 (at 55700001, 56700001 and 58700001, and 85100001, 86100001 and 88100001). The findings are the same. `sperm` also has `load_and_validate_with` against its parts.
+		- New method, memory in place of time (`rust-alloc-fuzz/`, new), the scaling fuzz with a counting allocator at 62000001: 5,038 units for loads, merges, edits and schemas by the most held at once, and 3,676 by the total asked for. No step holds memory that grows faster than the file. The most is 148 bytes per byte of document in a load, 292 per byte of schema in `init`, and 379 for the 2 texts a save can write after an edit. One step copies more than it should, `init` with many value selectors.
+		- Coverage-guided fuzzing again (`rust-cov-fuzz/`), 1.1 million runs at lengths up to 400, for 14 minutes. Rust and C never differ.
+		- Read line by line, and nothing wrong found: the number, bool, duration, size and datetime reads, `name_unit`, `unit_clash`, `read_scalar`, `read_named`, `read_array`, the raw and string reads, `name_index`, `children_named`, `paths`, the line, kind and children reads, `instance_places` and the field lists, `read_schema_ref`, both hint suppressors, `load_and_validate_with`, `generate` with its check of its own text, `gen_path_text`, `gen_selector_text`, `expand_mounts`, `edit_distance`, `v_contexts`, `v_node`, `v_unknown` and `SuggestNames`.
+		- Fragments that mount each other 100 to 100,000 deep, or mount themselves, with documents 512 deep, on a 1 MB stack: the 4 CLIs agree and none crashes.
+		- The earlier oracles at new seeds, Rust CLI: `cli-p26-raw-structure-oracle.py` 6,000 at 41100001 and `cli-p25-structure-oracle.py` 5,000 at 41200001, both with `FMT=1`, `cli-p27-hint-oracle.py` with `HEAVY=1` 6,000 at 41300001, `cli-p25-init-oracle.py` 2,000 at 41400001, `cli-p24-schema-oracle.py` 3,000 at 41500001, `cli-p24-value-oracle.py` 500 at 41600001, `cli-p24-lookup-oracle.py` 300 at 41700001, `cli-p27-fragment-equiv.py` 3,000 at 41800001 and `cli-fence-spelling-diff.py` 500 at 41900001. No find. All 4: `cli-array-under-fuzz.py` 150 at 42100001, the hint oracle 250 at 42200001, the schema oracle 200 at 42300001 and `cli-tokens-difffuzz.py` 300 at 42400001. One find, the hint noted below.
+		- `rust-read-probe` at new seeds, on the corpus: `api` 100,000 at 53110001, `inline`, `meta` and `caps` 80,000 each at 53120001, 53130001 and 53140001, `validate` and `weave` at Loose 80,000 each at 53160001 and 53210001, `schema` 80,000 at 53170001, `slots` at Strict 30,000 at 53180001, `fieldpaths` 30,000 at 53190001 and `qsel` with `ODD=1` 100,000 at 53200001. No find. `diags` 30,000 at 53150001 has only codes a save clears or moves, as above.
+		- Found: no Critical or High in this area, and nothing that needs a Bug of its own. Each find is in the class of an open item and is noted there: 2 slow schema checks on Task 2026122314295075, 2 kept lines that trade places on 2026112911231065, an `H002` on a line that opens nothing on 2026122123101395, and 2 equal `E028` lines on 2026112911231110.
+		- Not covered: Windows, and the upgrade and save steps, for the reasons above.
+	- Branch: `dec23-2026122319590440`
+	- Test case: n/a, a review. Its probes are `rust-nest-probe/`, `rust-alloc-fuzz/` and `rust-cov-fuzz/replay.py` in `private/claude_simple/tools/`.
+	- Acceptance signoff: Self-closed: review done, and its finds are on their open items.
+	- Closed: 20261223-204209
+	- Closed reason: Done
 
 - C++: validate() gives an empty list, which means the document conforms, when it runs out of memory
 	- ID: 2026122319054985
@@ -562,6 +586,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 3ef0bc8c, 2026-10-01. No earlier pass saw it. Confirmed.
 	- Sweep: the item arm in all 4 parsers, the fence arm, and the emitter's model of the reload.
 	- Note: Avg, since every line involved has its own error and is kept.
+	- 20261223: a third effect, from review pass 29 (2026122319590440): `printf 'a:\n\tp: 1\nk: 1\na: "open\n\t- y\n' > h.shcl`, then `shcl check h.shcl`. The `E017` line gets an `H002` for merging with the first `a`, though the item under it is `E008` and nothing loads there, and `fmt` moves both lines up into the first `a`. design.md says a refused line under it opens nothing. No value changes. In all 4 CLIs. `cli-p27-hint-oracle.py` finds it at seed 42200142.
 
 - install.bash never shows its "Proceed? [y/N]" question, so an install or uninstall without --yes prints its plan and then sits waiting
 	- ID: 2026122120524374
@@ -973,6 +998,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Low
 	- Note: 2 nearby shapes keep the kept line but write the field's own line beside it, which the same 2 docs don't allow either, though nothing changes on reload. Other value faults on a dotted line, such as `a.b: "open` with `\tc: 1` under it, go out as the kept line, then `a:` and `\tb:` with `c: 1` under them. A kept line over a raw block, `printf 'a: "open\n\t~~~\n\tbody\n\t~~~\n'`, goes out as the kept line, then `a:` with the block under it.
 	- 20261129: Severity raised to Avg (me). fmt writes the kept error line as a comment, so a later check passes, but fmt itself prints the error as it writes, and every value reads the same. That's wrong behavior with a diagnostic. It stays in v3.0.0 with the other line-keeping items that wait for the beta.2 cut.
+	- 20261223: 2 `E028` lines with one name and value do it with no dotted path, from review pass 29 (2026122319590440): `printf 'dup: [v]\n\tq: 1\ndup: [v]\n\tr: 2\n' > d.shcl`, then `shcl fmt d.shcl`. The first line goes out as `# dup: [v]` and the second as it was, so a reload has 1 `E028` where the load had 2. Every value reads the same. In all 4 CLIs.
 
 - fmt moves a kept line or comment beside a kept value-fault line with nothing bound after it, as far as the end of the file
 	- ID: 2026112911231088
@@ -1007,6 +1033,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Say in README.md or spec.md what stays slow, if anything does, since README.md calls SHCL safe on untrusted input.
 	- Estimated effort: High
 	- 20261223: from review pass 28 (2026122314320158), Python alone, in the length of one line rather than the number of lines. `upgrade --from=3.0-b10` on a double-quoted value of 50,000, 100,000 and 200,000 `\u00e9` escapes, a line of 292 KB to 1.2 MB, takes 0.5, 1.7 and 6.0 s, against 0.04 s for the last in Rust. `_pin_escapes` and `_pin_bad_quoted` copy the rest of the text for each escape, as `raw[i:]`. `format-long-line-scale.py` in the private tools folder grows one line, and has no find in Rust, Go or C.
+	- 20261223: from review pass 29 (2026122319590440), `check --schema` where the schema has many sibling names longer than 16 characters and the document has many unknown ones. Every unknown name is compared with every long one for the "did you mean", since only names up to 16 characters are in the index. 8,000 of each, a 224 KB document, take 30 s in Rust, 31 in C and 50 in Go, against 7, 7 and 11 at 4,000. Python takes 24 s at 1,000 and 94 at 2,000. With 10-character names 8,000 take 0.1 s in Rust and 0.2 in Go. `long` in `SuggestNames::closest` and its twins.
+	- 20261223: from the same pass, `init --schema` with many value selectors on one name. `printf 'field: a(v%s).b\n\trequired: yes\n' $(seq 9600) > s.shcl`, then `shcl init --schema=s.shcl` takes 2.3 s in Rust, 1.1 in C, 4.6 in Go and 43 in Python, against 0.13, 0.07, 0.26 and 1.9 at 2,400. With `field: a%s.b` 9,600 take 0.08 s in Rust. The check of the generated text lists every `a` again for each field. `init` stops at 10,000 fields, so it can't get much worse.
 
 - The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
 	- ID: 2026113014094511
@@ -3313,6 +3341,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- 20261202: a third shape, from review pass 5 (2026120214033140): `printf 'srv: x\nsrv:\n\t- a\nsrv(1).tls: on\nsrv(0).tls: off\n' > h.shcl`, then the same. The `E001` line `srv(1).tls: on` goes to the top of the file, above `srv: x`, since the next line adds a child to `srv(0)`, and there it's `E003`. The same under a parent, as `p.srv(1).tls: on`. Every value reads the same, and the line is still there. In all 4 CLIs.
 	- 20261222: a fourth shape, from review pass 26 (2026122209395999): `printf 'srv:\n\ttls(1).on: yes\nsrv:\n\t- a\n' > k.shcl`, then the same. The `E003` line goes below the item, where it's `E001`. Every value reads the same, and the line is still there. In all 4 CLIs.
+	- 20261223: a fifth shape, from review pass 29 (2026122319590440): `printf 'p:\n\ts: 1\n\tx("a).h: 1\n\ts: 1\n\te("f).g: 2\n' > m.shcl`, then `shcl fmt m.shcl`. The 2 `E017` lines trade places. At the top level, without `p:`, they stay in order. The codes and every value are the same after a reload. In all 4 CLIs. `rust-nest-probe` in `nest` mode finds it.
 
 - Python and Go: a negative Tokens cap caps every array
 	- ID: 2026112910012664
