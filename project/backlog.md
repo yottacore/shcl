@@ -279,7 +279,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 29: format detection, migrate and upgrade
 	- ID: 2026122319590330
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-195903
@@ -300,6 +300,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p29 on dec23 at 328874fb, whose `source/` is 6bc58b78's. Release builds of the 4 CLIs and the C CLI under ASan and UBSan, plus the CLIs of every tag and pin in the format versions doc. The tools named below are in the private tools folder.
+		- Found: no Critical or High in this area, and nothing that needs a Bug of its own. The one thing seen is open Low 2026112914053184, `upgrade --from=2.0` on `k:[a, b]` alone saying there's nothing to upgrade.
+		- What changed since pass 28: 6bc58b78. In this area that is the 2.x scan of a value and the quoting of a lone backslash, both read in all 4 and the same. The Python exponent fix doesn't reach this area.
+		- That fix, checked with `format-exhaust-2x.py`, which now also takes 1.1's and 1.2's CLIs, `* ` items, `k:[v]`, and a value with its own selector. Every text of up to 5 characters, or 4 in some sets, from sets of 4 to 7 with a backslash, blanks, a comma, a `#`, quotes and brackets: about 105,000 lines the old CLIs took read the same after the upgrade. The CLIs took turns, a different one for each set. The CLI at de99a166 has 84 apart in 1,554, and the one now has none.
+			- Time stays in step with size, up to 200,000 such pieces in one list, on 40,000 lines, or in one value, in all 4.
+			- 870 values with a `\n` escape weren't compared there, since the old and new CLIs print a line end in different ways.
+		- The Not covered lines of passes 27 and 28, Windows and macOS, and FreeBSD too: `cli-upgrade-files-digest.py` and `winbox-upgrade-digest/` (both new). 77 old files, each through 13 `upgrade`, `migrate`, `fmt`, `set`, `banner` and `check` commands, under 6 kinds of file name. On b29w the 4 CLIs, and on vmKt6m and vmFreeBSD the Go, C and Python ones, give the exit code, output, messages, bytes and backups that Linux gives, in all 1,001 cases. Watched to fail with `FAULT=1`. The Rust CLI still hasn't run on macOS or FreeBSD.
+		- A new method, `format-old-writer-oracle.py` (new): files the old CLIs wrote themselves, by random `set` ops and `fmt`, some then edited by a later old CLI. The earlier checks start from typed text. After the upgrade every path has to give the value, count, raw text and info string the last writer read, and every comment has to be there. 1,940 files and 165,078 reads at seeds 29003 and 29005, with no find. The 4 CLIs gave the same `upgrade` and `migrate` text at the first seed, and Rust, Go and the sanitized C one at the second, with no report. Watched to fail with `FAULT=1`.
+			- Left out, since the docs name each as a change: an array with lines under it, a `#` in a raw block's info string, and an int with a comma or a zero in front.
+		- Read line by line against Rust and found the same: C `upgrade_into`, `restamp_text`, `error_lines`, `kept_by_9ef`, `s_convert`, `s_lines_apart`, `migrate`, `migrate_text`, `v2_fold_scalars` with its pairs helpers, `folds_apart`, `fields_beside_items`, `v2_raw_body` and `v2_reads_body_otherwise`. Go `upgradeAt`, `upgradeText`, `UnconvertedLine`, `linesApart`, `keptByStamp`, `foldsApart` and `fieldsBesideItems`.
+		- Older checks at new seeds, with no find: `format-odd-char-oracle.py` (19,131 reads at 29101, the 4 CLIs alike), `format-unstamped-5way/` (9,600 cases at 29300001) and `format-savegate-5way/` (1,500 files at 29300101), both with the C side under ASan and UBSan, `format-load-4way/` with `LEVEL=1` (4,000 loads at 29200001), `format-cli4-era-diff.py` (14 documents, 4,312 runs at 29100021), `format-late-fold-index.py` (260 at 29100031 and 29100033), `format-metamorph.py` in C (6,000 cases for each property at 29500201), and `format-load-vs-era.py` (120 documents at 29600001).
+		- Not covered: the Rust CLI on macOS and FreeBSD, a real power loss, time against size past the new code above, which pass 28 ran, and `upgrade_file` against the save lock, which is open Avg 2026122210393420.
+	- Branch: dec23-2026122319590330
+	- Test case: n/a, a review. Its probes are `format-old-writer-oracle.py`, `cli-upgrade-files-digest.py` and `winbox-upgrade-digest/`, in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, and it found nothing to file.
+	- Closed: 20261223-221540
+	- Closed reason: Done
 
 - Whole-tree review pass 29: Rust write half and CLI
 	- ID: 2026122319590366
