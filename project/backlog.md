@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- C++: validate() gives an empty list, which means the document conforms, when it runs out of memory
+	- ID: 2026122319054985
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261223-190549
+	- Opened by: me, in review pass 28 (2026122314320054)
+	- Related IDs: 2026122314320054, 2026112918244223, 2026122318320495
+	- Target OS: all
+	- Version and build: dec23 at f2e62b54, whose `shcl.hpp` is 412361a3's
+	- Steps to reproduce: in `private/claude_simple/tools/cxx-p28-fuse-oom/`, `valoom.cpp` validates `port: abc` against a schema that says `type: int`, and fails each allocation of the call in turn. `run.bash REPO WORK oom` builds and runs it. By hand: `g++ -std=c++17 -O1 -I source/c valoom.cpp -o valoom -lm -Wl,--wrap=malloc,--wrap=realloc,--wrap=calloc && ./valoom`. It exits 1 while the bug is there.
+	- Incorrect behavior: with nothing failed, `validate` gives one `V003`. With any one of its 5 allocations failed it gives an empty list, and the comment on `validate` says an empty result means the document conforms. Nothing else tells them apart: the document still tests true, and the same call made again gives the `V003`. `SHCL_OOM` isn't called either, since a validate never reaches it.
+	- Expected behavior: a validation that couldn't run says so, by an exception or a finding of its own, as `load_and_validate` gives a false document. C's `shcl_validate` returns NULL for it, and the C CLI checks that.
+	- Reproduced: Yes, 20261223, on b23 with g++ 14.2. The control is the same call with no allocation failed.
+	- Actual cause: `Document::validate` in `shcl.hpp` returns its empty vector when `shcl_validate` gives NULL.
+	- Estimated effort: Low
+	- Origin: 04541ecc (2026-08-31), which let a validate fail with NULL. An earlier pass read the call and named it clean. Confirmed.
+	- Sweep: every place in `shcl.hpp` that gets NULL for a failed allocation and gives an ordinary answer. `quote_segment` gives an empty string and `tokenize` gives no segments and no fault when their scratch document can't be made. `tokenize_value` has the same line and wasn't run.
+	- Note: Avg, since it takes a failed allocation, and the document itself isn't changed. The other 3 bindings abort when they run out of memory.
+
 - C: a remove, or a set that joins 2 blocks, that runs out of memory under an SHCL_OOM hook that longjmps leaves the block with no fields, and the next save writes that at SHCL_SAVE_OK
 	- ID: 2026122318320495
 	- Type: Bug
@@ -55,6 +76,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 1bbee68b (2026-11-11). No earlier pass saw it: pass 27's `c-p27-oom-after.c` counted comments, not fields. Confirmed.
 	- Sweep: every place in `shcl.h` that takes a list or a node off the tree and allocates before it's put back, the `DEAD` marks of `shcl_try_remove` and `join_emptied` included. The other 3 bindings don't have such a hook.
 	- Note: Avg, since it takes a failed allocation in the middle of one edit, a hook that longjmps, and a save after it. The default hook exits, and neither the CLI nor `shcl.hpp` sets another. An edit cut short can lose comments too, which pass 27 counted.
+	- 20261223: from review pass 28 (2026122314320054), it also happens in C++ with the default hook. Its `exit(70)` runs the destructors of static objects, so a static config object that saves in its destructor writes the file with no fields, and the save gives Ok. A hook that throws `std::bad_alloc`, which a C++ program catches, does the same at its next save. On the first file in the steps it takes allocation 20 or 21, and with the default arenas 4 or 5 on 400 fields and 3,000 comments. `lateoom.cpp` in `private/claude_simple/tools/cxx-p28-fuse-oom/` runs both. Still Avg, since an allocation has to fail once in the middle of the edit and the save after it has to get its memory.
 
 - upgrade from 1.0 to 2.0 keeps a no-break space or form feed at the edge of a bracket selector, which those formats trimmed, so the line makes a second instance
 	- ID: 2026122317575066
@@ -292,7 +314,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: C++ interface
 	- ID: 2026122314320054
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143200
@@ -313,6 +335,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p28 on dec23 at f2e62b54. `shcl.hpp` changed since pass 24 only for its fix, 412361a3, and `shcl.h` for the fixes of rounds dec21b to dec22b, which no C++ pass had reached. g++ 14.2, clang 19.1.7, zig 0.16.0 with its libc++, and a release Rust CLI. The new tools are in the private tools folder, `cxx-p28-fuse-oom/`, whose run.bash builds and runs each part.
+		- Found: Avg 2026122319054985, `validate` that runs out of memory gives the answer that means the document conforms. A line each on Avg 2026122318320495 and Low 2026122018121613. No Critical or High in this area.
+		- Pass 24's Not covered line on NFS, FUSE and quota mounts, which didn't need root after all (`faultfs.c` and `ops.cpp`, new). 11 file calls ran on a FUSE mount that fails the Nth call of a kind with one of 8 errors, or loses the bytes at a failed close. It can also have no hard links, no modes, no rename over a file, short reads and writes, no fsync, or a quota told at the fsync or only at the close: 2,789 cases under ASan and UBSan. An Ok write left exactly its text. A failed one left the file as it was and no other name, except where the rename itself went through and then said it failed, or the unlink failed. A load gave the right text or a failure. No find.
+		- New here, real file systems: the same calls with no fault, and the veneer smoke, on sshfs over a local sftp-server, bindfs, fuse-overlayfs and the kernel's overlayfs. 11 of 11 calls Ok and 33 PASS on each.
+		- New method, a hook that throws from `SHCL_OOM`, as a C++ program would write one (`throwhook.cpp`, new): 21 kinds of call on corpus inputs under ASan and UBSan, 24,580 cases and 16,536 throws, 4,996 of the cases with every later allocation failed too. Only `std::bad_alloc` comes out, the lock is given back, nothing leaks, a read leaves the text and the schema's diagnostics as they were, and an edit cut short leaves text that reads back. `validate` is the one call that hides it. No random case lost a field. The 2 files from 2026122318320495 do.
+		- New method, every const member on one shared document and schema from 6 threads, over the corpus inputs with their schemas, under TSan (`shared.cpp`, new). The documents are new to the threads, and half are edited or merged first, so what the last rounds' code builds on first use is built with others waiting: 209,664 answers, none apart, no report. The veneer smoke gives no report either.
+		- New here, an object made before `main`, in a file linked ahead of the implementation's and behind it, on g++, clang and zig at -O0 and -O2: the reads, an edit, an upgrade, `FORMAT_NAMES` and the 7 strings are all ready. MSVC wasn't tried, and the standard lets a compiler fill `FORMAT_NAMES` later.
+		- Watched to fail: a save that ignores its close (88 finds) or its fsync (32), a read that keeps its lock (a hang), `held()` with no lock (over 80 reports), and `FORMAT_NAMES` filled at run time (19 blank names).
+		- Pass 24's `cxx-p24-procenv` on its fix: the 8 exit cases pass on libstdc++ and libc++, and 4 abort with the locks as they were. 125,625 answers under other locales, closed stdio and umask 0777 are the plain run's.
+		- Older tools at new seeds over the changed `shcl.h`, with no find: `cxx-p18-libfuzz` (123,000 runs of `fz` and 2,190,000 of `fzc`), `cxx-p20-filefuzz` (89,000), `cxx-reload-fuzz` on 150,000 documents (285400001), 30,000 with `MIGRATE GATE FROM TWICE`, half with `PINS` (285500001 and 285600001, 8,268 second loads), and 8,000 under ASan and UBSan (285700001), and `cxx-p17-merge-diff` on 4,500 chains (28517101 to 28517103). Beside the Rust CLI: `cxx-read-diff` on 520 documents, `cxx-read-diff2` on 280, and `cxx-write-diff` on 1,000 with 3,000 sets. The only splits are the shim's known gap on a Schema line, 2 documents.
+		- The implementation half builds with -Wall -Wextra -Wshadow and both conversion warnings as errors from C++17 to C++26, on g++ 14.2 and clang 19.
+		- Windows code changed since pass 9, the save lock of 778bd577 and f7ee24c5. The veneer smoke, built by zig, ran under wine alone: 31 PASS with `dgynk`, and `dfzq5` and `dekmk` fail on their link rows. The tree from before the lock fails the same 2 rows.
+		- Read line by line: all of `shcl.hpp`, for the lock and pair lock, what each wrapped call borrows and copies, the owned C buffers, the NUL checks and what a NULL from C becomes. In `shcl.h`, the POSIX write, publish and changed check, the save and the load. Only `validate`, `quote_segment` and the 2 tokenize calls looked wrong, as in the Bug.
+		- Not covered: a real Windows box on the save lock through the C++ interface. A real NFS server, and a kernel quota. exFAT and NTFS, which wouldn't mount here without root. The exit cases on macOS, FreeBSD and MSVC. aarch64. MSVC's build is still open as 2026113012554159. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item.
+	- Progress log:
+		- 20261223: filed 1 Avg and no High.
+	- Actual effort: Medium
+	- Branch: dec23-2026122314320054
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, its finding filed.
+	- Closed: 20261223-190636
+	- Closed reason: Done
 
 - Whole-tree review pass 28: Go binding and CLI
 	- ID: 2026122314320089
@@ -1630,6 +1674,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: 6e0210c2 (2026-10-09, write status) or 38dcbca1 (2026-10-07), by `git log -L`. Pass 21 read the line and left it, since a local filesystem doesn't fail a close after a good fsync. Confirmed.
 	- Sweep: every errno taken before a close in shcl.h: `shcl_write_backup`'s POSIX and Windows arms share the line. `s_write_file_atomic` takes the close's own errno, and the read paths ignore a close. By reading only: Rust's `write_backup` drops the file after `sync_all`, so a failed close there is Ok, and Python's `with` raises the close's error. Go not read.
 	- Note: Low by the severity rule: rare, since it needs a close to fail after a good fsync, and the call still fails with the file unchanged and no backup left. Only the reason is wrong.
+	- 20261223: seen on a real FUSE mount, in review pass 28 (2026122314320054), with a quota told only at the close, as NFS can. The status is whatever errno an earlier call left, so it isn't always Other: it said PermissionDenied for a full quota, and DiskFull for EIO. The file is as it was and no backup is left. `private/claude_simple/tools/cxx-p28-fuse-oom/run.bash REPO WORK fuse` runs it, and `grep -E "(backup|upgrade) (flush|none)" WORK/ops.log` shows the statuses.
 
 - The Rust and C CLIs exit 8 on a non-blocking stdin pipe whose writer hasn't written yet, where the Go CLI waits and reads it
 	- ID: 2026122017441720
