@@ -35,6 +35,45 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- install.bash says another install is running, and to remove a lock that isn't there, when it can't make its lock for any other reason, such as a home with no inodes left or no symlinks
+	- ID: 2026122319213525
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-192135
+	- Opened by: me, whole-tree review pass 28 2026122314320020
+	- Related IDs: 2026122314320020, 2026120709562818
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec23 at 4ee213b3, install.bash 1.7.5
+	- Steps to reproduce: `installer-space.bash DIR install.bash inodes upd 5` updates 2.9.0 to 3.0.0 in a home with N inodes left, and N=0 gives it. Or run an update under `strace -f -o /dev/null -e trace=symlink,symlinkat -e inject=symlink,symlinkat:error=EPERM`, which is what a filesystem without symlinks answers. The tool is in the private tools folder.
+	- Incorrect behavior: the run downloads, then stops at exit 1 on "another install into DEST is running", with advice to re-run once it's done or remove DEST/.shcl.lock. No other run exists and there's no lock file. A rerun stops the same way until the cause goes. The old install stays whole and nothing is left behind.
+	- Expected behavior: when the lock isn't there after a failed `ln`, the line gives ln's own reason, as install.ps1 does for any error but a sharing violation.
+	- Reproduced: Yes, 20261223, on b23, with the inodes used up for real and with symlink refused through strace.
+	- Possible cause: fLayDown sends the second `ln -sn`'s error to /dev/null and takes any failure for another run's lock.
+	- Estimated effort: Low
+
+- The Windows setup's uninstaller, run while shcl.exe is in use, exits 0 and leaves shcl.exe behind with its Add/Remove entry, PATH entry and uninstall.exe gone
+	- ID: 2026122319210671
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-192106
+	- Opened by: me, whole-tree review pass 28 2026122314320020
+	- Related IDs: 2026122314320020
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11), elevated, stand-in builds
+	- Version and build: dec23 at 4ee213b3, cicd/packaging/shcl.nsi
+	- Steps to reproduce: install with the setup, start a shcl.exe that keeps running, then run `uninstall.exe /S`. `installer-fixture/win-setup-inuse.bash` in the private tools folder builds stand-in setups and does it.
+	- Incorrect behavior: the uninstaller exits 0. C:\Program Files\Shcl still has shcl.exe. The drop-ins, uninstall.exe, the Add/Remove entry and the PATH entry are gone, so once shcl ends there's nothing in Windows to finish the job with. `install.ps1 -Uninstall -Target system` or a new setup run does.
+	- Expected behavior: it stops before it removes anything and names the running shcl, as the setup's install does and as install.ps1's uninstall does.
+	- Reproduced: Yes, 20261223, on b29w. With nothing running, the same uninstaller removed everything, and the setup's upgrade over a running shcl.exe stopped at exit 2 with the old install whole.
+	- Possible cause: the Uninstall section has no in-use check, and NSIS's Delete only sets the error flag, which nothing reads.
+	- Estimated effort: Low
+	- Sweep: the Install section has the check. A drop-in held open is the same case for the code\ files.
+
 - C++: validate() gives an empty list, which means the document conforms, when it runs out of memory
 	- ID: 2026122319054985
 	- Type: Bug
@@ -289,7 +328,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 28: installers
 	- ID: 2026122314320020
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-143200
@@ -310,6 +349,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Coverage: p28 on dec23 at 4ee213b3, `install.bash` 1.7.5 and `install.ps1` 1.4.3, unchanged since pass 24 and the same bytes as main's. Methods no earlier pass used here: a home that really runs out of blocks or inodes partway (`installer-space.bash`, new), a closed terminal, a SIGTERM and a closed output pipe (`hup` and `term` in `installer-faults.bash`, new), HOME and TMPDIR names full of characters the shell or its tools could misread (`installer-oddnames.bash`, new), a real logon as another user on b29w (`installer-fixture/win-otheruser.bash`, new), and the Windows setup run while shcl is in use (`installer-fixture/win-setup-inuse.bash`, new). The tools are in the private tools folder.
+		- Pass 24's Not covered lines: sudo-rs 0.2.13 on Ubuntu 26.04 with 2 runs at once under umask 077, 36 pairs, stable and dev and 2 stables from empty, and stable and dev over 3.0.0. Every end state was one release whole, the losing run named the owner, no lock was left, and the rerun recovered.
+		- A real logon as wintest on b29w, pwsh 7 and 5.1, 20 checks each: with the system target put in by an administrator, a new logon found shcl by name, ran it and read a drop-in, and couldn't write either. Its own system install and uninstall were refused, its plain uninstall named the system install, and its user install printed the note that the system one comes first. An update or uninstall by the administrator while wintest ran shcl.exe stopped on the in-use line, with shcl.exe still there and found by name. Both were whole once it ended.
+		- Out of room for real, on b23: a new install, an update, a move to a release without drop-ins and the uninstall, at each of 0 to 75 free 4 KB pages (from 1 for a new install) and 0 to 30 free inodes. No file was ever cut or mixed, no staged file, lock or temp folder was left, and every rerun with room was whole. 2 stops at a link are noted on 2026120221241986, and the stop at the lock is filed.
+		- Signals, at each file command of the same 4 cases: after a SIGHUP to the group or a SIGTERM to the installer alone, every rerun was whole but for 2026120221233589's steps, noted there. With the reader of its output gone after 1 to 22 lines, a run left the old install or the new one whole, and no temp folder.
+		- 22 odd names each for HOME and TMPDIR, 5 steps each: all 220 steps whole but a TMPDIR with a backslash, noted on 2026120221241986.
+		- Read whole again: both installers, clean but for the lock's error line. Also `shcl.nsi` and `shclpath.ps1`, which no installers pass lists as read. The setup's install, its upgrade over a running shcl, and its uninstall with nothing running were right on b29w.
+		- Read and left alone: bash 5.2 sometimes skips the EXIT trap when a SIGHUP comes inside a `$(...)`, 24 of 40 in a small script, so a terminal closed during the lay-down can leave the lock, staged files and temp folder. The next run takes the lock over and installs whole, and only the temp folder stays. install.ps1's uninstall drops a trailing `;` from the PATH it edits, which means nothing to Windows.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 24. The setup's own windows, since it ran silent. A signal in the system target through sudo.
+		- Filed: 2026122319213525 (Low) and 2026122319210671 (Low). Notes on 2026120221241986 and 2026120221233589. No Critical or High.
+	- Actual effort: Medium
+	- Progress log:
+		- 20261223: 2 Lows filed, and 2 open items noted. No Critical or High.
+	- Branch: dec23-2026122314320020
+	- Test case: n/a, a review. The Bugs it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as Lows or noted on their open items.
+	- Closed: 20261223-192135
+	- Closed reason: Done
 
 - Whole-tree review pass 28: C++ interface
 	- ID: 2026122314320054
@@ -2918,6 +2975,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: Low. Each case fails closed, the old install stays whole or the new one is in place, and the tool's line names the cause. Only install.bash's own line is missing. The openssl line on a missing file is on 2026113013205644.
 	- Sweep: every command in install.bash after the downloads without its own `|| fDie`: the chmod, mkdir, tar and 3 cp before fLayDown, and fLayDown's removals, ln calls and fWidenModes. install.ps1 wraps each step in try and Exit-Install, but for the New-Item calls that make `$tmp` and `$unpackDir`.
 	- 20261203: install.ps1 has 2 such steps, which the Sweep line missed. The New-Item that makes the temp folder and the one that makes its unpack folder have no try of their own, so a failure there ends on PowerShell's raw error at exit 1, with no install.ps1 line. On b29w, `installer-fixture/win-faults.ps1` failed, stopped (as Ctrl+C) and killed install.ps1 at each New-Item, Copy-Item, Move-Item and Remove-Item in turn, 308 runs: a new install, an update and the uninstall in the user and system targets under pwsh 7, and the update, failed, under 5.1. These 2 were its only flags, in each target and shell. Nothing was installed, the temp folder went, and a rerun recovered. Found by pass 6 (2026120310164880).
+	- 20261223: 2 more ways to get there, from review pass 28 (2026122314320020). A home that runs out of inodes at one of the 2 links stops on ln's raw line with the new files in, and a rerun with room is whole. A TMPDIR with a backslash in its name, such as `back\tslash`, stops every run on raw tar lines at exit 2, since GNU tar reads `-C`'s backslashes as escapes.
 
 - A FreeBSD system install cut off while it removes the old /opt/shcl leaves the drop-ins, man page and completions there, and neither a rerun nor the uninstall removes them
 	- ID: 2026120221241964
@@ -2990,6 +3048,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: the same class in a Linux system install's modes. Stock Ubuntu 24.04 and Debian 13 don't have /usr/local/share/man/man1 until something makes it. As root under umask 077, a system install Ctrl+C'd or killed at any of the 23 file commands from its first copy into /opt/shcl to its chmod, or failed at 22 of them, leaves that folder at 700, and the plain rerun ends at exit 0 with it still 700. So another user can't read the man page through its link, or any man page put there later. With /opt missing as well, /opt stays 700 and another user can't run shcl at all. The rerun widens only the folders its own mkdir is about to make (fTopMissing), and the cut run already made them. `installer-faults-sys.bash DIR install.bash bare` shows it in a shcl-cicd-ubuntu container, and with `IMAGE=debian:trixie-slim` for /opt. With man1 already there, a new install and an update recovered on a rerun at all 222 runs, failed, Ctrl+C'd and killed. Low still: it takes a system target, a restrictive umask, a folder the install makes, and a failure in that window, and root still runs it. Found by pass 6 (2026120310164880).
 	- 20261204: the same through sudo, as a plain user with passwordless sudo under umask 077, in a container (review pass 7, 2026120323063257). With Ubuntu's stock sudo, whose PAM session gives the command umask 022, the update to 3.1.0-beta1 failed, Ctrl+C'd or killed at each of the 5 steps keeps the 3.0.0 files on the rerun, as it does as root (15 runs). With `Defaults !pam_session`, as on a sudo whose session sets no umask, the rerun recovered after every Ctrl+C and kill, since the user can't run the 700 binary the cut run left, so `installed` reads empty and the removal runs. A failed rmdir of code/, or of man/ and completions/, still ends at exit 0 with the empty folders left, and the rerun says code/ was skipped. In the modes case, man1 stays 700 on the rerun after every failure, Ctrl+C or kill past the mkdir (68 runs), as it does as root. With /opt missing as well (debian:trixie-slim), the rerun prints "installed shcl 3.0.0" and then ends at exit 126 on bash's "line 780: /opt/shcl/shcl: Permission denied", since the user who ran it can't run shcl either. `installer-faults-sudo.bash DIR install.bash nodrop`, and `NOPAM=1 IMAGE=debian:trixie-slim installer-faults-sudo.bash DIR install.bash bare` (both new). On b26 (macOS) through sudo under umask 022, the same 15 runs keep the older files (`installer-faults-mac.bash`, new). Still Low: the same window and umask, and the rerun at least says it failed.
 	- 20261220: pass 22 (2026122015461436) got the modes part with /usr/local/bin too, as root in a container under umask 077: a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun keeps them at 700 under umask 022 as well, so nobody but root runs shcl. Filed as High 2026122018212791, which takes the modes part from here.
+	- 20261223: review pass 28 (2026122314320020) got the same from a closed terminal's SIGHUP and from a SIGTERM to the installer alone, at the steps from the binary's rename to the man folder's rmdir.
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
