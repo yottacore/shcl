@@ -2398,14 +2398,18 @@ static size_t scan_piece(ShclStr s, size_t pos, char term, ShclLex rules, int co
 			}
 		}
 	}
-	/* 2.x shielded a backslash in value text only. A bare selector body ran to
-	   its first `]`, the same as now, so shielding one here would hide the `]`.
-	   Now a backslash is text. */
+	/* 2.x shielded a backslash in value text only. A bare selector body ran to its first `]`, the same as now, so shielding one here would hide the `]`. Now a backslash is text. */
 	int shield = rules == SHCL_LEX_V2 && term == ',';
 	size_t content_end = start;
 	while (pos < s.n) {
 		unsigned char b = (unsigned char)s.p[pos];
-		if (shield && b == '\\' && pos + 1 < s.n) { pos += 1 + utf8_len(s, pos + 1); content_end = min_sz(pos, s.n); continue; }
+		if (shield && b == '\\' && pos + 1 < s.n) {
+			/* It trimmed a piece before it read the escapes, so a blank after the backslash is an edge until more text follows. */
+			size_t edge = pos + 1;
+			pos = edge + utf8_len(s, edge);
+			content_end = blank_len(s, edge, edges) ? edge : min_sz(pos, s.n);
+			continue;
+		}
 		/* 2.0 read a quote inside a piece as text, but a comma or a `#`
 		   before its close did not end the piece. One that never closes is
 		   text too, as `don't` is, and so is the rest of the line after it. */
@@ -3946,13 +3950,20 @@ static int v2_split_cuts_pair(ShclArena *a, ShclStr text, const ShclTokens *tok)
 	return 0;
 }
 
-/* One 2.x element, as the text 2.x read, the way the writer writes it,
-   unless its quoted spelling already reads the same. */
+/* True for a 2.x item that ends in a lone backslash with a blank and a comma after it. Bare, 2.x would read `a\,` as an escaped comma, so it goes in quotes. */
+static int v2_lone_backslash(ShclStr text, const ShclPiece *p, const ShclMigrating *st) {
+	size_t run = 0, after = p->end;
+	while (run < p->end - p->start && text.p[p->end - 1 - run] == '\\') run++;
+	skip_blank(text, &after, SHCL_LEX_V2);
+	return st->rules == SHCL_LEX_V2 && run % 2 == 1 && after < text.n && text.p[after] == ',';
+}
+
+/* One 2.x element, as the text 2.x read, the way the writer writes it, unless its quoted spelling already reads the same. */
 static ShclStr v2_element_text(ShclArena *a, ShclStr text, const ShclPiece *p, const ShclMigrating *st) {
 	ShclStr logical = old_text(a, s_slice(text, p->start, p->end), p->quote, st);
 	int quoted = piece_quoted(p->quote);
 	if (quoted && reads_same(a, s_slice(text, p->start - 1, p->end + 1), 1, logical)) return s_slice(text, p->start - 1, p->end + 1);
-	if (p->quote == SHCL_QUOTE_NONE && !needs_quotes(logical)) return logical;
+	if (p->quote == SHCL_QUOTE_NONE && !needs_quotes(logical) && !v2_lone_backslash(text, p, st)) return logical;
 	return quote_text(a, logical);
 }
 

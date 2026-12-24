@@ -5236,6 +5236,20 @@ def main():
 		if ld_want is not None and (ld_r.status != shcl.Status.Good or ld_r.value != ld_want):
 			raise SystemExit(f"{ld_path}: {ld_r!r}")
 
+	test_id("dh1cj", "a_loose_exponent_takes_any_number_of_leading_zeros")
+	# CPython's int() counts leading zeros toward its digit limit, so each of these raised ValueError (2026122317203569).
+	lz_zeros = "0" * 5000
+	lz_schema = shcl.Document.parse("field: a\n\ttype: int\nfield: b\n")
+	for lz_num, lz_want in ((f"1e{lz_zeros}1", 10), (f"1e+{lz_zeros}1", 10), (f"25e-{lz_zeros}1", 3), (f"7e{lz_zeros}", 7), (f"7e-{lz_zeros}", 7), (f"-1.5e{lz_zeros}1", -15), (f"1e{lz_zeros}2%", 1)):
+		lz_doc = shcl.Document.parse_with(f"a: {lz_num}\nb: [{lz_num}, 2]\n", shcl.Strictness.Loose)
+		if lz_doc.get_int("a") != lz_want or lz_doc.read_int_array("b").value != [lz_want, 2]:
+			raise SystemExit(f"{lz_num[:4]}: {lz_doc.read_int('a').value} {lz_doc.read_int_array('b').value}")
+		if lz_doc.validate(lz_schema) or lz_doc.set_int_default("a", 1) != shcl.SetStatus.Ok or lz_doc.get_int("a") != lz_want:
+			raise SystemExit(f"{lz_num[:4]}: {lz_doc.validate(lz_schema)!r}")
+	lz_doc = shcl.Document.parse_with(f"a: 1e{lz_zeros}99\nb: 1e-{lz_zeros}99\n", shcl.Strictness.Loose)
+	if lz_doc.read_int("a").status != shcl.Status.BadType or lz_doc.get_int("b") != 0:
+		raise SystemExit(f"{lz_doc.read_int('a').status} {lz_doc.read_int('b').value}")
+
 	test_id("ddwzy", "loose_reads_a_quoted_thousands_number")
 	# Loose reads a quoted thousands number, exact grouping only. Bare stays
 	# text at every level, Standard and Strict refuse it, and the writer keeps
@@ -6030,6 +6044,21 @@ def main():
 	mback = shcl.Document.parse(mup.text)
 	if mback.get_string("p") != "C:\\new" or mback.get_string("t") != "C:\temp":
 		raise SystemExit(repr(mup.text))
+
+	test_id("dh1cg", "migrate_trims_a_blank_behind_a_backslash")
+	# 2.x trimmed a piece before it read the escapes, so a blank behind a backslash went at every edge, whichever White_Space character it was (2026120311082264).
+	for tb_c in " \t\x0b\x0c\x85\xa0\u1680\u2003\u2028\u2029\u202f\u205f\u3000":
+		tb_text = "v: x\\@\nh: x\\@# n\nl: a\\@, b\\@@, c\\@\ni:\n\t* x\\@\nk: x\\@y\n".replace("@", tb_c)
+		for tb_from in ("1.0", "1.1", "2.0"):
+			tb_m = shcl.migrate(tb_text, tb_from)
+			tb_back = shcl.Document.parse(tb_m.text)
+			if (tb_m.ambiguous, tb_m.lost) != (0, 0) or tb_back.diagnostics():
+				raise SystemExit(f"{tb_c!r} {tb_from}: {tb_m.ambiguous} {tb_m.lost} {tb_m.text!r}")
+			if [tb_back.get_string(k) for k in "vhk"] != ["x\\", "x\\", f"x\\{tb_c}y"] or tb_back.get_string_array("l") != ["a\\", "b\\", "c\\"] or tb_back.get_string_array("i") != ["x\\"]:
+				raise SystemExit(f"{tb_c!r} {tb_from}: {tb_m.text!r}")
+	tb_m = shcl.migrate("dirs: C:\\Logs\\ , D:\\Data\\ , x\ne: a\\ , b\nf: a\\\\ , b\ng: a\\ ,\nh: a\\\\\\ , \"q\" \\ , c\ni: p\\ q\nj: a, b\\ # c\n", "2.0")
+	if not tb_m.text.startswith("dirs: [\"C:\\Logs\\\", \"D:\\Data\\\", x]\ne: [\"a\\\", b]\nf: [a\\, b]\ng: \"a\\\"\nh: [\"a\\\\\", '\"q\" \\', c]\ni: p\\ q\nj: [a, b\\] # c\n"):
+		raise SystemExit(f"{tb_m.text!r}")
 
 	test_id("de61e", "migrate_counts_a_backslash_pair_in_an_unstamped_file")
 	# A file that does not say it is 2.x could be a 3.0 one, where a backslash

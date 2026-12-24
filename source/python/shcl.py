@@ -2154,9 +2154,7 @@ def _scan_piece(s, pos, term, rules, comments, array=False):
 						i += 1 if s[i] < 0x80 else _utf8_len(s[i])
 						end = min(i, n)
 				return Piece(start, end, quote), n
-	# 2.x shielded a backslash in value text only. A bare selector body ran to
-	# its first `]`, the same as now, so shielding one here would hide the `]`.
-	# Now a backslash is text.
+	# 2.x shielded a backslash in value text only. A bare selector body ran to its first `]`, the same as now, so shielding one here would hide the `]`. Now a backslash is text.
 	shield = rules is _Lex.V2 and term == _B_COMMA
 	content_end = start
 	# The text came off str.encode, so it is valid UTF-8 and a whole-character
@@ -2165,8 +2163,10 @@ def _scan_piece(s, pos, term, rules, comments, array=False):
 	while pos < n:
 		b = s[pos]
 		if shield and b == _B_BACKSLASH and pos + 1 < n:
-			pos += 1 + _utf8_len(s[pos + 1])
-			content_end = pos
+			# It trimmed a piece before it read the escapes, so a blank after the backslash is an edge until more text follows.
+			edge = pos + 1
+			pos = edge + _utf8_len(s[edge])
+			content_end = edge if _blank_len(s, edge, edges) else pos
 			continue
 		# 2.0 read a quote inside a piece as text, but a comma or a `#`
 		# before its close did not end the piece. One that never closes is
@@ -4989,14 +4989,21 @@ def _v2_split_cuts_pair(s, tok):
 	return False
 
 
+def _v2_lone_backslash(s, p, st):
+	"""True for a 2.x item that ends in a lone backslash with a blank and a comma after it. Bare, 2.x would read `a\\,` as an escaped comma, so it goes in quotes."""
+	raw = s[p.start:p.end]
+	run = len(raw) - len(raw.rstrip(b"\\"))
+	after = _skip_blank(s, p.end, _Lex.V2)
+	return st.rules is _Lex.V2 and run % 2 == 1 and s[after:after + 1] == b","
+
+
 def _v2_element_text(s, p, st):
-	"""One 2.x element, as the text 2.x read, the way the writer writes it,
-	unless its quoted spelling already reads the same."""
+	"""One 2.x element, as the text 2.x read, the way the writer writes it, unless its quoted spelling already reads the same."""
 	logical = _old_text(s[p.start:p.end].decode("utf-8", "surrogatepass"), p.quote, st)
 	quoted = p.quote is Quote.Single or p.quote is Quote.Double
 	if quoted and _reads_same(s[p.start - 1:p.end + 1].decode("utf-8", "surrogatepass"), True, logical):
 		return s[p.start - 1:p.end + 1].decode("utf-8", "surrogatepass")
-	if p.quote is Quote.None_ and not _needs_quotes(logical):
+	if p.quote is Quote.None_ and not _needs_quotes(logical) and not _v2_lone_backslash(s, p, st):
 		return logical
 	return _quote_text(logical)
 
@@ -14499,13 +14506,11 @@ def _round_decimal_text(t, percent):
 	digits = (whole + frac).lstrip("0")
 	if not digits:
 		return 0
-	# An exponent past i64 leaves 0 or a value out of range, whatever the
-	# digits. The length check keeps a long one off int()'s digit limit.
+	# An exponent past i64 leaves 0 or a value out of range, whatever the digits. The length check keeps a long one off int()'s digit limit, which counts leading zeros too.
 	xb = exp.lstrip("+-").lstrip("0")
-	if len(xb) > 18:
-		x = -(2 ** 63) if exp[:1] == "-" else _I64_MAX
-	else:
-		x = int(exp)
+	x = int(xb or "0") if len(xb) <= 18 else _I64_MAX
+	if exp[:1] == "-":
+		x = -x
 	# How many of the digits come before the point.
 	k = len(digits) + x - len(frac) - (2 if percent else 0)
 	if k > 19:

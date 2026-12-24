@@ -139,7 +139,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Python: at Loose, an int read of a decimal whose exponent starts with thousands of zeros raises ValueError
 	- ID: 2026122317203569
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-172035
@@ -153,12 +153,22 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Reproduced: Yes, 20261223, in the 4 CLIs and the Python library.
 	- Possible cause: `_round_decimal_text` checks the length of the exponent with its leading zeros off, then calls `int()` on the exponent as written. CPython counts the zeros toward its limit.
 	- Estimated effort: Low
-	- Test case: none yet. A Python conformance test with this text through the 4 calls would pin it. `py-p28-probes/stretch.py` in the private tools folder finds it at seed 144000829, and with `SCHEMA=1` at 171004053.
+	- Test case: Python `a_loose_exponent_takes_any_number_of_leading_zeros` (`dh1cj`), through `read_int`, `read_int_array`, `set_int_default` and `validate`. It raised ValueError on the old code and passes now. The same text is a new row in `dfyb3` (Rust), `dfyb4` (Go) and `dfyb6` (C), which read it right before too.
 	- Origin: 3ab65fa0 (2026-11-28). The commit before it prints 10, and so does v3.0.0-beta1. No earlier pass saw it, since their long digit runs had no leading zeros in an exponent. Confirmed.
 	- Caused by: 2026112810190744
 	- Decisions:
 		- me, 20261223: High by the severity rule, which counts a crash in a binding whatever file it takes, and README.md calls SHCL safe on untrusted input. Against that, it needs Loose, which isn't the default, and an exponent no person writes.
 	- Sweep: every `int()` on text in `shcl.py` and `main.py`. By reading, the others have a length check on what they convert, or convert hex, octal or binary digits, which CPython doesn't limit. The 2 with neither take the test clock's setting and a number from the library's own message.
+	- Actual cause:
+		- confirmed as the possible cause. The length check left the leading zeros out, and the `int()` after it didn't.
+	- Actual effort: Low
+	- Actual fix: `_round_decimal_text` converts the exponent with its leading zeros off, the same text the length check measures, and puts the sign on after.
+	- Swept: every `int()` in `shcl.py` and `main.py`, by grep and read. Each other one on decimal text converts what its length check measured, or a fixed few digits. The hex, octal and binary ones have no digit limit in CPython. `_test_clock` catches the ValueError, and `_near_sum`'s number comes from the library's own message.
+	- Verified: the 4 calls above, the CLI command in the steps, and `py-p28-probes/stretch.py` at the 2 seeds that found it, with nothing raised in 833 documents and 1,866 schemas.
+	- Branch: dec23-2026120311082264
+	- Acceptance signoff: Self-closed: reproduced, and its test failed before the fix and passes after.
+	- Closed: 20261223-194720
+	- Closed reason: Done
 
 - The C CLI leaves out a lower layer's hints when a strict load fails on a later layer
 	- ID: 2026122316320180
@@ -203,7 +213,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Upgrade from 2.0 keeps a form feed or no-break space a backslash sits before, which 2.0 trimmed
 	- ID: 2026120311082264
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-110822
@@ -220,8 +230,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- me, 20261203: High by the 2026-11-25 rule, since the upgrade writes a different value with no diagnostic. It takes a backslash right before an unusual space, or a backslash then a gap before a list's comma, so it should be rare.
 		- me, 20261203: a lone backslash before a gap and a comma has no bare spelling, since `a\,` would escape the comma. Quote that item, as `"a\"` (a backslash is text in any quote), or refuse the line.
 		- me, 20261223: moved from v3.0.0-rc.1 to beta.2. No beta goes out with an open High, only JC can set one to a later pre-release, and no record shows that for this one. The folder list below is also one a normal 2.0 config can have.
+		- me, 20261223: a list item with a lone backslash before a gap and a comma goes in quotes, per the row above, though `[a\, b]` would read right in 3.0, where a backslash is text. An item typed `a\\ , b` still becomes `[a\, b]`, as corpus 118 pins.
 	- Note: gitsby works around it in `trim2xEdges` (cfgformat.go) since 8aa35a5. It writes each edge space as a plain one before the upgrade, and refuses the list case.
 	- Note: the other divergence gitsby found the same day, a quote mid-item in a list (`dev, O'Brien, work`), already converts right at dev 949d1299, so it isn't filed.
+	- Actual cause:
+		- confirmed as the possible cause, in all 4 bindings. The 2.x scan counted the character after a backslash as content whatever it was, so a blank there ended the piece. The last piece on a line then lost a plain space or tab in a later step, which hid the bug there.
+	- Actual effort: Low
+	- Actual fix: in the 2.x scan of a value, a blank after a backslash counts as content only when more text follows it in the piece. The backslash still keeps a comma, a `#` or a quote after it from ending the piece. Done in `scan_piece` and its Go, C and Python twins. A bare item left with a lone backslash before a gap and a comma is written in quotes, by `v2_lone_backslash` and its twins.
+	- Test case: `migrate_trims_a_blank_behind_a_backslash`, `dh1ce` (Rust), `dh1cf` (Go), `dh1cg` (Python) and `dh1ch` (C). 13 blanks at 5 edges from 1.0, 1.1 and 2.0, and the exact text of the lists in the steps. Each failed on the old code and passes now.
+	- Swept: every place the 2.x rules shield a backslash. `v2_quotes` only looks for a quote or a `#`, and `quote_close` for the closing quote, so neither trims. The part of a piece after a quote that never closes already trimmed there. A selector body has no shield, and its own edge is 2026122317575066, which this doesn't touch. The rules for 3.0-1f8 to 3.0-a37 have no shield either.
+	- Verified: `format-odd-char-oracle.py` with `KNOWN=1` against the old CLIs. Before the fix, 80 reads apart in 13,914, 36 of them this bug. After it, 333 in 96,658, all of them 2026122317575066. The 4 CLIs gave the same bytes on the 14,511 of those reads that compared them. `format-exhaust-2x.py` (new) reads every value of up to 5 characters from `a`, a backslash, a space, a no-break space, a comma and both quotes: the 11,317 that 2.0 took read the same after the upgrade, in Rust, Go and C. So do the 2,244 of up to 4 characters in Python.
+	- Branch: dec23-2026120311082264
+	- Acceptance signoff: Self-closed: reproduced, and its tests failed before the fix and pass after.
+	- Closed: 20261223-194720
+	- Closed reason: Done
 	- 20261223: still there at de99a166, in all 4 CLIs and from each of 1.0, 1.1 and 2.0 (review pass 28, 2026122314320158). `format-odd-char-oracle.py` with `KNOWN=1` finds it often, in the private tools folder. The plain-space form is one a person would type, a list of Windows folders: `dirs: C:\Logs\ , D:\Data\ , x` becomes `["C:\Logs\ ", "D:\Data\ ", x]` at exit 0, where v2.0.0 reads both folders without the space. A lone value and a `*` item with a plain space there convert right.
 
 - The C++ interface doesn't build with MSVC since beta1: 10 compound literals in shcl.h are errors in C++ there

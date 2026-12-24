@@ -6023,6 +6023,13 @@ int main(int argc, char **argv) {
 			}
 			shcl_free(ld);
 		}
+		/* More leading zeros in an exponent than Python's int() takes (2026122317203569). */
+		char ztext[5100];
+		int zn = snprintf(ztext, sizeof ztext, "s: 1e%05000d\n", 1);
+		shcl_doc *zd = shcl_parse_with(ztext, (size_t)zn, SHCL_LOOSE);
+		shcl_read_i64 zr = shcl_read_int(zd, "s", 1);
+		if (zr.status != SHCL_GOOD || zr.value != 10) fail("loose_long_decimal", "s");
+		shcl_free(zd);
 	}
 	test_id("ddwzz", "loose_reads_a_quoted_thousands_number");
 	/* Loose reads a quoted thousands number, exact grouping only. Bare stays
@@ -6969,6 +6976,32 @@ int main(int argc, char **argv) {
 		if (!str_is(r.value, "C:\temp")) fail("migrate_2x_read", up.text);
 		shcl_free(d);
 		shcl_upgraded_free(&up);
+	}
+	test_id("dh1ch", "migrate_trims_a_blank_behind_a_backslash");
+	/* 2.x trimmed a piece before it read the escapes, so a blank behind a backslash went at every edge, whichever White_Space character it was (2026120311082264). */
+	{
+		static const char *const blanks[] = {"\x20", "\x09", "\x0b", "\x0c", "\xc2\x85", "\xc2\xa0", "\xe1\x9a\x80", "\xe2\x80\x83", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80"};
+		static const char *const froms[] = {"1.0", "1.1", "2.0"};
+		for (size_t i = 0; i < sizeof blanks / sizeof blanks[0] * 3; i++) {
+			const char *c = blanks[i / 3];
+			char t[128], keep[16];
+			int n = snprintf(t, sizeof t, "v: x\\%s\nh: x\\%s# n\nl: a\\%s, b\\%s%s, c\\%s\ni:\n\t* x\\%s\nk: x\\%sy\n", c, c, c, c, c, c, c, c);
+			snprintf(keep, sizeof keep, "x\\%sy", c);
+			shcl_migration mm = shcl_migrate(t, (size_t)n, froms[i % 3]);
+			if (mm.ambiguous != 0 || mm.lost != 0) fail("migrate_backslash_blank", mm.text);
+			shcl_doc *d = mig_load(&mm, "migrate_backslash_blank");
+			if (!str_is(shcl_read_string(d, "v", 1).value, "x\\") || !str_is(shcl_read_string(d, "h", 1).value, "x\\") || !str_is(shcl_read_string(d, "k", 1).value, keep)) fail("migrate_backslash_blank", mm.text);
+			shcl_read_str_arr l = shcl_read_string_array(d, "l", 1);
+			if (l.n != 3 || !str_is(l.values[0], "a\\") || !str_is(l.values[1], "b\\") || !str_is(l.values[2], "c\\")) fail("migrate_backslash_blank", mm.text);
+			l = shcl_read_string_array(d, "i", 1);
+			if (l.n != 1 || !str_is(l.values[0], "x\\")) fail("migrate_backslash_blank", mm.text);
+			shcl_free(d);
+			free(mm.text);
+		}
+		const char *t = "dirs: C:\\Logs\\ , D:\\Data\\ , x\ne: a\\ , b\nf: a\\\\ , b\ng: a\\ ,\nh: a\\\\\\ , \"q\" \\ , c\ni: p\\ q\nj: a, b\\ # c\n";
+		shcl_migration mm = shcl_migrate(t, strlen(t), "2.0");
+		if (!mig_starts(&mm, "dirs: [\"C:\\Logs\\\", \"D:\\Data\\\", x]\ne: [\"a\\\", b]\nf: [a\\, b]\ng: \"a\\\"\nh: [\"a\\\\\", '\"q\" \\', c]\ni: p\\ q\nj: [a, b\\] # c\n")) fail("migrate_backslash_blank", mm.text);
+		free(mm.text);
 	}
 	test_id("de61h", "migrate_counts_a_backslash_pair_in_an_unstamped_file");
 	/* A file that does not say it is 2.x could be a 3.0 one, where a
