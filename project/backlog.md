@@ -123,7 +123,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Type: Bug
 	- Status: Queued
 	- Severity: High
-	- Target version: v3.0.0-rc.1
+	- Target version: v3.0.0-beta.2
 	- Opened: 20261203-110822
 	- Opened by: me, from gitsby's fuzz (gitsby Bug 2026120306543200)
 	- Target OS: All
@@ -137,6 +137,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261203: High by the 2026-11-25 rule, since the upgrade writes a different value with no diagnostic. It takes a backslash right before an unusual space, or a backslash then a gap before a list's comma, so it should be rare.
 		- me, 20261203: a lone backslash before a gap and a comma has no bare spelling, since `a\,` would escape the comma. Quote that item, as `"a\"` (a backslash is text in any quote), or refuse the line.
+		- me, 20261223: moved from v3.0.0-rc.1 to beta.2. No beta goes out with an open High, only JC can set one to a later pre-release, and no record shows that for this one. The folder list below is also one a normal 2.0 config can have.
 	- Note: gitsby works around it in `trim2xEdges` (cfgformat.go) since 8aa35a5. It writes each edge space as a plain one before the upgrade, and refuses the list case.
 	- Note: the other divergence gitsby found the same day, a quote mid-item in a list (`dev, O'Brien, work`), already converts right at dev 949d1299, so it isn't filed.
 	- 20261223: still there at de99a166, in all 4 CLIs and from each of 1.0, 1.1 and 2.0 (review pass 28, 2026122314320158). `format-odd-char-oracle.py` with `KNOWN=1` finds it often, in the private tools folder. The plain-space form is one a person would type, a list of Windows folders: `dirs: C:\Logs\ , D:\Data\ , x` becomes `["C:\Logs\ ", "D:\Data\ ", x]` at exit 0, where v2.0.0 reads both folders without the space. A lone value and a `*` item with a plain space there convert right.
@@ -181,7 +182,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File every Critical or High finding, fix it, then review the whole tree again.
 		- Done for a release when 2 whole-tree reviews in a row file no new Critical or High, the 2M release fuzz is clean, and the merge gate and hosted run are green.
 		- Run it after the other beta.2 items close, so it reviews the code that goes out.
-	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805, 2026122201121995, 2026122209534589, 2026122210391128, 2026122212024581, 2026122212024618, 2026122215024774, 2026122215024809, 2026122215024841, 2026122219521686, 2026122219461340, 2026122220441124, 2026122220441168, 2026122220441202, 2026122300393384, 2026122300393437, 2026122317203569
+	- Prereq IDs: 2026120215010501, 2026120219214186, 2026120219561466, 2026120116172612, 2026120321351036, 2026120414400080, 2026120415341996, 2026120416572529, 2026120517484212, 2026120709560170, 2026122118092602, 2026122118380600, 2026122120064110, 2026122120270729, 2026122123101355, 2026122121253805, 2026122201121995, 2026122209534589, 2026122210391128, 2026122212024581, 2026122212024618, 2026122215024774, 2026122215024809, 2026122215024841, 2026122219521686, 2026122219461340, 2026122220441124, 2026122220441168, 2026122220441202, 2026122300393384, 2026122300393437, 2026122317203569, 2026120311082264
 	- 20261126: Prereq IDs name the other open beta.2 items, since its own text says it runs after they close.
 	- 20261127: Held for the other beta.2 items to close, a hosted run on them, and a bare cicd run, per its own text that it runs after they close.
 	- 20261128: Back to Queued. The other beta.2 items are closed, and a full default run (run_20261127-140853) passed on 0c3b032e.
@@ -240,6 +241,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261223 (JC): a slow load, merge or edit that takes a crafted or very large file is Avg for v3.0.0. The template notes have the rule. It applies from pass 28 on, and Task 2026122314295075 covers the class.
 	- 20261223: pass 28, the first of a new pair, is filed as 2026122314320020 to 2026122314320262. Pass 27's Go, C++ and installers areas closed unworked as Superseded by it.
 	- 20261223: pass 28 isn't clean. Its Python area filed High 2026122317203569 (an int read at Loose crashes on an exponent with thousands of leading zeros). It's fixed after the pass's last area, then pass 29 is the first of a new pair.
+	- 20261223: open High 2026120311082264 (an upgrade from 2.0 keeps a space after a backslash in a list) moves from rc.1 to beta.2, and is fixed with 2026122317203569 after pass 28's last area.
 
 - Whole-tree review pass 28: installers
 	- ID: 2026122314320020
