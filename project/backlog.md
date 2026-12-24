@@ -35,6 +35,27 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 
 ## Issues
 
+- Python: `set_literal_default` and `set_raw_default` give a status, not a TypeError, for a value of the wrong type at a path that matches several fields
+	- ID: 2026122321284603
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261223-212846
+	- Opened by: me, in review pass 29 (2026122319590403)
+	- Related IDs: 2026122319590403
+	- Target OS: all
+	- Version and build: dec23 at 540e97b7, the Python library. v3.0.0-beta1 does it too
+	- Steps to reproduce: `python3 -c 'import shcl; print(shcl.Document.parse("a: 1\na: 2\n").set_literal_default("a", 1))'` in `source/python`. The same with `set_raw_default("a", 1, "")` and `set_raw_default("a", "x", 1)`.
+	- Incorrect behavior: it gives `SetStatus.Multiple`. At a path that matches one field or none, the same call raises TypeError, but the message names `set_literal` or `set_raw`. Nothing is written either way.
+	- Expected behavior: a TypeError that names the setter called, whatever the path matches, as from the other default setters.
+	- Reproduced: Yes, 20261223, under Python 3.13.5.
+	- Possible cause: the 2 setters don't call `_want` first, as the others do. The check comes from `set_literal` or `set_raw`, which `_set_default` only reaches once the path is good. The comment above `_set_default` says a call with a wrong type fails the same way on every document.
+	- Estimated effort: Low
+	- Origin: at least v3.0.0-beta1. Confirmed.
+	- Sweep: the other setters in `shcl.py`. The scalar and array ones, `set_raw`, `set_stacked` and `set_comment` all raise at any path.
+	- Test case: none yet. `py-p29-probes/alias-prop.py` in the private tools folder leaves `set_literal_default` out for this, and finds it once put back.
+
 - Hosted CI on main fails in 3 jobs until the cut brings dev's cicd over
 	- ID: 2026120715485747
 	- Type: Bug
@@ -327,7 +348,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 - Whole-tree review pass 29: Python binding and CLI
 	- ID: 2026122319590403
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Severity: High
 	- Target version: v3.0.0-beta.2
 	- Opened: 20261223-195904
@@ -348,6 +369,28 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p29 on dec23 at 540e97b7, whose `source/` is 6bc58b78's. Since pass 28's 72c696d2, `main.py` is the same, and `shcl.py` changed in 6bc58b78 alone. The Python library and CLI from `git archive` of that tree, beside release builds of the Rust, Go and C CLIs. The tools named below are in the private tools folder, under `py-p29-probes/` (new) unless a folder is named.
+		- Found: Low 2026122321284603. No Critical or High, and nothing that the round's 2 fixes brought in.
+		- 6bc58b78, read line by line and then run.
+			- Every run of up to 5 characters from 12, a backslash, 5 blanks, both quotes, a comma, a `#` and a `]` among them, in 8 places of an older file (`v2-exhaust.py`): 271,456 documents with 2.17 million lines. Each goes through the diagnostics, both texts, the typed reads, `upgrade_dated` and `migrate`, with 1.0, 1.1, 2.0, 2 pins or no format named. Python and Rust never differ, and nothing raises. Watched to fail with `FAULT=1`.
+			- The write step, which pass 29's Rust write area ran in Rust, Go and C alone (`v2-write.py`): 1,440 files at 321000001 through `upgrade` and `migrate` in the Python and Rust CLIs, printed and with `--write`, then a second run, `set --write`, `check` and `fmt`. The exit codes, stdout, stderr, files and backups are the same. The print is what `--write` leaves, and a second upgrade changes nothing. Watched to fail with `FAULT=1`.
+			- New method, Loose int reads held to exact fractions (`round-oracle.py`): 29,613 numbers at 300000001, many next to a half or the int64 range, with up to 9,000 zeros in the exponent and Python's digit limit at its lowest. No find through `read_int`, `read_int_array` and `set_int_default`. Watched to fail with `FAULT=1`.
+			- The changed scan takes time linear in the line and in the file, from 2,500 to 10,000 of 7 patterns.
+		- New method, whether 2 documents share anything an edit can change (`alias-prop.py`), which Rust rules out and no Python pass asked: 8,016 pairs at 291000001 to 294000001 and 334000001. A merge leaves its layer alone, and so do later edits to either one. A layer merged twice acts as a fresh one. A `deepcopy` or a pickle acts as the document and shares nothing with it. Lists a read gives or a setter took can be changed freely. A wrong type changes nothing. No find but the Low above. Watched to fail with `FAULT=1` and `FAULT=2`.
+		- New method, what every public read hands back held to its own type hints, all the way down (`typed-returns.py`): 9,812 documents and 4.26 million calls at 311000001 to 313000001. No find and no exception. Watched to fail with `FAULT=1`.
+		- New method, the places where Python's rules can hide what Rust's types refuse, listed from mypy's inferred types (`typed-audit.py`): 590 sites in `shcl.py` and `main.py` where a 0 or an empty text is tested for truth, an index can wrap at -1, or a `find` can miss. Then every call in `shcl.py` that can raise, from its syntax tree: 25 `int()`, 5 `float()`, 5 `chr()`, 48 decodes, 41 pops and the rest. The listed lines were gone through, and the code around the doubtful ones was read. Nothing wrong.
+		- New method, 14 kinds of path through the 14 file calls (`path-kinds.py`): bytes, path objects, a descriptor and wrong types. Every refusal is an exception raised before anything is written, and the file stays as it was. The 3 calls that refuse a `Path` are an open item already.
+		- Python 3.9.25 and 3.15.3 with `-X dev -W error`: the conformance suite passes, 225 cases on each.
+		- Read line by line, about 5,000 lines, most of them in functions no Python pass had named: in `shcl.py`, the line-keeping save (`_units_of` to `_keep_lines_as`), the fold and settle helpers from `_fold_node_into` to `_restep_set_off`, `_line_tells`, `_most_legal`, the 2.x and pin text rules, every fault check from `_bare_trouble` to `_indexed_path`, `_array_under`, `_attach_path`, `_paired`, `_consume_raw`, `_add_star_element`, the repeat hints, `_NameIndex`, `_Emit`, the kept-line helpers from `_own_span` to `_run_under`, `_overlay_level`, `_clone_node`, `try_remove`, the validator walk, the schema builder, `generate`, the name suggestions, `write_backup` and `upgrade_file`. In `main.py`, all but the help text and the code table. Nothing wrong found but the Low.
+		- `py-p27-probes/oldnew.py` at 331000001 to 333000001: 15,595 documents give what the library before 6bc58b78 gives. 6 differ from Rust, in where a comment or a blank goes. All 6 are open Low 2026122223534791, since a trial copy with the fix its cause names gives Rust's answer on every one of the 15,595.
+		- Older checks at new seeds, with no find: `py-p26-probes/guided` (43,818 at 291000001), `py-merge-reload-fuzz.py` (2,500 at 292000001), `py-api-exc-fuzz.py` (1,200 at 293000001), `py-p28-probes/stretch.py` with the digit limit at 640 (889 at 301000001, and 1,309 schemas at 302000001), `py-schema-gen-fuzz.py` (1,200 at 306000001), `py-limited-fuzz.py` (1,200 at 307000001) and `py-p25-probes/save-model.py` (1,200 at 330000001). On all 4 CLIs, `cli-write-difffuzz-allops.py` (150 at 303000001), `cli-mutdiff.py` (120 at 304000001) and `cli-unicode-difffuzz.py` (100 at 305000001).
+		- Not covered: pass 26's line, the save lock on a share on another box, which needs a second host with a share. No Windows or macOS box was used, since the file code is the same as in pass 26.
+	- Branch: `dec23-2026122319590403`
+	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p29-probes/`, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, 1 Low filed.
+	- Closed: 20261223-212916
+	- Closed reason: Done
 
 - Whole-tree review pass 29: Rust parse and read half
 	- ID: 2026122319590440
@@ -1260,6 +1303,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Note: Low by the rule for a comment or blank in a different place. It's rare: 13 of about 102,000 random documents that fold a lot.
 	- 20261223, review pass 28 (2026122314320192): `printf 'server.host:\n\nreplicas:\n\nserver.host:\n*## x\n## y\nreplicas:\n'` through `fmt` is a smaller file that shows it. Python writes no blank line above `## y`, and the other 3 write one.
 	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
+	- 20261223, review pass 29 (2026122319590403): 6 more in 15,595 documents, from `py-p27-probes/oldnew.py` at 331000001 to 333000001. The 2-line change named under Possible cause, tried on a copy, gives what Rust gives on all of them.
 
 - Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
 	- ID: 2026122220441234
