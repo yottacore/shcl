@@ -4510,7 +4510,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: none, a design.md wording fix.
 	- Verified: 20261225, in the Rust CLI. A layer of `d: 9` drops `# n` when it's right under `d: 1`, and leaves it below `d: 9` when a blank is between them. A set of a new array on a stacked list writes the comment above the field, and the list stays stacked.
 	- Branch: dec24-1-wording
-	- Commit: 206e9a9d
+	- Commit: 5b517cea
 	- Acceptance signoff: Self-closed: mechanical, the code and spec.md were right.
 	- Closed: 20261225-035800
 	- Closed reason: Done
@@ -4540,7 +4540,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: placement rows `2026122423582594-1` and `-2` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C). Both fail on 6c6f9533 in all 4.
 	- Verified: with 2026122423040256.
 	- Branch: dec24-1-2026122423040256
-	- Commit: fa6656b9
+	- Commit: 5b517cea
 	- Acceptance signoff: Self-closed: reproduced, each row failed on the old code and passes on the fix.
 	- Closed: 20261225-005722
 	- Closed reason: Done
@@ -4574,7 +4574,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: placement rows `2026122423582462-1` to `-11` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C). All but `-7` and `-11` fail on 6c6f9533 in all 4. Those 2 pass there, and hold the comment that still goes with the field added.
 	- Verified: with 2026122423040256.
 	- Branch: dec24-1-2026122423040256
-	- Commit: fa6656b9
+	- Commit: 5b517cea
 	- 20261225, verify of 17a2cdb1: not done yet. Rows `-12` to `-15` fail on it in all 4 bindings.
 		- A set that makes 2 sections equal still gives the comment to the next field (rows `-12` to `-14`): `srv: a` with `port` and `# end note`, a blank, `srv: b` with `host`, then `shcl set --write '--set=srv(b)=a'` and `shcl set --write --remove=srv.host`. The comment is gone at exit 0 in the 4 CLIs. The load of the same 2 sections as `srv: a` keeps it, and design.md says the 3 ways give the same answer. F33 in the findings ledger.
 		- A merge does it when the field has a comment right under it, then a blank, then the comment that ends the section (row `-15`). F34.
@@ -4636,7 +4636,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: the 4 suites, cli-regress, crosscheck, perf-gate, codeql-scan and the quick gate's `rust go python c cli` areas passed. CodeQL ran on this C but for one helper's name.
 	- Note: `format-late-fold-index.py` has 1 find in 1,500 at seed 132520001, the same on 6c6f9533, which is the open upgrade Bug about fields under a plain value with a raw block and a list of its name.
 	- Branch: dec24-1-2026122423040256
-	- Commit: fa6656b9
+	- Commit: 5b517cea
 	- 20261225, verify of 17a2cdb1: not done yet. Rows `-13` to `-15` fail on it in all 4 bindings. The load is right, and so are the other rows.
 		- A comment alone in one instance still goes with a field when a set makes a third instance equal (row `-13`): `srv: a` with `port`, `srv: a` with `# tls: true`, `srv: b` with `host`, a set of `srv(b)` to `a`, and a remove of `srv.host`. The changelog says that comment stays. F33 in the findings ledger.
 		- A merge drops the base's own comments from its first section when the last field there has a comment right under it (row `-14`). `set_off_tail` looks at the first line under the field only, and that one has no blank. F34.
@@ -4699,7 +4699,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Test case: placement rows `2026122422391893-1` to `-6` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C). All but `-6` fail on 6c6f9533 in all 4. `-6` holds the kept line's place.
 	- Verified: `rust-edit-reload` with `ORDER=1` no longer finds it. The rest is with 2026122423040256.
 	- Branch: dec24-1-2026122423040256
-	- Commit: fa6656b9
+	- Commit: 5b517cea
 	- Acceptance signoff: Self-closed: reproduced, each row failed on the old code and passes on the fix.
 	- Closed: 20261225-005722
 	- Closed reason: Done
@@ -5091,7 +5091,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced, and each test failed on the old code and passes on the fix.
 	- Closed: 20261224-205023
 	- Closed reason: Done
-	- Commit: 6c6f9533
+	- Commit: 5b517cea
 
 - A comment under a list or raw block whose header line has an error goes to an earlier field, so a remove of that field drops it
 	- ID: 2026122419400358
@@ -5130,7 +5130,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261224-205023
 	- Closed reason: Done
-	- Commit: 6c6f9533
+	- Commit: 5b517cea
 
 - The blank between a repeated field's trailing comment and the next repeated field's own goes when both are folded, so a remove of the second drops the first one's comment
 	- ID: 2026122419225984
@@ -5172,7 +5172,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261224-205023
 	- Closed reason: Done
-	- Commit: 6c6f9533
+	- Commit: 5b517cea
 
 - Whole-tree review pass 31: Rust parse and read half
 	- ID: 2026122419004125
@@ -5259,7 +5259,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: the 4 CLIs give the same bytes on 700 more of those files, for `fmt`, a remove, a set and a layer. 3,000 merges of 2 dotted files lose no comment. Files 480 levels deep and 200,000 dotted lines take about the same time as before, and 4 times the size takes about 4 times as long.
 	- Verified: rows `-10` to `-12` fail on 71c3dc1f and pass on 625a00c8, in all 4 bindings. Rows `-10` and `-11` fail on d08dc9ca too, in Python.
 	- Branch: dec24-1-2026122412513590
-	- Commit: 605a89d2
+	- Commit: 5b517cea
 	- Test case: placement rows `2026122416312715-1` to `-12` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C), corpus `073-init-parent-value` (`dc268`), and the runner fixture `a_set_in_an_init_file_keeps_its_lines` (`dh2q6` Rust, `dh2q7` Go, `dh2q8` Python, `dh2q9` C).
 	- Acceptance signoff: Self-closed: every finished point has a test that failed before the fix, and the calls are in Decisions.
 	- Closed: 20261224-185946
@@ -5312,7 +5312,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: `comment-owner.py`, which now removes dotted fields and writes comments at the end of a block too, has no find in about 28,000 documents. The library before the change has 92 in 1,419. `setfold-owner.py` has none in 27,157. With kept error lines (`KEPT=1`) no comment is lost in 6,681 documents, where 352 were. The 5 left there are Low 2026120516202257's class, the same count as before.
 	- Verified: `c-p26-fold-scale.py`, `cli-array-under-fuzz.py`, `format-late-fold-index.py`, `cli-file-place-scale.py`, `cli-p27-edit-scale.py` and `c-p30-small-docs` set 0 at 3 lines have no real find. `rust-scale-fuzz` reported a few units of 60 ms and less, as it does on the code before the change, and the largest grows in step with the file at 160,000 units. Repeated headers and dotted lines with a set-off comment each take 4 times as long at 4 times the size in Rust, Go and C.
 	- Branch: dec24-1-2026122412513590
-	- Commit: 605a89d2
+	- Commit: 5b517cea
 	- Test case: placement rows `2026122412513590-1` to `-17` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C), and the runner fixture `a_folded_line_keeps_its_comment` (`dh2ms` Rust, `dh2mt` Go, `dh2mv` Python, `dh2mw` C) for the load, a merge and an upgrade.
 	- Acceptance signoff: Self-closed: reproduced, each test failed on the old code and passes on the fix, and the Sweep has its Swept answer.
 	- Closed: 20261224-173357
