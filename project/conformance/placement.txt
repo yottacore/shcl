@@ -164,7 +164,9 @@ b: ```sh  # t
 :: expected
 a:
 	c: 1
+
 	# inside
+
 	d: 2
 	# note
 k:
@@ -1382,4 +1384,1979 @@ a:
 		c: 1
 
 		q: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-1 a comment above a repeated header stays with the block when the field above goes
+:: before
+a: 1
+
+srv:
+	port: 80
+# extra
+srv:
+	tls: true
+:: ops
+remove	a
+:: expected
+# extra
+srv:
+	port: 80
+	tls: true
+## SHCL format 3.0
+
+:: row 2026122412513590-2 a comment under a block opened again stays there when the field after it goes
+:: before
+srv:
+	port: 80
+# note
+
+srv:
+	tls: true
+end: 1
+:: ops
+remove	end
+:: expected
+srv:
+	port: 80
+	tls: true
+# note
+## SHCL format 3.0
+
+:: row 2026122412513590-3 a comment under another field, set off from a repeated line, stays when the field after it goes
+:: before
+b: 1
+d: 74
+# note
+
+b: 1
+k: 65
+:: ops
+remove	k
+:: expected
+b: 1
+d: 74
+# note
+## SHCL format 3.0
+:: keep
+b: 1
+d: 74
+# note
+
+b: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-4 a comment under a repeated line stays with that field when the one between goes
+:: before
+b: 2
+c: 5
+b: 2
+# note
+
+d: 1
+:: ops
+remove	c
+:: expected
+b: 2
+# note
+
+d: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-5 the second trailing comment of a repeated line stays when the field above goes
+:: before
+b: 1
+
+c: 2  # one
+
+c: 2  # note
+:: ops
+remove	b
+:: expected
+# note
+c: 2  # one
+## SHCL format 3.0
+
+:: row 2026122412513590-6 a comment set off above a dotted line back into a block stays when the block goes
+:: before
+a.b: 1
+c: 2
+# note
+
+a.d: 3
+:: ops
+remove	a
+:: expected
+c: 2
+# note
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+## SHCL format 3.0
+
+:: row 2026122412513590-7 a comment that opens a block a second time stays when the field above it goes
+:: before
+p:
+	b: 1
+q: 1
+p:
+	# note
+
+	d: 1
+:: ops
+remove	p.b
+:: expected
+p:
+
+	# note
+
+	d: 1
+q: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-8 a comment that ends a block after a repeated line stays with that line's field
+:: before
+p:
+	b: 1
+	c: 2
+	b: 1
+	# note
+q: 1
+:: ops
+remove	p.c
+:: expected
+p:
+	b: 1
+	# note
+q: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-9 a comment above a field a set folds into an earlier one stays when the field above goes
+:: before
+x: 1
+
+a: 1
+b: 5
+# note
+a: 2
+:: ops
+int	a(1)	1
+remove	x
+:: expected
+# note
+a: 1
+b: 5
+## SHCL format 3.0
+:: keep
+# note
+a: 1
+b: 5
+## SHCL format 3.0
+
+:: row 2026122412513590-10 a comment under a field a set folds into an earlier one stays when the field between goes
+:: before
+a: 1
+b: 5
+a: 2
+# note
+
+d: 1
+:: ops
+int	a(1)	1
+remove	b
+:: expected
+a: 1
+# note
+
+d: 1
+## SHCL format 3.0
+:: keep
+a: 1
+# note
+
+d: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-11 a layer's comment above a block of the base stays when the field above goes
+:: before
+a: 1
+
+srv:
+	port: 80
+:: merge
+# extra
+srv:
+	tls: true
+:: ops
+remove	a
+:: expected
+# extra
+srv:
+	port: 80
+	tls: true
+## SHCL format 3.0
+
+:: row 2026122416312715-1 a comment a blank sets off above a dotted line stays when the block that line opens goes
+:: before
+c: 2
+# note
+
+a.b: 21
+:: ops
+remove	a
+:: expected
+c: 2
+# note
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+## SHCL format 3.0
+
+:: row 2026122416312715-2 the comment at the top of a file whose first line is dotted stays when that block goes
+:: before
+# top
+
+a.b: 1
+c: 2
+:: ops
+remove	a
+:: expected
+# top
+
+c: 2
+## SHCL format 3.0
+:: keep
+# top
+
+c: 2
+## SHCL format 3.0
+
+:: row 2026122416312715-3 a dotted line's own comment goes with it, and one set off above that stays
+:: before
+c: 2
+# note
+
+# own
+a.b: 1
+d: 3
+:: ops
+remove	a
+:: expected
+c: 2
+# note
+
+d: 3
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+
+d: 3
+## SHCL format 3.0
+
+:: row 2026122412513590-12 a comment that opens a block a set folds into an earlier one isn't the last field's there
+:: before
+p: 1
+	b: 1
+p: 2
+	# note
+
+	d: 2
+:: ops
+int	p(1)	1
+remove	p.b
+:: expected
+p: 1
+
+	# note
+
+	d: 2
+## SHCL format 3.0
+
+:: row 2026122412513590-13 a comment above a field that folds inside 2 blocks a set joined stays when the field above goes
+:: before
+p: 1
+	x: 9
+
+	b: 1
+p: 2
+	# note
+	b: 1
+:: ops
+int	p(1)	1
+remove	p.x
+:: expected
+p: 1
+
+	# note
+	b: 1
+## SHCL format 3.0
+
+:: row 2026122412513590-14 a comment under a field that folds inside 2 blocks a set joined stays when the field between goes
+:: before
+p: 1
+	b: 1
+	c: 2
+p: 2
+	b: 1
+	# note
+
+	d: 3
+:: ops
+int	p(1)	1
+remove	p.c
+:: expected
+p: 1
+	b: 1
+	# note
+
+	d: 3
+## SHCL format 3.0
+
+:: row 2026122412513590-15 a comment under a repeated list stays with that list when the field between goes
+:: before
+q:
+	- x
+z: 1
+q:
+	- x
+# note
+
+y: 2
+:: ops
+remove	z
+:: expected
+q:
+	- x
+# note
+
+y: 2
+## SHCL format 3.0
+
+:: row 2026122412513590-16 a comment that ends a block after a repeated list stays with that list
+:: before
+p:
+	q:
+		- x
+	z: 1
+	q:
+		- x
+	# note
+y: 2
+:: ops
+remove	p.z
+:: expected
+p:
+	q:
+		- x
+	# note
+y: 2
+## SHCL format 3.0
+
+:: row 2026122412513590-17 a kept line above a repeated line keeps the blank under it
+:: before
+* x
+
+b: 1
+b: 1  # note
+d: 3
+:: ops
+remove	d
+:: expected
+* x
+
+b: 1  # note
+## SHCL format 3.0
+:: keep
+* x
+
+b: 1
+b: 1  # note
+## SHCL format 3.0
+
+:: row 2026122416312715-4 a comment set off between 2 dotted lines of one block stays there, and the save keeps the lines
+:: before
+name: web
+srv.host: h
+# the ports
+
+srv.port: 80
+srv.tls: true
+log: 1
+:: ops
+int	log	2
+:: expected
+name: web
+srv:
+	host: h
+	# the ports
+
+	port: 80
+	tls: true
+log: 2
+## SHCL format 3.0
+:: keep
+name: web
+srv.host: h
+# the ports
+
+srv.port: 80
+srv.tls: true
+log: 2
+## SHCL format 3.0
+
+:: row 2026122416312715-5 a comment set off above a dotted line that opens a block inside the last line's block goes above that block
+:: before
+db.host: h
+db.port: 1
+
+# pool settings
+
+db.pool.min: 1
+db.pool.max: 9
+:: ops
+int	db.port	2
+:: expected
+db:
+	host: h
+	port: 2
+
+	# pool settings
+
+	pool:
+		min: 1
+		max: 9
+## SHCL format 3.0
+:: keep
+db.host: h
+db.port: 2
+
+# pool settings
+
+db.pool.min: 1
+db.pool.max: 9
+## SHCL format 3.0
+
+:: row 2026122416312715-6 a comment set off between a block and a dotted line back into it stays in the block
+:: before
+srv:
+	host: h
+
+# note
+
+srv.port: 80
+log: 1
+:: ops
+int	log	2
+:: expected
+srv:
+	host: h
+
+	# note
+
+	port: 80
+log: 2
+## SHCL format 3.0
+:: keep
+srv:
+	host: h
+
+# note
+
+srv.port: 80
+log: 2
+## SHCL format 3.0
+
+:: row 2026122416312715-7 a comment right above a dotted line stays against it when one above that is set off
+:: before
+c: 2
+# note
+
+# own
+a.b: 1
+d: 3
+:: ops
+remove	d
+:: expected
+c: 2
+# note
+
+a:
+	# own
+	b: 1
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+
+# own
+a.b: 1
+## SHCL format 3.0
+
+:: row 2026122416312715-8 the blank under a comment set off above a dotted line goes above the block that line opens
+:: before
+c: 2
+# note
+
+a.b: 21
+d: 3
+:: ops
+remove	d
+:: expected
+c: 2
+# note
+
+a:
+	b: 21
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+
+a.b: 21
+## SHCL format 3.0
+
+:: row 2026122416312715-9 a kept line between a set-off comment and a dotted line keeps the blank above it
+:: before
+c: 2
+# note
+
+b: [1
+a.b: 1
+d: 3
+:: ops
+remove	d
+:: expected
+c: 2
+# note
+
+b: [1
+a:
+	b: 1
+## SHCL format 3.0
+:: keep
+c: 2
+# note
+
+b: [1
+a.b: 1
+## SHCL format 3.0
+
+:: row 2026122416312715-10 a comment set off between 2 lines under one selector stays in that block when the block below it goes
+:: before
+srv(web).host: h
+# pool settings
+
+srv(web).pool.min: 1
+log: 1
+:: ops
+remove	srv(web).pool
+:: expected
+srv: web
+	host: h
+	# pool settings
+log: 1
+## SHCL format 3.0
+
+:: row 2026122416312715-11 a comment set off above a dotted line whose second name is new stays inside the first one's block
+:: before
+a.b.c: 1
+# note
+
+a.d.e.f: 2
+a.d.e.g: 3
+z: 1
+:: ops
+remove	a.d
+:: expected
+a:
+	b:
+		c: 1
+	# note
+z: 1
+## SHCL format 3.0
+
+:: row 2026122416312715-12 a comment a layer sets off above a dotted line stays when the block that line opens goes
+:: before
+z: 1
+:: merge
+c: 2
+# note
+
+a.b: 21
+:: ops
+remove	a
+:: expected
+z: 1
+c: 2
+# note
+## SHCL format 3.0
+
+:: row 2026122419225984-1 a comment under a repeated field stays when the next field, repeated too with a comment of its own, goes
+:: before
+a: 1
+b: 2
+a: 1
+# c1
+
+# c2
+b: 2
+:: ops
+remove	b
+:: expected
+a: 1
+# c1
+## SHCL format 3.0
+:: keep
+a: 1
+# c1
+## SHCL format 3.0
+
+:: row 2026122419225984-2 the same for 2 repeated section headers
+:: before
+srv:
+	port: 80
+db:
+	name: x
+srv:
+	tls: on
+# srv is done
+
+# more db
+db:
+	user: y
+:: ops
+remove	db
+:: expected
+srv:
+	port: 80
+	tls: on
+# srv is done
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	tls: on
+# srv is done
+## SHCL format 3.0
+
+:: row 2026122419225984-3 the same one level in
+:: before
+p:
+	a: 1
+	b: 2
+	a: 1
+	# c1
+
+	# c2
+	b: 2
+z: 1
+:: ops
+remove	p.b
+:: expected
+p:
+	a: 1
+	# c1
+z: 1
+## SHCL format 3.0
+:: keep
+p:
+	a: 1
+	# c1
+z: 1
+## SHCL format 3.0
+
+:: row 2026122419225984-4 the same where a set makes the second field repeat
+:: before
+a: 1
+b: 2
+a: 1
+# c1
+
+# c2
+b: 3
+:: ops
+int	b(1)	2
+remove	b
+:: expected
+a: 1
+# c1
+## SHCL format 3.0
+
+:: row 2026122419225984-5 the same from a layer
+:: before
+z: 1
+:: merge
+a: 1
+b: 2
+a: 1
+# c1
+
+# c2
+b: 2
+:: ops
+remove	b
+:: expected
+z: 1
+a: 1
+# c1
+## SHCL format 3.0
+
+:: row 2026122419225984-6 a comment under a repeated field stays when the 2 fields after it repeat and the first of them goes
+:: before
+a: 1
+b: 2
+c: 3
+a: 1
+# c1
+
+# c2
+b: 2
+# c3
+
+# c4
+c: 3
+:: ops
+remove	b
+:: expected
+a: 1
+# c1
+
+# c4
+c: 3
+## SHCL format 3.0
+
+:: row 2026122419225984-7 the same for a raw block and a list that each repeat
+:: before
+a:
+	~~~
+	x
+	~~~
+b:
+	- 1
+a:
+	~~~
+	x
+	~~~
+# c1
+
+# c2
+b:
+	- 1
+:: ops
+remove	b
+:: expected
+a:
+	~~~
+	x
+	~~~
+# c1
+## SHCL format 3.0
+:: keep
+a:
+	~~~
+	x
+	~~~
+# c1
+## SHCL format 3.0
+
+:: row 2026122419400358-1 a comment set off under the items of a header with an error stays when an earlier field goes
+:: before
+pool: 2
+srv: "web
+	- x
+	- y
+# about srv
+
+db: 2
+:: ops
+remove	pool
+:: expected
+srv: "web
+srv:
+	- x
+	- y
+# about srv
+
+db: 2
+## SHCL format 3.0
+:: keep
+srv: "web
+	- x
+	- y
+# about srv
+
+db: 2
+## SHCL format 3.0
+
+:: row 2026122419400358-2 the same under a raw block
+:: before
+pool: 2
+srv: "web
+	~~~
+	x
+	~~~
+# about srv
+
+db: 2
+:: ops
+remove	pool
+:: expected
+srv: "web
+srv:
+	~~~
+	x
+	~~~
+# about srv
+
+db: 2
+## SHCL format 3.0
+:: keep
+srv: "web
+	~~~
+	x
+	~~~
+# about srv
+
+db: 2
+## SHCL format 3.0
+
+:: row 2026122419400358-3 a comment set off under a raw block that is an instance of its own is written below the block
+:: before
+a: 1
+	~~~
+	x
+	~~~
+# c1
+
+b: 2
+:: expected
+a: 1
+a:
+	~~~
+	x
+	~~~
+# c1
+
+b: 2
+## SHCL format 3.0
+
+:: row 2026122419400358-4 the same from a layer
+:: before
+pool: 2
+:: merge
+srv: "web
+	- x
+	- y
+# about srv
+
+db: 2
+:: ops
+remove	pool
+:: expected
+srv: "web
+srv: [x, y]
+# about srv
+
+db: 2
+## SHCL format 3.0
+
+:: row 2026122419400358-5 a comment set off under a raw block of a dotted line stays when the instance above the block goes
+:: before
+c: 3
+a.y: 1
+	~~~
+	x
+	~~~
+# c1
+
+a.z: 2
+:: ops
+remove	a.y(0)
+:: expected
+c: 3
+a:
+	y:
+		~~~
+		x
+		~~~
+	# c1
+
+	z: 2
+## SHCL format 3.0
+:: keep
+c: 3
+a:
+	y:
+		~~~
+		x
+		~~~
+	# c1
+
+	z: 2
+## SHCL format 3.0
+
+:: row 2026122420095423-1 a comment between a header and its raw block stays when the field above goes
+:: before
+port: 80
+
+motd:
+	# shown at login
+	~~~
+	hi
+	~~~
+:: ops
+remove	port
+:: expected
+# shown at login
+motd:
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+:: keep
+motd:
+	# shown at login
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122420095423-2 the same at column 0
+:: before
+port: 80
+
+motd:
+# shown at login
+	~~~
+	hi
+	~~~
+:: ops
+remove	port
+:: expected
+# shown at login
+motd:
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+:: keep
+motd:
+# shown at login
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122420095423-3 a comment on the fence line stays when the header has one too
+:: before
+port: 80
+
+motd:  # one
+	~~~  # two
+	hi
+	~~~
+:: ops
+remove	port
+:: expected
+# two
+motd:  # one
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+:: keep
+# two
+motd:  # one
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122420095423-4 a comment above a header stays beside one between the header and its raw block, with a blank between them
+:: before
+port: 80
+# above
+motd:
+
+	# shown at login
+	~~~
+	hi
+	~~~
+:: ops
+remove	port
+:: expected
+# above
+# shown at login
+motd:
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+:: keep
+# above
+motd:
+
+	# shown at login
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122420095423-5 the same from a layer
+:: before
+port: 80
+:: merge
+log: 1
+
+motd:
+	# shown at login
+	~~~
+	hi
+	~~~
+:: ops
+remove	log
+:: expected
+port: 80
+
+# shown at login
+motd:
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122420095423-6 a comment between a header and its raw block stays when a set makes 2 fields above it one
+:: before
+port: 80
+port: 81
+
+motd:
+	# shown at login
+	~~~
+	hi
+	~~~
+:: ops
+int	port(1)	80
+remove	port
+:: expected
+# shown at login
+motd:
+	~~~
+	hi
+	~~~
+## SHCL format 3.0
+
+:: row 2026122423040256-1 a comment alone in a section opened again stays when the field above it goes
+:: before
+srv:
+	port: 80
+
+srv:
+	# tls: true
+:: ops
+remove	srv.port
+:: expected
+srv:
+
+	# tls: true
+## SHCL format 3.0
+:: keep
+srv:
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-2 the same for a comment alone in the first one
+:: before
+srv:
+	# tls: true
+
+srv:
+	port: 80
+:: ops
+remove	srv.port
+:: expected
+srv:
+
+	# tls: true
+## SHCL format 3.0
+:: keep
+srv:
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-3 the same for a dotted header
+:: before
+app.srv:
+	port: 80
+
+app.srv:
+	# tls: true
+:: ops
+remove	app.srv.port
+:: expected
+app:
+	srv:
+
+		# tls: true
+## SHCL format 3.0
+:: keep
+app:
+	srv:
+
+		# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-4 the same for a header with a value
+:: before
+srv: web
+	port: 80
+
+srv: web
+	# tls: true
+:: ops
+remove	srv.port
+:: expected
+srv: web
+
+	# tls: true
+## SHCL format 3.0
+:: keep
+srv: web
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-5 the same after a set makes 2 sections one
+:: before
+srv: a
+	port: 80
+srv: b
+	# tls: true
+:: ops
+string	srv(b)	a
+remove	srv.port
+:: expected
+srv: a
+
+	# tls: true
+## SHCL format 3.0
+:: keep
+srv: a
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-6 the same with the comment in the first of the 2
+:: before
+srv: a
+	# tls: true
+srv: b
+	port: 80
+:: ops
+string	srv(a)	b
+remove	srv.port
+:: expected
+srv: b
+
+	# tls: true
+## SHCL format 3.0
+:: keep
+srv: b
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-7 the same for a comment alone in a layer's section
+:: before
+srv:
+	port: 80
+:: merge
+srv:
+	# tls: true
+:: ops
+remove	srv.port
+:: expected
+srv:
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-8 the same for a comment alone in the base's section
+:: before
+srv:
+	# tls: true
+:: merge
+srv:
+	port: 80
+:: ops
+remove	srv.port
+:: expected
+srv:
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-9 a comment a level up from the field above it stays with that field when the block opens again
+:: before
+srv:
+		port: 80
+	# end note
+
+srv:
+		tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+	# end note
+## SHCL format 3.0
+:: keep
+srv:
+		port: 80
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423040256-10 the merge of 20260923-3 from what its first 2 layers save
+:: before
+a:
+	c: 1
+
+	# inside
+:: merge
+a:
+	d: 2
+	# note
+k:
+	# only
+b:
+b: ```sh  # t
+	echo
+	```
+:: expected
+a:
+	c: 1
+
+	# inside
+
+	d: 2
+	# note
+k:
+	# only
+b:
+# t
+b: ```sh
+	echo
+	```
+## SHCL format 3.0
+
+:: row 2026122423040256-11 2 kept lines around a repeated field stay in the file's order
+:: before
+srv: a
+	x: [1
+srv: a
+	x: 1
+	zz yy
+:: ops
+int	z	1
+:: expected
+srv: a
+	x: 1
+	x: [1
+	zz yy
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv: a
+	x: 1
+	x: [1
+	zz yy
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423040256-12 a kept line alone in the first section gets no blank above it when a layer adds the field
+:: before
+srv:
+	zz yy
+:: merge
+srv:
+	port: 80
+:: expected
+srv:
+	port: 80
+	zz yy
+## SHCL format 3.0
+
+:: row 2026122423582462-1 a comment that ends a block with a blank under it stays when the first field added later goes
+:: before
+srv:
+	port: 80
+	# end note
+
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+	# end note
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-2 the same with the blank above the comment
+:: before
+srv:
+	port: 80
+
+	# end note
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+
+	# end note
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-3 the same with 2 comments and the blank under them
+:: before
+srv:
+	port: 80
+	# end note
+	# more
+
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+	# end note
+	# more
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# end note
+	# more
+## SHCL format 3.0
+
+:: row 2026122423582462-4 the same where a layer adds the field
+:: before
+srv:
+	port: 80
+	# end note
+
+z: 1
+:: merge
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+	# end note
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582462-5 the same where a layer adds the field and the blank is above the comment
+:: before
+srv:
+	port: 80
+
+	# end note
+:: merge
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-6 the same for a layer's comment in the base's section
+:: before
+srv:
+	port: 80
+	tls: on
+:: merge
+srv:
+	port: 81
+	# end note
+
+z: 1
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 81
+	# end note
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582462-7 with no blank above or under it, the comment goes with the field added
+:: before
+srv:
+	port: 80
+	# old port: 81
+srv:
+	tls: on
+:: ops
+remove	srv.port
+:: expected
+srv:
+	# old port: 81
+	tls: on
+## SHCL format 3.0
+:: keep
+srv:
+	# old port: 81
+	tls: on
+## SHCL format 3.0
+
+:: row 2026122423582462-8 a comment set off from the one under it, a level up, stays in its block
+:: before
+a:
+	p:
+		x: 1
+		# end note
+
+	# more
+a:
+	p:
+		y: 2
+:: ops
+remove	a.p.y
+:: expected
+a:
+	p:
+		x: 1
+		# end note
+
+	# more
+## SHCL format 3.0
+:: keep
+a:
+	p:
+		x: 1
+		# end note
+
+	# more
+## SHCL format 3.0
+
+:: row 2026122423582462-9 the comment of the base's last section stays when the footer sets it off and a layer's field goes
+:: before
+srv:
+	port: 80
+	# end note
+
+# footer
+:: merge
+srv:
+	tls: on
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 80
+	# end note
+
+# footer
+## SHCL format 3.0
+
+:: row 2026122423582462-10 the same for the comment of a layer's last section
+:: before
+srv:
+	port: 80
+	tls: on
+:: merge
+srv:
+	port: 81
+	# end note
+
+# footer
+:: ops
+remove	srv.tls
+:: expected
+srv:
+	port: 81
+	# end note
+
+# footer
+## SHCL format 3.0
+
+:: row 2026122423582462-11 a blank above a layer's stamp doesn't set that comment off
+:: before
+srv:
+	port: 80
+	tls: on
+:: merge
+srv:
+	port: 81
+	# note
+
+## SHCL format 3.0
+:: ops
+remove	srv.port
+:: expected
+srv:
+	# note
+	tls: on
+## SHCL format 3.0
+
+:: row 2026122423582594-1 the comment at the top of a file stays when a layer replaces the first field and that field goes
+:: before
+# My app
+
+port: 80
+:: merge
+port: 90
+:: ops
+remove	port
+:: expected
+# My app
+## SHCL format 3.0
+
+:: row 2026122423582594-2 the same for the comment at the top of a block
+:: before
+srv:
+	# My app
+
+	port: 80
+:: merge
+srv:
+	port: 90
+:: ops
+remove	srv.port
+:: expected
+srv:
+	# My app
+## SHCL format 3.0
+
+:: row 2026122422391893-1 a comment set off under a field a layer replaces stays below it
+:: before
+port: 80
+
+# Database
+
+host: x
+:: merge
+port: 9090
+:: expected
+port: 9090
+
+# Database
+
+host: x
+## SHCL format 3.0
+
+:: row 2026122422391893-2 the same comment stays when the replaced field goes
+:: before
+port: 80
+
+# Database
+
+host: x
+:: merge
+port: 9090
+:: ops
+remove	port
+:: expected
+# Database
+
+host: x
+## SHCL format 3.0
+
+:: row 2026122422391893-3 the same in a block, where the next field goes
+:: before
+srv:
+	port: 80
+
+	# Database
+
+	host: x
+:: merge
+srv:
+	port: 9090
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 9090
+
+	# Database
+## SHCL format 3.0
+
+:: row 2026122422391893-4 the same at the end of a block that a layer adds a field to
+:: before
+srv:
+	port: 80
+
+	# Database
+:: merge
+srv:
+	port: 9090
+	host: x
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 9090
+
+	# Database
+## SHCL format 3.0
+
+:: row 2026122422391893-5 the same under the last of 2 fields that replace one
+:: before
+port: 80
+
+# Database
+
+host: x
+:: merge
+port: 1
+port: 2
+:: expected
+port: 1
+port: 2
+
+# Database
+
+host: x
+## SHCL format 3.0
+
+:: row 2026122422391893-6 a kept line under a field a layer replaces goes above it as before
+:: before
+srv:
+	port: 80
+	zz yy
+	# note
+:: merge
+srv:
+	port: 9090
+:: expected
+srv:
+	zz yy
+	# note
+	port: 9090
+## SHCL format 3.0
+
+:: row 2026122423582462-12 the same after a set makes 2 sections one
+:: before
+srv: a
+	port: 80
+	# end note
+
+srv: b
+	host: x
+:: ops
+string	srv(b)	a
+remove	srv.host
+:: expected
+srv: a
+	port: 80
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-13 the same after that set, with the blank above the comment
+:: before
+srv: a
+	port: 80
+
+	# end note
+srv: b
+	host: x
+:: ops
+string	srv(b)	a
+remove	srv.host
+:: expected
+srv: a
+	port: 80
+
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-14 that set writes what a load of the 2 as one section does
+:: before
+srv: a
+	port: 80
+	# end note
+
+srv: b
+	host: x
+:: ops
+string	srv(b)	a
+:: expected
+srv: a
+	port: 80
+	# end note
+
+	host: x
+## SHCL format 3.0
+
+:: row 2026122423582462-15 a set-off comment under the field's own at the end of a section stays when a layer adds the field
+:: before
+srv:
+	port: 80
+	# own
+
+	# end note
+:: merge
+srv:
+	host: x
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# own
+
+	# end note
+## SHCL format 3.0
+
+:: row 2026122423040256-13 a comment alone in one section stays after a set makes another one equal to it
+:: before
+srv: a
+	port: 80
+srv: a
+	# tls: true
+srv: b
+	host: x
+:: ops
+string	srv(b)	a
+remove	srv.host
+:: expected
+srv: a
+	port: 80
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-14 comments alone in the base's first section stay when its last field has a comment and a layer adds one
+:: before
+srv:
+	# tls: true
+
+srv:
+	port: 80
+	# own
+:: merge
+srv:
+	host: x
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# own
+
+	# tls: true
+## SHCL format 3.0
+
+:: row 2026122423040256-15 a set of a new field in a section opened again with a comment alone keeps the lines
+:: before
+srv:
+	port: 80
+
+srv:
+	# tls: true
+
+z: 1
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+
+	# tls: true
+	host: x
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+srv:
+	# tls: true
+	host: x
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582462-16 the blank under a nested section's end counts too, when a set makes the sections around it one
+:: before
+srv: a
+	db: x
+		port: 80
+		# end note
+
+srv: b
+	db: x
+		host: h
+:: ops
+string	srv(b)	a
+remove	srv.db.host
+:: expected
+srv: a
+	db: x
+		port: 80
+		# end note
+## SHCL format 3.0
+
+:: row 2026122423582462-17 that set gives a comment with no blank by it to the field added next, as a load does
+:: before
+srv: a
+	db: x
+		port: 80
+		# end note
+srv: b
+	# c
+	db: x
+		host: h
+:: ops
+string	srv(b)	a
+remove	srv.db.host
+:: expected
+srv: a
+	# c
+	db: x
+		port: 80
+## SHCL format 3.0
+
+:: row 2026122423040256-16 a set of the first field in a section with only comments in 2 places keeps the lines
+:: before
+srv:
+	# one
+
+srv:
+	# two
+
+z: 1
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	host: x
+	# one
+
+	# two
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	host: x
+	# one
+
+srv:
+	# two
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423040256-17 the same when the first place is empty
+:: before
+srv:
+
+srv:
+	# two
+
+z: 1
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	host: x
+
+	# two
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	host: x
+
+srv:
+
+	# two
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423040256-18 a comment right above the first field where a section opens again has a blank above it, and the lines are kept
+:: before
+srv:
+	port: 80
+srv:
+	# the host
+	host: x
+	tls: true
+:: ops
+literal	srv.tls	false
+:: expected
+srv:
+	port: 80
+
+	# the host
+	host: x
+	tls: false
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+srv:
+	# the host
+	host: x
+	tls: false
+## SHCL format 3.0
+
+:: row 2026122423040256-19 a set that makes 2 sections one writes it as a load does
+:: before
+srv: a
+	port: 80
+srv: b
+	# the host
+	host: x
+:: ops
+string	srv(b)	a
+:: expected
+srv: a
+	port: 80
+
+	# the host
+	host: x
+## SHCL format 3.0
+:: keep
+srv: a
+	port: 80
+
+	# the host
+	host: x
 ## SHCL format 3.0

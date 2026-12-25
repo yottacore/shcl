@@ -1186,6 +1186,8 @@ def _fold_node_into(arena, survivor, loser):
 	sk = arena[survivor].children
 	lt = arena[loser].trivia
 	if sk and lt is not None and lt.head:
+		# Set off, or they'd read as that last child's own.
+		lt.head[0].blank_before = True
 		arena[sk[-1]]._triv().after.extend(lt.head)
 		lt.head = []
 	arena[survivor].children.extend(kids)
@@ -1193,6 +1195,7 @@ def _fold_node_into(arena, survivor, loser):
 		arena[loser].trivia = None
 		st = arena[survivor]._triv()
 		st.leading.extend(lt.leading)
+		_open_again(lt.head)
 		st.head.extend(lt.head)
 		if lt.trailing:
 			if not st.trailing:
@@ -1200,9 +1203,35 @@ def _fold_node_into(arena, survivor, loser):
 			else:
 				st.leading.append(_Lead(lt.trailing, False))
 		st.after.extend(lt.after)
+		_open_again(lt.inside)
 		st.inside.extend(lt.inside)
 		st.among.extend(lt.among)
 		st.notes.extend(lt.notes)
+
+
+def _open_again(lines):
+	"""A blank above the comments that open a block again, whether a field follows them or not. It keeps them apart from what the block has already, and a field that a set adds there then reads the same as in a load of the kept lines (2026122423040256). Beside a kept line they stay as built."""
+	if lines and not any(x.is_kept_line() for x in lines):
+		lines[0].blank_before = True
+
+
+def _own_blank(nd):
+	"""A fold's comments go right above the node's line, so the node's blank goes above them, or it would set them off as the field above's (2026122412513590). Kept lines stay as built."""
+	if nd.blank_before and nd.leading() and not any(x.is_kept_line() for x in nd.leading()):
+		nd.trivia.leading[0].blank_before = True
+		nd.blank_before = False
+
+
+def _own_run(nd):
+	"""Comments between a header and its raw block go above the header, so neither the header's blank nor one among them may set any of them off (2026122420095423). Kept lines stay as built."""
+	if nd.value.kind != "raw" or any(x.is_kept_line() for x in nd.leading()):
+		return
+	at = next((k for k, x in enumerate(nd.leading()) if x.line == 0 or x.line > nd.line), None)
+	if at is None:
+		return
+	for x in nd.trivia.leading[max(at, 1):]:
+		x.blank_before = False
+	_own_blank(nd)
 
 
 def _sort_item_lines(nd):
@@ -1235,7 +1264,7 @@ def _settle_block(arena, n, start):
 		_settle_pairs(arena, n, 1)
 	# After the join, which can take the last child.
 	_settle_head(arena, n)
-	_settle_inside(arena, n)
+	_settle_inside(arena, n, start)
 	_settle_tail(arena, n)
 	return joined
 
@@ -1292,7 +1321,7 @@ def _set_off(n, blank, at):
 	return cut
 
 
-def _settle_inside(arena, n):
+def _settle_inside(arena, n, start):
 	"""A block's inside comments go to its last child's own, where a reload
 	files them. A no-op with no children."""
 	kids = arena[n].children
@@ -1300,6 +1329,9 @@ def _settle_inside(arena, n):
 		return
 	t = arena[n].trivia
 	if t is not None and t.inside:
+		# Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (start 0), they stay as built.
+		if start and all(ln.text.startswith("#") for ln in t.inside):
+			t.inside[0].blank_before = True
 		arena[kids[-1]]._triv().after.extend(t.inside)
 		t.inside = []
 
@@ -1355,14 +1387,39 @@ def _refile_pair(arena, owner, nxt):
 	_restep(nt.leading)
 
 
-def _set_off_tail(arena, kids, pos):
-	"""True when child `pos` of `kids` has lines under its block at its own
-	level that a blank sets off from the next child, so they are its own."""
-	if not any(ln.depth == 0 for ln in arena[kids[pos]].after()) or pos + 1 >= len(kids):
+def _set_off_tail(arena, kids, pos, below):
+	"""True when child `pos` of `kids` has lines under its block at its own level that a blank sets off from what follows, so they are its own."""
+	nd = arena[kids[pos]]
+	if not _own_tail(nd):
 		return False
+	return _blank_under(arena, kids, pos, below) or (pos + 1 >= len(kids) and any(ln.blank_before for ln in nd.after()))
+
+
+def _blank_under(arena, kids, pos, below):
+	"""True when child `pos` of `kids` has a blank under it. `below` is the answer for the block they're in, which the last one takes."""
+	if pos + 1 >= len(kids):
+		return below
 	nd = arena[kids[pos + 1]]
 	lead = nd.leading()
 	return lead[0].blank_before if lead else nd.blank_before
+
+
+def _blank_footer(orphans):
+	"""_blank_under() for the last top-level field. A stamp doesn't count, since a save adds it."""
+	return bool(orphans) and orphans[0].blank_before and not orphans[0].text.startswith(STAMP_HEAD)
+
+
+def _set_off_tails(arena, parent, tails):
+	"""A blank under each child in `tails`, whose own lines another field now follows, so they stay its own."""
+	kids = arena[parent].children
+	for i in range(len(kids) - 1):
+		if kids[i] in tails:
+			_blank_over(arena[kids[i + 1]])
+
+
+def _own_tail(nd):
+	"""True when a node has lines under its block at its own level."""
+	return any(ln.depth == 0 for ln in nd.after())
 
 
 def _blank_over(nd):
@@ -1449,7 +1506,7 @@ def _fold_list_into_empty(arena, empty, lst):
 	# The binding's lines inside its block now follow the list's fields,
 	# where a reload files them. No merge or remove settles this block
 	# after the join.
-	_settle_inside(arena, empty)
+	_settle_inside(arena, empty, 1)
 	return True
 
 
@@ -5803,6 +5860,10 @@ class _Parser:
 		self.saw_blank = False  # a blank line waits to become the next bound node's blank_before
 		# An open stacked list, with its map and display keys from before its first item. _close_list() rekeys it once no more items can join, since the key of a list half read could match another's.
 		self.star_open = None
+		# The node the last field, item or fence line bound, which the comments after it were read under.
+		self.last_bound = _ROOT
+		# Nodes whose own lines need a blank under them once another field follows, for _set_off_tails().
+		self.tails: set[int] = set()
 		# Each fold or re-mention, for _adopt_folded(): the node a later line
 		# joined, that line, and the blank above it.
 		self.folded: list[list] = []
@@ -6169,6 +6230,10 @@ class _Parser:
 				self.array_lines[kept] = (*mark[:4], leads, mark[5])
 		if (self.arena[gone].star_list or gone in self.listed) and not self.arena[kept].star_list:
 			self.listed.add(kept)
+		if self.last_bound == gone:
+			self.last_bound = kept
+		if _own_tail(self.arena[gone]):
+			self.tails.add(kept)
 		self.child_map[gone] = None
 		self.disp_map[gone] = None
 		self.kin_seq[gone] = _NIL
@@ -6191,6 +6256,7 @@ class _Parser:
 	def _attach_trivia(self, node, indent, trailing):
 		"""Hand pending leading comments (and this line's trailing one) to a node.
 		First trailing wins; a later one demotes to leading so nothing is lost."""
+		self.last_bound = node
 		if self.pending:
 			t = self.arena[node]._triv()
 			chain: list[tuple[str, int]] = []
@@ -6206,7 +6272,7 @@ class _Parser:
 			else:
 				t.leading.append(_Lead(trailing, False))
 
-	def _hang_deeper_pending(self, new_indent):
+	def _hang_deeper_pending(self, new_indent, blank):
 		"""Comments written deeper than the incoming line belong to the block
 		they sit in, not to the next binding: hang each on the deepest node
 		whose bound indent prefixes the comment's, among the levels the
@@ -6230,12 +6296,14 @@ class _Parser:
 		# instead. What sits before `start` stays, so no comment after it can
 		# hang. A kept field line is the exception below.
 		kept = start > 0
+		fields = any(_is_field(p.text) for p in taken)
 		# Where the last comment went: (stack index, node, at its own level).
 		last = None
 		last_field = None
 		chain: list[tuple[str, int]] = []
 		held: list[tuple[str, int]] = []
-		for p in taken:
+		again = not fields and self._opened_again()
+		for i, p in enumerate(taken):
 			# A kept field line goes to the block it sits in whatever stays
 			# before it, since that block is its parent on a reload. Comments
 			# give way to it.
@@ -6287,10 +6355,19 @@ class _Parser:
 						del self.pending[frm:]
 						kept = len(self.pending) > 0
 					leads.append(_Lead(p.text, p.blank_before, _comment_depth(chain, held, base, p.text, p.indent), p.line))
-					if at[2]:
-						self.arena[at[1]]._triv().after.extend(leads)
+					# Under a field but a level up, they're that field's all the same. Not in a run with a kept line, or 2 of those could change places.
+					under = at[1] if at[2] else _ROOT if fields else self._read_under(at[1])
+					if under != _ROOT:
+						self.arena[under]._triv().after.extend(leads)
+						# The last one in the list is never a hole.
+						if p.blank_before or (taken[i + 1].blank_before if i + 1 < len(taken) else blank) or self.arena[self.arena[under].parent].children[-1] != under:
+							self.tails.add(under)
 					else:
-						self.arena[at[1]]._triv().inside.extend(leads)
+						t = self.arena[at[1]]._triv()
+						if again and at[1] == self.last_bound:
+							_open_again(leads)
+							again = False
+						t.inside.extend(leads)
 					continue
 			kept = True
 			p.ceiling = min(p.ceiling, new_len)
@@ -6545,29 +6622,82 @@ class _Parser:
 			head = self.arena[head].parent
 		return head
 
-	def _give_set_off(self, node, line, indent, blank):
-		"""The pending comments a blank sets off from the field line that just
-		bound node go to the node written above it, as its trailing lines, or
-		with none, to its parent as the lines that open its block. A dotted
-		line is written as its last name, so that name's place decides. A line
-		that joined an earlier node is written after the parent's last child."""
+	def _new_ground(self, node, nsegs):
+		"""The node of the first name on a path whose block the last bound line isn't in. `node` is the one the path's last name bound, and it's returned when there's no such name."""
+		n = self.last_bound
+		at = self._depth_of(node)
+		deep = self._depth_of(n)
+		top = name = node
+		for _ in range(nsegs):
+			while deep > at:
+				n = self.arena[n].parent
+				deep -= 1
+			if n == name:
+				break
+			top = name
+			name = self.arena[name].parent
+			at -= 1
+		return top
+
+	def _depth_of(self, node):
+		"""How many levels down from the root the node is."""
+		deep = 0
+		while node != _ROOT:
+			node = self.arena[node].parent
+			deep += 1
+		return deep
+
+	def _read_under(self, parent):
+		"""The child of `parent` that the pending comments were read under, or _ROOT when the last bound line isn't in its block."""
+		n = self.last_bound
+		while n != _ROOT and self.arena[n].parent != parent:
+			n = self.arena[n].parent
+		return n
+
+	def _opened_again(self):
+		"""True when the last bound line named a node an earlier line made, so it opened that one's block again."""
+		return bool(self.folded) and self.folded[-1][0] == self.last_bound
+
+	def _child_above(self, node, line):
+		"""The last child that the node's parent had before the line that bound the node, or _NIL."""
+		kids = self.arena[self.arena[node].parent].children
+		if self.arena[node].line != line:
+			return kids[-1]
+		if self.kin_seq:
+			return self.kin_prev[node]
+		return kids[-2] if len(kids) > 1 else _NIL
+
+	def _give_set_off(self, node, nsegs, line, indent, blank):
+		"""The pending comments a blank sets off from the field line that just bound node go to the field they were read under, as its trailing lines, or with none in the block, to the parent as the lines that open it. For a dotted line, the block is the one with the first name whose own block the line above isn't in (2026122416312715). Returns the blank the line still has: one that sets a run off from a new name goes above that name."""
 		p = self.pending
+		if p and nsegs == 1 and self.arena[node].line == line and self.arena[node].parent == self.last_bound and self._opened_again() and all(pn.text.startswith("#") for pn in p):
+			p[0].blank_before = True
 		cut = _set_off(len(p), blank, lambda k: (p[k].text.startswith("#"), p[k].blank_before))
 		if cut == 0:
-			return
-		parent = self.arena[node].parent
-		kids = self._kids(parent)
-		above = None
-		if self.arena[node].line == line:
-			k = next((j for j in range(len(kids) - 1, -1, -1) if kids[j] == node), None)
-			if k is not None and k > 0:
-				above = kids[k - 1]
-		elif kids:
-			above = kids[-1]
-		if above is not None:
-			self._give_pending(above, indent, cut, "after")
+			return blank
+		top = self._new_ground(node, nsegs)
+		parent = self.arena[top].parent
+		above = self._child_above(top, line)
+		if above != _NIL:
+			under = self._read_under(parent)
+			if under == _ROOT:
+				# The block was opened again, so they open it a second time, under the last child it has.
+				p[0].blank_before = True
+				under = above
+			self._give_pending(under, indent, cut, "after")
+			self.tails.add(under)
 		else:
 			self._give_pending(parent, indent, cut, "head")
+		if top == node or self.arena[top].line != line:
+			return blank
+		# A kept field line goes above that name with the blank it has.
+		if any(_is_field(pn.text) for pn in p):
+			return blank
+		self.arena[top].blank_before = True
+		if not p:
+			return False
+		p[0].blank_before = False
+		return blank
 
 	def _give_pending(self, node, indent, count, site):
 		"""The first `count` pending lines become the node's leading lines, the
@@ -7054,7 +7184,7 @@ class _Parser:
 			# dropped, a reload never sees it.
 			found = locate(self.stack, indent)
 			if found[0] is not None and found[0] != _DEAD:
-				self._hang_deeper_pending(indent)
+				self._hang_deeper_pending(indent, had_blank)
 			# Child-indent fence: a value line for its parent field. The fence
 			# and its info string are the value; a comment may follow them.
 			fence = None
@@ -7314,11 +7444,7 @@ class _Parser:
 			node = self._attach_path(parent, segments, value, lineno, indent)
 			if node is not None:
 				if not held_open:
-					# A kept line before a dotted line goes to its first name,
-					# below, so a run set off from it goes above that name.
-					level = nsegs > 1 and any(_is_field(pn.text) for pn in self.pending)
-					at = self._head_of(node, nsegs) if level else node
-					self._give_set_off(at, lineno, indent, had_blank)
+					had_blank = self._give_set_off(node, nsegs, lineno, indent, had_blank)
 				if src_text is not None and _unit_named(self.arena[node].name):
 					for p in tok.elements:
 						clash = _unit_clash(self.arena[node].name, _piece_text(p, tok.src))
@@ -7369,7 +7495,7 @@ class _Parser:
 		# Indented tail comments keep their block; only top-level ones orphan.
 		# Before the last list closes, which can fold it into an earlier one:
 		# its own comments come first there.
-		self._hang_deeper_pending("")
+		self._hang_deeper_pending("", False)
 		del self.stack[1:]
 		self._close_list()
 		self.late = False
@@ -7384,8 +7510,6 @@ class _Parser:
 		if self.kin_seq:
 			for nd in self.arena:
 				_sort_item_lines(nd)
-		for n in range(len(self.arena)):
-			_settle_block(self.arena, n, 1)
 		self._emit_repeated_leaf_hints()
 		# Line order, so a hint found only after the pass (a fold, a repeated
 		# leaf) sits with its line. Stable, so two on one line keep the order
@@ -7412,7 +7536,15 @@ class _Parser:
 		doc._arrays = self.kept_arrays
 		doc._kept_owed = self.kept_owed
 		doc._newer = newer
+		# First, since it moves a blank between 2 fields' comments down, and the ones after it have to put one back there (2026122419225984).
 		doc._adopt_folded(self.folded)
+		for nd in doc.arena:
+			_own_run(nd)
+		for p in {doc.arena[t].parent for t in self.tails}:
+			_set_off_tails(doc.arena, p, self.tails)
+		# After the fold hands on the later lines' blanks, or a run one of those sets off is filed as the next field's.
+		for n in range(len(doc.arena)):
+			_settle_block(doc.arena, n, 1)
 		# After the fold, which can give the first node a blank from a later
 		# line and the footer lines read before the ones there.
 		_settle_first_blank(doc.arena, doc.orphans)
@@ -8609,7 +8741,9 @@ def _keep_lines_as(src, doc, drop_bare, bare):
 					out.append(line(g))
 					wrote[g] = True
 					left[g] = False
-			if not blanks:
+			# The load made this blank itself, and a load of the kept lines makes it again.
+			made = w is not None and w.blanks > 0 and at[k] > 0 and was[at[k] - 1].line == prev
+			if not blanks and not made:
 				out.extend([eol] * u.blanks)
 		elif known and blanks_stay and k > 1 and blank(k - 1) and not skip(k - 1):
 			g = k - 1
@@ -10583,12 +10717,18 @@ class Document:
 		# The data does not change, so the kept lines beside the loser stay
 		# where they were, as a remove leaves them. Only the comments written
 		# against it go with it.
+		below = _blank_under(self.arena, siblings, siblings.index(survivor), False)
+		cut = len(self.arena[survivor].children)
 		left, blank = _beside_kept(self.arena[loser], False)
+		tail = _own_tail(self.arena[loser])
 		moved = list(self.arena[loser].children)
 		_fold_node_into(self.arena, survivor, loser)
 		_sort_item_lines(self.arena[survivor])
+		_own_blank(self.arena[survivor])
 		keep = [c for c in self.arena[parent].children if c != loser]
 		self.arena[parent].children = keep
+		if tail:
+			_set_off_tails(self.arena, parent, {survivor})
 		self._adopt(self._heir_at(parent, at), left, blank)
 		self._settle(parent, 1)
 		ix = self._index
@@ -10598,7 +10738,7 @@ class Document:
 				name = self.arena[k].name
 				ix.unlink(_name_key(loser, name), k)
 				ix.append(_name_key(survivor, name), k)
-		self._fold_dups_below(survivor)
+		self._fold_dups_below(survivor, cut, below)
 
 	def _settle_fence_name(self, parent, name):
 		"""The write-side twin of _settle_fence_trailing: only the written name's
@@ -10645,14 +10785,18 @@ class Document:
 		if _settle_block(self.arena, n, start):
 			self._index = None
 
-	def _fold_dups_below(self, start):
+	def _fold_dups_below(self, start, cut, below):
 		"""Folding moves the loser's children up a level, where they can collide
 		with the survivor's own. The parser's fold is depth-first for the same
-		reason; only a node that just received children can hold a new pair."""
-		stack = [start]
+		reason; only a node that just received children can hold a new pair.
+		The children from `cut` on are the loser's, and `below` is whether a blank was under the survivor's own, which the load knows from the lines (2026122423582462)."""
+		stack = [(start, cut, below)]
 		while stack:
-			parent = stack.pop()
+			parent, cut, below = stack.pop()
 			kids = self.arena[parent].children
+			# The settle above can have joined a list away.
+			mine = kids[:cut]
+			ends = {k for j, k in enumerate(mine) if _blank_under(self.arena, mine, j, below)}
 			# Off the parent while it is rebuilt, as in Rust, so _adopt()
 			# finds no place to file at; the settle below files the whole list.
 			self.arena[parent].children = []
@@ -10662,15 +10806,22 @@ class Document:
 			# node that stays.
 			left: list[_Lead] = []
 			blank = False
-			for c in kids:
+			tails: set[int] = set()
+			if mine and _set_off_tail(self.arena, mine, len(mine) - 1, below):
+				tails.add(mine[-1])
+			for at, c in enumerate(kids):
 				key = _merge_key(self.arena[c].name, self.arena[c].value)
 				survivor = first.get(key)
 				if survivor is not None:
-					mine, blank = _beside_kept(self.arena[c], blank)
-					left.extend(mine)
+					lines, blank = _beside_kept(self.arena[c], blank)
+					left.extend(lines)
+					if _own_tail(self.arena[c]):
+						tails.add(survivor)
 					moved = list(self.arena[c].children)
+					had = len(self.arena[survivor].children)
 					_fold_node_into(self.arena, survivor, c)
 					_sort_item_lines(self.arena[survivor])
+					_own_blank(self.arena[survivor])
 					ix = self._index
 					if ix is not None:
 						ix.unlink(_name_key(parent, self.arena[c].name), c)
@@ -10678,13 +10829,16 @@ class Document:
 							name = self.arena[k].name
 							ix.unlink(_name_key(c, name), k)
 							ix.append(_name_key(survivor, name), k)
-					stack.append(survivor)
+					stack.append((survivor, had, survivor in ends))
 				else:
 					first[key] = c
+					if at == cut:
+						_open_again(self.arena[c].leading())
 					self._adopt((_HEIR_NEXT, c, _DEAD), left, blank)
 					left, blank = [], False
 					keep.append(c)
 			self.arena[parent].children = keep
+			_set_off_tails(self.arena, parent, tails)
 			self._adopt((_HEIR_LAST, parent), left, blank)
 			self._settle(parent, 1)
 
@@ -10939,6 +11093,7 @@ class Document:
 		with the comments before them, and the blank above it go to the next
 		sibling read after them, or the end of the block, through _adopt().
 		The comments written against it stay with the node it joined.
+		The load settles every block after this.
 		`folded` holds the node each fold or re-mention joined, its line, and
 		its blank."""
 		folded.sort(key=lambda f: (f[0], f[1]))
@@ -10955,6 +11110,7 @@ class Document:
 			span = _folded_from(self.arena[c])
 			lines = self.arena[c].trivia.leading[span[0]:span[1]] if span else []
 			if not any(f[2] for f in each) and not any(x.is_kept_line() or x.blank_before for x in lines):
+				_own_blank(self.arena[c])
 				continue
 			p = self.arena[c].parent
 			at = places.slot(self.arena, c)
@@ -10985,6 +11141,7 @@ class Document:
 						x.blank_before = False
 						moves.append([p, at + 1, x.line, [], True])
 				_restep(lead)
+			_own_blank(self.arena[c])
 			for _, line, blank in each:
 				if blank:
 					moves.append([p, at + 1, line, [], True])
@@ -11000,8 +11157,6 @@ class Document:
 				group.extend(m[3])
 				blank = blank or m[4]
 			self._adopt_by(self._heir_at(p, j), group, blank, places)
-		for p in sorted({m[0] for m in moves}):
-			_settle_block(self.arena, p, 1)
 
 	def _adopt(self, to: tuple[int, ...], lines: list[_Lead], blank: bool) -> None:
 		"""Lines an edit took off a node that went, and the blank above it
@@ -11781,12 +11936,13 @@ class Document:
 		if st is None:
 			return
 		bt = self.arena[base]._triv()
-		bt.leading.extend(_Lead(c.text, c.blank_before, c.depth, kept=c.kept) for c in st.leading)
+		lines = [_Lead(c.text, c.blank_before, c.depth, kept=c.kept) for c in st.leading]
 		if st.trailing:
 			if not bt.trailing:
 				bt.trailing = st.trailing
 			else:
-				bt.leading.append(_Lead(st.trailing, False))
+				lines.append(_Lead(st.trailing, False))
+		_adopt_heir(self.arena[base], lines)
 		bt.after.extend(_Lead(c.text, c.blank_before, c.depth, kept=c.kept) for c in st.after)
 		bt.inside.extend(_Lead(c.text, c.blank_before, c.depth, kept=c.kept) for c in st.inside)
 		# As at the top of the file: a blank sets the layer's opening lines off
@@ -11809,17 +11965,17 @@ class Document:
 		deferring them changes no result; the walk stays depth-first and in order.
 		Returns the base blocks it visited, which are the ones a merge settles."""
 		touched = []
-		stack = [(base_parent, over_parent)]
+		stack = [(base_parent, over_parent, _blank_footer(self.orphans), _blank_footer(over.orphans))]
 		while stack:
-			bp, op = stack.pop()
+			bp, op, blank, over_blank = stack.pop()
 			touched.append(bp)
-			stack.extend(reversed(self._overlay_level(bp, over, op)))
+			stack.extend(reversed(self._overlay_level(bp, over, op, blank, over_blank)))
 			# Its child list is final once its own level is done.
 			if bp != base_parent:
 				_bracket(self.arena[bp])
 		return touched
 
-	def _overlay_level(self, base_parent, over, over_parent):
+	def _overlay_level(self, base_parent, over, over_parent, blank, over_blank):
 		"""One level of the overlay. Returns the (base, over) pairs whose subtrees
 		still have to be merged, in order."""
 		over_kids = over.arena[over_parent].children
@@ -11850,7 +12006,9 @@ class Document:
 			has_container[name] = has_container.get(name, False) or bool(self.arena[b].children)
 			by_name.setdefault(name, []).append(b)
 			by_key.setdefault(_merge_key(name, self.arena[b].value), b)
-		tails.update(b for j, b in enumerate(base_kids) if _set_off_tail(self.arena, base_kids, j))
+		tails.update(b for j, b in enumerate(base_kids) if _set_off_tail(self.arena, base_kids, j, blank))
+		# The ones with a blank under them, asked before the list below changes.
+		ends = {b for j, b in enumerate(base_kids) if _blank_under(self.arena, base_kids, j, blank)}
 		# Decide per name. A name whose over-side nodes are all leaves is an
 		# override - but only when the base side of the group is leaf-shaped
 		# too. Against a base container, a childless over-node is a wrapper
@@ -11869,7 +12027,7 @@ class Document:
 			base_container = has_container.get(name, False)
 			if over_leafy and not base_container:
 				clones = [(pos, self._clone_subtree(over, ok, base_parent)) for pos, ok in group]
-				tails.update(c for pos, c in clones if _set_off_tail(over.arena, over_kids, pos))
+				tails.update(c for pos, c in clones if _set_off_tail(over.arena, over_kids, pos, over_blank))
 				if in_base:
 					# The replaced leaf's comments go with it, which the spec
 					# allows; a content-malformed line retained on it is content
@@ -11881,6 +12039,8 @@ class Document:
 					# (20260918b item 58).
 					kept: list[_Lead] = []
 					inside: list[_Lead] = []
+					under: list[_Lead] = []
+					last = clones[-1][1]
 					for b in by_name.get(name, ()):
 						nd = self.arena[b]
 						# The leaf's own comments are the ones a remove would
@@ -11904,7 +12064,18 @@ class Document:
 						# 2026-09-28), so it is no longer owed.
 						settled = sum(1 for lead in lines if lead.kept and lead.text.startswith("#"))
 						self._kept_owed = max(self._kept_owed - settled, 0)
-						kept.extend(_Lead(c.text, c.blank_before, c.depth, c.line, c.kept) for c in after[below:])
+						rest = [_Lead(c.text, c.blank_before, c.depth, c.line, c.kept) for c in after[below:]]
+						if rest and rest[0].text.startswith("#"):
+							# A blank set them off from the leaf, so they stay below it.
+							under.extend(rest)
+							if b in tails:
+								tails.add(last)
+						else:
+							kept.extend(rest)
+					if under:
+						t = self.arena[last]._triv()
+						t.after.extend(under)
+						_restep(t.after)
 					if kept:
 						t = self.arena[clones[0][1]]._triv()
 						t.leading = kept + t.leading
@@ -11935,15 +12106,15 @@ class Document:
 							by_key.setdefault(okey, hit)
 							b = hit
 					if b is not None:
-						if _set_off_tail(over.arena, over_kids, pos):
+						if _set_off_tail(over.arena, over_kids, pos, over_blank):
 							tails.add(b)
 						self._adopt_trivia(b, over, ok)
 						# A name that reaches here is never in `replace`, so `b`
 						# survives the rebuild below and can wait for it.
-						pending.append((b, ok))
+						pending.append((b, ok, b in ends, _blank_under(over.arena, over_kids, pos, over_blank)))
 					else:
 						c = self._clone_subtree(over, ok, base_parent)
-						if _set_off_tail(over.arena, over_kids, pos):
+						if _set_off_tail(over.arena, over_kids, pos, over_blank):
 							tails.add(c)
 						appended.append((pos, c))
 		if replace or appended:
@@ -11961,21 +12132,16 @@ class Document:
 					spliced.add(name)
 					new_kids.extend(clones)
 			appended.sort(key=lambda pc: pc[0])
+			if base_parent != _ROOT and base_kids and appended and appended[0][0] == 0:
+				_open_again(self.arena[appended[0][1]].leading())
 			new_kids.extend(c for _, c in appended)
 			self.arena[base_parent].children = new_kids
-		# The layer's opening lines of this block, and the lines under a child
-		# in `tails`, keep the blank under them. Else the settle files them as
-		# the next child's comments, which is where a reload of the text
-		# without the blank puts them (2026112112314153). The top of the file
-		# is _merge_top's.
+		# The block's opening lines, and the lines under a child in `tails`, keep the blank under them. Else the settle files them as the next child's comments, which is where a reload of the text without the blank puts them (2026112112314153). The layer's at the top of the file are _merge_top's.
 		kids = self.arena[base_parent].children
-		under = []
-		if base_parent != _ROOT and over.arena[over_parent].head() and kids:
-			under.append(kids[0])
+		if kids and self.arena[base_parent].head():
+			_blank_over(self.arena[kids[0]])
 		if tails:
-			under.extend(kids[i + 1] for i in range(len(kids) - 1) if kids[i] in tails)
-		for n in under:
-			_blank_over(self.arena[n])
+			_set_off_tails(self.arena, base_parent, tails)
 		return pending
 
 	def _clone_subtree(self, over, oi, parent):

@@ -9,11 +9,11 @@ srv: web
 
 		## string, required
 		zone:
+
+## string
+# opt: x
+
 opt:
-
-	## string
-	# opt: x
-
 	## int, required
 	child:
 

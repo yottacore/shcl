@@ -779,6 +779,70 @@ static int same_text(shcl_str got, const char *want, size_t wlen) {
 	return got.n == wlen && (wlen == 0 || memcmp(got.p, want, wlen) == 0);
 }
 
+static void one_comment(const char *test, const char *what, shcl_doc *d, const char *path, const char *want) {
+	shcl_str *cs; size_t n = shcl_comments(d, path, strlen(path), &cs);
+	if (n != 1 || !same_text(cs[0], want, strlen(want))) fail(test, what);
+}
+// A comment on a line that folds into an earlier field is that field's, from a load, a merge and an upgrade, though a blank sits above the field (2026122412513590). Same fixture in every runner.
+static void folded_line_keeps_its_comment(void) {
+	const char *text = "a: 1\n\nsrv:\n\tport: 80\n# extra\nsrv:\n\ttls: true\n";
+	const char *old = "a: 1, 2\n\nsrv:\n\tport: 80\n# extra\nsrv:\n\ttls: true\n";
+	const char *below = "a: 1\n\nsrv:\n\tport: 80\n", *layer = "# extra\nsrv:\n\ttls: true\n";
+	shcl_doc *d = shcl_parse(text, strlen(text)), *base = shcl_parse(below, strlen(below)), *over = shcl_parse(layer, strlen(layer));
+	shcl_upgraded up = shcl_upgrade(old, strlen(old), "2.0", 0);
+	// 2 of them in turns, each with a comment (2026122419225984).
+	const char *turns = "z: 1, 2\na: 1\nb: 2\na: 1\n# c1\n\n# c2\nb: 2\n";
+	shcl_upgraded up2 = shcl_upgrade(turns, strlen(turns), "2.0", 0);
+	shcl_doc *fresh = up.text ? shcl_parse(up.text, up.len) : NULL, *fresh2 = up2.text ? shcl_parse(up2.text, up2.len) : NULL;
+	if (!d || !base || !over || !fresh || !fresh2) { fprintf(stderr, "out of memory\n"); exit(2); }
+	shcl_merge(base, over);
+	const char *name = "a_folded_line_keeps_its_comment";
+	one_comment(name, "load", d, "srv", "# extra");
+	one_comment(name, "merge", base, "srv", "# extra");
+	one_comment(name, "upgrade", fresh, "srv", "# extra");
+	one_comment(name, "upgrade in turns", fresh2, "b", "# c2");
+	shcl_free(d); shcl_free(base); shcl_free(over); shcl_free(fresh); shcl_free(fresh2);
+	shcl_upgraded_free(&up); shcl_upgraded_free(&up2);
+}
+
+// A comment between a header and its raw block is the field's right after the load, and is written right above the header (2026122420095423). Same fixture in every runner.
+static void comment_above_raw_block(void) {
+	const char *text = "port: 80\n\nmotd:\n\t# shown\n\t~~~\n\thi\n\t~~~\n", *want = "port: 80\n\n# shown\nmotd:\n";
+	const char *name = "a_comment_above_a_raw_block_is_its_fields";
+	shcl_doc *d = shcl_parse(text, strlen(text));
+	if (!d) { fprintf(stderr, "out of memory\n"); exit(2); }
+	one_comment(name, "motd", d, "motd", "# shown");
+	shcl_str *cs, got = shcl_to_canonical(d);
+	if (shcl_comments(d, "port", 4, &cs)) fail(name, "port has a comment");
+	if (got.n < strlen(want) || memcmp(got.p, want, strlen(want))) fail(name, "canonical text");
+	shcl_free(d);
+}
+
+// A set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
+static void set_in_init_file_keeps_lines(void) {
+	const char *schema = "field: srv.host\n\ttype: string\n\trequired: yes\nfield: srv.size\n\ttype: int\nfield: srv.port\n\ttype: int\n\trequired: yes\n";
+	const char *was = "srv.port:\n", *now = "srv.port: 80\n";
+	int ok = 0, kept = 0;
+	shcl_doc *sd = shcl_parse(schema, strlen(schema));
+	if (!sd) { fprintf(stderr, "out of memory\n"); exit(2); }
+	shcl_str text = shcl_generate(sd, 0, &ok), got = {0};
+	shcl_doc *d = shcl_parse_keep_lines(text.p, text.n, SHCL_STANDARD);
+	char *want = (char *)malloc(text.n + strlen(now) + 1);
+	if (!ok || !d || !want) { fprintf(stderr, "out of memory\n"); exit(2); }
+	memcpy(want, text.p, text.n); want[text.n] = 0;
+	char *at = strstr(want, was);
+	if (!at || !strstr(want, "# srv.size:\n")) fail("a_set_in_an_init_file_keeps_its_lines", want);
+	else {
+		size_t head = (size_t)(at - want), tail = text.n - head - strlen(was);
+		memcpy(at, now, strlen(now));
+		memcpy(at + strlen(now), text.p + head + strlen(was), tail);
+		shcl_set_int(d, "srv.port", 8, 80);
+		if (shcl_to_text_keep_lines(d, &got, &kept) != SHCL_SAVE_OK || !kept || !same_text(got, want, head + strlen(now) + tail)) fail("a_set_in_an_init_file_keeps_its_lines", "the set rewrote other lines");
+	}
+	free(want);
+	shcl_free(d); shcl_free(sd);
+}
+
 // Every past case of a comment an edit put in the wrong place, as a fixed
 // text (2026110616475903). A row's texts stay until its documents go.
 static void placement_table(const char *corpus) {
@@ -2509,6 +2573,12 @@ int main(int argc, char **argv) {
 	}
 	test_id("df4g4", "placement_table_rows_match");
 	placement_table(corpus);
+	test_id("dh2mw", "a_folded_line_keeps_its_comment");
+	folded_line_keeps_its_comment();
+	test_id("dh2ve", "a_comment_above_a_raw_block_is_its_fields");
+	comment_above_raw_block();
+	test_id("dh2q9", "a_set_in_an_init_file_keeps_its_lines");
+	set_in_init_file_keeps_lines();
 	// The parsed-schema form gives what the text form gives: the same combined
 	// list and the same strict answer, over every corpus schema at every level,
 	// with one schema document reused across the loads. Same fixture in every

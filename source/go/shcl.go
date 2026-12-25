@@ -1140,6 +1140,8 @@ func foldNodeInto(arena []nodeData, survivor, loser int) {
 	if sk := arena[survivor].children; len(sk) > 0 {
 		if lt := arena[loser].trivia; lt != nil && len(lt.head) > 0 {
 			at := arena[sk[len(sk)-1]].trivMut()
+			// Set off, or they'd read as that last child's own.
+			lt.head[0].blankBefore = true
 			at.after = append(at.after, lt.head...)
 			lt.head = nil
 		}
@@ -1149,6 +1151,7 @@ func foldNodeInto(arena []nodeData, survivor, loser int) {
 		arena[loser].trivia = nil
 		st := arena[survivor].trivMut()
 		st.leading = append(st.leading, lt.leading...)
+		openAgain(lt.head)
 		st.head = append(st.head, lt.head...)
 		if lt.trailing != "" {
 			if st.trailing == "" {
@@ -1158,10 +1161,63 @@ func foldNodeInto(arena []nodeData, survivor, loser int) {
 			}
 		}
 		st.after = append(st.after, lt.after...)
+		openAgain(lt.inside)
 		st.inside = append(st.inside, lt.inside...)
 		st.among = append(st.among, lt.among...)
 		st.notes = append(st.notes, lt.notes...)
 	}
+}
+
+// openAgain puts a blank above the comments that open a block again, whether a field follows them or not. It keeps them apart from what the block has already, and a field that a set adds there then reads the same as in a load of the kept lines (2026122423040256). Beside a kept line they stay as built.
+func openAgain(lines []lead) {
+	for i := range lines {
+		if lines[i].isKeptLine() {
+			return
+		}
+	}
+	if len(lines) > 0 {
+		lines[0].blankBefore = true
+	}
+}
+
+// ownBlank: a fold's comments go right above the node's line, so the node's blank goes above them, or it would set them off as the field above's (2026122412513590). Kept lines stay as built.
+func ownBlank(nd *nodeData) {
+	if !nd.blankBefore || len(nd.leading()) == 0 {
+		return
+	}
+	for k := range nd.trivia.leading {
+		if nd.trivia.leading[k].isKeptLine() {
+			return
+		}
+	}
+	nd.trivia.leading[0].blankBefore = true
+	nd.blankBefore = false
+}
+
+// ownRun: comments between a header and its raw block go above the header, so neither the header's blank nor one among them may set any of them off (2026122420095423). Kept lines stay as built.
+func ownRun(nd *nodeData) {
+	if nd.value.kind != vRaw {
+		return
+	}
+	at := -1
+	for k := range nd.leading() {
+		l := &nd.trivia.leading[k]
+		if l.isKeptLine() {
+			return
+		}
+		if at < 0 && (l.line == 0 || l.line > nd.line) {
+			at = k
+		}
+	}
+	if at < 0 {
+		return
+	}
+	for k := at; k < len(nd.trivia.leading); k++ {
+		if k > 0 {
+			nd.trivia.leading[k].blankBefore = false
+		}
+	}
+	ownBlank(nd)
 }
 
 // sortItemLines puts the lines among a list's items and the comments on them back in item order after another list's went on the end.
@@ -1196,7 +1252,7 @@ func settleBlock(arena []nodeData, n, from int) bool {
 	}
 	// After the join, which can take the last child.
 	settleHead(arena, n)
-	settleInside(arena, n)
+	settleInside(arena, n, from)
 	settleTail(arena, n)
 	return joined
 }
@@ -1265,14 +1321,21 @@ func setOff(n int, blank bool, at func(int) (bool, bool)) int {
 	return cut
 }
 
-// settleInside: a block's inside comments go to its last child's own, where
-// a reload files them. A no-op with no children.
-func settleInside(arena []nodeData, n int) {
+// settleInside: a block's inside comments go to its last child's own, where a reload files them. A no-op with no children.
+func settleInside(arena []nodeData, n, from int) {
 	kids := arena[n].children
 	if len(kids) == 0 {
 		return
 	}
 	if t := arena[n].trivia; t != nil && len(t.inside) > 0 {
+		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built.
+		alone := from > 0
+		for _, l := range t.inside {
+			alone = alone && strings.HasPrefix(l.text, "#")
+		}
+		if alone {
+			t.inside[0].blankBefore = true
+		}
 		kt := arena[kids[len(kids)-1]].trivMut()
 		kt.after = append(kt.after, t.inside...)
 		t.inside = nil
@@ -1354,21 +1417,61 @@ func refilePair(arena []nodeData, owner, next int) {
 	restep(nt.leading)
 }
 
-// setOffTail: true when child pos of kids has lines under its block at its
-// own level that a blank sets off from the next child, so they are its own.
-func setOffTail(arena []nodeData, kids []int, pos int) bool {
-	off := false
-	for _, l := range arena[kids[pos]].after() {
-		off = off || l.depth == 0
-	}
-	if !off || pos+1 >= len(kids) {
+// setOffTail: true when child pos of kids has lines under its block at its own level that a blank sets off from what follows, so they are its own.
+func setOffTail(arena []nodeData, kids []int, pos int, below bool) bool {
+	nd := &arena[kids[pos]]
+	if !ownTail(nd) {
 		return false
+	}
+	if blankUnder(arena, kids, pos, below) {
+		return true
+	}
+	if pos+1 < len(kids) {
+		return false
+	}
+	for _, l := range nd.after() {
+		if l.blankBefore {
+			return true
+		}
+	}
+	return false
+}
+
+// blankUnder: true when child pos of kids has a blank under it. below is the answer for the block they're in, which the last one takes.
+func blankUnder(arena []nodeData, kids []int, pos int, below bool) bool {
+	if pos+1 >= len(kids) {
+		return below
 	}
 	nd := &arena[kids[pos+1]]
 	if lead := nd.leading(); len(lead) > 0 {
 		return lead[0].blankBefore
 	}
 	return nd.blankBefore
+}
+
+// blankFooter is blankUnder for the last top-level field. A stamp doesn't count, since a save adds it.
+func blankFooter(orphans []lead) bool {
+	return len(orphans) > 0 && orphans[0].blankBefore && !strings.HasPrefix(orphans[0].text, StampHead)
+}
+
+// setOffTails puts a blank under each child in tails, whose own lines another field now follows, so they stay its own.
+func setOffTails(arena []nodeData, parent int, tails map[int]bool) {
+	kids := arena[parent].children
+	for i := 0; i+1 < len(kids); i++ {
+		if tails[kids[i]] {
+			blankOver(&arena[kids[i+1]])
+		}
+	}
+}
+
+// ownTail: true when a node has lines under its block at its own level.
+func ownTail(nd *nodeData) bool {
+	for _, l := range nd.after() {
+		if l.depth == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // blankOver: a blank above the node's comments, else above its line.
@@ -1486,7 +1589,7 @@ func foldListIntoEmpty(arena []nodeData, empty, list int) bool {
 	// The binding's lines inside its block now follow the list's fields,
 	// where a reload files them. No merge or remove settles this block
 	// after the join.
-	settleInside(arena, empty)
+	settleInside(arena, empty, 1)
 	return true
 }
 
@@ -1573,7 +1676,7 @@ type heir struct {
 	above int
 }
 
-// places is where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). It walks until that costs as much as the table, so one question stays cheap. A caller that changes a list calls forget.
+// places is where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). It walks until that costs as much as the table, so one question stays cheap.
 type places struct {
 	at     []int
 	seen   []bool
@@ -1615,12 +1718,6 @@ func (pl *places) index(arena []nodeData, p int) {
 	pl.seen[p] = true
 	for k, c := range arena[p].children {
 		pl.at[c] = k
-	}
-}
-
-func (pl *places) forget(p int) {
-	if p < len(pl.seen) {
-		pl.seen[p] = false
 	}
 }
 
@@ -7156,6 +7253,10 @@ type parser struct {
 	// Each fold or re-mention, for adoptFolded(): the node a later line
 	// joined, that line, and the blank above it.
 	folded []foldRec
+	// The node the last field, item or fence line bound, which the comments after it were read under.
+	lastBound int
+	// Nodes whose own lines need a blank under them once another field follows, for setOffTails().
+	tails map[int]bool
 	// Node -> line of the re-open that H002-hinted it. A merge under a hinted
 	// container combines the same two textual regions, so it hints too even
 	// when it ends up on the newest child at its own scope - that is how every
@@ -7217,6 +7318,7 @@ func newParser() *parser {
 		reentered:  map[int]int{},
 		arrayLines: map[int]arrayLine{},
 		listed:     map[int]bool{},
+		tails:      map[int]bool{},
 	}
 }
 
@@ -7624,6 +7726,12 @@ func (p *parser) foldPair(parent, kept, gone int, apart bool) int {
 	if (p.arena[gone].starList || p.listed[gone]) && !p.arena[kept].starList {
 		p.listed[kept] = true
 	}
+	if p.lastBound == gone {
+		p.lastBound = kept
+	}
+	if ownTail(&p.arena[gone]) {
+		p.tails[kept] = true
+	}
 	p.childMap[gone] = nil
 	p.dispMap[gone] = nil
 	p.kin[gone].seq = -1
@@ -7652,6 +7760,7 @@ func (p *parser) hintFold(parent, kept, gone int, apart bool) {
 // to a node. First trailing wins; a later one demotes to leading so nothing
 // is lost.
 func (p *parser) attachTrivia(node int, indent, trailing string) {
+	p.lastBound = node
 	if len(p.pending) > 0 {
 		t := p.arena[node].trivMut()
 		var chain, held []depthEnt
@@ -7679,7 +7788,7 @@ func (p *parser) attachTrivia(node int, indent, trailing string) {
 // header whose children are all commented still owns them at their depth. Runs
 // before the incoming line resolves (and at end of parse with the empty
 // indent, so tail comments keep their block).
-func (p *parser) hangDeeperPending(newIndent string) {
+func (p *parser) hangDeeperPending(newIndent string, blank bool) {
 	if len(p.pending) == 0 {
 		return
 	}
@@ -7702,11 +7811,16 @@ func (p *parser) hangDeeperPending(newIndent string) {
 	// What sits before start stays, so no comment after it can hang. A kept
 	// field line is the exception below.
 	kept := start > 0
+	fields := false
+	for _, pn := range taken {
+		fields = fields || isField(pn.text)
+	}
 	// Where the last comment went: stack index, node, at its own level.
 	lastSi, lastNode, lastOwn := -1, -1, false
 	lastFieldSi, lastFieldOwn := -1, false
 	var chain, held []depthEnt
-	for _, pn := range taken {
+	again := !fields && p.openedAgain()
+	for r, pn := range taken {
 		// A kept field line goes to the block it sits in whatever stays
 		// before it, since that block is its parent on a reload. Comments
 		// give way to it.
@@ -7769,10 +7883,31 @@ func (p *parser) hangDeeperPending(newIndent string) {
 					kept = w > 0
 				}
 				leads = append(leads, lead{text: pn.text, blankBefore: pn.blankBefore, depth: commentDepth(&chain, &held, base, pn.text, pn.indent), line: pn.line})
-				t := p.arena[target].trivMut()
+				// Under a field but a level up, they're that field's all the same. Not in a run with a kept line, or 2 of those could change places.
+				under := root
 				if atOwnLevel {
+					under = target
+				} else if !fields {
+					under = p.readUnder(target)
+				}
+				if under != root {
+					t := p.arena[under].trivMut()
 					t.after = append(t.after, leads...)
+					off := blank
+					if r+1 < len(taken) {
+						off = taken[r+1].blankBefore
+					}
+					// The last one in the list is never a hole.
+					kids := p.arena[p.arena[under].parent].children
+					if pn.blankBefore || off || kids[len(kids)-1] != under {
+						p.tails[under] = true
+					}
 				} else {
+					if again && target == p.lastBound {
+						openAgain(leads)
+						again = false
+					}
+					t := p.arena[target].trivMut()
 					t.inside = append(t.inside, leads...)
 				}
 				continue
@@ -8313,39 +8448,111 @@ func (p *parser) givePending(node int, indent string, count int, st site) {
 	}
 }
 
-// giveSetOff gives the pending comments a blank sets off from the field line
-// that just bound node to the node written above it, as its trailing lines,
-// or with none, to its parent as the lines that open its block. A dotted line
-// is written as its last name, so that name's place decides. A line that
-// joined an earlier node is written after the parent's last child.
-func (p *parser) giveSetOff(node, line int, indent string, blank bool) {
+// newGround is the node of the first name on a path whose block the last bound line isn't in. node is the one the path's last name bound, and it's returned when there's no such name.
+func (p *parser) newGround(node, nsegs int) int {
+	n := p.lastBound
+	at, deep := p.depthOf(node), p.depthOf(n)
+	top, name := node, node
+	for k := 0; k < nsegs; k++ {
+		for deep > at {
+			n = p.arena[n].parent
+			deep--
+		}
+		if n == name {
+			break
+		}
+		top = name
+		name = p.arena[name].parent
+		at--
+	}
+	return top
+}
+
+// depthOf is how many levels down from the root node is.
+func (p *parser) depthOf(node int) int {
+	deep := 0
+	for node != root {
+		node = p.arena[node].parent
+		deep++
+	}
+	return deep
+}
+
+// readUnder is the child of parent that the pending comments were read under, or root when the last bound line isn't in its block.
+func (p *parser) readUnder(parent int) int {
+	n := p.lastBound
+	for n != root && p.arena[n].parent != parent {
+		n = p.arena[n].parent
+	}
+	return n
+}
+
+// openedAgain is true when the last bound line named a node an earlier line made, so it opened that one's block again.
+func (p *parser) openedAgain() bool {
+	return len(p.folded) > 0 && p.folded[len(p.folded)-1].node == p.lastBound
+}
+
+// childAbove is the last child that node's parent had before the line that bound node, or -1.
+func (p *parser) childAbove(node, line int) int {
+	kids := p.arena[p.arena[node].parent].children
+	if p.arena[node].line != line {
+		return kids[len(kids)-1]
+	}
+	if node < len(p.kin) {
+		if p.kin[node].prev != nilNode {
+			return p.kin[node].prev
+		}
+	} else if len(kids) > 1 {
+		return kids[len(kids)-2]
+	}
+	return -1
+}
+
+// giveSetOff gives the pending comments a blank sets off from the field line that just bound node to the field they were read under, as its trailing lines, or with none in the block, to the parent as the lines that open it. For a dotted line, the block is the one with the first name whose own block the line above isn't in (2026122416312715). Returns the blank the line still has: one that sets a run off from a new name goes above that name.
+func (p *parser) giveSetOff(node, nsegs, line int, indent string, blank bool) bool {
 	pend := p.pending
+	if nd := &p.arena[node]; len(pend) > 0 && nsegs == 1 && nd.line == line && nd.parent == p.lastBound && p.openedAgain() {
+		alone := true
+		for k := range pend {
+			alone = alone && strings.HasPrefix(pend[k].text, "#")
+		}
+		pend[0].blankBefore = pend[0].blankBefore || alone
+	}
 	cut := setOff(len(pend), blank, func(k int) (bool, bool) {
 		return strings.HasPrefix(pend[k].text, "#"), pend[k].blankBefore
 	})
 	if cut == 0 {
-		return
+		return blank
 	}
-	parent := p.arena[node].parent
-	kids := p.kids(parent)
-	above := -1
-	if p.arena[node].line == line {
-		for k := len(kids) - 1; k >= 0; k-- {
-			if kids[k] == node {
-				if k > 0 {
-					above = kids[k-1]
-				}
-				break
-			}
+	top := p.newGround(node, nsegs)
+	parent := p.arena[top].parent
+	if above := p.childAbove(top, line); above >= 0 {
+		under := p.readUnder(parent)
+		if under == root {
+			// The block was opened again, so they open it a second time, under the last child it has.
+			pend[0].blankBefore = true
+			under = above
 		}
-	} else if len(kids) > 0 {
-		above = kids[len(kids)-1]
-	}
-	if above >= 0 {
-		p.givePending(above, indent, cut, siteAfter)
+		p.givePending(under, indent, cut, siteAfter)
+		p.tails[under] = true
 	} else {
 		p.givePending(parent, indent, cut, siteHead)
 	}
+	if top == node || p.arena[top].line != line {
+		return blank
+	}
+	// A kept field line goes above that name with the blank it has.
+	for k := range p.pending {
+		if isField(p.pending[k].text) {
+			return blank
+		}
+	}
+	p.arena[top].blankBefore = true
+	if len(p.pending) == 0 {
+		return false
+	}
+	p.pending[0].blankBefore = false
+	return blank
 }
 
 // skipFieldLine is where the parse resumes after a refused field line. Every
@@ -9045,7 +9252,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		// dropped, a reload never sees it.
 		found := p.locate(indent)
 		if found.ok && found.parent != dead {
-			p.hangDeeperPending(indent)
+			p.hangDeeperPending(indent, hadBlank)
 		}
 		// Child-indent fence: a value line for its parent field. The fence
 		// and its info string are the value; a comment may follow them.
@@ -9380,18 +9587,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		}
 		if node, ok := p.attachPath(parent, scan.segments, v, lineno, indent); ok {
 			if !heldOpen {
-				// A kept line before a dotted line goes to its first name,
-				// below, so a run set off from it goes above that name.
-				at := node
-				if nsegs > 1 {
-					for k := range p.pending {
-						if isField(p.pending[k].text) {
-							at = p.headOf(node, nsegs)
-							break
-						}
-					}
-				}
-				p.giveSetOff(at, lineno, indent, hadBlank)
+				hadBlank = p.giveSetOff(node, nsegs, lineno, indent, hadBlank)
 			}
 			if haveSrc {
 				for i := 0; unitNamed(p.arena[node].name) && i < len(tok.Elements); i++ {
@@ -9456,7 +9652,7 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 	// Indented tail comments keep their block; only top-level ones orphan.
 	// Before the last list closes, which can fold it into an earlier one: its
 	// own comments come first there.
-	p.hangDeeperPending("")
+	p.hangDeeperPending("", false)
 	p.stack = p.stack[:1]
 	p.closeList()
 	p.late = false
@@ -9471,9 +9667,6 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 	for n := range p.kin {
 		p.closeHoles(n)
 		sortItemLines(&p.arena[n])
-	}
-	for n := range p.arena {
-		settleBlock(p.arena, n, 1)
 	}
 	p.emitRepeatedLeafHints()
 	// Line order, so a hint found only after the pass (a fold, a repeated
@@ -9508,7 +9701,22 @@ func (p *parser) parse(text string, strictness Strictness) *Document {
 		p.arena = append([]nodeData(nil), p.arena...)
 	}
 	doc := &Document{arena: p.arena, diags: p.diags, strictness: strictness, orphans: orphans, lost: p.lost, keptOwed: p.keptOwed, kept: p.keptAny, arrays: p.keptArrays, ends: p.ends, dropped: p.dropped, newer: newer}
+	blocks := make(map[int]bool, len(p.tails))
+	for n := range p.tails {
+		blocks[doc.arena[n].parent] = true
+	}
+	// First, since it moves a blank between 2 fields' comments down, and the ones after it have to put one back there (2026122419225984).
 	doc.adoptFolded(p.folded)
+	for n := range doc.arena {
+		ownRun(&doc.arena[n])
+	}
+	for n := range blocks {
+		setOffTails(doc.arena, n, p.tails)
+	}
+	// After the fold hands on the later lines' blanks, or a run one of those sets off is filed as the next field's.
+	for n := range doc.arena {
+		settleBlock(doc.arena, n, 1)
+	}
 	// After the fold, which can give the first node a blank from a later line
 	// and the footer lines read before the ones there.
 	settleFirstBlank(doc.arena, &doc.orphans)
@@ -11781,7 +11989,9 @@ func keepLinesAs(src string, doc *Document, dropBare bool, bare *bool) (string, 
 					left[k] = false
 				}
 			}
-			if !blanks {
+			// The load made this blank itself, and a load of the kept lines makes it again.
+			made := known && was[at[l]].blanks > 0 && at[l] > 0 && was[at[l]-1].line == prev
+			if !blanks && !made {
 				for k := 0; k < u.blanks; k++ {
 					out.WriteString(eol)
 				}
@@ -15613,10 +15823,14 @@ func (d *Document) collapseDup(node int) {
 	// The data does not change, so the kept lines beside the loser stay
 	// where they were, as a remove leaves them. Only the comments written
 	// against it go with it.
+	below := blankUnder(d.arena, d.arena[parent].children, pos(survivor), false)
 	left, blank := besideKept(&d.arena[loser], false)
+	tail := ownTail(&d.arena[loser])
 	moved := append([]int(nil), d.arena[loser].children...)
+	cut := len(d.arena[survivor].children)
 	foldNodeInto(d.arena, survivor, loser)
 	sortItemLines(&d.arena[survivor])
+	ownBlank(&d.arena[survivor])
 	keep := d.arena[parent].children[:0]
 	for _, c := range d.arena[parent].children {
 		if c != loser {
@@ -15624,6 +15838,9 @@ func (d *Document) collapseDup(node int) {
 		}
 	}
 	d.arena[parent].children = keep
+	if tail {
+		setOffTails(d.arena, parent, map[int]bool{survivor: true})
+	}
 	d.adopt(d.heirAt(parent, at), left, blank)
 	d.settle(parent, 1)
 	if ix := d.index.Load(); ix != nil {
@@ -15634,7 +15851,7 @@ func (d *Document) collapseDup(node int) {
 			ix.append(nameKey(survivor, name), k)
 		}
 	}
-	d.foldDupsBelow(survivor)
+	d.foldDupsBelow(survivor, cut, below)
 }
 
 // settleFenceName is the write-side twin of settleFenceTrailing: only the
@@ -15702,12 +15919,30 @@ func (d *Document) settle(n, from int) {
 // foldDupsBelow: folding moves the loser's children up a level, where they can
 // collide with the survivor's own. The parser's fold is depth-first for the
 // same reason; only a node that just received children can hold a new pair.
-func (d *Document) foldDupsBelow(start int) {
-	stack := []int{start}
+//
+// The children from cut on are the loser's, and below is whether a blank was under the survivor's own, which the load knows from the lines (2026122423582462).
+func (d *Document) foldDupsBelow(start, cut int, below bool) {
+	type joined struct {
+		node, cut int
+		below     bool
+	}
+	stack := []joined{{start, cut, below}}
 	for len(stack) > 0 {
-		parent := stack[len(stack)-1]
+		at := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
+		parent := at.node
 		kids := d.arena[parent].children
+		// The settle above can have joined a list away.
+		mine := kids
+		if at.cut < len(mine) {
+			mine = kids[:at.cut]
+		}
+		ends := map[int]bool{}
+		for j, k := range mine {
+			if blankUnder(d.arena, mine, j, at.below) {
+				ends[k] = true
+			}
+		}
 		d.arena[parent].children = nil
 		first := make(map[uint64]slot, len(kids))
 		keep := make([]int, 0, len(kids))
@@ -15715,17 +15950,26 @@ func (d *Document) foldDupsBelow(start int) {
 		// that stays.
 		var left []lead
 		blank := false
-		for _, c := range kids {
+		tails := map[int]bool{}
+		if n := len(mine); n > 0 && setOffTail(d.arena, mine, n-1, at.below) {
+			tails[mine[n-1]] = true
+		}
+		for k, c := range kids {
 			h := mergeHash(d.arena[c].name, &d.arena[c].value)
 			if survivor, ok := slotFirstMatch(first, h, func(x int) bool {
 				return mergeEq(d.arena[x].name, &d.arena[x].value, d.arena[c].name, &d.arena[c].value)
 			}); ok {
-				var mine []lead
-				mine, blank = besideKept(&d.arena[c], blank)
-				left = append(left, mine...)
+				var lines []lead
+				lines, blank = besideKept(&d.arena[c], blank)
+				left = append(left, lines...)
+				if ownTail(&d.arena[c]) {
+					tails[survivor] = true
+				}
 				moved := append([]int(nil), d.arena[c].children...)
+				had := len(d.arena[survivor].children)
 				foldNodeInto(d.arena, survivor, c)
 				sortItemLines(&d.arena[survivor])
+				ownBlank(&d.arena[survivor])
 				if ix := d.index.Load(); ix != nil {
 					ix.unlink(nameKey(parent, d.arena[c].name), c)
 					for _, k := range moved {
@@ -15734,15 +15978,19 @@ func (d *Document) foldDupsBelow(start int) {
 						ix.append(nameKey(survivor, name), k)
 					}
 				}
-				stack = append(stack, survivor)
+				stack = append(stack, joined{survivor, had, ends[survivor]})
 			} else {
 				slotInsert(first, h, c)
+				if k == at.cut {
+					openAgain(d.arena[c].leading())
+				}
 				d.adopt(heir{kind: heirNext, node: c, above: dead}, left, blank)
 				left, blank = nil, false
 				keep = append(keep, c)
 			}
 		}
 		d.arena[parent].children = keep
+		setOffTails(d.arena, parent, tails)
 		d.adopt(heir{kind: heirLast, node: parent}, left, blank)
 		d.settle(parent, 1)
 	}
@@ -16085,8 +16333,9 @@ func (d *Document) unhold(spot heldSpot, held heldLeads) {
 // setter's fold does (collapseDup): the kept lines read beside it, with the
 // comments before them, and the blank above it go to the next sibling read
 // after them, or the end of the block, through adopt. The comments written
-// against it stay with the node it joined. folded holds the node each fold or
-// re-mention joined, its line, and its blank.
+// against it stay with the node it joined. The load settles every block after
+// this. folded holds the node each fold or re-mention joined, its line, and
+// its blank.
 func (d *Document) adoptFolded(folded []foldRec) {
 	sort.Slice(folded, func(a, b int) bool {
 		x, y := folded[a], folded[b]
@@ -16123,6 +16372,7 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			}
 		}
 		if !owes {
+			ownBlank(&d.arena[c])
 			continue
 		}
 		p := d.arena[c].parent
@@ -16166,6 +16416,7 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			}
 			restep(t.leading)
 		}
+		ownBlank(&d.arena[c])
 		for _, f := range each {
 			if f.blank {
 				moves = append(moves, foldMove{p, at + 1, f.line, nil, true})
@@ -16195,9 +16446,6 @@ func (d *Document) adoptFolded(folded []foldRec) {
 			blank = blank || moves[k].blank
 		}
 		d.adoptBy(d.heirAt(p, j), group, blank, &pl)
-		if (k == len(moves) || moves[k].parent != p) && settleBlock(d.arena, p, 1) {
-			pl.forget(p)
-		}
 	}
 }
 
@@ -17116,7 +17364,7 @@ func (d *Document) Merge(over *Document) {
 		d.orphans = d.orphans[:k]
 	}
 	var touched []int
-	d.overlay(root, over, root, &touched)
+	d.overlay(root, over, root, blankFooter(d.orphans), blankFooter(over.orphans), &touched)
 	d.mergeTop(over)
 	for _, n := range touched {
 		d.settle(n, 1)
@@ -17197,14 +17445,15 @@ func (d *Document) adoptTrivia(base int, over *Document, ok int) {
 	bt := d.arena[base].trivMut()
 	// append copies the lead values, so the merged doc never shares a
 	// backing array with over, which the caller may still mutate.
-	bt.leading = append(bt.leading, st.leading...)
+	lines := append([]lead(nil), st.leading...)
 	if st.trailing != "" {
 		if bt.trailing == "" {
 			bt.trailing = st.trailing
 		} else {
-			bt.leading = append(bt.leading, plainLead(st.trailing))
+			lines = append(lines, plainLead(st.trailing))
 		}
 	}
+	adoptHeir(&d.arena[base], lines)
 	bt.after = append(bt.after, st.after...)
 	bt.inside = append(bt.inside, st.inside...)
 	// As at the top of the file: a blank sets the layer's opening lines off
@@ -17256,7 +17505,7 @@ func (d *Document) mergeTop(over *Document) {
 	}
 }
 
-func (d *Document) overlay(baseParent int, over *Document, overParent int, touched *[]int) {
+func (d *Document) overlay(baseParent int, over *Document, overParent int, blank, overBlank bool, touched *[]int) {
 	*touched = append(*touched, baseParent)
 	overKids := over.arena[overParent].children
 	// A child's lines under its block, which a blank set off from the next
@@ -17297,9 +17546,14 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 			slotInsert(byKey, h, b)
 		}
 	}
+	// The ones with a blank under them, asked before the list below changes.
+	ends := map[int]bool{}
 	for j := range baseKids {
-		if setOffTail(d.arena, baseKids, j) {
+		if setOffTail(d.arena, baseKids, j, blank) {
 			tails[baseKids[j]] = true
+		}
+		if blankUnder(d.arena, baseKids, j, blank) {
+			ends[baseKids[j]] = true
 		}
 	}
 	// Decide per name. A name whose over-side nodes are all leaves is an
@@ -17327,7 +17581,7 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 			clones := make([]int, len(group))
 			for i, ok := range group {
 				clones[i] = d.cloneSubtree(over, ok.node, baseParent)
-				if setOffTail(over.arena, overKids, ok.pos) {
+				if setOffTail(over.arena, overKids, ok.pos, overBlank) {
 					tails[clones[i]] = true
 				}
 			}
@@ -17340,7 +17594,7 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 				// Off the index, not a scan of every base child: N leaves
 				// overridden by the same N names made this quadratic
 				// (20260918b item 58).
-				var kept, inside []lead
+				var kept, inside, under []lead
 				for _, b := range byName[name] {
 					nd := &d.arena[b]
 					// The leaf's own comments are the ones a remove would
@@ -17389,7 +17643,20 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 							}
 						}
 					}
-					kept = append(kept, after[below:]...)
+					if rest := after[below:]; len(rest) > 0 && strings.HasPrefix(rest[0].text, "#") {
+						// A blank set them off from the leaf, so they stay below it.
+						under = append(under, rest...)
+						if tails[b] {
+							tails[clones[len(clones)-1]] = true
+						}
+					} else {
+						kept = append(kept, rest...)
+					}
+				}
+				if len(under) > 0 {
+					t := d.arena[clones[len(clones)-1]].trivMut()
+					t.after = append(t.after, under...)
+					restep(t.after)
 				}
 				if len(kept) > 0 {
 					t := d.arena[clones[0]].trivMut()
@@ -17432,15 +17699,15 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 					// A stacked spelling no kept line holds is gone on a reload,
 					// so it may not decide how the lines the other layer brings
 					// are written (20260926 item 4).
-					if setOffTail(over.arena, overKids, k.pos) {
+					if setOffTail(over.arena, overKids, k.pos, overBlank) {
 						tails[target] = true
 					}
 					d.adoptTrivia(target, over, ok)
-					d.overlay(target, over, ok, touched)
+					d.overlay(target, over, ok, ends[target], blankUnder(over.arena, overKids, k.pos, overBlank), touched)
 					bracket(&d.arena[target])
 				} else {
 					c := d.cloneSubtree(over, ok, baseParent)
-					if setOffTail(over.arena, overKids, k.pos) {
+					if setOffTail(over.arena, overKids, k.pos, overBlank) {
 						tails[c] = true
 					}
 					appended = append(appended, overKid{k.pos, c})
@@ -17466,30 +17733,21 @@ func (d *Document) overlay(baseParent int, over *Document, overParent int, touch
 			}
 		}
 		sort.Slice(appended, func(i, j int) bool { return appended[i].pos < appended[j].pos })
+		if baseParent != root && len(baseKids) > 0 && len(appended) > 0 && appended[0].pos == 0 {
+			openAgain(d.arena[appended[0].node].leading())
+		}
 		for _, k := range appended {
 			newKids = append(newKids, k.node)
 		}
 		d.arena[baseParent].children = newKids
 	}
-	// The layer's opening lines of this block, and the lines under a child
-	// in `tails`, keep the blank under them. Else the settle files them as
-	// the next child's comments, which is where a reload of the text
-	// without the blank puts them (2026112112314153). The top of the file
-	// is mergeTop's.
+	// The block's opening lines, and the lines under a child in `tails`, keep the blank under them. Else the settle files them as the next child's comments, which is where a reload of the text without the blank puts them (2026112112314153). The layer's at the top of the file are mergeTop's.
 	kids := d.arena[baseParent].children
-	var under []int
-	if baseParent != root && len(over.arena[overParent].head()) > 0 && len(kids) > 0 {
-		under = append(under, kids[0])
+	if len(kids) > 0 && len(d.arena[baseParent].head()) > 0 {
+		blankOver(&d.arena[kids[0]])
 	}
 	if len(tails) > 0 {
-		for i := 0; i+1 < len(kids); i++ {
-			if tails[kids[i]] {
-				under = append(under, kids[i+1])
-			}
-		}
-	}
-	for _, n := range under {
-		blankOver(&d.arena[n])
+		setOffTails(d.arena, baseParent, tails)
 	}
 }
 

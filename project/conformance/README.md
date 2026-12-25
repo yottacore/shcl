@@ -187,7 +187,7 @@ Case `071` pins the schema-fault arms. A constraint given 2 values where it take
 
 Case `072` pins `allowed` on typed fields. A raw block against a string list, a float array beside `min` and `max`, a bool, a datetime, and an int are each compared by type.
 
-Case `073` pins `init` for a valued parent. The child lines select the instance by its value (`srv(web).port`), a quoted default stays quoted in the selector, and the output validates against its own schema.
+Case `073` pins `init` for a valued parent. The child lines select the instance by its value (`srv(web).port`), a quoted default stays quoted in the selector, and the output validates against its own schema. The comments set off above `opt.child` stay above `opt:` in the canonical text, rather than inside it.
 
 Case `074` pins the float range. A value past the double range is `BadType` at every level, as a scalar, an array element, or loose currency, the largest double reads, and an underflow reads as 0.
 
@@ -325,7 +325,7 @@ Case `141` pins the order of a fold inside a fold. The second `x` fills from a f
 
 Case `142` pins a comment left above a block's later instance. `# c` follows `p` at `p`'s level, and then `m` opens again and adds `s`. A reload of the canonical text files `# c` on `s`, so the load does too, and the merged golden has it right above `s`. Left on `p`, it went after `p` at the end of `m`, while the canonical form merged with it above `s`.
 
-Case `143` pins where comments go once a merge or a write changes a block, which must be where a reload of the saved text puts them. A merge of 3 layers at once keeps `# inside` right after `c`, above the top layer's `d`, as merging 2 and then the third from saved text does. When 2 children are written into `k`, whose only line is a comment, the comment goes between them, as 2 separate runs of `set` do. And a raw block after an empty `b` has its trailing comment written on the line above it, which a reload files as a leading comment, so it stays there once the empty `b` is set to 5.
+Case `143` pins where comments go once a merge or a write changes a block, which must be where a reload of the saved text puts them. A merge of 3 layers at once keeps `# inside` between `c` and the top layer's `d`, with a blank line on each side, as merging 2 and then the third from saved text does. When 2 children are written into `k`, whose only line is a comment, the comment goes between them, as 2 separate runs of `set` do. And a raw block after an empty `b` has its trailing comment written on the line above it, which a reload files as a leading comment, so it stays there once the empty `b` is set to 5.
 
 Case `144` pinned the `H003` hint, now retired. A stacked item written `name: value` is `E027` and kept as written, and so is `- flag:`. Text with a colon and no blank reads as a plain item, and the list stays stacked around the kept lines.
 

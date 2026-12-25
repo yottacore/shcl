@@ -1,5 +1,4 @@
 # lower-layer note on the block
-
 # two filled blocks that match, so their children fold together too
 blk:
 	```
