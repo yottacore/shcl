@@ -1549,6 +1549,39 @@ def main():
 		if row["keep"] is not None and keep.to_text_keep_lines()[0] != row["keep"]:
 			fails.append(f"{name}: kept text\ngot:\n{keep.to_text_keep_lines()[0]}want:\n{row['keep']}")
 
+	# A comment on a line that folds into an earlier field is that field's, from a load, a merge and an upgrade, though a blank sits above the field (2026122412513590). Same fixture in every runner.
+	test_id("dh2mv", "a_folded_line_keeps_its_comment")
+	ftext = "a: 1\n\nsrv:\n\tport: 80\n# extra\nsrv:\n\ttls: true\n"
+	fdoc = shcl.Document.parse(ftext)
+	if "a: 1\n\n# extra\nsrv:\n" not in fdoc.to_canonical():
+		fails.append(f"a_folded_line_keeps_its_comment: load wrote {fdoc.to_canonical()!r}")
+	fbase = shcl.Document.parse("a: 1\n\nsrv:\n\tport: 80\n")
+	fbase.merge(shcl.Document.parse("# extra\nsrv:\n\ttls: true\n"))
+	fup = shcl.Document.parse(shcl.upgrade(ftext.replace("a: 1", "a: 1, 2"), "2.0", False).text)
+	for fwhat, fd in (("load", fdoc), ("merge", fbase), ("upgrade", fup)):
+		if fd.comments("srv") != ["# extra"]:
+			fails.append(f"a_folded_line_keeps_its_comment: {fwhat}: {fd.comments('srv')} in {fd.to_canonical()!r}")
+
+	# 2 of them in turns, each with a comment (2026122419225984).
+	fup = shcl.Document.parse(shcl.upgrade("z: 1, 2\na: 1\nb: 2\na: 1\n# c1\n\n# c2\nb: 2\n", "2.0", False).text)
+	if fup.comments("b") != ["# c2"]:
+		fails.append(f"a_folded_line_keeps_its_comment: upgrade in turns: {fup.comments('b')} in {fup.to_canonical()!r}")
+
+	# A comment between a header and its raw block is the field's right after the load, and is written right above the header (2026122420095423). Same fixture in every runner.
+	test_id("dh2vd", "a_comment_above_a_raw_block_is_its_fields")
+	rdoc = shcl.Document.parse("port: 80\n\nmotd:\n\t# shown\n\t~~~\n\thi\n\t~~~\n")
+	if rdoc.comments("motd") != ["# shown"] or rdoc.comments("port") or "port: 80\n\n# shown\nmotd:\n" not in rdoc.to_canonical():
+		fails.append(f"a_comment_above_a_raw_block_is_its_fields: {rdoc.comments('motd')} {rdoc.comments('port')} {rdoc.to_canonical()!r}")
+
+	# A set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
+	test_id("dh2q8", "a_set_in_an_init_file_keeps_its_lines")
+	itext, _ = shcl.generate(shcl.Document.parse("field: srv.host\n\ttype: string\n\trequired: yes\nfield: srv.size\n\ttype: int\nfield: srv.port\n\ttype: int\n\trequired: yes\n"))
+	idoc = shcl.Document.parse_keep_lines(itext, shcl.Strictness.Standard)
+	idoc.set_int("srv.port", 80)
+	igot, ikept = idoc.to_text_keep_lines()
+	if "# srv.size:\n" not in itext or not ikept or igot != itext.replace("srv.port:\n", "srv.port: 80\n"):
+		fails.append(f"a_set_in_an_init_file_keeps_its_lines: {ikept} {igot!r}")
+
 	# Bad-op dimension: each write-bad.ops line, applied alone to the case
 	# input, must be rejected (bad value, bad datetime, or unusable path) and
 	# leave the document unchanged.

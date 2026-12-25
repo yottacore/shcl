@@ -84,6 +84,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A comment by a repeated line could end up as another field's, so a remove of that field dropped it at exit 0. With a blank line above the first `srv:`, a comment right above a second `srv:` went to the field above both. A comment under a repeated line, with a blank under it, went to the next field. The comment now stays with the field it was written for. A set that makes 2 lines equal, a merge, and `upgrade` did the same, and they're fixed too, in every binding.
+
+- A comment alone in a section that's written twice, such as a commented-out option under a second `srv:`, went with the last field of the first one. So a remove of that field dropped it at exit 0. It stays in the section now, with a blank line above it. The same goes when the section with only comments is the first one, or is in a layer, or when a set makes 2 sections equal. A layer still drops the comments of a base section when neither one has a field in that section. `fmt` puts that blank line above a comment that opens the second `srv:` with a field under it too, so a set there still keeps the file's lines.
+
+- A comment at the end of a section, with a blank line under it, went with the first field added when the section was opened again, so a remove of that field dropped it. It stays with the field above it now, in every binding. That's also so after a merge, or a set that makes 2 sections equal.
+
+- A layer that replaced a field moved a comment set off below that field to right above the new one, where it read as the new field's own. It stays below the field now, with its blank lines. The comment at the top of a file or section keeps the blank line under it when a layer replaces the first field.
+
+- `fmt` wrote a comment between a header and its raw block, such as one between `motd:` and its `~~~`, above the blank line over the header, so it read as a comment on the field above. It goes right above the header now, under that blank line, in every binding.
+
+- A comment with a blank line under it, above a dotted line such as `a.b: 1`, was written inside `a`, so a remove of `a` dropped it. It stays above `a:` now, with the field before it, in every binding. Between 2 lines of the same block, such as `a.b: 1` and `a.c: 2`, it's still inside `a`. The comment at the top of a file whose first line is dotted stays at the top.
+
 - An index on a file line could count 2 equal raw blocks or lists as 2, even though the load joins them into one. Its field then went to another instance at exit 0, and `fmt --write` kept it there. It only happened when the fence or the `- ` items were on the lines under the field. The same blocks written as `q: ~~~`, and lists in brackets, were read right. The 2 are now one from the line that makes them equal, so later fields under them keep file order too. This is fixed in every binding.
 
 - An index on a line under an `E028` array gave `E003` when the field it counts was under an earlier line of that name without a value. An example is `b(0).c` under `a: []`, when an `a:` with `b: 1` under it comes first. The index finds the field now.

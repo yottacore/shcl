@@ -1023,6 +1023,55 @@ fn placement_table_rows_match() {
 	);
 }
 
+/// A comment on a line that folds into an earlier field is that field's, from a load, a merge and an upgrade, though a blank sits above the field (2026122412513590). Same fixture in every runner.
+#[test]
+fn a_folded_line_keeps_its_comment() {
+	let _id = test_id("dh2ms");
+	let text = "a: 1\n\nsrv:\n\tport: 80\n# extra\nsrv:\n\ttls: true\n";
+	let doc = Document::parse(text);
+	assert_eq!(doc.comments("srv"), ["# extra"]);
+	assert!(doc.to_canonical().contains("a: 1\n\n# extra\nsrv:\n"));
+	let mut base = Document::parse("a: 1\n\nsrv:\n\tport: 80\n");
+	base.merge(&Document::parse("# extra\nsrv:\n\ttls: true\n"));
+	assert_eq!(base.comments("srv"), ["# extra"]);
+	let old = text.replace("a: 1", "a: 1, 2");
+	let up = upgrade(&old, Some("2.0"), false);
+	assert_eq!(
+		Document::parse(&up.text).comments("srv"),
+		["# extra"],
+		"{}",
+		up.text
+	);
+	// 2 of them in turns, each with a comment (2026122419225984).
+	let turns = "z: 1, 2\na: 1\nb: 2\na: 1\n# c1\n\n# c2\nb: 2\n";
+	let up = Document::parse(&upgrade(turns, Some("2.0"), false).text);
+	assert_eq!(up.comments("b"), ["# c2"], "{}", up.to_canonical());
+}
+
+/// A comment between a header and its raw block is the field's right after the load, and is written right above the header (2026122420095423). Same fixture in every runner.
+#[test]
+fn a_comment_above_a_raw_block_is_its_fields() {
+	let _id = test_id("dh2vb");
+	let doc = Document::parse("port: 80\n\nmotd:\n\t# shown\n\t~~~\n\thi\n\t~~~\n");
+	assert_eq!(doc.comments("motd"), ["# shown"]);
+	assert_eq!(doc.comments("port").len(), 0);
+	let got = doc.to_canonical();
+	assert!(got.contains("port: 80\n\n# shown\nmotd:\n"), "{got}");
+}
+
+/// A set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
+#[test]
+fn a_set_in_an_init_file_keeps_its_lines() {
+	let _id = test_id("dh2q6");
+	let schema = "field: srv.host\n\ttype: string\n\trequired: yes\nfield: srv.size\n\ttype: int\nfield: srv.port\n\ttype: int\n\trequired: yes\n";
+	let text = generate(&Document::parse(schema), false).unwrap();
+	assert!(text.contains("# srv.size:\n"), "{text}");
+	let mut doc = Document::parse_keep_lines(&text, Strictness::Standard).unwrap();
+	let _ = doc.set_int("srv.port", 80);
+	let want = text.replace("srv.port:\n", "srv.port: 80\n");
+	assert_eq!(doc.to_text_keep_lines().unwrap(), (want, true));
+}
+
 /// Loaded to keep its lines and saved with no edits, every input is its own
 /// text again, byte for byte.
 #[cfg_attr(

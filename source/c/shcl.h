@@ -2087,6 +2087,12 @@ static void sort_item_lines(shcl_doc *d, size_t node) {
 	if (t) { among_sort(&d->scratch, &t->among); notes_sort(&d->scratch, &t->notes); }
 }
 
+/* open_again: a blank above the comments that open a block again, whether a field follows them or not. It keeps them apart from what the block has already, and a field that a set adds there then reads the same as in a load of the kept lines (2026122423040256). Beside a kept line they stay as built. */
+static void open_again(ShclVecLead lines) {
+	for (size_t k = 0; k < lines.len; k++) if (lead_is_kept_line(&lines.data[k])) return;
+	if (lines.len) lines.data[0].blank_before = 1;
+}
+
 /* Merge a later instance into an earlier one under the in-file merge rule:
    children and trivia move over, first trailing wins (a second demotes to a
    leading line), first spelling stays. The caller drops the loser from the
@@ -2102,6 +2108,8 @@ static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLI
 	if (lh && lh->head.len && NODE(d, survivor).children.len) {
 		ShclVecSize *sk = &NODE(d, survivor).children;
 		ShclTrivia *at = triv_mut(a, &NODE(d, sk->data[sk->len - 1]));
+		/* Set off, or they'd read as that last child's own. */
+		lh->head.data[0].blank_before = 1;
 		for (size_t k = 0; k < lh->head.len; k++) ShclVecLead_push(a, &at->after, lh->head.data[k]);
 		lh->head.len = 0;
 	}
@@ -2116,6 +2124,7 @@ static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLI
 		ShclTrivia *st = triv_mut(a, &NODE(d, survivor));
 		for (size_t k = 0; k < lt->leading.len; k++)
 			ShclVecLead_push(a, &st->leading, lt->leading.data[k]);
+		open_again(lt->head);
 		for (size_t k = 0; k < lt->head.len; k++)
 			ShclVecLead_push(a, &st->head, lt->head.data[k]);
 		if (lt->trailing.n) {
@@ -2124,6 +2133,7 @@ static void fold_node_into(shcl_doc *d, size_t survivor, size_t loser) { // NOLI
 		}
 		for (size_t k = 0; k < lt->after.len; k++)
 			ShclVecLead_push(a, &st->after, lt->after.data[k]);
+		open_again(lt->inside);
 		for (size_t k = 0; k < lt->inside.len; k++)
 			ShclVecLead_push(a, &st->inside, lt->inside.data[k]);
 		for (size_t k = 0; k < lt->among.len; k++)
@@ -6952,6 +6962,72 @@ static void cmap_del(ShclCMap *m, uint64_t h, size_t val) {
 	}
 }
 
+/* A fold's comments go right above the node's line, so the node's blank goes above them, or it would set them off as the field above's (2026122412513590). Kept lines stay as built. */
+static void own_blank(ShclNode *nd) {
+	if (!nd->blank_before || !nd->trivia || !nd->trivia->leading.len) return;
+	ShclVecLead *lead = &nd->trivia->leading;
+	for (size_t k = 0; k < lead->len; k++) if (lead_is_kept_line(&lead->data[k])) return;
+	lead->data[0].blank_before = 1;
+	nd->blank_before = 0;
+}
+
+/* Comments between a header and its raw block go above the header, so neither the header's blank nor one among them may set any of them off (2026122420095423). Kept lines stay as built. */
+static void own_run(ShclNode *nd) {
+	if (nd->value.kind != V_RAW || !nd->trivia) return;
+	ShclVecLead *lead = &nd->trivia->leading;
+	size_t at = lead->len;
+	for (size_t k = 0; k < lead->len; k++) {
+		if (lead_is_kept_line(&lead->data[k])) return;
+		if (at == lead->len && (!lead->data[k].line || lead->data[k].line > nd->line)) at = k;
+	}
+	if (at == lead->len) return;
+	for (size_t k = at ? at : 1; k < lead->len; k++) lead->data[k].blank_before = 0;
+	own_blank(nd);
+}
+
+/* True when a node has lines under its block at its own level. */
+static int own_tail(const ShclNode *nd) {
+	ShclVecLead after = triv_after(nd);
+	for (size_t i = 0; i < after.len; i++) if (after.data[i].depth == 0) return 1;
+	return 0;
+}
+
+/* A blank above the node's comments, else above its line. */
+static void blank_over(ShclNode *nd) {
+	if (nd->trivia && nd->trivia->leading.len) nd->trivia->leading.data[0].blank_before = 1;
+	else nd->blank_before = 1;
+}
+
+static int has_tail(const ShclCMap *tails, size_t n) {
+	for (ShclCMapEnt *e = cmap_first(tails, (uint64_t)n); e; e = cmap_next(e, (uint64_t)n)) if (e->val == n) return 1;
+	return 0;
+}
+
+/* True when child pos of kids has a blank under it. below is the answer for the block they're in, which the last one takes. */
+static int blank_under(const shcl_doc *d, ShclVecSize kids, size_t pos, int below) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	if (pos + 1 >= kids.len) return below;
+	const ShclNode *nd = &d->nodes.data[kids.data[pos + 1]];
+	ShclVecLead lead = triv_leading(nd);
+	return lead.len ? lead.data[0].blank_before : nd->blank_before;
+}
+
+/* True when child pos of kids has lines under its block at its own level that a blank sets off from what follows, so they are its own. */
+static int set_off_tail(const shcl_doc *d, ShclVecSize kids, size_t pos, int below) {
+	const ShclNode *nd = &d->nodes.data[kids.data[pos]];
+	if (!own_tail(nd)) return 0;
+	if (blank_under(d, kids, pos, below)) return 1;
+	if (pos + 1 < kids.len) return 0;
+	ShclVecLead after = triv_after(nd);
+	for (size_t k = 0; k < after.len; k++) if (after.data[k].blank_before) return 1;
+	return 0;
+}
+
+/* A blank under each child in tails, whose own lines another field now follows, so they stay its own. */
+static void set_off_tails(shcl_doc *d, size_t parent, const ShclCMap *tails) {
+	const ShclVecSize *kids = &NODE(d, parent).children;
+	for (size_t i = 0; i + 1 < kids->len; i++) if (has_tail(tails, kids->data[i])) blank_over(&NODE(d, kids->data[i + 1]));
+}
+
 /* A pending whole-line comment during parse: text, source indent (used only
    to decide whether it hangs on a deeper block), and the blank it consumed.
    Both strings slice the retained input copy, except the text of a kept line
@@ -7034,6 +7110,10 @@ typedef struct { ShclArena line, hints; ShclVecMapPtr cmaps, dmaps;
 typedef struct { shcl_doc *d; ShclParseOwn *own; ShclArena *tmp; ShclArena *line; ShclArena *hints; ShclStr src; ShclVecStack stack; ShclVecMapPtr *cmaps; ShclVecMapPtr *dmaps; ShclVecPend pending; ShclVecPendMark pend_marks; ShclVecDepth depth_chain; ShclVecDepth held_chain; int star_open; size_t star_node; uint64_t star_key; uint64_t star_disp; int saw_blank; ShclVecSize reent_node; ShclVecSize reent_line; ShclCMap reent_at;
 	/* Each fold or re-mention, for adopt_folded(). */
 	ShclVecFoldRec folded;
+	/* The node the last field, item or fence line bound, which the comments after it were read under. */
+	size_t last_bound;
+	/* Nodes whose own lines need a blank under them once another field follows, for set_off_tails(), as a list too. */
+	ShclCMap tails; ShclVecSize tail_nodes;
 	/* shcl_parse_limited's caps, 0 = uncapped: nodes counted against the
 	   arena (root excluded) plus held, elements against a single value's
 	   cell. */
@@ -7327,11 +7407,14 @@ static void bracket(shcl_doc *d, ShclNode *nd) {
 	if (nd->star_list || nd->trivia) unstack(d, nd);
 }
 
-/* A block's inside comments go to its last child's own, where a reload
-   files them. A no-op with no children. */
-static void settle_inside(shcl_doc *d, size_t n) {
+/* A block's inside comments go to its last child's own, where a reload files them. A no-op with no children. */
+static void settle_inside(shcl_doc *d, size_t n, size_t from) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	ShclNode *nd = &NODE(d, n);
 	if (!nd->children.len || !nd->trivia || !nd->trivia->inside.len) return;
+	/* Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built. */
+	int alone = from > 0;
+	for (size_t k = 0; alone && k < nd->trivia->inside.len; k++) alone = nd->trivia->inside.data[k].text.n && nd->trivia->inside.data[k].text.p[0] == '#';
+	if (alone) nd->trivia->inside.data[0].blank_before = 1;
 	ShclArena *a = &d->arena;
 	ShclTrivia *kt = triv_mut(a, &NODE(d, nd->children.data[nd->children.len - 1]));
 	for (size_t k = 0; k < nd->trivia->inside.len; k++) ShclVecLead_push(a, &kt->after, nd->trivia->inside.data[k]);
@@ -7354,7 +7437,7 @@ static int fold_list_into_empty(shcl_doc *d, size_t empty, size_t list) {
 	/* The binding's lines inside its block now follow the list's fields,
 	   where a reload files them. No merge or remove settles this block
 	   after the join. */
-	settle_inside(d, empty);
+	settle_inside(d, empty, 1);
 	return 1;
 }
 
@@ -7471,7 +7554,7 @@ static int settle_block(shcl_doc *d, size_t n, size_t from) {
 	}
 	/* After the join, which can take the last child. */
 	settle_head(d, n);
-	settle_inside(d, n);
+	settle_inside(d, n, from);
 	settle_tail(d, n);
 	return joined;
 }
@@ -7655,7 +7738,7 @@ static void settle_first_blank(shcl_doc *d) {
 	}
 }
 
-/* Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap. The table is in scratch. A caller that changes a list calls place_forget. */
+/* Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap. The table is in scratch. */
 typedef struct { size_t *at; unsigned char *seen; size_t walked; } ShclPlaces;
 
 static void place_index(shcl_doc *d, ShclPlaces *pl, size_t p) {
@@ -7670,10 +7753,6 @@ static void place_index(shcl_doc *d, ShclPlaces *pl, size_t p) {
 	pl->seen[p] = 1;
 	const ShclVecSize *kids = &NODE(d, p).children;
 	for (size_t k = 0; k < kids->len; k++) pl->at[kids->data[k]] = k;
-}
-
-static void place_forget(ShclPlaces *pl, size_t p) {
-	if (pl->seen) pl->seen[p] = 0;
 }
 
 /* The node's slot, or NIL when it's not in its parent's list. */
@@ -7797,6 +7876,7 @@ static int is_field(ShclStr text) {
    Comment text is stored verbatim, so pending and trailing alike are slices
    of the retained input copy - nothing to duplicate. */
 static void attach_trivia(ShclParser *P, size_t node, ShclStr indent, ShclStr trailing) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	P->last_bound = node;
 	ShclArena *a = &P->d->arena;
 	if (P->pending.len) {
 		ShclTrivia *t = triv_mut(a, &NODE(P->d, node));
@@ -7816,6 +7896,18 @@ static void attach_trivia(ShclParser *P, size_t node, ShclStr indent, ShclStr tr
 	}
 }
 
+static size_t read_under(ShclParser *P, size_t parent);
+static void add_tail(ShclParser *P, size_t node) {
+	if (has_tail(&P->tails, node)) return;
+	cmap_put(P->tmp, &P->tails, (uint64_t)node, node);
+	ShclVecSize_push(P->tmp, &P->tail_nodes, node);
+}
+
+/* True when the last bound line named a node an earlier line made, so it opened that one's block again. */
+static int opened_again(const ShclParser *P) {
+	return P->folded.len && P->folded.data[P->folded.len - 1].node == P->last_bound;
+}
+
 /* Comments written deeper than the incoming line belong to the block they sit
    in, not to the next binding: hang each on the deepest node whose bound
    indent prefixes the comment's, among the levels the incoming line is
@@ -7824,7 +7916,7 @@ static void attach_trivia(ShclParser *P, size_t node, ShclStr indent, ShclStr tr
    whose children are all commented still owns them at their depth. Runs
    before the incoming line resolves (and at end of parse with the empty
    indent, so tail comments keep their block). */
-static void hang_deeper_pending(ShclParser *P, ShclStr new_indent) {
+static void hang_deeper_pending(ShclParser *P, ShclStr new_indent, int blank) {
 	if (P->pending.len == 0) return;
 	ShclArena *a = &P->d->arena;
 	/* Only entries above the last mark at or under this indent can hang. */
@@ -7836,12 +7928,14 @@ static void hang_deeper_pending(ShclParser *P, ShclStr new_indent) {
 	   would be written out before the last one's goes there with it instead.
 	   What sits before w stays, so no comment after it can hang. A kept field
 	   line is the exception below. */
-	int kept = w > 0;
+	int kept = w > 0, fields = 0;
+	for (size_t k = w; k < P->pending.len && !fields; k++) fields = is_field(P->pending.data[k].text);
 	/* Where the last comment went: stack index, node, at its own level. */
 	size_t last_si = (size_t)-1, last_node = 0; int last_own = 0;
 	size_t last_field_si = (size_t)-1; int last_field_own = 0;
 	P->depth_chain.len = 0;
 	P->held_chain.len = 0;
+	int again = !fields && opened_again(P);
 	for (size_t k = w; k < P->pending.len; k++) {
 		ShclPend p = P->pending.data[k];
 		/* A kept field line goes to the block it sits in whatever stays
@@ -7879,8 +7973,10 @@ static void hang_deeper_pending(ShclParser *P, ShclStr new_indent) {
 				   block the comments between them went to. */
 				if (field && (si != last_field_si || at_own_level != last_field_own)) { P->held_chain.len = 0; last_field_si = si; last_field_own = at_own_level; }
 				ShclStr base = P->stack.data[si].indent;
-				ShclTrivia *t = triv_mut(a, &NODE(P->d, target));
-				ShclVecLead *list = at_own_level ? &t->after : &t->inside;
+				/* Under a field but a level up, they're that field's all the same. Not in a run with a kept line, or 2 of those could change places. */
+				size_t under = at_own_level ? target : fields ? ROOT : read_under(P, target);
+				ShclTrivia *t = triv_mut(a, &NODE(P->d, under != ROOT ? under : target));
+				ShclVecLead *list = under != ROOT ? &t->after : &t->inside;
 				/* The comments that stayed right above it go along, so the two
 				   keep their order and a save can keep both lines. */
 				if (field) {
@@ -7893,7 +7989,14 @@ static void hang_deeper_pending(ShclParser *P, ShclStr new_indent) {
 					w = from;
 					kept = w > 0;
 				}
+				/* As open_again does. A run with a kept line in it stays as built. */
+				if (under == ROOT && again && target == P->last_bound) { p.blank_before = 1; again = 0; }
 				ShclVecLead_push(a, list, lead_at(p.text, p.blank_before, comment_depth(P, base, p.text, p.indent), p.line));
+				if (under == ROOT) continue;
+				/* The last one in the list is never a hole. */
+				const ShclVecSize *kids = &NODE(P->d, NODE(P->d, under).parent).children;
+				int off = k + 1 < P->pending.len ? P->pending.data[k + 1].blank_before : blank;
+				if (p.blank_before || off || kids->data[kids->len - 1] != under) add_tail(P, under);
 				continue;
 			}
 		}
@@ -8203,6 +8306,8 @@ static size_t fold_pair(ShclParser *P, size_t parent, size_t kept, size_t gone, 
 	}
 	if ((NODE(d, gone).star_list || is_listed(P, gone)) && !NODE(d, kept).star_list && !is_listed(P, kept))
 		cmap_put(P->tmp, &P->own->listed, array_mark_hash(kept), kept);
+	if (P->last_bound == gone) P->last_bound = kept;
+	if (own_tail(&NODE(d, gone))) add_tail(P, kept);
 	P->cmaps->data[gone] = NULL;
 	P->dmaps->data[gone] = NULL;
 	P->own->kin[gone].seq = NIL;
@@ -8608,14 +8713,46 @@ static void give_pending(ShclParser *P, size_t node, ShclStr indent, size_t coun
 	for (size_t j = 0; j < P->lazies.len; j++) P->lazies.data[j].pend = P->lazies.data[j].pend > count ? P->lazies.data[j].pend - count : 0;
 }
 
-/* The pending comments a blank sets off from the field line that just bound
-   node go to the node written above it, as its trailing lines, or with none,
-   to its parent as the lines that open its block. A dotted line is written as
-   its last name, so that name's place decides. A line that joined an earlier
-   node is written after the parent's last child. */
-static void give_set_off(ShclParser *P, size_t node, size_t line, ShclStr indent, int blank) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+/* How many levels down from the root node is. */
+static size_t depth_of(ShclParser *P, size_t node) {
+	size_t deep = 0;
+	for (; node != ROOT; node = NODE(P->d, node).parent) deep++;
+	return deep;
+}
+
+/* The node of the first name on a path whose block the last bound line isn't in. node is the one the path's last name bound, and it's returned when there's no such name. */
+static size_t new_ground(ShclParser *P, size_t node, size_t nsegs) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	size_t n = P->last_bound, at = depth_of(P, node), deep = depth_of(P, n);
+	size_t top = node, name = node;
+	for (size_t k = 0; k < nsegs; k++) {
+		for (; deep > at; deep--) n = NODE(P->d, n).parent;
+		if (n == name) break;
+		top = name;
+		name = NODE(P->d, name).parent;
+		at--;
+	}
+	return top;
+}
+
+/* The child of parent that the pending comments were read under, or ROOT when the last bound line isn't in its block. */
+static size_t read_under(ShclParser *P, size_t parent) {
+	size_t n = P->last_bound;
+	while (n != ROOT && NODE(P->d, n).parent != parent) n = NODE(P->d, n).parent;
+	return n;
+}
+
+/* The last child that node's parent had before the line that bound node, or NIL. */
+static size_t child_above(ShclParser *P, size_t node, size_t line) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
+	const ShclVecSize *kids = &NODE(P->d, NODE(P->d, node).parent).children;
+	if (NODE(P->d, node).line != line) return kids->data[kids->len - 1];
+	if (node < P->own->nkin) return P->own->kin[node].prev;
+	return kids->len > 1 ? kids->data[kids->len - 2] : NIL;
+}
+
+/* The pending comments a blank sets off from the field line that just bound node go to the field they were read under, as its trailing lines, or with none in the block, to the parent as the lines that open it. For a dotted line, the block is the one with the first name whose own block the line above isn't in (2026122416312715). Returns the blank the line still has: one that sets a run off from a new name goes above that name. */
+static int give_set_off(ShclParser *P, size_t node, size_t nsegs, size_t line, ShclStr indent, int blank) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	size_t n = P->pending.len;
-	if (!n) return;
+	if (!n) return blank;
 	unsigned char *comment = (unsigned char *)arena_alloc(P->tmp, n * 2);
 	unsigned char *above = comment + n;
 	for (size_t k = 0; k < n; k++) {
@@ -8623,24 +8760,32 @@ static void give_set_off(ShclParser *P, size_t node, size_t line, ShclStr indent
 		comment[k] = pn->text.n && pn->text.p[0] == '#';
 		above[k] = (unsigned char)pn->blank_before;
 	}
-	size_t cut = set_off(n, blank, comment, above);
-	if (!cut) return;
 	shcl_doc *d = P->d;
-	size_t parent = NODE(d, node).parent;
-	const ShclVecSize *kids = &NODE(d, parent).children;
-	size_t up = NIL;
-	if (NODE(d, node).line == line) {
-		for (size_t k = kids->len; k-- > 0;)
-			if (kids->data[k] == node) {
-				while (k > 0 && kin_gone(P, kids->data[k - 1])) k--;
-				if (k > 0) up = kids->data[k - 1];
-				break;
-			}
-	} else if (kids->len) {
-		up = kids->data[kids->len - 1];
+	if (nsegs == 1 && NODE(d, node).line == line && NODE(d, node).parent == P->last_bound && opened_again(P) && !memchr(comment, 0, n)) P->pending.data[0].blank_before = above[0] = 1;
+	size_t cut = set_off(n, blank, comment, above);
+	if (!cut) return blank;
+	size_t top = new_ground(P, node, nsegs);
+	size_t parent = NODE(d, top).parent;
+	size_t up = child_above(P, top, line);
+	if (up != NIL) {
+		size_t under = read_under(P, parent);
+		if (under == ROOT) {
+			/* The block was opened again, so they open it a second time, under the last child it has. */
+			P->pending.data[0].blank_before = 1;
+			under = up;
+		}
+		give_pending(P, under, indent, cut, SITE_AFTER);
+		add_tail(P, under);
+	} else {
+		give_pending(P, parent, indent, cut, SITE_HEAD);
 	}
-	if (up != NIL) give_pending(P, up, indent, cut, SITE_AFTER);
-	else give_pending(P, parent, indent, cut, SITE_HEAD);
+	if (top == node || NODE(d, top).line != line) return blank;
+	/* A kept field line goes above that name with the blank it has. */
+	for (size_t k = 0; k < P->pending.len; k++) if (is_field(P->pending.data[k].text)) return blank;
+	NODE(d, top).blank_before = 1;
+	if (!P->pending.len) return 0;
+	P->pending.data[0].blank_before = 0;
+	return blank;
 }
 
 /* The node a line binds under: a LAZY level, and any LAZY one it sits under,
@@ -9157,6 +9302,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 	P.has_kept_hold = 0; P.kept_hold = s_empty(); P.kept_any = 0; memset(&P.lazies, 0, sizeof P.lazies);
 	P.kept_arrays = 0; memset(&P.src_lines, 0, sizeof P.src_lines); memset(&P.array_marks, 0, sizeof P.array_marks); memset(&P.array_at, 0, sizeof P.array_at);
 	memset(&P.reent_node, 0, sizeof P.reent_node); memset(&P.reent_line, 0, sizeof P.reent_line); memset(&P.reent_at, 0, sizeof P.reent_at); memset(&P.folded, 0, sizeof P.folded);
+	P.last_bound = ROOT; memset(&P.tails, 0, sizeof P.tails); memset(&P.tail_nodes, 0, sizeof P.tail_nodes);
 	ShclStackEnt e0; e0.indent = s_empty(); e0.node = ROOT; ShclVecStack_push(P.tmp, &P.stack, e0);
 	maps_push(d->panic, P.cmaps, NULL);
 	maps_push(d->panic, P.dmaps, NULL);
@@ -9247,7 +9393,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 		   would measure the levels differently on a reload, and dropped, a
 		   reload never sees it. */
 		ShclLocated found = locate(&P, indent);
-		if (found.found && found.parent != DEAD) hang_deeper_pending(&P, indent);
+		if (found.found && found.parent != DEAD) hang_deeper_pending(&P, indent, had_blank);
 		/* Child-indent fence: a value line for its parent field. The fence and
 		   its info string are the value; a comment may follow them. */
 		ShclFence f; f.ok = 0; f.ch = 0; f.len = 0; f.info = s_empty();
@@ -9505,15 +9651,7 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 		size_t nsegs = scan.segs.len;
 		int arrayed = tok.has_array;
 		if (attach_path(&P, parent, scan.segs.data, scan.segs.len, value, lineno, indent, &node)) {
-			if (!held_open) {
-				/* A kept line before a dotted line goes to its first name,
-				   below, so a run set off from it goes above that name. */
-				size_t at = node;
-				if (nsegs > 1)
-					for (size_t k = 0; k < P.pending.len; k++)
-						if (is_field(P.pending.data[k].text)) { at = head_of(&P, node, nsegs); break; }
-				give_set_off(&P, at, lineno, indent, had_blank);
-			}
+			if (!held_open) had_blank = give_set_off(&P, node, nsegs, lineno, indent, had_blank);
 			for (size_t k = 0; celled && unit_named(NODE(d, node).name) && k < tok.nelem; k++) {
 				ShclStr clash;
 				if (unit_clash(P.tmp, NODE(d, node).name, piece_text(P.tmp, &tok.elements[k], rest), &clash)) { p_diag(&P, lineno, SHCL_SEV_HINT, "H005", clash); break; }
@@ -9551,13 +9689,12 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 	/* Indented tail comments keep their block; only top-level ones orphan.
 	   Before the last list closes, which can fold it into an earlier one: its
 	   own comments come first there. */
-	hang_deeper_pending(&P, s_empty());
+	hang_deeper_pending(&P, s_empty(), 0);
 	P.stack.len = 1;
 	close_list(&P);
 	fold_late_twins(&P);
 	/* Every node, if anything folded. The settle below reads the lines in order. */
 	for (size_t n = 0; n < own->nkin; n++) { close_holes(&P, n); sort_item_lines(d, n); }
-	for (size_t n = 0; n < d->nodes.len; n++) settle_block(d, n, 1);
 	emit_repeated_leaf_hints(&P);
 	/* Before the cap entry, which ends the list. */
 	arena_reset(P.hints);
@@ -9576,7 +9713,20 @@ static void parse_body(shcl_doc *d, ShclParseOwn *own, const char *text, size_t 
 		sb_puts(a, &m, " more not listed, "); sb_put_u64(a, &m, P.unlisted_errors); sb_puts(a, &m, " of them errors");
 		push_diag(d, 0, P.unlisted_errors ? SHCL_SEV_ERROR : SHCL_SEV_HINT, "E022", sb_S(&m)); /* line 0: about the list */
 	}
+	/* First, since it moves a blank between 2 fields' comments down, and the ones after it have to put one back there (2026122419225984). */
 	adopt_folded(d, &P.folded);
+	for (size_t n = 0; n < d->nodes.len; n++) own_run(&NODE(d, n));
+	if (P.tail_nodes.len) {
+		unsigned char *done = (unsigned char *)arena_alloc(P.tmp, d->nodes.len);
+		memset(done, 0, d->nodes.len);
+		for (size_t k = 0; k < P.tail_nodes.len; k++) {
+			size_t up = NODE(d, P.tail_nodes.data[k]).parent;
+			if (!done[up]) set_off_tails(d, up, &P.tails);
+			done[up] = 1;
+		}
+	}
+	/* After the fold hands on the later lines' blanks, or a run one of those sets off is filed as the next field's. */
+	for (size_t n = 0; n < d->nodes.len; n++) settle_block(d, n, 1);
 	/* After the fold, which can give the first node a blank from a later line
 	   and the footer lines read before the ones there. */
 	settle_first_blank(d);
@@ -10637,12 +10787,16 @@ static void adopt(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank);
 static void adopt_by(shcl_doc *d, ShclHeir to, ShclVecLead *lines, int blank, ShclPlaces *pl);
 static ShclHeir heir_at(const shcl_doc *d, size_t parent, size_t at);
 static ShclVecLead *spot_list(shcl_doc *d, size_t n, ShclSpot spot);
-static void w_fold_dups_below(shcl_doc *d, size_t start) {
+/* The children from cut on are the loser's, and below is whether a blank was under the survivor's own, which the load knows from the lines (2026122423582462). */
+static void w_fold_dups_below(shcl_doc *d, size_t start, size_t cut, int below) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	ShclArena *t = &d->scratch;
+	/* 3 to an entry: the node, its cut, and its below. */
 	ShclVecSize stack = {0};
-	ShclVecSize_push(t, &stack, start);
+	ShclVecSize_push(t, &stack, start); ShclVecSize_push(t, &stack, cut); ShclVecSize_push(t, &stack, below ? 1 : 0);
 	while (stack.len) {
-		size_t parent = stack.data[--stack.len];
+		stack.len -= 3;
+		size_t parent = stack.data[stack.len];
+		cut = stack.data[stack.len + 1]; below = stack.data[stack.len + 2] != 0;
 		ShclCMap first; memset(&first, 0, sizeof first);
 		/* Off the parent while it is rebuilt, as in Rust, so adopt finds no
 		   place to file at; the settle below files the whole list. */
@@ -10655,6 +10809,12 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 		   that stays. */
 		ShclVecLead left = {0};
 		int blank = 0;
+		ShclCMap tails; memset(&tails, 0, sizeof tails);
+		/* The settle above can have joined a list away. Asked now, since the loop writes over the list. */
+		ShclVecSize mine = kids; if (cut < mine.len) mine.len = cut;
+		ShclCMap ends; memset(&ends, 0, sizeof ends);
+		for (size_t k = 0; k < mine.len; k++) if (blank_under(d, mine, k, below)) cmap_put(t, &ends, (uint64_t)mine.data[k], mine.data[k]);
+		if (mine.len && set_off_tail(d, mine, mine.len - 1, below)) cmap_put(t, &tails, (uint64_t)mine.data[mine.len - 1], mine.data[mine.len - 1]);
 		for (size_t k = 0; k < ch->len; k++) {
 			size_t c = ch->data[k];
 			uint64_t h = merge_hash(NODE(d, c).name, &NODE(d, c).value);
@@ -10663,9 +10823,12 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 				if (merge_eq(NODE(d, e->val).name, &NODE(d, e->val).value, NODE(d, c).name, &NODE(d, c).value)) { survivor = e->val; break; }
 			if (survivor != (size_t)-1) {
 				blank = beside_kept(d, &NODE(d, c), &left, blank);
+				if (own_tail(&NODE(d, c)) && !has_tail(&tails, survivor)) cmap_put(t, &tails, (uint64_t)survivor, survivor);
 				ShclVecSize moved = NODE(d, c).children;
+				size_t had = NODE(d, survivor).children.len;
 				fold_node_into(d, survivor, c);
 				sort_item_lines(d, survivor);
+				own_blank(&NODE(d, survivor));
 				if (d->index_built == 1) {
 					index_unlink(d, name_key(parent, NODE(d, c).name), c);
 					for (size_t m = 0; m < moved.len; m++) {
@@ -10674,9 +10837,10 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 						index_append(d, name_key(survivor, nm), moved.data[m]);
 					}
 				}
-				ShclVecSize_push(t, &stack, survivor);
+				ShclVecSize_push(t, &stack, survivor); ShclVecSize_push(t, &stack, had); ShclVecSize_push(t, &stack, has_tail(&ends, survivor) ? 1 : 0);
 			} else {
 				cmap_put(t, &first, h, c);
+				if (k == cut) open_again(triv_leading(&NODE(d, c)));
 				adopt(d, (ShclHeir){.kind = HEIR_NEXT, .node = c, .above = DEAD}, &left, blank);
 				blank = 0;
 				ch->data[w++] = c;
@@ -10684,6 +10848,7 @@ static void w_fold_dups_below(shcl_doc *d, size_t start) {
 		}
 		ch->len = w;
 		NODE(d, parent).children = kids;
+		if (tails.len) set_off_tails(d, parent, &tails);
 		adopt(d, (ShclHeir){.kind = HEIR_LAST, .node = parent}, &left, blank);
 		w_settle(d, parent, 1);
 	}
@@ -10716,15 +10881,24 @@ static void w_collapse_dup(shcl_doc *d, size_t node) {
 	/* The data does not change, so the kept lines beside the loser stay where
 	   they were, as a remove leaves them. Only the comments written against
 	   it go with it. */
+	int below = blank_under(d, ch, survivor == node ? pos_node : pos_other, 0);
+	size_t cut = NODE(d, survivor).children.len;
 	ShclVecLead left = {0};
 	int blank = beside_kept(d, &NODE(d, loser), &left, 0);
+	int tail = own_tail(&NODE(d, loser));
 	ShclVecSize moved = NODE(d, loser).children;
 	fold_node_into(d, survivor, loser);
 	sort_item_lines(d, survivor);
+	own_blank(&NODE(d, survivor));
 	ShclVecSize *pk = &NODE(d, parent).children;
 	size_t w = 0;
 	for (size_t k = 0; k < pk->len; k++) if (pk->data[k] != loser) pk->data[w++] = pk->data[k];
 	pk->len = w;
+	if (tail) {
+		ShclCMap tails; memset(&tails, 0, sizeof tails);
+		cmap_put(&d->scratch, &tails, (uint64_t)survivor, survivor);
+		set_off_tails(d, parent, &tails);
+	}
 	adopt(d, heir_at(d, parent, at), &left, blank);
 	w_settle(d, parent, 1);
 	if (d->index_built == 1) {
@@ -10735,7 +10909,7 @@ static void w_collapse_dup(shcl_doc *d, size_t node) {
 			index_append(d, name_key(survivor, nm), moved.data[k]);
 		}
 	}
-	w_fold_dups_below(d, survivor);
+	w_fold_dups_below(d, survivor, cut, below);
 }
 
 /* The setters encode into the document arena before the path is validated, and
@@ -11030,8 +11204,9 @@ static void fold_move_push(shcl_doc *d, ShclFoldMove **moves, size_t *n, size_t 
    does (collapse_dup): the kept lines read beside it, with the comments
    before them, and the blank above it go to the next sibling read after
    them, or the end of the block, through adopt. The comments written against
-   it stay with the node it joined. folded holds the node each fold or
-   re-mention joined, its line, and its blank. */
+   it stay with the node it joined. The load settles every block after this.
+   folded holds the node each fold or re-mention joined, its line, and its
+   blank. */
 static SHCL_NOINLINE void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 	if (!folded->len) return;
 	qsort(folded->data, folded->len, sizeof *folded->data, fold_rec_cmp);
@@ -11056,7 +11231,7 @@ static SHCL_NOINLINE void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 			ShclLead *l = &NODE(d, c).trivia->leading.data[k];
 			owes = lead_is_kept_line(l) || l->blank_before;
 		}
-		if (!owes) continue;
+		if (!owes) { own_blank(&NODE(d, c)); continue; }
 		size_t p = NODE(d, c).parent;
 		size_t at = place_slot(d, &pl, c);
 		if (at == NIL) continue;
@@ -11094,6 +11269,7 @@ static SHCL_NOINLINE void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 			}
 			restep(&t->leading);
 		}
+		own_blank(&NODE(d, c));
 		for (size_t k = 0; k < neach; k++)
 			if (each[k].blank) {
 				m.line = each[k].line; m.has = 0; m.blank = 1;
@@ -11112,7 +11288,6 @@ static SHCL_NOINLINE void adopt_folded(shcl_doc *d, ShclVecFoldRec *folded) {
 			blank |= moves[k].blank;
 		}
 		adopt_by(d, heir_at(d, p, j), &group, blank, &pl);
-		if ((k == n || moves[k].parent != p) && settle_block(d, p, 1)) place_forget(&pl, p);
 	}
 }
 
@@ -12276,12 +12451,14 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 	const ShclTrivia *st = over->nodes.data[ok].trivia;
 	if (!st) return;
 	ShclTrivia *bt = triv_mut(a, &NODE(d, base));
+	ShclVecLead lines = {0};
 	for (size_t i = 0; i < st->leading.len; i++)
-		ShclVecLead_push(a, &bt->leading, lead_moved(a, &st->leading.data[i]));
+		ShclVecLead_push(&d->scratch, &lines, lead_moved(a, &st->leading.data[i]));
 	if (st->trailing.n) {
 		if (bt->trailing.n == 0) bt->trailing = s_dup(a, st->trailing);
-		else ShclVecLead_push(a, &bt->leading, lead_plain(s_dup(a, st->trailing)));
+		else ShclVecLead_push(&d->scratch, &lines, lead_plain(s_dup(a, st->trailing)));
 	}
+	adopt_heir(d, &NODE(d, base), lines);
 	for (size_t i = 0; i < st->after.len; i++)
 		ShclVecLead_push(a, &bt->after, lead_moved(a, &st->after.data[i]));
 	for (size_t i = 0; i < st->inside.len; i++)
@@ -12309,38 +12486,21 @@ static void adopt_trivia(shcl_doc *d, size_t base, const shcl_doc *over, size_t 
 	sort_item_lines(d, base);
 }
 
-/* True when child pos of kids has lines under its block at its own level that
-   a blank sets off from the next child, so they are its own. */
-static int set_off_tail(const shcl_doc *over, ShclVecSize kids, size_t pos) {
-	ShclVecLead after = triv_after(&over->nodes.data[kids.data[pos]]);
-	int off = 0;
-	for (size_t i = 0; i < after.len && !off; i++) off = after.data[i].depth == 0;
-	if (!off || pos + 1 >= kids.len) return 0;
-	const ShclNode *nd = &over->nodes.data[kids.data[pos + 1]];
-	ShclVecLead lead = triv_leading(nd);
-	return lead.len ? lead.data[0].blank_before : nd->blank_before;
+/* blank_under for the last top-level field. A stamp doesn't count, since a save adds it. */
+static int blank_footer(const ShclVecLead *orphans) {
+	return orphans->len && orphans->data[0].blank_before && !s_starts(orphans->data[0].text, SHCL_STAMP_HEAD);
 }
 
-/* A blank above the node's comments, else above its line. */
-static void blank_over(ShclNode *nd) {
-	if (nd->trivia && nd->trivia->leading.len) nd->trivia->leading.data[0].blank_before = 1;
-	else nd->blank_before = 1;
-}
-
-/* The layer's opening lines of block bp, and the lines under a child in tails,
-   keep the blank under them. Else the settle files them as the next child's
-   comments, which is where a reload of the text without the blank puts them
-   (2026112112314153). The top of the file is merge_top's. */
-static void keep_set_off(shcl_doc *d, size_t bp, const shcl_doc *over, size_t op, const ShclCMap *tails) {
+/* The opening lines of block bp, and the lines under a child in tails, keep the blank under them. Else the settle files them as the next child's comments, which is where a reload of the text without the blank puts them (2026112112314153). The layer's at the top of the file are merge_top's. */
+static void keep_set_off(shcl_doc *d, size_t bp, const ShclCMap *tails) {
 	ShclVecSize kids = NODE(d, bp).children;
-	if (bp != ROOT && triv_head(&over->nodes.data[op]).len && kids.len) blank_over(&NODE(d, kids.data[0]));
-	if (!tails->len) return;
-	for (size_t i = 0; i + 1 < kids.len; i++) {
-		size_t c = kids.data[i];
-		for (ShclCMapEnt *e = cmap_first(tails, (uint64_t)c); e; e = cmap_next(e, (uint64_t)c))
-			if (e->val == c) { blank_over(&NODE(d, kids.data[i + 1])); break; }
-	}
+	if (kids.len && triv_head(&NODE(d, bp)).len) blank_over(&NODE(d, kids.data[0]));
+	if (tails->len) set_off_tails(d, bp, tails);
 }
+
+/* A block the overlay merges, its layer's twin, and whether each has a blank under it in its own file. */
+typedef struct { size_t node, from; int blank, over_blank; } ShclLevel;
+DEFINE_VEC(ShclVecLevel, ShclLevel)
 
 // One grouping pass over each side, then a single children rebuild: the old
 // shape re-filtered the over side per distinct name and re-scanned (and
@@ -12349,7 +12509,8 @@ static void keep_set_off(shcl_doc *d, size_t bp, const shcl_doc *over, size_t op
 // One level of the overlay. The pairs whose subtrees still have to be merged
 // go on pending, in order.
 // codeql[cpp/complex-block] laid out as the Rust reference's w_overlay is, for parity
-static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t op, ShclVecNodePair *pending) {
+static void w_overlay_level(shcl_doc *d, const shcl_doc *over, ShclLevel at, ShclVecLevel *pending) {
+	const size_t bp = at.node, op = at.from;
 	ShclArena *a = &d->arena;
 	ShclArena *t = &d->scratch;
 	ShclVecSize okids = over->nodes.data[op].children; // const doc: stable
@@ -12412,8 +12573,12 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 			if (merge_eq(NODE(d, e->val).name, &NODE(d, e->val).value, nm, &NODE(d, b).value)) { seenk = 1; break; }
 		if (!seenk) cmap_put(t, &by_key, hk, b);
 	}
-	for (size_t j = 0; j < base.len; j++)
-		if (set_off_tail(d, base, j)) cmap_put(t, &tails, (uint64_t)base.data[j], base.data[j]);
+	/* The ones with a blank under them, asked before the list below changes. */
+	ShclCMap ends; memset(&ends, 0, sizeof ends);
+	for (size_t j = 0; j < base.len; j++) {
+		if (set_off_tail(d, base, j, at.blank)) cmap_put(t, &tails, (uint64_t)base.data[j], base.data[j]);
+		if (blank_under(d, base, j, at.blank)) cmap_put(t, &ends, (uint64_t)base.data[j], base.data[j]);
+	}
 	// Decide per name. A name whose over-side nodes are all leaves is an
 	// override - but only when the base side of the group is leaf-shaped too.
 	// Against a base container, a childless over-node is a wrapper mention,
@@ -12446,7 +12611,7 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 			for (size_t i = 0; i < grp.len; i++) {
 				size_t pos = grp.data[i];
 				size_t c = w_clone_subtree(d, over, okids.data[pos], bp, 1);
-				if (set_off_tail(over, okids, pos)) cmap_put(t, &tails, (uint64_t)c, c);
+				if (set_off_tail(over, okids, pos, at.over_blank)) cmap_put(t, &tails, (uint64_t)c, c);
 				if (inb) ShclVecSize_push(t, &rep[gi], c);
 				else { app_at[pos] = c; nappended++; }
 			}
@@ -12457,7 +12622,8 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 				   the parser promised to keep, so those move onto the
 				   replacement. A comment starts with `#`, a retained line
 				   never does. The texts already live in the document arena. */
-				ShclVecLead kept = {0}, inside = {0};
+				ShclVecLead kept = {0}, inside = {0}, under = {0};
+				const size_t last = rep[gi].data[rep[gi].len - 1];
 				for (size_t i = 0; i < named[bni].len; i++) {
 					size_t b = named[bni].data[i];
 					const ShclTrivia *bt = NODE(d, b).trivia;
@@ -12493,7 +12659,18 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 							}
 						}
 					}
-					for (size_t k = below; k < bt->after.len; k++) ShclVecLead_push(t, &kept, bt->after.data[k]);
+					if (below < bt->after.len && bt->after.data[below].text.n && bt->after.data[below].text.p[0] == '#') {
+						/* A blank set them off from the leaf, so they stay below it. */
+						for (size_t k = below; k < bt->after.len; k++) ShclVecLead_push(t, &under, bt->after.data[k]);
+						if (has_tail(&tails, b) && !has_tail(&tails, last)) cmap_put(t, &tails, (uint64_t)last, last);
+					} else {
+						for (size_t k = below; k < bt->after.len; k++) ShclVecLead_push(t, &kept, bt->after.data[k]);
+					}
+				}
+				if (under.len) {
+					ShclVecLead *after = &triv_mut(a, &NODE(d, last))->after;
+					for (size_t k = 0; k < under.len; k++) ShclVecLead_push(a, after, under.data[k]);
+					restep(after);
 				}
 				if (kept.len) {
 					ShclTrivia *ct = triv_mut(a, &NODE(d, rep[gi].data[0]));
@@ -12542,19 +12719,19 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 					}
 				}
 				if (b != (size_t)-1) {
-					if (set_off_tail(over, okids, pos)) cmap_put(t, &tails, (uint64_t)b, b);
+					if (set_off_tail(over, okids, pos, at.over_blank)) cmap_put(t, &tails, (uint64_t)b, b);
 					adopt_trivia(d, b, over, ok);
-					ShclNodePair pr; pr.node = b; pr.from = ok;
-					ShclVecNodePair_push(t, pending, pr);
+					ShclLevel lv; lv.node = b; lv.from = ok; lv.blank = has_tail(&ends, b); lv.over_blank = blank_under(over, okids, pos, at.over_blank);
+					ShclVecLevel_push(t, pending, lv);
 				}
 				else {
 					app_at[pos] = w_clone_subtree(d, over, ok, bp, 1); nappended++;
-					if (set_off_tail(over, okids, pos)) cmap_put(t, &tails, (uint64_t)app_at[pos], app_at[pos]);
+					if (set_off_tail(over, okids, pos, at.over_blank)) cmap_put(t, &tails, (uint64_t)app_at[pos], app_at[pos]);
 				}
 			}
 		}
 	}
-	if (!any_rep && nappended == 0) { keep_set_off(d, bp, over, op, &tails); return; }
+	if (!any_rep && nappended == 0) { keep_set_off(d, bp, &tails); return; }
 	// Rebuild once: each replaced group goes to its name's first original
 	// position (dropped nodes stay in the arena, unreferenced - reads and
 	// emit walk children from the root), appends go at the end. One splice
@@ -12580,6 +12757,7 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 			ShclVecSize_push(t, &nw, b);
 		}
 	}
+	if (bp != ROOT && base.len && okids.len && app_at[0] != (size_t)-1) open_again(triv_leading(&NODE(d, app_at[0])));
 	for (size_t k = 0; k < okids.len; k++) if (app_at[k] != (size_t)-1) ShclVecSize_push(t, &nw, app_at[k]);
 	/* Into the parent's own array when it fits, which a leaf override always
 	   does: an exact-sized copy per merge abandoned the whole list in the
@@ -12594,7 +12772,7 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
 	for (size_t k = 0; k < nw.len; k++) kept.data[k] = nw.data[k];
 	kept.len = nw.len;
 	NODE(d, bp).children = kept;
-	keep_set_off(d, bp, over, op, &tails);
+	keep_set_off(d, bp, &tails);
 }
 
 /* The reference recurses once per level here. This keeps its own stack, as
@@ -12603,16 +12781,16 @@ static void w_overlay_level(shcl_doc *d, size_t bp, const shcl_doc *over, size_t
    changes no result, and the walk stays depth-first and in order. touched
    gets the base blocks it visits, which are the ones a merge settles. */
 static void w_overlay(shcl_doc *d, size_t bp, const shcl_doc *over, size_t op, ShclVecSize *touched) {
-	ShclVecNodePair todo; memset(&todo, 0, sizeof todo);
-	ShclNodePair top; top.node = bp; top.from = op;
-	ShclVecNodePair_push(&d->scratch, &todo, top);
+	ShclVecLevel todo; memset(&todo, 0, sizeof todo);
+	ShclLevel top; top.node = bp; top.from = op; top.blank = blank_footer(&d->orphans); top.over_blank = blank_footer(&over->orphans);
+	ShclVecLevel_push(&d->scratch, &todo, top);
 	while (todo.len) {
-		ShclNodePair p = todo.data[--todo.len];
+		ShclLevel p = todo.data[--todo.len];
 		ShclVecSize_push(&d->scratch, touched, p.node);
 		size_t first = todo.len;
-		w_overlay_level(d, p.node, over, p.from, &todo);
+		w_overlay_level(d, over, p, &todo);
 		for (size_t lo = first, hi = todo.len; lo + 1 < hi; lo++, hi--) {
-			ShclNodePair t = todo.data[lo]; todo.data[lo] = todo.data[hi - 1]; todo.data[hi - 1] = t;
+			ShclLevel t = todo.data[lo]; todo.data[lo] = todo.data[hi - 1]; todo.data[hi - 1] = t;
 		}
 		/* A merge writes a list in brackets, once its child list is final. */
 		if (p.node != bp) bracket(d, &NODE(d, p.node));
@@ -15090,7 +15268,9 @@ static int keep_lines(shcl_doc *d, ShclKeepOwn *own, jmp_buf *panic, ShclStr *ou
 			}
 			for (size_t k = end[prev] + 1; k < l; k++)
 				if (!kl_skip(k, took, cut, end) && (blanks_stay || !kl_blank(KL_LINE(k)) || k < last)) { sb_putS(a, &ob, KL_LINE(k)); wrote[k] = 1; left[k] = 0; }
-			if (!blanks) for (size_t k = 0; k < u->blanks; k++) sb_puts(a, &ob, eol);
+			/* The load made this blank itself, and a load of the kept lines makes it again. */
+			int made = from && from->blanks > 0 && at[l] > 0 && wasU.data[at[l] - 1].line == prev;
+			if (!blanks && !made) for (size_t k = 0; k < u->blanks; k++) sb_puts(a, &ob, eol);
 		} else if (known && blanks_stay && l > 1 && kl_blank(KL_LINE(l - 1)) && !kl_skip(l - 1, took, cut, end)) {
 			size_t k = l - 1;
 			while (k > 1 && kl_blank(KL_LINE(k - 1))) k--;

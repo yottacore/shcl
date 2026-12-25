@@ -13,8 +13,8 @@ items:
 	# first element
 	- one
 	- two  # second
-# note between header and fence
 
+# note between header and fence
 logs:
 	~~~text
 	# not a comment, content

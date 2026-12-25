@@ -1233,13 +1233,16 @@ fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 	if let (Some(a), Some(lt)) = (above, arena[loser].trivia.as_deref_mut())
 		&& !lt.head.is_empty()
 	{
-		let moved = std::mem::take(&mut lt.head);
+		let mut moved = std::mem::take(&mut lt.head);
+		// Set off, or they'd read as that last child's own.
+		moved[0].blank_before = true;
 		arena[a].triv_mut().after.extend(moved);
 	}
 	arena[survivor].children.extend(kids);
 	if let Some(mut lt) = arena[loser].trivia.take() {
 		let st = arena[survivor].triv_mut();
 		st.leading.append(&mut lt.leading);
+		open_again(&mut lt.head);
 		st.head.append(&mut lt.head);
 		if !lt.trailing.is_empty() {
 			if st.trailing.is_empty() {
@@ -1250,10 +1253,57 @@ fn fold_node_into(arena: &mut [NodeData], survivor: usize, loser: usize) {
 			}
 		}
 		st.after.append(&mut lt.after);
+		open_again(&mut lt.inside);
 		st.inside.append(&mut lt.inside);
 		st.among.append(&mut lt.among);
 		st.notes.append(&mut lt.notes);
 	}
+}
+
+/// A blank above the comments that open a block again, whether a field follows them or not. It keeps them apart from what the block has already, and a field that a set adds there then reads the same as in a load of the kept lines (2026122423040256). Beside a kept line they stay as built.
+fn open_again(lines: &mut [Lead]) {
+	if !lines.iter().any(Lead::is_kept_line)
+		&& let Some(l) = lines.first_mut()
+	{
+		l.blank_before = true;
+	}
+}
+
+/// open_again() for the comments right above a node.
+fn open_again_above(nd: &mut NodeData) {
+	if let Some(t) = nd.trivia.as_mut() {
+		open_again(&mut t.leading);
+	}
+}
+
+/// A fold's comments go right above the node's line, so the node's blank goes above them, or it would set them off as the field above's (2026122412513590). Kept lines stay as built.
+fn own_blank(nd: &mut NodeData) {
+	if !nd.blank_before || nd.leading().iter().any(Lead::is_kept_line) {
+		return;
+	}
+	if let Some(l) = nd.trivia.as_mut().and_then(|t| t.leading.first_mut()) {
+		l.blank_before = true;
+		nd.blank_before = false;
+	}
+}
+
+/// Comments between a header and its raw block go above the header, so neither the header's blank nor one among them may set any of them off (2026122420095423). Kept lines stay as built.
+fn own_run(nd: &mut NodeData) {
+	if !matches!(nd.value, Value::Raw(_)) || nd.leading().iter().any(Lead::is_kept_line) {
+		return;
+	}
+	let line = nd.line;
+	let Some(at) = nd
+		.leading()
+		.iter()
+		.position(|l| l.line == 0 || l.line > line)
+	else {
+		return;
+	};
+	for l in &mut nd.triv_mut().leading[at.max(1)..] {
+		l.blank_before = false;
+	}
+	own_blank(nd);
 }
 
 /// The lines among a list's items and the comments on them, back in item order after another list's went on the end.
@@ -1288,7 +1338,7 @@ fn settle_block(arena: &mut [NodeData], n: usize, from: usize) -> bool {
 	}
 	// After the join, which can take the last child.
 	settle_head(arena, n);
-	settle_inside(arena, n);
+	settle_inside(arena, n, from);
 	settle_tail(arena, n);
 	joined
 }
@@ -1352,14 +1402,18 @@ fn set_off(n: usize, blank: bool, at: impl Fn(usize) -> (bool, bool)) -> usize {
 
 /// A block's inside comments go to its last child's own, where a reload
 /// files them. A no-op with no children.
-fn settle_inside(arena: &mut [NodeData], n: usize) {
+fn settle_inside(arena: &mut [NodeData], n: usize, from: usize) {
 	let Some(&kid) = arena[n].children.last() else {
 		return;
 	};
 	if let Some(t) = arena[n].trivia.as_deref_mut()
 		&& !t.inside.is_empty()
 	{
-		let moved = std::mem::take(&mut t.inside);
+		let mut moved = std::mem::take(&mut t.inside);
+		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built.
+		if from > 0 && moved.iter().all(|l| l.text.starts_with('#')) {
+			moved[0].blank_before = true;
+		}
 		arena[kid].triv_mut().after.extend(moved);
 	}
 }
@@ -1440,16 +1494,45 @@ fn refile_pair(arena: &mut [NodeData], owner: usize, next: usize) {
 	}
 }
 
-/// True when child `pos` of `kids` has lines under its block at its own level
-/// that a blank sets off from the next child, so they are its own.
-fn set_off_tail(arena: &[NodeData], kids: &[usize], pos: usize) -> bool {
-	arena[kids[pos]].after().iter().any(|l| l.depth == 0)
-		&& kids.get(pos + 1).is_some_and(|&n| {
-			let nd = &arena[n];
-			nd.leading()
-				.first()
-				.map_or(nd.blank_before, |l| l.blank_before)
-		})
+/// True when child `pos` of `kids` has lines under its block at its own level that a blank sets off from what follows, so they are its own.
+fn set_off_tail(arena: &[NodeData], kids: &[usize], pos: usize, below: bool) -> bool {
+	let nd = &arena[kids[pos]];
+	own_tail(nd)
+		&& (blank_under(arena, kids, pos, below)
+			|| pos + 1 >= kids.len() && nd.after().iter().any(|l| l.blank_before))
+}
+
+/// True when child `pos` of `kids` has a blank under it. `below` is the answer for the block they're in, which the last one takes.
+fn blank_under(arena: &[NodeData], kids: &[usize], pos: usize, below: bool) -> bool {
+	kids.get(pos + 1).map_or(below, |&n| {
+		let nd = &arena[n];
+		nd.leading()
+			.first()
+			.map_or(nd.blank_before, |l| l.blank_before)
+	})
+}
+
+/// blank_under() for the last top-level field. A stamp doesn't count, since a save adds it.
+fn blank_footer(orphans: &[Lead]) -> bool {
+	orphans
+		.first()
+		.is_some_and(|l| l.blank_before && !l.text.starts_with(STAMP_HEAD))
+}
+
+/// A blank under each child in `tails`, whose own lines another field now follows, so they stay its own.
+fn set_off_tails(arena: &mut [NodeData], parent: usize, tails: &HashSet<usize>) {
+	for i in 1..arena[parent].children.len() {
+		let kids = &arena[parent].children;
+		let (above, next) = (kids[i - 1], kids[i]);
+		if tails.contains(&above) {
+			blank_over(&mut arena[next]);
+		}
+	}
+}
+
+/// True when a node has lines under its block at its own level.
+fn own_tail(nd: &NodeData) -> bool {
+	nd.after().iter().any(|l| l.depth == 0)
 }
 
 /// A blank above the node's comments, else above its line.
@@ -1558,7 +1641,7 @@ fn fold_list_into_empty(arena: &mut [NodeData], empty: usize, list: usize) -> bo
 	// The binding's lines inside its block now follow the list's fields,
 	// where a reload files them. No merge or remove settles this block
 	// after the join.
-	settle_inside(arena, empty);
+	settle_inside(arena, empty, 1);
 	true
 }
 
@@ -1625,7 +1708,7 @@ enum Spot {
 	Footer,
 }
 
-/// Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap. A caller that changes a list calls `forget`.
+/// Where nodes sit in their parents' lists, for a loop that asks about many: a walk of the list for each made a load or a remove quadratic (2026122219521686). Walks until that costs as much as the table, so one question stays cheap.
 #[derive(Default)]
 struct Places {
 	at: Vec<usize>,
@@ -1658,12 +1741,6 @@ impl Places {
 			for (k, &c) in arena[p].children.iter().enumerate() {
 				self.at[c] = k;
 			}
-		}
-	}
-
-	fn forget(&mut self, p: usize) {
-		if let Some(s) = self.seen.get_mut(p) {
-			*s = false;
 		}
 	}
 
@@ -6816,6 +6893,10 @@ struct Parser<'a> {
 	// Each fold or re-mention, for adopt_folded(): the node a later line
 	// joined, that line, and the blank above it.
 	folded: Vec<(usize, usize, bool)>,
+	// The node the last field, item or fence line bound, which the comments after it were read under.
+	last_bound: usize,
+	// Nodes whose own lines need a blank under them once another field follows, for set_off_tails().
+	tails: HashSet<usize>,
 	// Node -> line of the re-open that H002-hinted it. A merge under a hinted
 	// container combines the same two textual regions, so it hints too even
 	// when it ends up on the newest child at its own scope - that is how every
@@ -6959,6 +7040,8 @@ impl<'a> Parser<'a> {
 			saw_blank: false,
 			star_open: None,
 			folded: Vec::new(),
+			last_bound: ROOT,
+			tails: HashSet::new(),
 			reentered: HashMap::new(),
 			lost: 0,
 			kept_owed: 0,
@@ -7425,7 +7508,7 @@ impl<'a> Parser<'a> {
 	}
 
 	/// A node's children but for the holes.
-	fn kids(&self, parent: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
+	fn kids(&self, parent: usize) -> impl Iterator<Item = usize> + '_ {
 		let kids = self.arena[parent].children.iter().copied();
 		kids.filter(|&c| self.kin.get(c).is_none_or(|k| k.seq != NIL))
 	}
@@ -7467,6 +7550,12 @@ impl<'a> Parser<'a> {
 		if list && !self.arena[kept].star_list {
 			self.listed.insert(kept);
 		}
+		if self.last_bound == gone {
+			self.last_bound = kept;
+		}
+		if own_tail(&self.arena[gone]) {
+			self.tails.insert(kept);
+		}
 		self.child_map[gone] = None;
 		self.disp_map[gone] = None;
 		self.kin[gone].seq = NIL;
@@ -7498,6 +7587,7 @@ impl<'a> Parser<'a> {
 	/// Hand pending leading comments (and this line's trailing one) to a node.
 	/// First trailing wins; a later one demotes to leading so nothing is lost.
 	fn attach_trivia(&mut self, node: usize, indent: &str, trailing: Option<&str>) {
+		self.last_bound = node;
 		if !self.pending.is_empty() {
 			let t = self.arena[node].triv_mut();
 			let (mut chain, mut held) = (Vec::new(), Vec::new());
@@ -7530,7 +7620,7 @@ impl<'a> Parser<'a> {
 	/// (`inside`) - so a header whose children are all commented still owns
 	/// them at their depth. Runs before the incoming line resolves (and at
 	/// end of parse with the empty indent, so tail comments keep their block).
-	fn hang_deeper_pending(&mut self, new_indent: &str) {
+	fn hang_deeper_pending(&mut self, new_indent: &str, blank: bool) {
 		if self.pending.is_empty() {
 			return;
 		}
@@ -7550,11 +7640,13 @@ impl<'a> Parser<'a> {
 		// with it instead. What sits before `start` stays, so no comment
 		// after it can hang. A kept field line is the exception below.
 		let mut kept = start > 0;
+		let fields = pending[start..].iter().any(|p| is_field(&p.text));
 		// Where the last comment went: (stack index, node, at its own level).
 		let mut last: Option<(usize, usize, bool)> = None;
 		let mut chain: Vec<(&str, usize)> = Vec::new();
 		let mut held: Vec<(&str, usize)> = Vec::new();
 		let mut last_field: Option<(usize, usize, bool)> = None;
+		let mut again = !fields && self.opened_again();
 		for r in start..pending.len() {
 			let p = &mut pending[r];
 			// A kept field line goes to the block it sits in whatever stays
@@ -7640,11 +7732,30 @@ impl<'a> Parser<'a> {
 						line: p.line,
 						kept: false,
 					});
-					let t = self.arena[at.1].triv_mut();
-					if at.2 {
-						t.after.extend(leads);
+					// Under a field but a level up, they're that field's all the same. Not in a run with a kept line, or 2 of those could change places.
+					let under = if at.2 {
+						Some(at.1)
+					} else if !fields {
+						self.read_under(at.1)
 					} else {
-						t.inside.extend(leads);
+						None
+					};
+					if let Some(n) = under {
+						self.arena[n].triv_mut().after.extend(leads);
+						// The last one in the list is never a hole.
+						let up = self.arena[n].parent;
+						if p.blank_before
+							|| pending.get(r + 1).map_or(blank, |x| x.blank_before)
+							|| self.arena[up].children.last() != Some(&n)
+						{
+							self.tails.insert(n);
+						}
+					} else {
+						if again && at.1 == self.last_bound {
+							open_again(&mut leads);
+							again = false;
+						}
+						self.arena[at.1].triv_mut().inside.extend(leads);
 					}
 					continue;
 				}
@@ -7961,33 +8072,114 @@ impl<'a> Parser<'a> {
 		head
 	}
 
-	/// The pending comments a blank sets off from the field line that just
-	/// bound `node` go to the node written above it, as its trailing lines,
-	/// or with none, to its parent as the lines that open its block. A dotted
-	/// line is written as its last name, so that name's place decides. A
-	/// line that joined an earlier node is written after the parent's last
-	/// child.
-	fn give_set_off(&mut self, node: usize, line: usize, indent: &str, blank: bool) {
+	/// The node of the first name on a path whose block the last bound line isn't in. `node` is the one the path's last name bound, and it's returned when there's no such name.
+	fn new_ground(&self, node: usize, nsegs: usize) -> usize {
+		let mut n = self.last_bound;
+		let (mut at, mut deep) = (self.depth_of(node), self.depth_of(n));
+		let (mut top, mut name) = (node, node);
+		for _ in 0..nsegs {
+			while deep > at {
+				n = self.arena[n].parent;
+				deep -= 1;
+			}
+			if n == name {
+				break;
+			}
+			top = name;
+			name = self.arena[name].parent;
+			at -= 1;
+		}
+		top
+	}
+
+	/// How many levels down from the root `node` is.
+	fn depth_of(&self, node: usize) -> usize {
+		let (mut n, mut deep) = (node, 0);
+		while n != ROOT {
+			n = self.arena[n].parent;
+			deep += 1;
+		}
+		deep
+	}
+
+	/// The child of `parent` that the pending comments were read under, or None when the last bound line isn't in its block.
+	fn read_under(&self, parent: usize) -> Option<usize> {
+		let mut n = self.last_bound;
+		while n != ROOT && self.arena[n].parent != parent {
+			n = self.arena[n].parent;
+		}
+		(n != ROOT).then_some(n)
+	}
+
+	/// True when the last bound line named a node an earlier line made, so it opened that one's block again.
+	fn opened_again(&self) -> bool {
+		self.folded.last().is_some_and(|f| f.0 == self.last_bound)
+	}
+
+	/// The last child that the parent of `node` had before the line that bound `node`.
+	fn child_above(&self, node: usize, line: usize) -> Option<usize> {
+		let kids = &self.arena[self.arena[node].parent].children;
+		if self.arena[node].line != line {
+			return kids.last().copied();
+		}
+		match self.kin.get(node) {
+			Some(k) => (k.prev != NIL).then_some(k.prev),
+			None => kids.iter().rev().nth(1).copied(),
+		}
+	}
+
+	/// The pending comments a blank sets off from the field line that just bound `node` go to the field they were read under, as its trailing lines, or with none in the block, to the parent as the lines that open it. For a dotted line, the block is the one with the first name whose own block the line above isn't in (2026122416312715). Returns the blank the line still has: one that sets a run off from a new name goes above that name.
+	fn give_set_off(
+		&mut self,
+		node: usize,
+		nsegs: usize,
+		line: usize,
+		indent: &str,
+		blank: bool,
+	) -> bool {
+		let nd = &self.arena[node];
+		if nsegs == 1
+			&& nd.line == line
+			&& nd.parent == self.last_bound
+			&& self.opened_again()
+			&& self.pending.iter().all(|p| p.text.starts_with('#'))
+			&& let Some(p) = self.pending.first_mut()
+		{
+			p.blank_before = true;
+		}
 		let p = &self.pending;
 		let cut = set_off(p.len(), blank, |k| {
 			(p[k].text.starts_with('#'), p[k].blank_before)
 		});
 		if cut == 0 {
-			return;
+			return blank;
 		}
-		let parent = self.arena[node].parent;
-		let above = {
-			let mut kids = self.kids(parent).rev();
-			if self.arena[node].line == line {
-				kids.find(|&c| c == node).and_then(|_| kids.next())
-			} else {
-				kids.next()
-			}
+		let top = self.new_ground(node, nsegs);
+		let parent = self.arena[top].parent;
+		if let Some(above) = self.child_above(top, line) {
+			let under = self.read_under(parent).unwrap_or_else(|| {
+				// The block was opened again, so they open it a second time, under the last child it has.
+				self.pending[0].blank_before = true;
+				above
+			});
+			self.give_pending(under, indent, cut, Site::After);
+			self.tails.insert(under);
+		} else {
+			self.give_pending(parent, indent, cut, Site::Head);
+		}
+		if top == node || self.arena[top].line != line {
+			return blank;
+		}
+		// A kept field line goes above that name with the blank it has.
+		if self.pending.iter().any(|p| is_field(&p.text)) {
+			return blank;
+		}
+		self.arena[top].blank_before = true;
+		let Some(p) = self.pending.first_mut() else {
+			return false;
 		};
-		match above {
-			Some(a) => self.give_pending(a, indent, cut, Site::After),
-			None => self.give_pending(parent, indent, cut, Site::Head),
-		}
+		p.blank_before = false;
+		blank
 	}
 
 	/// The first `count` pending lines become the node's leading lines, the
@@ -8790,7 +8982,7 @@ impl<'a> Parser<'a> {
 			}
 			// Any other line consumes the pending blank; only a field line that
 			// binds turns it into grouping.
-			let had_blank = std::mem::take(&mut self.saw_blank);
+			let mut had_blank = std::mem::take(&mut self.saw_blank);
 			// A binding line claims the pending comments - but deeper-written
 			// ones hang on their own block first. A line refused for where it
 			// sits closes nothing, so it leaves them for the next line: kept,
@@ -8799,7 +8991,7 @@ impl<'a> Parser<'a> {
 			let found = self.locate(indent);
 			let placed = found.0.is_some_and(|p| p != DEAD);
 			if placed {
-				self.hang_deeper_pending(indent);
+				self.hang_deeper_pending(indent, had_blank);
 			}
 			// Child-indent fence: a value line for its parent field. The fence
 			// and its info string are the value; a comment may follow them.
@@ -9232,15 +9424,7 @@ impl<'a> Parser<'a> {
 			}
 			if let Some(node) = self.attach_path(parent, scan.segments, value, lineno, indent) {
 				if !held_open {
-					// A kept line before a dotted line goes to its first name,
-					// below, so a run set off from it goes above that name.
-					let level = nsegs > 1 && self.pending.iter().any(|p| is_field(&p.text));
-					let at = if level {
-						self.head_of(node, nsegs)
-					} else {
-						node
-					};
-					self.give_set_off(at, lineno, indent, had_blank);
+					had_blank = self.give_set_off(node, nsegs, lineno, indent, had_blank);
 				}
 				if src_text.is_some()
 					&& unit_named(&self.arena[node].name)
@@ -9319,7 +9503,7 @@ impl<'a> Parser<'a> {
 		// Indented tail comments keep their block; only top-level ones orphan.
 		// Before the last list closes, which can fold it into an earlier one:
 		// its own comments come first there.
-		self.hang_deeper_pending("");
+		self.hang_deeper_pending("", false);
 		self.stack.truncate(1);
 		self.close_list();
 		self.late = false;
@@ -9339,9 +9523,6 @@ impl<'a> Parser<'a> {
 		for n in 0..self.kin.len() {
 			self.close_holes(n);
 			sort_item_lines(&mut self.arena[n]);
-		}
-		for n in 0..self.arena.len() {
-			settle_block(&mut self.arena, n, 1);
 		}
 		self.emit_repeated_leaf_hints();
 		// Line order, so a hint found only after the pass (a fold, a repeated
@@ -9382,6 +9563,7 @@ impl<'a> Parser<'a> {
 			});
 		}
 		let folded = std::mem::take(&mut self.folded);
+		let tails = std::mem::take(&mut self.tails);
 		let mut doc = Document {
 			arena: self.arena,
 			diags: self.diags,
@@ -9406,7 +9588,19 @@ impl<'a> Parser<'a> {
 			seen: Box::default(),
 			newer,
 		};
+		let blocks: HashSet<usize> = tails.iter().map(|&n| doc.arena[n].parent).collect();
+		// First, since it moves a blank between 2 fields' comments down, and the ones after it have to put one back there (2026122419225984).
 		doc.adopt_folded(folded);
+		for nd in &mut doc.arena {
+			own_run(nd);
+		}
+		for p in blocks {
+			set_off_tails(&mut doc.arena, p, &tails);
+		}
+		// After the fold hands on the later lines' blanks, or a run one of those sets off is filed as the next field's.
+		for n in 0..doc.arena.len() {
+			settle_block(&mut doc.arena, n, 1);
+		}
 		// After the fold, which can give the first node a blank from a later
 		// line and the footer lines read before the ones there.
 		settle_first_blank(&mut doc.arena, &mut doc.orphans);
@@ -12024,7 +12218,10 @@ fn keep_lines_as(src: &str, doc: &Document, drop_bare: bool, bare: &mut bool) ->
 					left[k] = false;
 				}
 			}
-			if !blanks {
+			// The load made this blank itself, and a load of the kept lines makes it again.
+			let made =
+				from.is_some_and(|w| w.blanks > 0 && at[l] > 0 && was[at[l] - 1].line == prev);
+			if !blanks && !made {
 				(0..u.blanks).for_each(|_| out.push_str(eol));
 			}
 		} else if known && blanks_stay && l > 1 && blank(l - 1) && !skip(l - 1) {
@@ -15837,12 +16034,19 @@ impl Document {
 		// The data does not change, so the kept lines beside the loser stay
 		// where they were, as a remove leaves them. Only the comments written
 		// against it go with it.
+		let siblings = &self.arena[parent].children;
+		let below = blank_under(&self.arena, siblings, pos(survivor), false);
 		let (left, blank) = beside_kept(&mut self.arena[loser], false);
+		let tail = own_tail(&self.arena[loser]);
 		// The fold appends, so what moved is the survivor's new tail.
 		let kept = self.arena[survivor].children.len();
 		fold_node_into(&mut self.arena, survivor, loser);
 		sort_item_lines(&mut self.arena[survivor]);
+		own_blank(&mut self.arena[survivor]);
 		self.arena[parent].children.retain(|&c| c != loser);
+		if tail {
+			set_off_tails(&mut self.arena, parent, &HashSet::from([survivor]));
+		}
 		self.adopt(self.heir_at(parent, at), left, blank);
 		self.settle(parent, 1);
 		if let Some(ix) = self.index.get_mut() {
@@ -15853,7 +16057,7 @@ impl Document {
 				ix.append(name_key(survivor, name), k);
 			}
 		}
-		self.fold_dups_below(survivor);
+		self.fold_dups_below(survivor, kept, below);
 	}
 
 	/// The write-side twin of `settle_fence_trailing`: only the written name's
@@ -15903,10 +16107,17 @@ impl Document {
 	/// Folding moves the loser's children up a level, where they can collide
 	/// with the survivor's own. The parser's fold is depth-first for the same
 	/// reason; only a node that just received children can hold a new pair.
-	fn fold_dups_below(&mut self, start: usize) {
-		let mut stack = vec![start];
-		while let Some(parent) = stack.pop() {
+	/// The children from `cut` on are the loser's, and `below` is whether a blank was under the survivor's own, which the load knows from the lines (2026122423582462).
+	fn fold_dups_below(&mut self, start: usize, cut: usize, below: bool) {
+		let mut stack = vec![(start, cut, below)];
+		while let Some((parent, cut, below)) = stack.pop() {
 			let kids = std::mem::take(&mut self.arena[parent].children);
+			// The settle above can have joined a list away.
+			let mine = &kids[..cut.min(kids.len())];
+			let ends: HashSet<usize> = (0..mine.len())
+				.filter(|&j| blank_under(&self.arena, mine, j, below))
+				.map(|j| mine[j])
+				.collect();
 			let mut first: U64Map<Slot> =
 				U64Map::with_capacity_and_hasher(kids.len(), Default::default());
 			let mut keep: Vec<usize> = Vec::with_capacity(kids.len());
@@ -15914,7 +16125,13 @@ impl Document {
 			// node that stays.
 			let mut left: Vec<Lead> = Vec::new();
 			let mut blank = false;
-			for c in kids {
+			let mut tails: HashSet<usize> = HashSet::new();
+			if let Some(&last) = mine.last()
+				&& set_off_tail(&self.arena, mine, mine.len() - 1, below)
+			{
+				tails.insert(last);
+			}
+			for (at, &c) in kids.iter().enumerate() {
 				let h = merge_hash(&self.arena[c].name, &self.arena[c].value);
 				let survivor = first.get(&h).and_then(|s| {
 					s.first_match(|x| {
@@ -15928,12 +16145,16 @@ impl Document {
 				});
 				match survivor {
 					Some(s) => {
-						let mut mine;
-						(mine, blank) = beside_kept(&mut self.arena[c], blank);
-						left.append(&mut mine);
+						let mut lines;
+						(lines, blank) = beside_kept(&mut self.arena[c], blank);
+						left.append(&mut lines);
+						if own_tail(&self.arena[c]) {
+							tails.insert(s);
+						}
 						let kept = self.arena[s].children.len();
 						fold_node_into(&mut self.arena, s, c);
 						sort_item_lines(&mut self.arena[s]);
+						own_blank(&mut self.arena[s]);
 						if let Some(ix) = self.index.get_mut() {
 							ix.unlink(name_key(parent, &self.arena[c].name), c);
 							for &k in &self.arena[s].children[kept..] {
@@ -15942,9 +16163,12 @@ impl Document {
 								ix.append(name_key(s, name), k);
 							}
 						}
-						stack.push(s);
+						stack.push((s, kept, ends.contains(&s)));
 					}
 					None => {
+						if at == cut {
+							open_again_above(&mut self.arena[c]);
+						}
 						first
 							.entry(h)
 							.and_modify(|s| s.push(c))
@@ -15956,6 +16180,7 @@ impl Document {
 				}
 			}
 			self.arena[parent].children = keep;
+			set_off_tails(&mut self.arena, parent, &tails);
 			self.adopt(Heir::Last(parent), left, blank);
 			self.settle(parent, 1);
 		}
@@ -16265,9 +16490,9 @@ impl Document {
 	/// fold does (collapse_dup()): the kept lines read beside it, with the
 	/// comments before them, and the blank above it go to the next sibling
 	/// read after them, or the end of the block, through adopt(). The
-	/// comments written against it stay with the node it joined. `folded`
-	/// holds the node each fold or re-mention joined, its line, and its
-	/// blank.
+	/// comments written against it stay with the node it joined. The load
+	/// settles every block after this. `folded` holds the node each fold or
+	/// re-mention joined, its line, and its blank.
 	fn adopt_folded(&mut self, mut folded: Vec<(usize, usize, bool)>) {
 		folded.sort_unstable();
 		let mut places = Places::default();
@@ -16285,6 +16510,7 @@ impl Document {
 			if !each.iter().any(|f| f.2)
 				&& !lines.iter().any(|l| l.is_kept_line() || l.blank_before)
 			{
+				own_blank(&mut self.arena[c]);
 				continue;
 			}
 			let p = self.arena[c].parent;
@@ -16322,6 +16548,7 @@ impl Document {
 				}
 				restep(&mut t.leading);
 			}
+			own_blank(&mut self.arena[c]);
 			for &(_, line, blank) in each {
 				if blank {
 					moves.push((p, at + 1, line, (Vec::new(), true)));
@@ -16342,9 +16569,6 @@ impl Document {
 				blank |= b;
 			}
 			self.adopt_by(self.heir_at(p, j), group, blank, &mut places);
-			if moves.peek().is_none_or(|m| m.0 != p) && settle_block(&mut self.arena, p, 1) {
-				places.forget(p);
-			}
 		}
 	}
 
@@ -17236,7 +17460,8 @@ impl Document {
 			.orphans
 			.pop_if(|l| l.depth == 0 && l.text.starts_with(STAMP_HEAD));
 		let mut touched = Vec::new();
-		self.overlay(ROOT, over, ROOT, &mut touched);
+		let blank = (blank_footer(&self.orphans), blank_footer(&over.orphans));
+		self.overlay(ROOT, over, ROOT, blank, &mut touched);
 		self.merge_top(over);
 		for n in touched {
 			self.settle(n, 1);
@@ -17338,14 +17563,16 @@ impl Document {
 			return;
 		};
 		let bt = self.arena[base].triv_mut();
-		bt.leading.extend_from_slice(&st.leading);
+		let mut lines = st.leading.clone();
 		if !st.trailing.is_empty() {
 			if bt.trailing.is_empty() {
 				bt.trailing = st.trailing.clone();
 			} else {
-				bt.leading.push(Lead::plain(st.trailing.clone()));
+				lines.push(Lead::plain(st.trailing.clone()));
 			}
 		}
+		adopt_heir(&mut self.arena[base], lines);
+		let bt = self.arena[base].triv_mut();
 		bt.after.extend_from_slice(&st.after);
 		bt.inside.extend_from_slice(&st.inside);
 		// As at the top of the file: a blank sets the layer's opening lines off
@@ -17372,6 +17599,7 @@ impl Document {
 		base_parent: usize,
 		over: &Document,
 		over_parent: usize,
+		blank: (bool, bool),
 		touched: &mut Vec<usize>,
 	) {
 		touched.push(base_parent);
@@ -17422,10 +17650,15 @@ impl Document {
 			}
 		}
 		for j in 0..base_kids.len() {
-			if set_off_tail(&self.arena, &base_kids, j) {
+			if set_off_tail(&self.arena, &base_kids, j, blank.0) {
 				tails.insert(base_kids[j]);
 			}
 		}
+		// The ones with a blank under them, asked before the list below changes.
+		let ends: HashSet<usize> = (0..base_kids.len())
+			.filter(|&j| blank_under(&self.arena, &base_kids, j, blank.0))
+			.map(|j| base_kids[j])
+			.collect();
 		// Decide per name. A name whose over-side nodes are all leaves is an
 		// override - but only when the base side of the group is leaf-shaped
 		// too. Against a base container, a childless over-node is a wrapper
@@ -17449,7 +17682,7 @@ impl Document {
 					.map(|&(pos, ok)| (pos, self.clone_subtree(over, ok, base_parent)))
 					.collect();
 				for &(pos, c) in &clones {
-					if set_off_tail(&over.arena, over_kids, pos) {
+					if set_off_tail(&over.arena, over_kids, pos, blank.1) {
 						tails.insert(c);
 					}
 				}
@@ -17461,6 +17694,7 @@ impl Document {
 					// retained line never does.
 					let mut kept: Vec<Lead> = Vec::new();
 					let mut inside: Vec<Lead> = Vec::new();
+					let mut under: Vec<Lead> = Vec::new();
 					// Off the index, not a scan of every base child: N leaves
 					// overridden by the same N names made this quadratic
 					// (20260918b item 58).
@@ -17505,7 +17739,21 @@ impl Document {
 								self.kept_owed = self.kept_owed.saturating_sub(1);
 							}
 						}
-						kept.extend_from_slice(&after[below..]);
+						let rest = &after[below..];
+						if rest.first().is_some_and(|l| l.text.starts_with('#')) {
+							// A blank set them off from the leaf, so they stay below it.
+							under.extend_from_slice(rest);
+							if tails.contains(&b) {
+								tails.insert(clones[clones.len() - 1].1);
+							}
+						} else {
+							kept.extend_from_slice(rest);
+						}
+					}
+					if !under.is_empty() {
+						let after = &mut self.arena[clones[clones.len() - 1].1].triv_mut().after;
+						after.append(&mut under);
+						restep(after);
 					}
 					if !kept.is_empty() {
 						let t = self.arena[clones[0].1].triv_mut();
@@ -17553,16 +17801,20 @@ impl Document {
 							// A stacked spelling no kept line holds is gone on
 							// a reload, so it may not decide how the lines the
 							// other layer brings are written (20260926 item 4).
-							if set_off_tail(&over.arena, over_kids, pos) {
+							if set_off_tail(&over.arena, over_kids, pos, blank.1) {
 								tails.insert(b);
 							}
 							self.adopt_trivia(b, over, ok);
-							self.overlay(b, over, ok, touched);
+							let under = (
+								ends.contains(&b),
+								blank_under(&over.arena, over_kids, pos, blank.1),
+							);
+							self.overlay(b, over, ok, under, touched);
 							bracket(&mut self.arena[b]);
 						}
 						None => {
 							let c = self.clone_subtree(over, ok, base_parent);
-							if set_off_tail(&over.arena, over_kids, pos) {
+							if set_off_tail(&over.arena, over_kids, pos, blank.1) {
 								tails.insert(c);
 							}
 							appended.push((pos, c));
@@ -17589,28 +17841,23 @@ impl Document {
 				}
 			}
 			appended.sort_by_key(|&(pos, _)| pos);
+			if let Some(&(0, c)) = appended.first()
+				&& base_parent != ROOT
+				&& !base_kids.is_empty()
+			{
+				open_again_above(&mut self.arena[c]);
+			}
 			newkids.extend(appended.iter().map(|&(_, c)| c));
 			self.arena[base_parent].children = newkids;
 		}
-		// The layer's opening lines of this block, and the lines under a child
-		// in `tails`, keep the blank under them. Else the settle files them as
-		// the next child's comments, which is where a reload of the text
-		// without the blank puts them (2026112112314153). The top of the file
-		// is merge_top()'s.
-		let kids = &self.arena[base_parent].children;
-		let mut under: Vec<usize> = Vec::new();
-		if base_parent != ROOT && !over.arena[over_parent].head().is_empty() {
-			under.extend(kids.first().copied());
+		// The block's opening lines, and the lines under a child in `tails`, keep the blank under them. Else the settle files them as the next child's comments, which is where a reload of the text without the blank puts them (2026112112314153). The layer's at the top of the file are merge_top()'s.
+		if !self.arena[base_parent].head().is_empty()
+			&& let Some(&first) = self.arena[base_parent].children.first()
+		{
+			blank_over(&mut self.arena[first]);
 		}
 		if !tails.is_empty() {
-			under.extend(
-				kids.windows(2)
-					.filter(|w| tails.contains(&w[0]))
-					.map(|w| w[1]),
-			);
-		}
-		for n in under {
-			blank_over(&mut self.arena[n]);
+			set_off_tails(&mut self.arena, base_parent, &tails);
 		}
 	}
 

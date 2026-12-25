@@ -1152,6 +1152,61 @@ func TestPlacementTableRowsMatch(t *testing.T) {
 	}
 }
 
+// TestAFoldedLineKeepsItsComment: a comment on a line that folds into an earlier field is that field's, from a load, a merge and an upgrade, though a blank sits above the field (2026122412513590). Same fixture in every runner.
+func TestAFoldedLineKeepsItsComment(t *testing.T) {
+	defer testID(t, "dh2mt")
+	text := "a: 1\n\nsrv:\n\tport: 80\n# extra\nsrv:\n\ttls: true\n"
+	want := []string{"# extra"}
+	doc := Parse(text)
+	if c := doc.Comments("srv"); !reflect.DeepEqual(c, want) {
+		t.Errorf("load: %q", c)
+	}
+	if c := doc.ToCanonical(); !strings.Contains(c, "a: 1\n\n# extra\nsrv:\n") {
+		t.Errorf("load wrote %q", c)
+	}
+	base := Parse("a: 1\n\nsrv:\n\tport: 80\n")
+	base.Merge(Parse("# extra\nsrv:\n\ttls: true\n"))
+	if c := base.Comments("srv"); !reflect.DeepEqual(c, want) {
+		t.Errorf("merge: %q", c)
+	}
+	up := Upgrade(strings.Replace(text, "a: 1", "a: 1, 2", 1), "2.0", false)
+	if c := Parse(up.Text).Comments("srv"); !reflect.DeepEqual(c, want) {
+		t.Errorf("upgrade: %q in %q", c, up.Text)
+	}
+	// 2 of them in turns, each with a comment (2026122419225984).
+	up = Upgrade("z: 1, 2\na: 1\nb: 2\na: 1\n# c1\n\n# c2\nb: 2\n", "2.0", false)
+	if c := Parse(up.Text).Comments("b"); !reflect.DeepEqual(c, []string{"# c2"}) {
+		t.Errorf("upgrade in turns: %q in %q", c, up.Text)
+	}
+}
+
+// TestACommentAboveARawBlockIsItsFields: a comment between a header and its raw block is the field's right after the load, and is written right above the header (2026122420095423). Same fixture in every runner.
+func TestACommentAboveARawBlockIsItsFields(t *testing.T) {
+	defer testID(t, "dh2vc")
+	doc := Parse("port: 80\n\nmotd:\n\t# shown\n\t~~~\n\thi\n\t~~~\n")
+	if c := doc.Comments("motd"); !reflect.DeepEqual(c, []string{"# shown"}) {
+		t.Errorf("motd: %q", c)
+	}
+	if c := doc.Comments("port"); len(c) != 0 {
+		t.Errorf("port: %q", c)
+	}
+	if got := doc.ToCanonical(); !strings.Contains(got, "port: 80\n\n# shown\nmotd:\n") {
+		t.Errorf("wrote %q", got)
+	}
+}
+
+// TestASetInAnInitFileKeepsItsLines: a set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
+func TestASetInAnInitFileKeepsItsLines(t *testing.T) {
+	defer testID(t, "dh2q7")
+	text, _ := Generate(Parse("field: srv.host\n\ttype: string\n\trequired: yes\nfield: srv.size\n\ttype: int\nfield: srv.port\n\ttype: int\n\trequired: yes\n"), false)
+	doc, _ := ParseKeepLines(text, Standard)
+	doc.SetInt("srv.port", 80)
+	got, kept, err := doc.ToTextKeepLines()
+	if !strings.Contains(text, "# srv.size:\n") || !kept || err != nil || got != strings.Replace(text, "srv.port:\n", "srv.port: 80\n", 1) {
+		t.Errorf("kept %v, %v: %q", kept, err, got)
+	}
+}
+
 // TestKeepingLinesWithoutEditsWritesTheInput: loaded to keep its lines and
 // saved with no edits, every input is its own text again, byte for byte, but
 // for the stamp a save writes.
