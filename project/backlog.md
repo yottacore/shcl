@@ -341,7 +341,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261227: Avg, since the caller breaks the call's own type, which mypy reports.
 	- Origin: not traced. Confirmed. F83 in the findings ledger.
 	- Sweep: `parse_with`, `parse_limited`, `parse_keep_lines`, `load_file_with`, `load_file_opts`, `load_file_keep_lines`, `load_and_validate` and `load_and_validate_with`, and the unit of `read_duration`, `read_size` and their `get_` forms.
-	- Note: a second copy of `shcl.py` in one process, such as one a library brings along, has its own enums. Its `Strictness.Strict` does the same here. A merge of its document puts quotes on every value, so `l: [3]` comes out as `l: ["3"]`. `wrong-level.py` in `private/claude_simple/tools/py-p35-probes/` runs all of this.
+	- Note: a second copy of `shcl.py` in one process, such as one a library brings along, has its own enums. Its `Strictness.Strict` does the same here. A merge of its document puts quotes on every value, so `l: [3]` comes out as `l: ["3"]`. `wrong-level.py` in `py-p35-probes/` in the private tools folder runs all of this.
 	- Test case: none yet. A conformance.py check that hands each of the 8 loads a str and a None would do it.
 
 - Python: a remove cut short by Ctrl+C or a signal handler's exception leaves its block with no fields, and a save after it writes that with no error
@@ -355,7 +355,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Related IDs: 2026122623201922, 2026122318320495
 	- Target OS: all
 	- Version and build: dec26-1 at 69a51f6e, whose source/ is c786aaf2's, the Python library on 3.13.5. The other 3 bindings have no exception that can come up in the middle of a call.
-	- Steps to reproduce: `python3 private/claude_simple/tools/py-p35-probes/interrupt-real.py source/python WORK 400 100`. A timer's handler raises at a random moment of `d.remove("key5")` on a document of 100 top-level fields, and the program's `finally:` saves. The controls are its 2 set calls, which lose nothing.
+	- Steps to reproduce: `python3 py-p35-probes/interrupt-real.py source/python WORK 400 100`. A timer's handler raises at a random moment of `d.remove("key5")` on a document of 100 top-level fields, and the program's `finally:` saves. The controls are its 2 set calls, which lose nothing.
 	- Incorrect behavior: 227 of the 400 files are short of fields the remove didn't name, down to none left but the stamp. The save raises nothing, and `lost_count()` is 0. With 10 fields it's 79 of 400, and with 1,000 it's 290. A program that takes 1,000 of 2,000 fields off one by one, stopped with SIGINT and saving in `finally:`, left an empty file in 22 of 40 runs.
 	- Expected behavior: an edit cut short leaves every other field in the document, or a save after it is refused.
 	- Reproduced: Yes, 20261227, with SIGALRM and SIGINT.
@@ -5025,7 +5025,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261227: High. It's silent wrong data at Ok, and it happens on every float that needs more digits, with no odd file, timing or failed call. `getcontext().prec = 6` is a documented setting of the standard library, and the first example on its documentation page, so I count it as a normal setup. It also applies when another module in the program sets it. 2026120920324282, an int setter that wrote an enum's name, was kept High for less. If that's wrong, it's Avg for v3.0.0, and pass 35 has no High from this area.
 		- me, 20261227: the text is trimmed rather than normalized in a context of its own. `Context(prec=17)` still takes `Emax` and the traps from `decimal.DefaultContext`, which a program can change too, and it would round an int past 17 digits. An int past 28 digits given to `format_float` is now written whole, where it was rounded to 28.
 	- Origin: 29f2577d, 2026-07-12, the first version of the binding. No earlier pass saw it. Confirmed. F82 in the findings ledger.
-	- Sweep: `format_float` is the only place in `shcl.py` and `main.py` that uses `decimal`. For other settings a program can make, `process-state.py` in `private/claude_simple/tools/py-p35-probes/` runs 12 kinds of call under 23 of them, such as the locale, the int digit limit and warnings as errors. Only the decimal precision and exponent range change an answer.
+	- Sweep: `format_float` is the only place in `shcl.py` and `main.py` that uses `decimal`. For other settings a program can make, `process-state.py` in `py-p35-probes/` in the private tools folder runs 12 kinds of call under 23 of them, such as the locale, the int digit limit and warnings as errors. Only the decimal precision and exponent range change an answer.
 	- Actual cause:
 		- `format_float` called `Decimal.normalize()`, which rounds to the calling thread's decimal context. Making the `Decimal` and formatting it are exact.
 	- Actual effort: Low
@@ -5082,7 +5082,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Read, with nothing wrong found: `merge`, `merge_top`, `adopt_trivia`, `overlay`, `clone_subtree`, `try_remove`, `hand_on`, `hold`, `adopt_folded`, `adopt_by`, `adopt_here`, `heir_below`, `take_banners`, `restamp_leads`, `swap_banner`, `set_comment`, `try_clear_comments`, `write_backup`, `check_kept_file` and `upgrade_file`. In `main.rs`, `parse_opts`, `set_value_opt`, `check_opts`, `load_layered_from`, `write_back`, `do_set`, `do_fmt`, `do_migrate`, `do_upgrade`, `do_check` and `do_init`. In `keep_lines_as`, only the new line's indent was wrong. `collapse_dup` and `fold_node_into` were read for the first Avg.
 		- Not covered: Windows and the save lock on a network share, still, and no box was used. ASan and TSan weren't run, nor `rust-save-model` and the fault sweeps. The emitter and `settle_kept` were run but not read again. `rust-surface-edits` ran on the Rust library alone.
 	- Branch: `dec26-1-2026122623201886`
-	- Test case: n/a, a review. Its probe is `rust-surface-edits/` in `private/claude_simple/tools/`, and the Bugs name their own reproductions.
+	- Test case: n/a, a review. Its probe is `rust-surface-edits/` in ``, and the Bugs name their own reproductions.
 	- Acceptance signoff: Self-closed: review done, no Critical or High, 2 Avg filed.
 	- Closed: 20261227-001503
 	- Closed reason: Done
@@ -5125,7 +5125,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Read, with nothing else wrong found: in `shcl.py`, the file calls from `_write_status_of` to `_resolve_target`, with `_write_file_how` and the save lock, which pass 34 left out, `_Seen`, the load and save calls, the edit path from `check_set_path` to `_fold_dups_below`, `try_remove`, the banner, the typed setters and default forms, the lookups, the typed reads, and the value text with its read-back checks. In `main.py`, `write_target_ok` to `load_layered_from`, the ops readers, `apply_op`, `do_set`, and `run` to the end.
 		- Not covered: Windows, macOS and the save lock on a share on another box were read here and not run, since the file code hasn't changed since pass 26. The merge code wasn't read again, and no build without the GIL was tried. The conformance suite wasn't run, since no code changed since pass 34 ran it.
 	- Branch: `dec26-1-2026122623201922`
-	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p35-probes/`.
+	- Test case: n/a, a review. Its probes are in `py-p35-probes/` in the private tools folder.
 	- Acceptance signoff: Self-closed: review done. It filed a High, so pass 35 isn't clean.
 	- Closed: 20261227-003921
 	- Closed reason: Done
@@ -5177,7 +5177,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Looked at and left: a schema `desc` worded as a stamp goes into the starter config as one, as passes before this left it. A comment that ends a nested section right under a dotted line goes inside the block the line opens.
 		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. The tokenizer, the parser and the value readers were run but not read again, but for the parts by the High. The small-document probes weren't run again. The line sets of `rust-small-edits` and `rust-metamorph` have one raw body each, so 2 blocks under one header are one field there.
 	- Branch: `dec26-1-2026122623201960`
-	- Test case: n/a, a review. Its probes are `rust-schema-split/` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probes are `rust-schema-split/` in ``.
 	- Acceptance signoff: Self-closed: review done, and its finds are filed.
 	- Closed: 20261226-234908
 	- Closed reason: Done
@@ -5426,7 +5426,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261226: nothing filed.
 	- Branch: `dec26-1-2026122618242534`
-	- Test case: n/a, a review. Its probes are `go-p34-probes/` and `go-native-fuzz/newfield_test.go` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probes are `go-p34-probes/` and `go-native-fuzz/newfield_test.go` in ``.
 	- Acceptance signoff: Self-closed: review done, nothing new to file.
 	- Closed: 20261226-220330
 	- Closed reason: Done
@@ -5572,7 +5572,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The new probes were watched to fail with `FAULT`.
 		- Not covered: Windows and the save lock on a network share, still, and no box was used. Miri and the sanitizers weren't run. `merge`, `try_remove` and the banner code were run but not read again, and `do_migrate`, `do_upgrade` and `do_init` weren't read. `rust-next-section` ran on the Rust library alone.
 	- Branch: `dec26-1-2026122618242672`
-	- Test case: n/a, a review. Its probes are `rust-next-section/` and `cli-same-command.py` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probes are `rust-next-section/` and `cli-same-command.py` in ``.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261226-193237
 	- Closed reason: Done
@@ -5619,7 +5619,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Read, with nothing wrong found: c786aaf2's Python diff, and its 2 helpers against Rust's. All of `main.py` but its help and code table. In `shcl.py`, `_load_file_any`, `save_file_with`, `read_file`, `read_named_schema`, `write_backup`, `upgrade_file` and `_resolve_target`.
 		- Not covered: Windows, macOS and the save lock on a share on another box, since the file code hasn't changed since pass 26. `_write_file_how` and the lock weren't read again, and neither was the merge or fold code of 5b517cea, which pass 33 read.
 	- Branch: `dec26-1-2026122618242716`
-	- Test case: n/a, a review. Its probes are `py-p34-probes/` and `cli-stderr-diff.py` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probes are `py-p34-probes/` and `cli-stderr-diff.py` in ``.
 	- Acceptance signoff: Self-closed: review done, no Critical or High.
 	- Closed: 20261226-195837
 	- Closed reason: Done
@@ -5670,7 +5670,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Found: no Critical or High, and no new Bug. 4 missing tests, noted on 2026122419283836.
 		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. Miri and the coverage-guided fuzzer weren't run, and neither was any timing against size. `format_line_read` and the other stamp and format code weren't read. cli-regress wasn't run on the 16 changes that passed.
 	- Branch: `dec26-1-2026122618242761`
-	- Test case: n/a, a review. Its probe is `rust-value-rename/` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probe is `rust-value-rename/` in ``.
 	- Acceptance signoff: Self-closed: review done, and its finds are filed.
 	- Closed: 20261226-190601
 	- Closed reason: Done
@@ -5759,7 +5759,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Read line by line, with nothing wrong found: all of `shcl.hpp`, for the lock, what each call borrows and copies, the owned C buffers and the NUL checks. In `shcl.h`, 5b517cea's diff, with `w_fold_dups_below` and `w_collapse_dup` whole. Both halves compile with warnings as errors on g++ and clang at C++17, C++20 and C++23. The count of literals MSVC refuses is still 10 (2026113012554159).
 		- Not covered: a real Windows box on the save lock, a real aarch64 box, a real NFS server and a kernel quota, exFAT and NTFS, and the exit cases on macOS, FreeBSD and MSVC. No test box was used. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item.
 	- Branch: `dec26-1-2026122610263060`
-	- Test case: n/a, a review that filed no Bug. Its probes are in `private/claude_simple/tools/cxx-p33-inert/`.
+	- Test case: n/a, a review that filed no Bug. Its probes are in `cxx-p33-inert/`.
 	- Acceptance signoff: Self-closed: review done, nothing new to file.
 	- Closed: 20261226-142709
 	- Closed reason: Done
@@ -5807,7 +5807,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Progress log:
 		- 20261226: nothing filed.
 	- Branch: dec26-1-2026122610263100
-	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/go-p33-probes/`.
+	- Test case: n/a, a review. Its probes are in `go-p33-probes/`.
 	- Acceptance signoff: Self-closed: review done, nothing new to file.
 	- Closed: 20261226-140839
 	- Closed reason: Done
@@ -5954,7 +5954,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- The new probes were watched to fail with `FAULT`.
 		- Not covered: Windows and the save lock on a network share, still, and no box was used. Miri, the sanitizers and the fault sweeps weren't run. The emitter, the file calls and the rest of `main.rs` weren't read again, since they haven't changed since pass 30. The new probes ran on the Rust library alone.
 	- Branch: `dec26-1-2026122610263214`
-	- Test case: n/a, a review. Its probes are `rust-layer-chain/` and `rust-keep-oldnew/` in `private/claude_simple/tools/`, and the Bug names its own reproduction.
+	- Test case: n/a, a review. Its probes are `rust-layer-chain/` and `rust-keep-oldnew/` in ``, and the Bug names its own reproduction.
 	- Acceptance signoff: Self-closed: review done, 1 Avg filed.
 	- Closed: 20261226-113204
 	- Closed reason: Done
@@ -6000,7 +6000,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Read line by line, with nothing wrong found: 5b517cea's Python diff, the fold and settle helpers from `_fold_node_into` to `_unstack`, `_attach_trivia`, `_hang_deeper_pending`, `_new_ground` to `_give_pending`, `_collapse_dup`, `_fold_dups_below`, `_adopt_folded`, `_adopt_here`, `merge`, `_merge_top`, `_adopt_trivia`, `_overlay_level`, `_clone_subtree`, the middle of `_keep_lines_as`, `read_file` and `_write_file_how`.
 		- Not covered: Windows, macOS and the save lock on a share on another box, since the file code hasn't changed since pass 26. `main.py` hasn't changed since pass 32 either and was run but not read. A Python build without the GIL wasn't tried, since none is here.
 	- Branch: `dec26-1-2026122610263252`
-	- Test case: n/a, a review. Its probes are in `private/claude_simple/tools/py-p33-probes/`.
+	- Test case: n/a, a review. Its probes are in `py-p33-probes/`.
 	- Acceptance signoff: Self-closed: review done, nothing new to file.
 	- Closed: 20261226-120129
 	- Closed reason: Done
@@ -6047,7 +6047,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Found: no Critical or High. One Avg, 2026122611015746, older than this round. A new repro on 2026122501403098, and 2 missing tests on 2026122419283836.
 		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. Miri wasn't run, since no unsafe code here is new. The tokenizer, value layer, selectors, getters, schema checks and generator haven't changed since pass 32, and were run through the probes but not read again. 38 of the 108 changes weren't tried.
 	- Branch: `dec26-1-2026122610263290`
-	- Test case: n/a, a review. Its probes are `rust-metamorph/` and `rust-mutant-repro/` in `private/claude_simple/tools/`.
+	- Test case: n/a, a review. Its probes are `rust-metamorph/` and `rust-mutant-repro/` in ``.
 	- Acceptance signoff: Self-closed: review done, and its finds are filed.
 	- Closed: 20261226-110320
 	- Closed reason: Done
