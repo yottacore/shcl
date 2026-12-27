@@ -1195,6 +1195,38 @@ func TestACommentAboveARawBlockIsItsFields(t *testing.T) {
 	}
 }
 
+// TestANewFieldLeavesASetOffComment: a field set under a section's last comment and removed after a save leaves the comment, when a blank sets it off (2026122423582727). The blank that ends a file isn't kept, so the last text's comment goes. Same fixture in every runner.
+func TestANewFieldLeavesASetOffComment(t *testing.T) {
+	defer testID(t, "dh5bp")
+	texts := []string{
+		"srv:\n\tport: 80\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\n\t# tls: true\ndb: 1\n",
+		"srv:\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\t# tls: true\n\n",
+	}
+	for i, text := range texts {
+		for _, note := range []bool{false, true} {
+			doc, _ := ParseKeepLines(text, Standard)
+			if note {
+				doc.SetComment("srv.host", "note")
+			} else {
+				doc.SetString("srv.host", "x")
+			}
+			saved, kept, err := doc.ToTextKeepLines()
+			if !kept || err != nil {
+				t.Errorf("kept %v, %v: %q", kept, err, saved)
+			}
+			back, _ := ParseKeepLines(saved, Standard)
+			if n := back.Remove("srv.host"); n != 1 {
+				t.Errorf("removed %d from %q", n, saved)
+			}
+			if got := back.ToCanonical(); strings.Contains(got, "# tls: true\n") != (i < 3) {
+				t.Errorf("%q: saved %q, left %q", text, saved, got)
+			}
+		}
+	}
+}
+
 // TestASetInAnInitFileKeepsItsLines: a set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
 func TestASetInAnInitFileKeepsItsLines(t *testing.T) {
 	defer testID(t, "dh2q7")

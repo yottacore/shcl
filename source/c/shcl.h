@@ -7011,6 +7011,17 @@ static int blank_under(const shcl_doc *d, ShclVecSize kids, size_t pos, int belo
 	return lead.len ? lead.data[0].blank_before : nd->blank_before;
 }
 
+/* True when a blank is right under a node's header, or under its first field's, and so on down. */
+static int blank_inside(const shcl_doc *d, size_t n) {
+	const ShclNode *nd = &d->nodes.data[n];
+	while (nd->children.len && !triv_leading(nd).len && !triv_head(nd).len) {
+		nd = &d->nodes.data[nd->children.data[0]];
+		ShclVecLead lead = triv_leading(nd);
+		if (lead.len ? lead.data[0].blank_before : nd->blank_before) return 1;
+	}
+	return 0;
+}
+
 /* True when child pos of kids has lines under its block at its own level that a blank sets off from what follows, so they are its own. */
 static int set_off_tail(const shcl_doc *d, ShclVecSize kids, size_t pos, int below) {
 	const ShclNode *nd = &d->nodes.data[kids.data[pos]];
@@ -7407,14 +7418,17 @@ static void bracket(shcl_doc *d, ShclNode *nd) {
 	if (nd->star_list || nd->trivia) unstack(d, nd);
 }
 
+static int all_comments(ShclVecLead lines) {
+	for (size_t k = 0; k < lines.len; k++) if (!lines.data[k].text.n || lines.data[k].text.p[0] != '#') return 0;
+	return 1;
+}
+
 /* A block's inside comments go to its last child's own, where a reload files them. A no-op with no children. */
 static void settle_inside(shcl_doc *d, size_t n, size_t from) { // NOLINT(bugprone-easily-swappable-parameters): the Rust twin's order
 	ShclNode *nd = &NODE(d, n);
 	if (!nd->children.len || !nd->trivia || !nd->trivia->inside.len) return;
-	/* Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built. */
-	int alone = from > 0;
-	for (size_t k = 0; alone && k < nd->trivia->inside.len; k++) alone = nd->trivia->inside.data[k].text.n && nd->trivia->inside.data[k].text.p[0] == '#';
-	if (alone) nd->trivia->inside.data[0].blank_before = 1;
+	/* Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line they stay as built, and from is 0 for a setter's first field under one. */
+	if (from > 0 && all_comments(nd->trivia->inside)) nd->trivia->inside.data[0].blank_before = 1;
 	ShclArena *a = &d->arena;
 	ShclTrivia *kt = triv_mut(a, &NODE(d, nd->children.data[nd->children.len - 1]));
 	for (size_t k = 0; k < nd->trivia->inside.len; k++) ShclVecLead_push(a, &kt->after, nd->trivia->inside.data[k]);
@@ -10580,6 +10594,26 @@ static void w_settle(shcl_doc *d, size_t n, size_t from) {
 	if (settle_block(d, n, from)) index_drop(d);
 }
 
+static int blank_footer(const ShclVecLead *orphans);
+
+/* blank_under for a node's whole block, read from the tree. */
+static int blank_after_block(const shcl_doc *d, size_t n) {
+	while (n != ROOT) {
+		const ShclNode *nd = &d->nodes.data[n];
+		ShclVecLead after = triv_after(nd);
+		for (size_t k = 0; k < after.len; k++) if (after.data[k].blank_before) return 1;
+		ShclVecSize kids = d->nodes.data[nd->parent].children;
+		if (kids.data[kids.len - 1] != n) {
+			size_t pos = 0;
+			while (pos + 1 < kids.len && kids.data[pos] != n) pos++;
+			/* A blank above a dotted line is on its last name by now, so a header with one right under it counts, or the answer would change with a save (2026122615410347). */
+			return blank_under(d, kids, pos, 0) || blank_inside(d, kids.data[pos + 1]);
+		}
+		n = nd->parent;
+	}
+	return blank_footer(&d->orphans);
+}
+
 static size_t w_new_child(shcl_doc *d, size_t parent, ShclStr name, ShclStr name_src, ShclValue value) {
 	/* A list written stacked would get the child after its elements, which
 	   reloads as E001, so it goes inline. */
@@ -10594,10 +10628,7 @@ static size_t w_new_child(shcl_doc *d, size_t parent, ShclStr name, ShclStr name
 	nodes_push(d, n);
 	ShclVecSize_push(a, &NODE(d, parent).children, idx);
 	if (d->index_built == 1) index_append(d, name_key(parent, name), idx);
-	/* Kept lines that end the block stay where they were, so the new field
-	   goes after the last of them, as a reload files them. The comments
-	   after it stay at the end, and so does a kept line the settle wrote as
-	   a comment, since a reload reads it as one. */
+	/* Kept lines that end the block stay where they were, so the new field goes after the last of them, as a reload files them. The comments after it stay at the end, and so does a kept line the settle wrote as a comment, since a reload reads it as one. */
 	ShclVecLead *tail = parent == ROOT ? &d->orphans : NODE(d, parent).trivia ? &NODE(d, parent).trivia->inside : NULL;
 	size_t k = tail ? tail->len : 0;
 	while (k > 0 && tail->data[k - 1].text.n && tail->data[k - 1].text.p[0] == '#') k--;
@@ -10609,7 +10640,14 @@ static size_t w_new_child(shcl_doc *d, size_t parent, ShclStr name, ShclStr name
 		restep(tail);
 		triv_mut(a, &NODE(d, idx))->leading = lines;
 	}
-	w_settle(d, parent, NODE(d, parent).children.len - 1);
+	/* Kept lines went above the field, so what's under them stays as built. */
+	int kept = NODE(d, idx).trivia != NULL;
+	ShclVecSize kids = NODE(d, parent).children;
+	size_t last = kids.len - 1;
+	kids.len = last; /* without the new one */
+	/* own_tail first, since blank_after_block can walk a long child list. A kept line under the field above leaves it all as built too. */
+	if (last > 0 && own_tail(&NODE(d, kids.data[last - 1])) && all_comments(triv_after(&NODE(d, kids.data[last - 1]))) && set_off_tail(d, kids, last - 1, blank_after_block(d, parent))) blank_over(&NODE(d, idx));
+	w_settle(d, parent, kept || last > 1 ? last : 1);
 	return idx;
 }
 

@@ -1410,7 +1410,7 @@ fn settle_inside(arena: &mut [NodeData], n: usize, from: usize) {
 		&& !t.inside.is_empty()
 	{
 		let mut moved = std::mem::take(&mut t.inside);
-		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built.
+		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line they stay as built, and from is 0 for a setter's first field under one.
 		if from > 0 && moved.iter().all(|l| l.text.starts_with('#')) {
 			moved[0].blank_before = true;
 		}
@@ -1510,6 +1510,25 @@ fn blank_under(arena: &[NodeData], kids: &[usize], pos: usize, below: bool) -> b
 			.first()
 			.map_or(nd.blank_before, |l| l.blank_before)
 	})
+}
+
+/// True when a blank is right under a node's header, or under its first field's, and so on down.
+fn blank_inside(arena: &[NodeData], n: usize) -> bool {
+	let mut nd = &arena[n];
+	while nd.leading().is_empty()
+		&& nd.head().is_empty()
+		&& let Some(&first) = nd.children.first()
+	{
+		nd = &arena[first];
+		if nd
+			.leading()
+			.first()
+			.map_or(nd.blank_before, |l| l.blank_before)
+		{
+			return true;
+		}
+	}
+	false
 }
 
 /// blank_under() for the last top-level field. A stamp doesn't count, since a save adds it.
@@ -15519,10 +15538,7 @@ impl Document {
 		if let Some(ix) = self.index.get_mut() {
 			ix.append(name_key(parent, name), idx);
 		}
-		// Kept lines that end the block stay where they were, so the new
-		// field goes after the last of them, as a reload files them. The
-		// comments after it stay at the end, and so does a kept line the
-		// settle wrote as a comment, since a reload reads it as one.
+		// Kept lines that end the block stay where they were, so the new field goes after the last of them, as a reload files them. The comments after it stay at the end, and so does a kept line the settle wrote as a comment, since a reload reads it as one.
 		let tail = if parent == ROOT {
 			Some(&mut self.orphans)
 		} else {
@@ -15539,9 +15555,44 @@ impl Document {
 			restep(tail);
 			self.arena[idx].triv_mut().leading = lines;
 		}
+		// Kept lines went above the field, so what's under them stays as built.
+		let kept = self.arena[idx].trivia.is_some();
 		let last = self.arena[parent].children.len() - 1;
-		self.settle(parent, last);
+		// own_tail() first, since blank_after_block() can walk a long child list. A kept line under the field above leaves it all as built too.
+		if last > 0
+			&& own_tail(&self.arena[self.arena[parent].children[last - 1]])
+			&& self.arena[self.arena[parent].children[last - 1]]
+				.after()
+				.iter()
+				.all(|l| l.text.starts_with('#'))
+			&& set_off_tail(
+				&self.arena,
+				&self.arena[parent].children[..last],
+				last - 1,
+				self.blank_after_block(parent),
+			) {
+			blank_over(&mut self.arena[idx]);
+		}
+		self.settle(parent, if kept { last } else { last.max(1) });
 		idx
+	}
+
+	/// blank_under() for a node's whole block, read from the tree.
+	fn blank_after_block(&self, mut n: usize) -> bool {
+		while n != ROOT {
+			if self.arena[n].after().iter().any(|l| l.blank_before) {
+				return true;
+			}
+			let kids = &self.arena[self.arena[n].parent].children;
+			if kids.last() != Some(&n) {
+				let pos = kids.iter().position(|&k| k == n).unwrap_or(0);
+				// A blank above a dotted line is on its last name by now, so a header with one right under it counts, or the answer would change with a save (2026122615410347).
+				return blank_under(&self.arena, kids, pos, false)
+					|| blank_inside(&self.arena, kids[pos + 1]);
+			}
+			n = self.arena[n].parent;
+		}
+		blank_footer(&self.orphans)
 	}
 
 	/// Whether a setter could write at this path, and why not when it could

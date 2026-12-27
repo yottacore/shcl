@@ -9,6 +9,7 @@
 import ast
 import collections
 import contextlib
+import decimal
 import enum
 import errno
 import gc
@@ -1567,6 +1568,23 @@ def main():
 	if fup.comments("b") != ["# c2"]:
 		fails.append(f"a_folded_line_keeps_its_comment: upgrade in turns: {fup.comments('b')} in {fup.to_canonical()!r}")
 
+	test_id("dh5bq", "a_new_field_leaves_a_set_off_comment")
+	# A field set under a section's last comment and removed after a save leaves the comment, when a blank sets it off (2026122423582727). The blank that ends a file isn't kept, so the last text's comment goes. Same fixture in every runner.
+	for ni, ntext in enumerate((
+		"srv:\n\tport: 80\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\n\t# tls: true\ndb: 1\n",
+		"srv:\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\t# tls: true\n\n",
+	)):
+		for nset in (lambda d: d.set_string("srv.host", "x"), lambda d: d.set_comment("srv.host", "note")):
+			ndoc = shcl.Document.parse_keep_lines(ntext, shcl.Strictness.Standard)
+			nset(ndoc)
+			nsaved, nkept = ndoc.to_text_keep_lines()
+			nback = shcl.Document.parse_keep_lines(nsaved, shcl.Strictness.Standard)
+			nback.remove("srv.host")
+			if not nkept or ("# tls: true\n" in nback.to_canonical()) != (ni < 3):
+				fails.append(f"a_new_field_leaves_a_set_off_comment: {ntext!r}: saved {nsaved!r}, left {nback.to_canonical()!r}")
+
 	# A comment between a header and its raw block is the field's right after the load, and is written right above the header (2026122420095423). Same fixture in every runner.
 	test_id("dh2vd", "a_comment_above_a_raw_block_is_its_fields")
 	rdoc = shcl.Document.parse("port: 80\n\nmotd:\n\t# shown\n\t~~~\n\thi\n\t~~~\n")
@@ -1582,12 +1600,9 @@ def main():
 	if "# srv.size:\n" not in itext or not ikept or igot != itext.replace("srv.port:\n", "srv.port: 80\n"):
 		fails.append(f"a_set_in_an_init_file_keeps_its_lines: {ikept} {igot!r}")
 
-	# Bad-op dimension: each write-bad.ops line, applied alone to the case
-	# input, must be rejected (bad value, bad datetime, or unusable path) and
-	# leave the document unchanged.
+	# Bad-op dimension: each write-bad.ops line, applied alone to the case input, must be rejected (bad value, bad datetime, or unusable path) and leave the document unchanged.
 	test_id("dd5h8", "a_misspelled_op_is_told_apart_from_a_refusal")
-	# The names-no-op guard below is only worth something while a misspelled
-	# op still comes back told apart from an ordinary refusal.
+	# The names-no-op guard below only works while a misspelled op still gets a different result from an ordinary refusal.
 	opdoc = shcl.Document.parse("a: 1\n")
 	err = try_apply_op(opdoc, "itn\ta\t1")
 	if err is None or not err.startswith(_UNKNOWN_OP):
@@ -1613,9 +1628,7 @@ def main():
 			if doc.to_canonical() != before:
 				fails.append(f"{case['name']}: write-bad.ops line {n + 1} changed the document: {line}")
 
-	# Layered-load dimension: fold the layer files (lowest first) and input.shcl
-	# (highest file layer) via the library merge, apply the path=value overrides
-	# as the top layer, and match the golden merged canonical.
+	# Layered-load dimension: fold the layer files (lowest first) and input.shcl (highest file layer) via the library merge, apply the path=value overrides as the top layer, and match the golden merged canonical.
 	for case in cases:
 		if case["expected_merged"] is None:
 			continue
@@ -1632,11 +1645,7 @@ def main():
 			if not doc.set_string(line[:eq], line[eq + 1:]):
 				raise SystemExit(f"{case['name']}: merge.set did not apply: {line}")
 		got = doc.to_canonical()
-		# Reads answered by the merged document itself, not just its text: a
-		# merged arena holds dropped nodes, a rebuilt index and cloned child
-		# lists, and only a read walks those. instances() is left out because it
-		# hands back the source spelling, which canonical output may rewrite.
-		# Same fixture in every runner.
+		# Read the merged document itself too, rather than only its text. A merged arena has dropped nodes, a rebuilt index, and cloned child lists, and only a read walks those. instances() is left out because it returns the source spelling, which canonical output may rewrite. Same fixture in every runner.
 		mback = shcl.Document.parse(got)
 		if doc.paths() != mback.paths():
 			fails.append(f"{case['name']}: merged paths differ from a reparse")
@@ -2423,6 +2432,52 @@ def main():
 	for iscf, iscfwant in ((SubHalf.HALF, "0.5"), (SubMode.SLOW, "2"), (SubOdd(12), "12"), (0.25, "0.25"), (3, "3")):
 		if shcl.format_float(iscf) != iscfwant:
 			raise SystemExit(f"format_float({iscf!r}) {shcl.format_float(iscf)!r}, want {iscfwant!r}")
+	test_id("dh5x9", "float_text_ignores_the_decimal_context")
+	# Python-only: the program owns the decimal module's context, and DefaultContext too. A precision of 6 there made set_float write 1234567.89 as 1234570 and still return Ok (2026122700363311).
+	dcfloats = [1234567.89, 3.141592653589793, -0.1, 1e22, 1.7976931348623157e308, 5e-324, 100.0, -0.0]
+	dcwant = ["1234567.89", "3.141592653589793", "-0.1", "10000000000000000000000", "17976931348623157" + "0" * 292, "0." + "0" * 323 + "5", "100", "-0"]
+	dcschema = shcl.Document.parse("field: r\n\ttype: float\n\tmin: 1234567.89\n\tmax: 7654321.125\nfield: r2\n\ttype: float\n\tdefault: 1234567.89\n\tmin: 1234567.89\n")
+
+	def dcrun():
+		dcdoc = shcl.Document.parse("k: 0.5\n")
+		dcout: list[list[Any]] = [[shcl.format_float(x) for x in dcfloats]]
+		for dcx in dcfloats:
+			dcst = dcdoc.set_float("k", dcx)
+			dcr = shcl.Document.parse(dcdoc.to_canonical()).read_float("k")
+			dcout.append([dcst.name, dcr.value == dcx, dcr.status.name])
+		dcout.append([dcdoc.set_float_array("a", dcfloats).name, dcdoc.set_float_default("d", 1234567.89).name, dcdoc.set_float_array_default("ad", [1234567.89]).name])
+		dcout.append([dcdoc.to_canonical()])
+		dcout.append([x.message for dct in ("r: 1\n", "r: 9999999\n") for x in shcl.Document.parse(dct).validate(dcschema)])
+		dcout.append([str(shcl.generate(dcschema, False))])
+		dcout.append([shcl.format_float(10**30 + 1)])
+		return dcout
+
+	dcplain = dcrun()
+	if dcplain[0] != dcwant or any(x != ["Ok", True, "Good"] for x in dcplain[1:1 + len(dcfloats)]):
+		raise SystemExit(f"float text: {dcplain!r}")
+	# An int given to format_float itself is written whole, past the 28 digits of the default context too.
+	if dcplain[-1] != ["1" + "0" * 29 + "1"] or not any("1234567.89" in x for x in dcplain[-3]) or not any("7654321.125" in x for x in dcplain[-3]) or "1234567.89" not in dcplain[-2][0]:
+		raise SystemExit(f"float limits: {dcplain[-3:]!r}")
+	for dcname, dcset in (
+		("prec", {"prec": 6}),
+		("range", {"Emax": 5, "Emin": -5}),
+		("clamp", {"prec": 3, "Emax": 5, "Emin": -5, "clamp": 1, "rounding": decimal.ROUND_UP, "capitals": 0}),
+		("traps", {"prec": 6, "traps": dict.fromkeys(decimal.getcontext().traps, True)}),
+	):
+		for dcwhere in (decimal.getcontext(), decimal.DefaultContext):
+			dckept = dcwhere.copy()
+			try:
+				for dck, dcv in dcset.items():
+					setattr(dcwhere, dck, dcv)
+				try:
+					dcgot = dcrun()
+				except decimal.DecimalException as dce:
+					raise SystemExit(f"decimal {dcname}: raised {type(dce).__name__}") from dce
+			finally:
+				for dck in dcset:
+					setattr(dcwhere, dck, getattr(dckept, dck))
+			if dcgot != dcplain:
+				raise SystemExit(f"decimal {dcname}: {[(x, y) for x, y in zip(dcgot, dcplain) if x != y]!r}")
 	test_id("ddq7r", "setter_status_names_each_refusal")
 	# A setter's status names why it wrote nothing. A path reason is the one
 	# check_set_path gives, and wins over a value reason when both apply, since

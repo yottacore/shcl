@@ -3195,6 +3195,7 @@ srv:
 	port: 80
 
 	# tls: true
+
 	host: x
 
 z: 1
@@ -3205,6 +3206,7 @@ srv:
 
 srv:
 	# tls: true
+
 	host: x
 
 z: 1
@@ -3264,6 +3266,7 @@ string	srv.host	x
 :: expected
 srv:
 	host: x
+
 	# one
 
 	# two
@@ -3273,6 +3276,7 @@ z: 1
 :: keep
 srv:
 	host: x
+
 	# one
 
 srv:
@@ -3359,4 +3363,1269 @@ srv: a
 
 	# the host
 	host: x
+## SHCL format 3.0
+
+:: row 2026122423582727-1 a new field under a comment that ends a section stays apart from it
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db:
+	name: x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-2 a remove of that field leaves the comment
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db:
+	name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-3 the same with the blank above the comment
+:: before
+srv:
+	port: 80
+
+	# tls: true
+db:
+	name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+
+	# tls: true
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+	# tls: true
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-4 the text of that set
+:: before
+srv:
+	port: 80
+
+	# tls: true
+db:
+	name: x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+
+	# tls: true
+
+	host: x
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+	# tls: true
+
+	host: x
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-5 a new field in a section with only comments goes above them, with a blank between
+:: before
+srv:
+	# tls: true
+
+db:
+	name: x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	host: x
+
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	host: x
+
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-6 a remove of that field leaves the comments
+:: before
+srv:
+	# tls: true
+
+db:
+	name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+
+	# tls: true
+
+db:
+	name: x
+## SHCL format 3.0
+
+:: row 2026122423582727-7 a nested section that ends its parent, with the blank under the parent
+:: before
+srv:
+	db:
+		port: 80
+		# tls: true
+
+z: 1
+:: ops
+string	srv.db.host	x
+remove	srv.db.host
+:: expected
+srv:
+	db:
+		port: 80
+		# tls: true
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	db:
+		port: 80
+		# tls: true
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-8 a new dotted path that makes a block
+:: before
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+:: ops
+string	srv.db.host	x
+remove	srv.db
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-9 a new array
+:: before
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+:: ops
+string-array	srv.hosts	a	b
+remove	srv.hosts
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-10 a new raw block
+:: before
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+:: ops
+raw	srv.body		echo
+remove	srv.body
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-11 a less indented comment under it, and then the blank
+:: before
+srv:
+	port: 80
+	# tls: true
+# about srv
+
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+# about srv
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+# about srv
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-12 a footer set off under the last section
+:: before
+srv:
+	port: 80
+	# tls: true
+
+# the end
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+# the end
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+# the end
+## SHCL format 3.0
+
+:: row 2026122423582727-13 a comment with no blank by it still goes to the new field
+:: before
+srv:
+	port: 80
+	# tls: true
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-14 a kept line above the comment, as built
+:: before
+srv:
+	port: 80
+	zz yy
+	# tls: true
+
+z: 1
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	zz yy
+	# tls: true
+	host: x
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	zz yy
+	# tls: true
+	host: x
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-15 a remove of that field takes the comment there, as built
+:: before
+srv:
+	port: 80
+	zz yy
+	# tls: true
+
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	zz yy
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	zz yy
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-16 the blank under the comment is above a less indented one
+:: before
+srv:
+	port: 80
+	# tls: true
+
+# about srv
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+# about srv
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+# about srv
+z: 1
+## SHCL format 3.0
+
+:: row 2026122423582727-17 the same at the end of a nested section, with the less indented one at the section's level
+:: before
+srv:
+	db:
+		port: 80
+		# tls: true
+
+	# about db
+z: 1
+:: ops
+string	srv.db.host	x
+remove	srv.db.host
+:: expected
+srv:
+	db:
+		port: 80
+		# tls: true
+
+	# about db
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-1 the blank under a comment that ends a section is above a dotted line
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-2 the same, with the field left in
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db.name:   x
+z: 1
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+db:
+
+	name: x
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+
+db.name:   x
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-3 3 names on the line
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db.main.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+	main:
+
+		name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+db.main.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-4 the comment is alone in the section
+:: before
+srv:
+	# tls: true
+
+db.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+
+	# tls: true
+
+db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-5 another comment right above the dotted line
+:: before
+srv:
+	port: 80
+	# tls: true
+
+# the name
+db.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+
+	# the name
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+# the name
+db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-6 a nested section
+:: before
+all:
+	srv:
+		port: 80
+		# tls: true
+
+	db.name: x
+:: ops
+string	all.srv.host	x
+remove	all.srv.host
+:: expected
+all:
+	srv:
+		port: 80
+		# tls: true
+	db:
+
+		name: x
+## SHCL format 3.0
+:: keep
+all:
+	srv:
+		port: 80
+		# tls: true
+
+	db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-7 the dotted line goes back into a section above, where the comment still goes (2026122617183083)
+:: before
+db:
+	user: y
+srv:
+	port: 80
+	# tls: true
+
+db.name: x
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+db:
+	user: y
+
+	name: x
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+:: keep
+db:
+	user: y
+
+	name: x
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-8 the dotted line goes back into the first of its names, where the comment still goes (2026122617183083)
+:: before
+db:
+	user: y
+srv:
+	port: 80
+	# tls: true
+
+db.main.name: x
+z: 1
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+db:
+	user: y
+	main:
+
+		name: x
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+:: keep
+db:
+	user: y
+	main:
+
+		name: x
+srv:
+	port: 80
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-9 a raw block above the comment
+:: before
+srv:
+	port: ~~~
+		raw
+		~~~
+	# tls: true
+
+db.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port:
+		~~~
+		raw
+		~~~
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: ~~~
+		raw
+		~~~
+	# tls: true
+
+db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-10 a list above the comment
+:: before
+srv:
+	port:
+		- 80
+		- 81
+	# tls: true
+
+db.name: x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port:
+		- 80
+		- 81
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port:
+		- 80
+		- 81
+	# tls: true
+
+db.name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-11 a set above the section leaves the lines
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db.name:   x
+z: 1
+:: ops
+string	srv.port	81
+:: expected
+srv:
+	port: 81
+	# tls: true
+db:
+
+	name: x
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 81
+	# tls: true
+
+db.name:   x
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-12 a new section between the 2 levels leaves the blank on the last name
+:: before
+all:
+	srv:
+		port: 80
+		# tls: true
+
+db.main.name:   x
+:: ops
+string	all.log	y
+:: expected
+all:
+	srv:
+		port: 80
+		# tls: true
+	log: y
+db:
+	main:
+
+		name: x
+## SHCL format 3.0
+:: keep
+all:
+	srv:
+		port: 80
+		# tls: true
+	log: y
+
+db.main.name:   x
+## SHCL format 3.0
+
+:: row 2026122615410347-13 the field between the comment and the dotted line goes
+:: before
+srv:
+	port: 80
+	# tls: true
+
+	host: h
+
+db.name:   x
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+db.name:   x
+## SHCL format 3.0
+
+:: row 2026122615410347-14 a set and a remove, twice
+:: before
+srv:
+	port: 80
+	# tls: true
+
+db.name:   x
+:: ops
+string	srv.host	x
+remove	srv.host
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+db.name:   x
+## SHCL format 3.0
+
+:: row 2026122615410347-15 a set makes 2 sections equal above the dotted line
+:: before
+srv: a
+	port: 80
+	# tls: true
+
+srv: b
+
+db.name:   x
+:: ops
+string	srv(b)	a
+string	srv.host	x
+remove	srv.host
+:: expected
+srv: a
+	port: 80
+	# tls: true
+
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv: a
+	port: 80
+	# tls: true
+
+db:
+
+	name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-16 a new field goes between a kept line and the comment
+:: before
+srv:
+	zz yy
+	# tls: true
+
+db.name:   x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	zz yy
+	host: x
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	zz yy
+	host: x
+	# tls: true
+
+db.name:   x
+## SHCL format 3.0
+
+:: row 2026122615410347-17 no comment above the dotted line
+:: before
+srv:
+	port: 80
+
+db.name: x
+:: ops
+string	z	1
+:: expected
+srv:
+	port: 80
+db:
+
+	name: x
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+db.name: x
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-18 only the dotted line's own comment above it
+:: before
+srv:
+	port: 80
+
+# the name
+db.name: x
+:: ops
+string	z	1
+:: expected
+srv:
+	port: 80
+db:
+
+	# the name
+	name: x
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+
+# the name
+db.name: x
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-19 a kept error line beside the comment leaves both as built
+:: before
+srv:
+	port: 80
+	zz yy
+	# tls: true
+
+db.name: x
+:: ops
+string	z	1
+:: expected
+srv:
+	port: 80
+	zz yy
+	# tls: true
+db:
+
+	name: x
+
+z: 1
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	zz yy
+	# tls: true
+
+db.name: x
+
+z: 1
+## SHCL format 3.0
+
+:: row 2026122615410347-20 after a merge, a remove above a section leaves the blank under the comment that opens it
+:: before
+srv:
+	port: 80
+	host: h
+	# tls: true
+
+cache:
+	# sizes are in MB
+
+	# under half of RAM
+	size: 64
+:: merge
+srv:
+	port: 90
+
+cache:
+
+	size: 128
+:: ops
+remove	srv.port
+:: expected
+srv:
+	host: h
+	# tls: true
+
+cache:
+	# sizes are in MB
+
+	size: 128
+## SHCL format 3.0
+
+:: row 2026122615410347-21 after a merge, a remove above a section leaves the blank above its header
+:: before
+srv:
+	port: 80
+	host: h
+
+cache:
+	size: 64
+:: merge
+srv:
+	port: 90
+
+cache:
+	size: 128
+:: ops
+remove	srv.port
+:: expected
+srv:
+	host: h
+
+cache:
+	size: 128
+## SHCL format 3.0
+
+:: row 2026122615410347-22 after a merge, a new field above a section leaves the blank above its header
+:: before
+srv:
+	port: 80
+	host: h
+	# tls: true
+
+cache:
+	# sizes are in MB
+
+	size: 64
+:: merge
+srv:
+	port: 90
+
+cache:
+
+	size: 128
+:: ops
+string	srv.name	x
+:: expected
+srv:
+	port: 90
+	host: h
+	# tls: true
+
+	name: x
+
+cache:
+	# sizes are in MB
+
+	size: 128
+## SHCL format 3.0
+
+:: row 2026122615410347-23 the field goes again, after the set was saved in the canonical form
+:: before
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+db:
+
+	name: x
+## SHCL format 3.0
+:: ops
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-24 the field is set again, after that remove was saved in the canonical form, which gives the text the row above started from
+:: before
+srv:
+	port: 80
+	# tls: true
+db:
+
+	name: x
+## SHCL format 3.0
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+
+	host: x
+db:
+
+	name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-25 a header a person wrote with a blank right under it, 2 levels down
+:: before
+srv:
+	port: 80
+	# tls: true
+db:
+	main:
+
+		# the name
+		name:  x
+:: ops
+string	srv.host	x
+remove	srv.host
+:: expected
+srv:
+	port: 80
+	# tls: true
+db:
+	main:
+
+		# the name
+		name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+db:
+	main:
+
+		# the name
+		name:  x
+## SHCL format 3.0
+
+:: row 2026122615410347-26 a comment of the next header's own, with no blank, still goes by case 142
+:: before
+srv:
+	port: 80
+	# tls: true
+# the db
+db:
+
+	name: x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	# tls: true
+	host: x
+# the db
+db:
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+	host: x
+# the db
+db:
+
+	name: x
+## SHCL format 3.0
+
+:: row 2026122615410347-27 a blank under a comment that opens the next block isn't under this one, so it goes by case 142 too
+:: before
+srv:
+	port: 80
+	# tls: true
+db:
+	# about db
+
+	name: x
+:: ops
+string	srv.host	x
+:: expected
+srv:
+	port: 80
+	# tls: true
+	host: x
+db:
+	# about db
+
+	name: x
+## SHCL format 3.0
+:: keep
+srv:
+	port: 80
+	# tls: true
+	host: x
+db:
+	# about db
+
+	name: x
 ## SHCL format 3.0
