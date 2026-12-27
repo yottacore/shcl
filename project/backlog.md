@@ -78,6 +78,31 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261201: past the build failure (review pass 4 C++, 2026113016303005), MSVC 14.44 on b29w builds and runs the C++ interface once the 10 literals are written another way. With each `(ShclHeir){...}` in a copy of shcl.h replaced by a call to a helper that fills a zeroed `ShclHeir`, and a stand-in `unistd.h` for the veneer smoke that includes `io.h`, `direct.h` and `process.h`, the smoke builds at /std:c++17, c++20 and c++latest with /W4 and passes with no FAIL line, and `cxx-win-device.cpp` gives the short name's answers on the plain and `\\?\` spellings past MAX_PATH and refuses the `\\.\` ones past 248 characters, as 2026113009064140's fix gives. So these 10 lines are the only blocker. /W4 also warns in shcl.h: C4702 (unreachable code) at about 25 lines and C4701 (possibly uninitialized) at 4, which a /WX build would stop on. 3 of the C4701 are false, since the variable is set on every path that reads it. The 4th, in Windows' `local_clock`, copies an unset FILETIME only when the system clock calls fail. `private/claude_simple/tools/winbox-cxx-review/msvc-heir-patch.py` writes the patched copy, and `run-msvc-patched.ps1` beside it runs the builds through `winbox-c-review/drive.bash`.
 	- 20261201: spec.md's "C++ over the C core" bullet says the C source and its header are wrapped in `extern "C"`, the shared header is kept C++-clean, and only the `.c` needs to compile as C. There is no `.c`: the implementation half of shcl.h compiles as C++ in the file that defines SHCL_IMPLEMENTATION before `shcl.hpp`, so the bullet is stale, and these 10 lines show the header isn't C++-clean for every compiler. The fix rewords it with the build fix (review pass 4 C++, 2026113016303005).
 
+- A comment at the end of a section goes above the last raw block when its field has 2 blocks under one header, so a remove of the first block's field drops it
+	- ID: 2026122623482403
+	- Type: Bug
+	- Status: Queued
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-234824
+	- Opened by: me, in review pass 35 (2026122623201960)
+	- Related IDs: 2026122623201960, 2026122419400358, 2026122423582462
+	- Target OS: all
+	- Version and build: dec26-1 at dadb002c, whose `source/` is c786aaf2's. The 4 CLIs
+	- Steps to reproduce: `printf 'srv:\n\tnotes:\n\t\t~~~\n\t\tone\n\t\t~~~\n\t\t~~~\n\t\ttwo\n\t\t~~~\n\t# tls: on\n\ndb: 1\n' > f.shcl`, then `shcl set --write '--remove=srv.notes(0)' f.shcl` and `cat f.shcl`. The control is a second `notes:` line above the second block.
+	- Incorrect behavior: `# tls: on` is gone from the file, at exit 0, and nothing says so. `shcl check` finds nothing wrong with the file before it. `fmt` alone moves the comment up between the 2 blocks, with a blank under it. It's the same with no blank above `db`, and at the end of the file.
+	- Expected behavior: the comment is under the second block, so it's that field's, per the table in design.md's Lines an edit takes from their node. It stays below it, and a remove of the first one leaves it, as with the control.
+	- Reproduced: Yes, 20261226, in the Rust, Go, C and Python CLIs, with the same bytes from each.
+	- Possible cause: read only. A fence under a field that has a value already makes a new field, as spec.md says, but the level it's under still names the first one. `hang_deeper_pending` files a comment at that level by the level's node, `at.1`, and not by the field the last line bound. Since 5b517cea it also puts a blank under it, as the first field isn't the last in its block, and that blank makes it the first field's own.
+	- Estimated effort: Low
+	- Reopens: 2026122419400358
+	- Origin: 5b517cea (2026-12-25), by a build of each commit to `lib.rs` since. The Rust CLI before it, at 71c3dc1f and at v3.0.0-beta1 keep the comment on the remove, though their `fmt` puts it between the blocks too, with no blank. Confirmed. F77 in the findings ledger.
+	- Sweep: each place in the 4 parsers that files a comment by the open level's node. The same comes from a raw block under a field with a plain value, `motd: hi`, and under a header with a value selector, `motd(hi):`, and from a comment indented as far as the blocks. A comment at the top level, or with another field below it in the section, goes to the right one.
+	- Note: High by the severity reading notes, since an edit drops a comment with one ordinary command, on a file with no errors. spec.md's Raw blocks section says 2 blocks under one header are 2 fields, and v3.0.0-beta1 doesn't. The case for Avg is the rule of 2026-12-22: it takes 2 blocks under one header, last in their section, a comment that ends it, and a remove of the first block.
+	- Note: found by `rust-text-swap` with `NOTES=2 TWICE=1`, in `rust-schema-split/` in the private tools folder. Without `TWICE=1` it has no find in 1.8 million documents.
+	- 20261226, me: Avg for v3.0.0, by JC's rule of 2026-12-22. It takes 2 raw blocks under one header, in the section's last field, a comment that ends the section, and a remove of the first block by index. `fmt` moves the comment but keeps it. 2026122423582727 stayed High because one ordinary section is enough there. If JC reads this one as High, it's a beta.2 High, pass 35 isn't clean, and the pair starts over.
+	- 20261227, JC: High, fixed before beta.2. This replaces the Avg call above.
+
 - Review the whole code base for Critical and High bugs before each release
 	- ID: 2026112509394527
 	- Type: Task
@@ -412,30 +437,6 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: the places `keep_lines_as` and `write_run` indent a new line above a source line of the same block, in all 4 bindings.
 	- Note: `rust-surface-edits` in the private tools folder finds it as "REWROTE, not in CRLF", such as with `6 1500000 438000001 8 6`.
 	- Test case: none yet. A keep-lines case with the file above would hold it.
-
-- A comment at the end of a section goes above the last raw block when its field has 2 blocks under one header, so a remove of the first block's field drops it
-	- ID: 2026122623482403
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261226-234824
-	- Opened by: me, in review pass 35 (2026122623201960)
-	- Related IDs: 2026122623201960, 2026122419400358, 2026122423582462
-	- Target OS: all
-	- Version and build: dec26-1 at dadb002c, whose `source/` is c786aaf2's. The 4 CLIs
-	- Steps to reproduce: `printf 'srv:\n\tnotes:\n\t\t~~~\n\t\tone\n\t\t~~~\n\t\t~~~\n\t\ttwo\n\t\t~~~\n\t# tls: on\n\ndb: 1\n' > f.shcl`, then `shcl set --write '--remove=srv.notes(0)' f.shcl` and `cat f.shcl`. The control is a second `notes:` line above the second block.
-	- Incorrect behavior: `# tls: on` is gone from the file, at exit 0, and nothing says so. `shcl check` finds nothing wrong with the file before it. `fmt` alone moves the comment up between the 2 blocks, with a blank under it. It's the same with no blank above `db`, and at the end of the file.
-	- Expected behavior: the comment is under the second block, so it's that field's, per the table in design.md's Lines an edit takes from their node. It stays below it, and a remove of the first one leaves it, as with the control.
-	- Reproduced: Yes, 20261226, in the Rust, Go, C and Python CLIs, with the same bytes from each.
-	- Possible cause: read only. A fence under a field that has a value already makes a new field, as spec.md says, but the level it's under still names the first one. `hang_deeper_pending` files a comment at that level by the level's node, `at.1`, and not by the field the last line bound. Since 5b517cea it also puts a blank under it, as the first field isn't the last in its block, and that blank makes it the first field's own.
-	- Estimated effort: Low
-	- Reopens: 2026122419400358
-	- Origin: 5b517cea (2026-12-25), by a build of each commit to `lib.rs` since. The Rust CLI before it, at 71c3dc1f and at v3.0.0-beta1 keep the comment on the remove, though their `fmt` puts it between the blocks too, with no blank. Confirmed. F77 in the findings ledger.
-	- Sweep: each place in the 4 parsers that files a comment by the open level's node. The same comes from a raw block under a field with a plain value, `motd: hi`, and under a header with a value selector, `motd(hi):`, and from a comment indented as far as the blocks. A comment at the top level, or with another field below it in the section, goes to the right one.
-	- Note: High by the severity reading notes, since an edit drops a comment with one ordinary command, on a file with no errors. spec.md's Raw blocks section says 2 blocks under one header are 2 fields, and v3.0.0-beta1 doesn't. The case for Avg is the rule of 2026-12-22: it takes 2 blocks under one header, last in their section, a comment that ends it, and a remove of the first block.
-	- Note: found by `rust-text-swap` with `NOTES=2 TWICE=1`, in `rust-schema-split/` in the private tools folder. Without `TWICE=1` it has no find in 1.8 million documents.
-	- 20261226, me: Avg for v3.0.0, by JC's rule of 2026-12-22. It takes 2 raw blocks under one header, in the section's last field, a comment that ends the section, and a remove of the first block by index. `fmt` moves the comment but keeps it. 2026122423582727 stayed High because one ordinary section is enough there. If JC reads this one as High, it's a beta.2 High, pass 35 isn't clean, and the pair starts over.
 
 - A new field takes the comment that ends the file's last section, when a less indented comment is right under it and the blank is under that one
 	- ID: 2026122621135978
