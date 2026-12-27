@@ -168,20 +168,20 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261225: Highs 2026122423040256 and 2026122423582462 are fixed in round dec24. Pass 32 isn't clean, and its format, C, Go, C++ and installers areas weren't reached. The code changed after its first 3 areas, so pass 33 is the first of a new pair, with those 5 areas closed as Superseded by it.
 	- 20261225: the closing checks passed on round dec24's final code: the 2M release fuzz, sanitize-c, analyze-c with --ctu, cppcheck, codeql-scan, check-migrate, the quick gate, crosscheck, cli-regress, perf-gate and a 15 minute soak per binding. The full run and the hosted run still wait for a clean pair.
 
-- Whole-tree review pass 32: installers
-	- ID: 2026122421405491
+- Whole-tree review pass 35: installers
+	- ID: 2026122623201696
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261224-214054
+	- Opened: 20261226-232016
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122411282175, 2026122319590183
-	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122618242447, 2026122610263021
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
 	- Requirements:
 		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
-		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -190,23 +190,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 32: C++ interface
-	- ID: 2026122421405527
+- Whole-tree review pass 35: C++ interface
+	- ID: 2026122623201734
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261224-214055
+	- Opened: 20261226-232017
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122411282223, 2026122319590219
-	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122618242492, 2026122610263060
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
 	- Requirements:
 		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
-		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -215,23 +216,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 32: Go binding and CLI
-	- ID: 2026122421405563
+- Whole-tree review pass 35: Go binding and CLI
+	- ID: 2026122623201771
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261224-214055
+	- Opened: 20261226-232017
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122411282266, 2026122319590257
-	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122618242534, 2026122610263100
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
 	- Requirements:
 		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
-		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -240,23 +242,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 32: C core and C CLI
-	- ID: 2026122421405602
+- Whole-tree review pass 35: C core and C CLI
+	- ID: 2026122623201809
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261224-214056
+	- Opened: 20261226-232018
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122411282310, 2026122319590294
-	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122618242584, 2026122610263138
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
 	- Requirements:
 		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
-		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -265,23 +268,24 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
 
-- Whole-tree review pass 32: format detection, migrate and upgrade
-	- ID: 2026122421405642
+- Whole-tree review pass 35: format detection, migrate and upgrade
+	- ID: 2026122623201849
 	- Type: Task
 	- Status: Queued
 	- Severity: High
 	- Target version: v3.0.0-beta.2
-	- Opened: 20261224-214056
+	- Opened: 20261226-232018
 	- Opened by: me
 	- Parent ID: 2026112509394527
-	- Related IDs: 2026122411282359, 2026122319590330
-	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Related IDs: 2026122618242631, 2026122610263176
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
 	- Requirements:
 		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
-		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
 		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
 		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
 		- The stamp rule from round dec9b still stands (2026120908123388).
@@ -290,8 +294,357 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
 		- Don't fix findings here. Each Bug joins the queue.
 		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
 		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
 	- Estimated effort: Medium
+
+- A new field takes the comment that ends the file's last section when the blank under it is above the stamp, so a remove of the field drops it
+	- ID: 2026122701413936
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261227-014139
+	- Opened by: me, in the review of dec26-1
+	- Related IDs: 2026122423582727, 2026122501403098, 2026122621135978
+	- Target OS: all
+	- Version and build: dec26-1 at 60579413, in all 4 CLIs
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\n## SHCL format 3.0\n' > f.shcl`, then `shcl set --write --set=srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`. As a control, write `# x` in place of the stamp.
+	- Incorrect behavior: `# tls: true` is gone, at exit 0. The set wrote `host: x` right under it, and left the blank above the stamp. A merge of a layer with `srv.host` puts it there too.
+	- Expected behavior: the comment has a blank under it, so by spec.md's Comments section it stays with `port`, and a blank goes above `host: x`. The control does that.
+	- Reproduced: Yes, 20261227, in the Rust, Go, C and Python CLIs. The code before c786aaf2 loses it too.
+	- Possible cause: `blank_footer` says no when the footer's first line is a stamp. That's right when the save added the stamp to a file that ends in a blank, but it's also asked of a file that was loaded with the blank above its stamp, and there the canonical text keeps the blank. With that test taken out in memory, the Python library keeps the comment. No suite was run on it.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: Avg. No stamped file in the tree or in 3 related projects' folders has a blank above its stamp, out of 1,420, and the canonical save never adds one. The case for High is that it takes only a set and a remove, and that a `set --write` that keeps the lines of a file ending in a blank line writes this text.
+	- Against: design.md says a blank that ends the whole file doesn't set off a comment, since the canonical text drops it. Here it isn't dropped, so that reason doesn't cover it. A fix that counts the blank gives a file ending in a blank line another answer once a save has added the stamp.
+	- Sweep: `blank_footer` and its 2 callers, the new field and the merge, in all 4 bindings. 2026122621135978 changes the same function, so fix the 2 together. spec.md's Comments section doesn't have design.md's exception for a blank that ends the file, and needs it.
+	- Reopens: 2026122423582727, whose fix misses this case.
+	- Origin: the stamp test is from 5b517cea, and c786aaf2 has a new field ask it too. Confirmed. F86 in the findings ledger.
+
+- Python: a load takes a strictness that isn't a Strictness, such as "strict" or None, and loads at Standard with no error
+	- ID: 2026122700384697
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261227-003846
+	- Opened by: me, in review pass 35 (2026122623201922)
+	- Related IDs: 2026122623201922, 2026122321284603
+	- Target OS: all
+	- Version and build: dec26-1 at 69a51f6e, whose source/ is c786aaf2's, the Python library. The other 3 bindings have a type for it that the compiler checks.
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import shcl; print(shcl.Document.parse_with("a: 1\nbad line\n", "strict").error_count())'`. The control has `shcl.Strictness.Strict` there, which raises `LoadError`.
+	- Incorrect behavior: it prints 1 and raises nothing, so a program that asked for a strict load goes on with a file that has errors. `"loose"`, 3 and `None` load at Standard too. `None` is what `Strictness.from_arg` gives for a word it doesn't know, so a typo in a program's own option does this. All 8 loads that take a strictness are the same. `read_duration` and `read_size` with a unit such as `"ms"` raise `KeyError` for a bare number.
+	- Expected behavior: a `TypeError` that names the call, as the setters, `read_file` and `set_banner` give.
+	- Reproduced: Yes, 20261227.
+	- Possible cause: read only. The level is only ever compared with `==`, so anything else acts as Standard. `_want` has no kind for it.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: Avg, since the caller breaks the call's own type, which mypy reports.
+	- Origin: not traced. Confirmed. F83 in the findings ledger.
+	- Sweep: `parse_with`, `parse_limited`, `parse_keep_lines`, `load_file_with`, `load_file_opts`, `load_file_keep_lines`, `load_and_validate` and `load_and_validate_with`, and the unit of `read_duration`, `read_size` and their `get_` forms.
+	- Note: a second copy of `shcl.py` in one process, such as one a library brings along, has its own enums. Its `Strictness.Strict` does the same here. A merge of its document puts quotes on every value, so `l: [3]` comes out as `l: ["3"]`. `wrong-level.py` in `py-p35-probes/` in the private tools folder runs all of this.
+	- Test case: none yet. A conformance.py check that hands each of the 8 loads a str and a None would do it.
+
+- Python: a remove cut short by Ctrl+C or a signal handler's exception leaves its block with no fields, and a save after it writes that with no error
+	- ID: 2026122700341330
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261227-003413
+	- Opened by: me, in review pass 35 (2026122623201922)
+	- Related IDs: 2026122623201922, 2026122318320495
+	- Target OS: all
+	- Version and build: dec26-1 at 69a51f6e, whose source/ is c786aaf2's, the Python library on 3.13.5. The other 3 bindings have no exception that can come up in the middle of a call.
+	- Steps to reproduce: `python3 py-p35-probes/interrupt-real.py source/python WORK 400 100`. A timer's handler raises at a random moment of `d.remove("key5")` on a document of 100 top-level fields, and the program's `finally:` saves. The controls are its 2 set calls, which lose nothing.
+	- Incorrect behavior: 227 of the 400 files are short of fields the remove didn't name, down to none left but the stamp. The save raises nothing, and `lost_count()` is 0. With 10 fields it's 79 of 400, and with 1,000 it's 290. A program that takes 1,000 of 2,000 fields off one by one, stopped with SIGINT and saving in `finally:`, left an empty file in 22 of 40 runs.
+	- Expected behavior: an edit cut short leaves every other field in the document, or a save after it is refused.
+	- Reproduced: Yes, 20261227, with SIGALRM and SIGINT.
+	- Possible cause: `try_remove` sets the parent's `children` to an empty list while it goes over the old one, and puts the list back at the end. `_fold_dups_below` does the same for a set that joins 2 blocks. An exception in between skips the step that puts it back. A trial on a scratch copy that puts the old list back in an `except BaseException:` in both has 0 of 300 and 0 of 40 on the same runs. The test suites weren't run on it.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: Avg, by the rule that silent data loss is High only when a normal setup can trigger it. One remove from a file of 10 to 100 fields takes under 0.1 ms, the signal has to come inside it, and the program has to save after that. If that's wrong, it's a High for beta.2, since the whole file can go, and a program that removes many fields in a loop is at risk for most of that loop.
+	- Note: it's an item of its own, not a line on 2026122318320495. The cause is the same, but that one is C's, and needs a failed allocation.
+	- Origin: not traced. No earlier pass filed it: pass 25 cut off saves, upgrades and loads, not edits. Confirmed. F81 in the findings ledger.
+	- Sweep: every place in `shcl.py` that takes a list or a node off the tree before the new one is in. By a cut at each line of 14 kinds of edit (`interrupt-edit.py` in the same folder), a remove can also leave a field in the text that a read misses, a set that joins 2 blocks can lose comments, or leave a document whose next edit raises ValueError, and a merge can lose comments. No set but the join loses a comment or a field.
+	- Test case: none yet. A conformance.py check that raises at each line of a remove, by `sys.settrace`, and then looks for the other fields would do it.
+
+- A set that joins 2 fields leaves the comment under a bad line between them indented, so it goes to the field above, and a later remove of that field drops it
+	- ID: 2026122700135108
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261227-001351
+	- Opened by: me, in review pass 35 (2026122623201886)
+	- Related IDs: 2026122623201886, 2026112811200997, 2026122419145545, 2026122421354530
+	- Target OS: all
+	- Version and build: dec26-1 at 6157fc1c, whose source/ is c786aaf2's, in all 4 CLIs. The same at eef0f020 and before 5b517cea, in the Rust CLI.
+	- Steps to reproduce: `printf 'port: 80\nhost: x\nbad line\n\t# host for prod\nhost: y\n' > f.shcl`, then `shcl set --write '--set=host(1)=x' f.shcl`, `shcl set --write --remove=port f.shcl` and `cat f.shcl`. Controls that keep the comment: no `bad line`, or no tab in front of the comment.
+	- Incorrect behavior: the set joins the 2 `host` fields, and writes `# host for prod` between `port` and `host` with its tab still in front. That makes it `port`'s comment, so the remove takes it, at exit 0. With both edits in one command the comment stays. No value is lost.
+	- Expected behavior: the set writes the comment at `host`'s own level, as `fmt` does when the 2 fields are equal in the file, and the remove of `port` leaves it.
+	- Reproduced: Yes, 20261227, in the Rust, Go, C and Python CLIs. The controls were run in the same 4.
+	- Possible cause: a comment under a kept line sits a level under it. `collapse_dup` moves the comment to the field that stays and leaves the kept line behind, but doesn't call `restep` on the comments after `fold_node_into`, as a remove and a merge do. A trial in Rust that does so keeps the comment here, and clears all 104 finds `rust-edit-reload` has in 11,220 documents with error lines. It has none in 59,000 more either, of 5 and 6 lines, some with the lines kept. The test suites weren't run on it.
+	- Estimated effort: Low
+	- Origin: not traced, older than 5b517cea. No earlier pass filed it. Confirmed. F80 in the findings ledger.
+	- Sweep: the 4 calls of `fold_node_into` in Rust, in the load's `fold_pair`, `fold_list_into_empty`, `collapse_dup` and `fold_dups_below`, and their twins in the other 3 bindings.
+	- Note: found by `rust-edit-reload/` in the private tools folder, with `ERR=1 SAMPLE=3` and `5 kept`, as "own". It takes 5 lines, and pass 34 ran that set with errors at 4.
+	- Note: the ledger matches it to 2026122617183083, which is a blank a load files elsewhere, in files with no errors. This is a comment's indent after a setter's fold, so a fix of one doesn't reach the other.
+	- Test case: none yet. A corpus write case with the file and the first set would pin it in all 4.
+
+- A new field rewrites the whole file in the canonical form when its section has only a comment, indented deeper than the file's other sections
+	- ID: 2026122700055021
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261227-000550
+	- Opened by: me, in review pass 35 (2026122623201886)
+	- Related IDs: 2026122623201886, 2026122611015746, 2026122611310620
+	- Target OS: all
+	- Version and build: dec26-1 at 6157fc1c, whose source/ is c786aaf2's, in all 4 CLIs. The same before 5b517cea.
+	- Steps to reproduce: `printf 'title: my app\nserver:\n\t\t# port: 80\nlog:\n\tlevel: info\n' > f.shcl`, then `shcl set --write --set server.host=x f.shcl`. As a control, write the comment with one tab, or take `log:` and its field out.
+	- Incorrect behavior: the whole file comes out in the canonical form, so `my app` gets quotes, and stderr says the lines could not be kept. A file indented with spaces does it too when the comment is deeper than the file's own step, such as 4 spaces in a file that uses 2 and has `log:` first. No value or comment is lost.
+	- Expected behavior: only the new line is added. spec.md says a new line goes at the indent of the lines around it, so `host` gets the comment's indent, which it already does when no other section is indented.
+	- Reproduced: Yes, 20261227, in the Rust, Go, C and Python CLIs, and both controls in the Rust CLI.
+	- Possible cause: `keep_lines_as` writes the new field before it gets to the comment, so it indents the field by the step most of the file's sections use. The comment is then deeper than the field, a reload gives it to the field, and the save falls back.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: Avg, as 2026122611015746 is, since nothing is lost and stderr says so. It isn't added there, since that one's cause is a fence line and its trial fix doesn't reach this.
+	- Origin: d426c740, 2026-09-25, for the indent of a new line, by the log. Pass 33's parse area saw it and left it unfiled. Confirmed. F79 in the findings ledger.
+	- Sweep: the places `keep_lines_as` and `write_run` indent a new line above a source line of the same block, in all 4 bindings.
+	- Note: `rust-surface-edits` in the private tools folder finds it as "REWROTE, not in CRLF", such as with `6 1500000 438000001 8 6`.
+	- Test case: none yet. A keep-lines case with the file above would hold it.
+
+- A comment at the end of a section goes above the last raw block when its field has 2 blocks under one header, so a remove of the first block's field drops it
+	- ID: 2026122623482403
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-234824
+	- Opened by: me, in review pass 35 (2026122623201960)
+	- Related IDs: 2026122623201960, 2026122419400358, 2026122423582462
+	- Target OS: all
+	- Version and build: dec26-1 at dadb002c, whose `source/` is c786aaf2's. The 4 CLIs
+	- Steps to reproduce: `printf 'srv:\n\tnotes:\n\t\t~~~\n\t\tone\n\t\t~~~\n\t\t~~~\n\t\ttwo\n\t\t~~~\n\t# tls: on\n\ndb: 1\n' > f.shcl`, then `shcl set --write '--remove=srv.notes(0)' f.shcl` and `cat f.shcl`. The control is a second `notes:` line above the second block.
+	- Incorrect behavior: `# tls: on` is gone from the file, at exit 0, and nothing says so. `shcl check` finds nothing wrong with the file before it. `fmt` alone moves the comment up between the 2 blocks, with a blank under it. It's the same with no blank above `db`, and at the end of the file.
+	- Expected behavior: the comment is under the second block, so it's that field's, per the table in design.md's Lines an edit takes from their node. It stays below it, and a remove of the first one leaves it, as with the control.
+	- Reproduced: Yes, 20261226, in the Rust, Go, C and Python CLIs, with the same bytes from each.
+	- Possible cause: read only. A fence under a field that has a value already makes a new field, as spec.md says, but the level it's under still names the first one. `hang_deeper_pending` files a comment at that level by the level's node, `at.1`, and not by the field the last line bound. Since 5b517cea it also puts a blank under it, as the first field isn't the last in its block, and that blank makes it the first field's own.
+	- Estimated effort: Low
+	- Reopens: 2026122419400358
+	- Origin: 5b517cea (2026-12-25), by a build of each commit to `lib.rs` since. The Rust CLI before it, at 71c3dc1f and at v3.0.0-beta1 keep the comment on the remove, though their `fmt` puts it between the blocks too, with no blank. Confirmed. F77 in the findings ledger.
+	- Sweep: each place in the 4 parsers that files a comment by the open level's node. The same comes from a raw block under a field with a plain value, `motd: hi`, and under a header with a value selector, `motd(hi):`, and from a comment indented as far as the blocks. A comment at the top level, or with another field below it in the section, goes to the right one.
+	- Note: High by the severity reading notes, since an edit drops a comment with one ordinary command, on a file with no errors. spec.md's Raw blocks section says 2 blocks under one header are 2 fields, and v3.0.0-beta1 doesn't. The case for Avg is the rule of 2026-12-22: it takes 2 blocks under one header, last in their section, a comment that ends it, and a remove of the first block.
+	- Note: found by `rust-text-swap` with `NOTES=2 TWICE=1`, in `rust-schema-split/` in the private tools folder. Without `TWICE=1` it has no find in 1.8 million documents.
+	- 20261226, me: Avg for v3.0.0, by JC's rule of 2026-12-22. It takes 2 raw blocks under one header, in the section's last field, a comment that ends the section, and a remove of the first block by index. `fmt` moves the comment but keeps it. 2026122423582727 stayed High because one ordinary section is enough there. If JC reads this one as High, it's a beta.2 High, pass 35 isn't clean, and the pair starts over.
+
+- A new field takes the comment that ends the file's last section, when a less indented comment is right under it and the blank is under that one
+	- ID: 2026122621135978
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-211359
+	- Opened by: me, in review pass 34 (2026122618242584)
+	- Related IDs: 2026122423582727, 2026122503540342
+	- Target OS: all
+	- Version and build: dec26-1 at b61feaec, in all 4 CLIs
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n# end of settings\n\n# notes\n' > f.shcl`, then `shcl set --write --set srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`. As a control, put `db: 1` in place of `# notes`, or leave out `# end of settings`.
+	- Incorrect behavior: `# tls: true` is gone from the file, at exit 0 with nothing on stderr. The set wrote `host: x` right under it, with no blank.
+	- Expected behavior: the 2 comments are one run with a blank under it, so by spec.md's Comments section a blank goes above `host: x`, and the remove leaves `# tls: true`. Both controls do that.
+	- Reproduced: Yes, 20261226, in the Rust, Go, C and Python CLIs, with the same bytes. An info block in place of `# notes` does it too, so a file with one needs only the 1 comment under the section.
+	- Possible cause: `blank_footer` looks only at the first line of the footer, where the other branch of `blank_after_block` takes a blank on any of a field's own lines. In a copy of `shcl.h`, taking a blank on any footer line above a stamp keeps the comment, and the 225 corpus cases pass.
+	- Decisions: me, 20261226: Avg, as 2026122503540342 is for the same run of comments. It takes a comment as the last line of the last section, a less indented one right against it, and a blank and more comments after that. No file `init` wrote here has that text. If Avg is wrong, it's a High for beta.2, since a plain set and remove is all it takes, with no section written twice.
+	- Origin: c786aaf2, whose rule misses this case. Before it, every set there took the comment. Confirmed.
+	- Sweep: `blank_footer` and its 2 callers, the new field and the merge, in all 4 bindings. A merge that adds `srv.host` over that file loses the comment too. A load of the 2 files run together does the same through 2026122503540342, so fix the 2 together, or the merge and the load stop matching.
+	- Note: F72 in the findings ledger. `newfield` in `c-p34-new-field/` in the private tools folder finds it, with the pool `plain`.
+	- 20261226, me: Avg confirmed. It takes a second comment, less indented, right under the section's last one, with the blank only after both. That's the layout of 2026122503540342, which is Avg too.
+
+- An upgrade puts a selector line's field under another instance than the old format did, at exit 0, when the selector names a raw block's body or an empty field
+	- ID: 2026122620330327
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-203303
+	- Opened by: me, in review pass 34 (2026122618242631)
+	- Related IDs: 2026122618242631, 2026122212024657
+	- Version and build: dec26-1 at c15b0fd6, whose `source/` is c786aaf2's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'x:\n\t```\n\thi\n\t```\nx[hi].k: 1\n' > f.shcl; shcl upgrade --from=2.0 f.shcl > g.shcl; echo $?; shcl count g.shcl x`.
+	- Incorrect behavior: it exits 0 with nothing said to be lost, and the fresh file has 2 instances of `x`, the block and a new `x: hi` that has `k`. The CLIs of 1.0 to 3.0-a37 have one instance and put `k` under the block. The same by the mtime alone in a pin's era.
+	- Expected behavior: nothing is written and the line is named, as for a selector with a comma in it that matched an array.
+	- Reproduced: Yes, 20261226, in all 4 CLIs, which write the same bytes. `format-selector-grid.py` in the private tools folder, new, compares each old Python binding with the current one, and `KNOWN=1` keeps this case in.
+	- Possible cause: a selector matches one plain value now, never a raw block (case 070), and the rewrite puts `[hi]` in parens without looking at which instance either format picks. spec.md's list of what nothing binds now has the array selector and not this one.
+	- Estimated effort: Avg
+	- Decisions: me, 20261226: Avg by the severity rule of 2026-12-22. It's silent, but no normal setup picks an instance by a raw block's body or by an empty value on a file line.
+	- Note: F71 in the findings ledger.
+	- Origin: the format 3 selector rule, not blamed further. No earlier pass saw it. Confirmed.
+	- Sweep: 3 more ways to the same thing, each at exit 0 with nothing said. `x:` then `x[""].k: 1` was one instance in 1.0 and 1.1 and is 2 now. In 1.0, `x: "say \"q\""` then `x['say "q"'].k: 1` was 2 and is one now. In 1.0 to 2.0, that value written once in each kind of quotes was 2 instances, and they join now, so `x[1].p` is gone.
+	- Note: the check from 2026122212024657 compares 2 readings of the new text, so it can't see any of these. Comparing with the old format's own tree would.
+
+- An upgrade by the mtime writes a line that picks the second of 2 equal lists by index as an `E003` error, at exit 0
+	- ID: 2026122620324836
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-203248
+	- Opened by: me, in review pass 34 (2026122618242631)
+	- Related IDs: 2026122618242631, 2026122212024657, 2026120110525687
+	- Version and build: dec26-1 at c15b0fd6, whose `source/` is c786aaf2's. The Rust, Go and C release CLIs and the Python CLI
+	- Steps to reproduce: `printf 'a:\n\t* x\na:\n\t* x\na[1].k: 3\n' > f.shcl; touch -d '2026-10-05 12:00 UTC' f.shcl; shcl upgrade --write f.shcl; echo $?; shcl check f.shcl`.
+	- Incorrect behavior: the upgrade exits 0 and says nothing is lost. The fresh file has `a(1).k: 3`, which is `E003`, so `k` binds nothing. The CLI built at a37aa2ce loads the old file clean and reads `a.k` as 3. A load with `migrate` counts nothing lost, and its save goes through.
+	- Expected behavior: nothing is written and line 5 is named, as with `--from=3.0-a37`, which exits 7, and as 2026122212024657 decided for an index line that reads otherwise, with `from` or without.
+	- Reproduced: Yes, 20261226, in all 4 CLIs, and in the Python library's load with `migrate`. The control is the same file with 2 equal raw blocks in place of the lists, which exits 7 and names the line.
+	- Possible cause: `folds_apart` reads the fresh text both ways and compares the trees. Read the old way, the line reaches the list's `-` items, so it's `E001` and binds nothing there either, and the trees are alike. `fields_beside_items` looks for `E001` in the text read the new way, where the line is `E003`. So neither counts it. This is from reading the Rust code.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Avg by the severity rule. It takes 2 equal lists of one name and an index line after them, which no normal setup has. The next load has an Error on the line, the line is still in the file, and the backup has the original.
+	- Origin: 664a0faa. Before it the line was `E001` in the new text, and the upgrade named it and wrote nothing. No earlier pass saw it. Confirmed, by running the Python library of each commit.
+	- Caused by: 2026122123101355
+	- Note: F70 in the findings ledger.
+	- Sweep: the pin steps and the 1.0 to 2.0 steps, and a scalar or a comma list beside the `*` list. `a: x` first gives the same in a pin's era, and `a: x, y` with `* x` and `* y` in every era. All 4 bindings have the 2 checks.
+
+- A comment set on the first name of a dotted line leaves no blank under the comment that ends the section above it, so the next field set there takes that comment
+	- ID: 2026122618211562
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-182115
+	- Opened by: me, in the verify of 2026122615410347
+	- Related IDs: 2026122615410347, 2026122616233478, 2026122611310620
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\ndb.name: x\n' > f.shcl`, then `printf 'comment\tdb\tnote\n' | shcl set --write f.shcl`, `shcl set --write --set srv.host=x f.shcl`, and `shcl set --write --remove=srv.host f.shcl`. As a control, write `db:` and `name: x` on 2 lines.
+	- Incorrect behavior: `# tls: true` is gone, at exit 0. The first command writes `# note` right under it, with the blank still inside `db`, above `name: x`.
+	- Expected behavior: the blank stays between the 2 comments, as it does in the control, and the remove leaves `# tls: true`.
+	- Reproduced: 20261226, in the Rust, Go and C CLIs and the Python library, the same at eef0f020 and 737e7d97.
+	- Possible cause: the load puts the blank on the dotted line's last name, and a comment set on the first name goes above that name without it. A new field doesn't look inside a header that has a comment, by design.md.
+	- Decisions: me, 20261226: Avg, as 2026122616233478 is, since it takes 3 edits, the first of them a comment on a block that a dotted line made.
+	- Origin: older than 737e7d97. Confirmed.
+
+- A merge, or a set that joins 2 sections, gives a comment that ends a section to the next field added when the blank under it is above a dotted line
+	- ID: 2026122617183141
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-171831
+	- Opened by: me, in the retry of 2026122615410347
+	- Related IDs: 2026122615410347, 2026122501403098, 2026122423582462
+	- Steps to reproduce: `printf 'srv: a\n\tport: 80\n\t# end note\n\ndb.name: x\nsrv: b\n\thost: h\n' > f.shcl`, then `shcl set '--set=srv(b)=a' --remove=srv.host f.shcl`. As a control, write `db: x` for the dotted line. A layer with `srv.host` over a base with the first 5 lines does the same.
+	- Incorrect behavior: `# end note` isn't in the output.
+	- Expected behavior: the comment stays with `port`, as a load of the joined text has it.
+	- Reproduced: 20261226, in the 4 CLIs, and at 737e7d97 in the Python library.
+	- Possible cause: `blank_under` looks at the header after the block, and the load puts the blank on the dotted line's last name.
+	- Decisions: me, 20261226: Avg, as 2026122501403098, since it needs 2 sections joined and then a remove.
+	- Note: a look inside the next header, as a new field does since 2026122615410347, isn't the fix. It gives the wrong answer for a header written with a blank right under it, where the load gives the comment to the next field. `set-vs-load-nested.py` counted 47 for 39 with it.
+	- Origin: older than 737e7d97. Confirmed. F62 in the findings ledger.
+
+- A new field takes the comment above it when the blank under the comment is above a dotted line that goes back into an earlier section
+	- ID: 2026122617183083
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-171830
+	- Opened by: me, in the retry of 2026122615410347
+	- Related IDs: 2026122615410347, 2026122501403098
+	- Steps to reproduce: `printf 'db:\n\tuser: y\nsrv:\n\tport: 80\n\t# tls: true\n\ndb.name: x\nz: 1\n' > f.shcl`, then `shcl set --write --set srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`. As a control, write `db:` and `name: x` on 2 lines.
+	- Incorrect behavior: `# tls: true` is gone, at exit 0. `fmt` writes the blank inside `db`, above `name: x`.
+	- Expected behavior: the comment stays with `port`, as in the control.
+	- Reproduced: 20261226, in the 4 CLIs, and at 737e7d97 in the Python library.
+	- Possible cause: the blank goes to the dotted line's last name, which is in an earlier section by then, so nothing after `srv` says there was one. For a header written again the load puts it above the field after the section.
+	- Decisions: me, 20261226: Avg, since it takes a section opened again by a dotted line, right after a section that ends in a comment. If that's wrong, it's a High for beta.2, since the loss is that of 2026122615410347. The fix is in the load, and only for this case, so an edit has no blank to move.
+	- Test case: placement rows 2026122615410347-7 and -8 have what's written today, and get new text with the fix.
+	- Origin: older than 737e7d97. Confirmed. F61 in the findings ledger.
+	- Reopens: 2026122416312715, 2026122423582462, by the ledger's rule for whose a comment is. No fix of them covered this.
+	- Note: a field that a section opened again adds does it too, such as `b.x: 3` after `d:`, when the comment ends `b.m` and the blank is above `d:`.
+	- 20261226, review pass 34 (2026122618242672): a plain header or line does it too, when it repeats an earlier one in the same section and nothing comes after it there. `printf 'srv:\n\tdb:\n\t\tname: x\n\t# tls: true\n\n\tdb:\n\t\tuser: y\nz: 1\n' > f.shcl`, then `shcl set --set srv.host=x --remove=srv.host f.shcl`. `# tls: true` isn't in the output, at exit 0. As a control, name the second `db` `dc`. Reproduced in the 4 CLIs, and in the Rust CLI at eef0f020. F67 in the findings ledger.
+		- `port: 80`, `# tls: true`, a blank and `port: 80` again at the end of a section is the same, in the 4 CLIs.
+		- So is a comment under the dotted line rather than above it, with the blank after the section: `printf 'srv:\n\tdb:\n\t\tname: x\n\tport: 1\n\tdb.user: u\n\t# about\n\nz: 1\n' > f.shcl` with `srv.db.host` set and removed. The control has `port: 1` above `db`, and keeps the comment since c786aaf2.
+		- It stays Avg, since each one needs a section or a line written twice. A fix for the dotted line alone misses these.
+
+- A remove of a file's first field rewrites the file when a dotted line with a blank above it comes next
+	- ID: 2026122617070904
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-170709
+	- Opened by: me, in the verify of 2026122615410347
+	- Related IDs: 2026122615410347, 2026122502522537
+	- Steps to reproduce: `printf 'port: 80\n\ndb.name: x\ndb.user: u\n' > f.shcl`, then `shcl set --write --remove=port f.shcl`. As a control, write `db:` with its 2 fields under it.
+	- Incorrect behavior: the whole file is written in the canonical form, with the usual line on stderr, and a blank goes between `db:` and `name: x`. No comment or value is lost.
+	- Expected behavior: the first line goes, and the rest stay as written.
+	- Reproduced: 20261226, in the Rust CLI at eef0f020, 737e7d97 and 8e8d51e4. A section above the dotted line in place of the field does it too, in the Rust, Go and C CLIs at 8e8d51e4.
+	- Possible cause: the blank goes to the dotted line's last name. A blank above the file's first line is dropped, but this one is inside the block by then, so a load of the kept lines doesn't match.
+	- Decisions: me, 20261226: Avg, as 2026122502522537 was, since the message says so and nothing is lost.
+	- 20261226, me: the case with a comment under the first field came only from 8e8d51e4, which 7807db09 took out. The older case stands.
+
+- A remove of a section's last field takes away the blank under the comment above it, so the next field set there takes the comment
+	- ID: 2026122616233478
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-162334
+	- Opened by: me, in the fix of 2026122615410347
+	- Related IDs: 2026122615410347, 2026122423582727, 2026111623191917
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\n\thost: h\ndb: 1\n' > f.shcl`, then `shcl set --write --remove=srv.host f.shcl`, `shcl set --write --set srv.host=x f.shcl`, and the remove again. As a control, put a blank above `db: 1`.
+	- Incorrect behavior: `# tls: true` is gone, at exit 0. The first remove writes it right above `db: 1`, so the set puts `host` right under it.
+	- Expected behavior: the comment stays with `port`, as it does in the control. Cutting the line in an editor would leave the blank under the comment.
+	- Reproduced: 20261226, in the Rust, Go and C CLIs and the Python library, and the same in Rust and Python at 737e7d97.
+	- Possible cause: a remove hands the blank above its field to the next field in the block or the lines that end it. With neither, the blank goes, though the comment above it still needs it. The line after the block could take it.
+	- Decisions: me, 20261226: High, as 2026122423582727 was rated, since a program that turns a setting off, on and off again loses the comment. The case for Avg is that it takes 3 edits, and a file with no blank between its sections.
+	- Note: a program that saves the canonical form gets there from a dotted line too, with 2026122615410347 in. After `# tls: true`, a blank, `db.name: x`, a set of `srv.host`, a save, a remove, a save, and the same again, the comment is gone. A save that keeps the lines keeps it.
+	- Origin: older than 737e7d97. Confirmed. F57 in the findings ledger.
+	- Reopens: 2026122416312715, 2026122423582462, by the ledger's rule for whose a comment is. No fix of it covered a remove.
+	- 20261226, me: Avg for v3.0.0 rather than High. It takes 3 edits, and a section with a blank line inside it but none after it, which is rare. After the first remove the file is the text of corpus case 142, so the set and remove after it do as that case has it.
+	- 20261226, the verify of 2026122615410347 (F63): a remove of `db` or `db.name` does it too, when the next line comes right after it. In `srv:` with `port: 80` and `# tls: true`, a blank, `db.name: x`, `cache.size: 5`, the remove takes the blank along, and a later set and remove of `srv.host` loses the comment. Still Avg, since it takes 3 edits.
+	- 20261226, me: the Note above on canonical saves and a dotted line isn't true any more since 2026122615410347's fix, as the set sees that blank.
+	- 20261227, me: the first reason above is wrong. A file's last section normally has nothing after it, so a whole file of `srv:`, `port: 80`, `# tls: true`, a blank, and `host: h` loses the comment on a remove, a set, and a remove. Still Avg, on the second reason alone: after the first remove the text is corpus case 142's, where a set and a remove lose the comment by design.
+
+- A comment set on a dotted line rewrites the whole file in the canonical form
+	- ID: 2026122611310620
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-113106
+	- Opened by: me, in review pass 33 (2026122610263214)
+	- Related IDs: 2026122610263214, 2026122423040256, 2026122611015746, 2026122502522537
+	- Target OS: all
+	- Version and build: dec26-1 at 3d4cd55d, whose source/ is 5b517cea's, in all 4 CLIs
+	- Steps to reproduce: `printf 'srv.port:   80\nsrv.host:   h\n' > f.shcl`, then `printf 'comment\tsrv.host\tnote\n' | shcl set f.shcl`. The same with `srv:`, `port: 80` under it, a blank, and `srv.host: h`.
+	- Incorrect behavior: both files come out in the canonical form, with `host` moved into the `srv` block and the spacing gone, and stderr says the lines could not be kept. No value or comment is lost.
+	- Expected behavior: `# note` goes right above `srv.host` at that line's indent, and every other line stays, as spec.md says of a save that keeps the lines. That text, written by hand, loads as the same document.
+	- Reproduced: Yes, 20261226, both files in the Rust, Go, C and Python CLIs. `int-default` on `srv.host` in the first file does the same, in the Rust CLI.
+	- Possible cause: the save writes the new comment one level in, as the canonical form has it, above a line that isn't indented. A reload then gives it to the field above, so the reload check fails and the save falls back. Read in Rust only.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Avg, as 2026122611015746 is, since nothing is lost and stderr says so. design.md's list of the edits that fall back doesn't have this one.
+	- Origin: the first file was rewritten before 5b517cea too. The second kept its lines until 5b517cea, whose rule that a comment a level up from a field is that field's changed what the reload reads. Confirmed. F49 in the findings ledger.
+	- Sweep: `write_run` and its callers in all 4 bindings, and the other edits that write a comment above a dotted line: a setter that comments out a kept line, and a default that replaces a value, which rewrites the first file too and keeps the second.
+	- Note: `rust-keep-oldnew` in the private tools folder finds the second file with `4 deep 0 1`.
+
+- A set rewrites the whole file in the canonical form when a value one level down has a raw block under it
+	- ID: 2026122611015746
+	- Type: Bug
+	- Status: Queued
+	- Severity: Avg
+	- Target version: v3.0.0
+	- Opened: 20261226-110157
+	- Opened by: me, in review pass 33 (2026122610263290)
+	- Related IDs: 2026122610263290, 2026122418051544
+	- Target OS: all
+	- Version and build: dec26-1 at b2b81751, and the same before 5b517cea, in the Rust CLI
+	- Steps to reproduce: `printf 'p:\n\tb: 2\n\t\t~~~\n\t\tx\n\t\t~~~\n' > f.shcl`, then `shcl set --write --set p.n=2 f.shcl`. As a control, take the `2` off, or write `b` and its block at the top level and set `n`.
+	- Incorrect behavior: the save says the lines could not be kept, and writes the canonical form, with a second `b:` line above the raw block. No value or comment is lost. Removing a dotted field such as `p.c.x` beside it does the same.
+	- Expected behavior: only the new line is added, as in the controls.
+	- Reproduced: Yes, 20261226, in the Rust, Go, C and Python CLIs.
+	- Possible cause: `keep_lines_as` takes the indent for a level from the first line of each field it keeps. For the raw block that's the fence line, which is a level deeper, so the new line goes in too deep, doesn't read back, and the save falls back. A trial in `lib.rs` that skips a fence line there keeps the lines in both cases. The test suites weren't run on it.
+	- Estimated effort: Low
+	- Origin: 740faeed, 2026-09-25, for the line, by blame. No earlier pass saw it. F44 in the findings ledger. Confirmed.
+	- Sweep: the `note_indent` call for a kept line in `keep_lines_as`, in all 4 bindings.
+	- Note: Avg, as 2026122418051544 is, since the message says so and nothing is lost. `rust-metamorph` in the private tools folder counts it as deep-rewrite.
+	- Test case: none yet. A keep-lines case with the file above would hold it.
 
 - A comment that ends a section goes with the first field added when the section is opened again, if a less indented comment with a blank line under it comes right after
 	- ID: 2026122503540342
@@ -315,6 +668,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Origin: older than this round, since dec24 does the same. No earlier pass filed it. F41 in the findings ledger. Confirmed.
 	- Sweep: `hang_deeper_pending` in all 4 bindings.
 	- Note: a trial in the Python library that looks at every later comment in the run keeps the comment, and its conformance suite passes with no expected text changed. In 3,500 random configs it takes the finds from 51 to 34. The one of those that was read is corpus case 142's rule. `remove-owner-by-source.py` in the private tools folder counts them.
+	- 20261226, review pass 33 (2026122610263138): a merge keeps the comment too, so only the load gives it away. `printf 'srv:\n\thost: h\n\t# in srv\n# after srv\n\ndb: 1\n' > base.shcl`, `printf 'srv:\n\tport: 1\n' > layer.shcl`, then `shcl fmt --layer=base.shcl layer.shcl` writes a blank between `# in srv` and `port: 1`. `cat base.shcl layer.shcl | shcl fmt -` doesn't. The same in the Rust, Go and C CLIs. `ROUTES=1 owner` in `c-p33-small-pool/` in the private tools folder finds it.
 
 - A remove of a dotted line rewrites the file when the section written after it opens with a comment
 	- ID: 2026122502522537
@@ -385,26 +739,12 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions: me, 20261225: Avg, as 2026122422391893 was, since the CLI refuses `--write` with `--layer`.
 	- 20261225, the verify of b9074982: a set that joins 2 sections does the same, when the comment is under a field written twice in the first one. `printf 'srv: a\n\tp: 1\n\n\tp: 1\n\t# end note\nsrv: b\n\tq: 1\n' > f.shcl`, then `shcl set '--set=srv(b)=a' --remove=srv.q f.shcl`, loses `# end note` in the 4 CLIs, and the same at 23ea897a. With `srv: a` in place of `srv: b` and no set, the remove keeps it. The blank is above the repeated line, which is gone from the tree by then. `set-vs-load-nested.py` in the private tools folder counts 142 of 30,000. F39 in the findings ledger.
 	- 20261225, on b9074982: `real-config-edits.py` finds the merge twice in 270 configs with 3 edits each, once with a layer that ends in a second, empty `logging:`.
-
-- A new field set under a comment that ends a block takes the comment, so a remove of the field drops it
-	- ID: 2026122423582727
-	- Type: Bug
-	- Status: Queued
-	- Severity: Avg
-	- Target version: v3.0.0
-	- Opened: 20261224-235827
-	- Opened by: me, in the design of 2026122423040256
-	- Related IDs: 2026122423040256, 2026112112314153
-	- Target OS: all
-	- Version and build: dec24 at 23ea897a, in all 4 CLIs
-	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\ndb:\n\tname: x\n' > f.shcl`, then `shcl set --write --set srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`.
-	- Incorrect behavior: `# tls: true` is gone. The set wrote `host: x` right under it, so it read as `host`'s. A section with only comments does the same, with the field written above them.
-	- Expected behavior: a comment with a blank under it stays with the line above it, or with the section, so the set puts a blank between.
-	- Reproduced: Yes, 20261224, in the Rust, Go, C and Python CLIs.
-	- Estimated effort: Low
-	- Decisions: me, 20261224: Avg, since it takes 2 commands, and the file shows the comment right above the field before the second. design.md has a run with no blank under it go to a new child, so only the blank is missed.
-	- Note: a trial that sets off the section's own comments here changed corpus 143's `expected-write.shcl` and `expected-keep.shcl`, and `a_remove_keeps_a_settled_line_below_it` in `fuzz_smoke.rs` needs a new input then. So it wasn't put in the plan of 2026122423040256.
-	- Origin: the rule of 2026112112314153, by reading. F32 in the findings ledger.
+	- 20261226, review pass 33 (2026122610263290): the same when the blank is above the field's own repeat, with no second section. `printf 'srv:\n\tport: 80\n\t# end note\n\n\tport: 80\n' > base.shcl`, `printf 'srv:\n\thost: h\n' > layer.shcl`, then `shcl set --layer=base.shcl --remove=srv.host layer.shcl` loses `# end note` in the 4 CLIs. A load of the 2 files run together keeps it. `MERGE=1 rust-metamorph-owner` in the private tools folder finds it in about 1 of 12,000 merges of small documents, and nothing outside this item's class. F46 in the findings ledger.
+	- 20261226, review pass 33 (2026122610263214): the same when the blank is the last line of the base file. `printf 'srv:\n\tport: 80\n\t# tls: true\n\n' > base.shcl`, `printf 'srv:\n\thost: h\n' > layer.shcl`, then `shcl set --layer=base.shcl --remove=srv.host layer.shcl` loses `# tls: true` in the 4 CLIs. A load of the 2 files run together keeps it, and so does a base with a field after the blank. With a third file that sets `srv.host` too, `fmt --layer=base.shcl --layer=layer.shcl third.shcl` loses it with no remove, since the third file's `host` replaces the one that took the comment. F47 in the findings ledger.
+		- It stays Avg. Without the blank, corpus case 142's rule gives the comment to `host` by design, and the third file drops it the same way. If that's wrong, it's a High for beta.2, since base files that end in a blank line are common.
+	- 20261226, me: Avg confirmed for F47's case. It takes a blank at the end of the base, a comment as the section's last line, and a third layer that replaces the new field. Only a comment is lost, no file is written, and without the blank case 142 loses it by design.
+	- 20261226, review pass 33 (2026122610263176): the same when the blank is above an info block that comes off. `printf 'srv:\n\tport: 80\n\t# tls: true\n' > base.shcl`, `printf 'srv:\n\thost: h\n' > layer.shcl`, `printf 'banner\ton\n' | shcl set --write base.shcl`, then `shcl set --layer=base.shcl --remove=srv.host layer.shcl` keeps `# tls: true`. After `printf 'banner\toff\n' | shcl set --write base.shcl` the same command loses it, in the 4 CLIs. `upgrade` with no banner does the same to an old file with a 2.x info block, in the Python library. It stays Avg, since the text has no blank there any more, and case 142's rule decides. F51 in the findings ledger.
+	- 20261226, me: a blank that ends the whole file doesn't set a comment off, since the canonical text drops it. The same file without that blank goes by corpus case 142, so F47's case and F55's, a plain set there, are as built. design.md says so with 2026122423582727's fix. The other cases on this item stay open.
 
 - A blank between 2 comments above a repeated header goes when a kept error line is above them and a raw block fills the header, so a remove of the field takes both
 	- ID: 2026122421354530
@@ -515,6 +855,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: `set_string`, `set_string_array`, `set_raw` (body and label) and their default forms, `format_value`, `quote_segment`, and `upgrade`, whose text is the caller's own when nothing changes. `set_literal`, `set_comment` and `format_array` give plain text already.
 	- Note: Avg. The value in the file is right, and only the note is wrong, after a string set and then a typed default on one field in one run. F10 in the findings ledger. `py-p30-probes/str-leak.py` in the private tools folder lists every call that does it.
 	- Test case: none yet. A conformance.py check with a member through each setter and helper would hold it.
+	- 20261226, review pass 34 (2026122618242716): markupsafe's `Markup`, the str Flask and Jinja hand out, is one more. It escapes what's joined to it, so `quote_segment(Markup("a b"))` gives `&#34;a b&#34;`, and a path built with it is another path. `format_value` and `format_array` give None for a value that needs quotes. `set_string`, its default form and `set_string_array` refuse it with `NoReadBack` and write nothing. `migrate` of a Markup text gives HTML too. The control is the same text as a plain str. numpy's `str_`, bs4's `NavigableString` and a StrEnum write the same bytes as plain text. It stays Avg, since the setters refuse it. `py-p34-probes/foreign-values.py` in the private tools folder shows it. F68 in the findings ledger.
 
 - A schema merged with a layer that has a load error validates with no V099, so the layer's broken constraints go unchecked
 	- ID: 2026122412053435
@@ -602,6 +943,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Sweep: every place in `shcl.h` that takes a list or a node off the tree and allocates before it's put back, the `DEAD` marks of `shcl_try_remove` and `join_emptied` included. The other 3 bindings don't have such a hook.
 	- Note: Avg, since it takes a failed allocation in the middle of one edit, a hook that longjmps, and a save after it. The default hook exits, and neither the CLI nor `shcl.hpp` sets another. An edit cut short can lose comments too, which pass 27 counted.
 	- 20261223: from review pass 28 (2026122314320054), it also happens in C++ with the default hook. Its `exit(70)` runs the destructors of static objects, so a static config object that saves in its destructor writes the file with no fields, and the save gives Ok. A hook that throws `std::bad_alloc`, which a C++ program catches, does the same at its next save. On the first file in the steps it takes allocation 20 or 21, and with the default arenas 4 or 5 on 400 fields and 3,000 comments. `lateoom.cpp` in `private/claude_simple/tools/cxx-p28-fuse-oom/` runs both. Still Avg, since an allocation has to fail once in the middle of the edit and the save after it has to get its memory.
+	- 20261227, review pass 35 (2026122623201922): Python has the same with Ctrl+C or a signal handler's exception in place of the hook, which the Sweep line leaves out. That's 2026122700341330.
 
 - upgrade from 1.0 to 2.0 keeps a no-break space or form feed at the edge of a bracket selector, which those formats trimmed, so the line makes a second instance
 	- ID: 2026122317575066
@@ -1239,6 +1581,9 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261223: from review pass 28 (2026122314320158), Python alone, in the length of one line rather than the number of lines. `upgrade --from=3.0-b10` on a double-quoted value of 50,000, 100,000 and 200,000 `\u00e9` escapes, a line of 292 KB to 1.2 MB, takes 0.5, 1.7 and 6.0 s, against 0.04 s for the last in Rust. `_pin_escapes` and `_pin_bad_quoted` copy the rest of the text for each escape, as `raw[i:]`. `format-long-line-scale.py` in the private tools folder grows one line, and has no find in Rust, Go or C.
 	- 20261223: from review pass 29 (2026122319590440), `check --schema` where the schema has many sibling names longer than 16 characters and the document has many unknown ones. Every unknown name is compared with every long one for the "did you mean", since only names up to 16 characters are in the index. 8,000 of each, a 224 KB document, take 30 s in Rust, 31 in C and 50 in Go, against 7, 7 and 11 at 4,000. Python takes 24 s at 1,000 and 94 at 2,000. With 10-character names 8,000 take 0.1 s in Rust and 0.2 in Go. `long` in `SuggestNames::closest` and its twins.
 	- 20261223: from the same pass, `init --schema` with many value selectors on one name. `printf 'field: a(v%s).b\n\trequired: yes\n' $(seq 9600) > s.shcl`, then `shcl init --schema=s.shcl` takes 2.3 s in Rust, 1.1 in C, 4.6 in Go and 43 in Python, against 0.13, 0.07, 0.26 and 1.9 at 2,400. With `field: a%s.b` 9,600 take 0.08 s in Rust. The check of the generated text lists every `a` again for each field. `init` stops at 10,000 fields, so it can't get much worse.
+	- 20261226, the verify of 2026122615410347: many new fields in one open document, each in a section that ends in a comment with a dotted line after it, take the Python library 2.9 s for 8,000 sections and 1.0 s for 4,000. At eef0f020 it was 0.5 s and 0.2 s. 16,000 in one call take the Rust, Go and C CLIs 1.0 to 1.6 s, where it was 0.7 to 1.1 s.
+	- 20261226, me: the line on 8,000 sets in one Python document no longer applies. 7807db09 took that code out, and it takes 0.9 s, as before.
+	- 20261226: from review pass 35 (2026122623201960), `init --schema` where required wildcard paths each need the next one in the file. A chain `p.p(*).p` of 480 names deep, longest first, beside 4,500 of `z1(*).q` and 4,500 of `y1`, all required, is a 526 KB schema that takes 43 s in Rust, 45 in C and over 100 in Go. With the chain shortest first it's 0.6, 0.2 and 2.3 s. Python takes 15 s on a 240 deep chain with 600 of each. The loop in `generate` that fills wildcards goes over every field and every live path again for each one it fills. F78 in the findings ledger.
 
 - The Rust, Go and Python runners have no long `\\.\` name in their windows name tests
 	- ID: 2026113014094511
@@ -1362,6 +1707,163 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Estimated effort: Avg
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
 
+- Python: format_float raises decimal's InvalidOperation, not a TypeError, for a bool, a Decimal or a Fraction, or returns NaN with that trap off
+	- ID: 2026122701214141
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261227-012141
+	- Opened by: me, in the fixup pass of dec26-1
+	- Related IDs: 2026122700363311, 2026120920324282
+	- Target OS: all
+	- Version and build: dec26-1 at c5f09c6a, the Python library. The same on dec26.
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import shcl; print(shcl.format_float(True))'`, and the same with `decimal.Decimal("1.5")` or `fractions.Fraction(1, 2)`. The controls are `1.5`, which is written, and `"1.5"`, which is a TypeError.
+	- Incorrect behavior: `decimal.InvalidOperation`, which doesn't name the argument. With `decimal.getcontext().traps[decimal.InvalidOperation] = False`, it returns `NaN` with no error.
+	- Expected behavior: a TypeError, as for text or None.
+	- Reproduced: Yes, 20261227, on Python 3.13.
+	- Possible cause: `math.isnan` takes any number, and then `_num_text` gives the value's `repr`, such as `True`, which `Decimal` can't read.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: Low, since the argument's type hint is float, and the setters don't pass such a value on. Left for later since released code changes only for a Critical or High until the cut.
+	- Origin: F84 in the findings ledger. Confirmed.
+
+- install.ps1 stops on a raw "property 'tag_name' cannot be found" error when GitHub's API returns a 200 with something that isn't a release list, such as a proxy's block page
+	- ID: 2026122623162226
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-231622
+	- Opened by: me, whole-tree review pass 34 2026122618242447
+	- Related IDs: 2026122618242447, 2026120117321313
+	- Target OS: Windows
+	- Test environment: vm925w (Windows 11, build 26300), user target, pwsh 7 and Windows PowerShell 5.1, a proxy that stands in for GitHub
+	- Version and build: dec26-1 at 292038b1, install.ps1 1.4.3
+	- Steps to reproduce: `WIN_HOST=collierjr@vm925w win-netfault.bash FIX 7,51 empty,html,cut-nolen`, in the private tools folder, under the host lock. It responds to the API request with an empty body, an HTML page, and half a list.
+	- Incorrect behavior: the run ends at exit 1 on PowerShell's own multi-line Where-Object error, which names a line of the script. Nothing is installed or changed.
+	- Expected behavior: install.ps1's own line that the release list couldn't be read, as install.bash gives "no dev release found".
+	- Reproduced: Yes, 20261226, under both shells, in a new install and over 2.0.0, 12 runs.
+	- Possible cause: Invoke-RestMethod hands back text it can't parse as a string, with no error. Select-ReleaseTag then reads `tag_name` off it under strict mode, outside the try around the request.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Low. It fails closed, and a rerun off that network works. Only the message is wrong.
+	- Sweep: Select-ReleaseTag's 3 filters, and its call after the request. Test-OlderVersion builds its own list.
+	- Origin: a28ce3e3 (2026-08-22), by `git log -S`. Not seen by an earlier review pass. Confirmed.
+	- Note: F76 in the findings ledger.
+
+- A plain run of the Windows setup over an install that /D= put in another folder makes a second install, and a new shell still runs the old version
+	- ID: 2026122623055660
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-230556
+	- Opened by: me, whole-tree review pass 34 2026122618242447
+	- Related IDs: 2026122618242447, 2026122319210671
+	- Target OS: Windows
+	- Test environment: vm925w (Windows 11, build 26300), elevated, setups built from shcl.nsi with stand-in binaries
+	- Version and build: dec26-1 at 292038b1
+	- Steps to reproduce: run the 2.0.0 setup with `/D=C:\Tools\Shcl`, then the 3.0.0 one with no options. `WIN_HOST=collierjr@vm925w win-setup-inuse.bash gui FIX`, in the private tools folder, runs both and reads the setup's windows.
+	- Incorrect behavior: the second setup reads 2.0.0 from the Add/Remove entry for its "Upgrading from" line, but installs to `C:\Program Files\Shcl`. The first folder stays first on the machine PATH, so `shcl` is still 2.0.0. The Add/Remove entry now names the second one, so the first is no longer listed.
+	- Expected behavior: with no `/D=`, the setup installs where the Add/Remove entry says the last one is.
+	- Reproduced: Yes, 20261226. The first folder's own uninstall.exe still removes it and its PATH entry.
+	- Possible cause: shcl.nsi writes InstallLocation and never reads it. InstallDir is a fixed path with no InstallDirRegKey.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Low. The setup has no page to pick a folder, and `/D=` isn't in the docs, so it takes NSIS's own switch. Nothing is lost.
+	- Sweep: shcl.nsi's Install section. install.ps1 always uses the one folder per target.
+	- Origin: 8841317f (2026-07-22), by `git log -S`. Not seen by an earlier review pass, since they ran the setup silent and in its own folder. Confirmed.
+	- Note: F75 in the findings ledger.
+
+- install.bash's wget arm sends GITHUB_TOKEN on over plain http when the API returns a redirect to http, then refuses the file
+	- ID: 2026122623055623
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-230556
+	- Opened by: me, whole-tree review pass 34 2026122618242447
+	- Related IDs: 2026122618242447, 2026113013205644
+	- Target OS: Linux, macOS, FreeBSD
+	- Test environment: b23 (Debian 13) and vmKt6m (macOS), GNU Wget with no curl on PATH, an https proxy that stands in for GitHub
+	- Version and build: dec26-1 at 292038b1, install.bash 1.7.5
+	- Steps to reproduce: `installer-netfault.py FIX WORK`, in the private tools folder. Its `wget/new/list/http` case responds to the API request with a 302 to the same URL on http, with GITHUB_TOKEN set.
+	- Incorrect behavior: wget follows the redirect and sends the Authorization header in the clear. Only then does fWget see the Location line and stop the run on "can't fetch the dev release".
+	- Expected behavior: the token never leaves https. The API calls don't follow a redirect to http, as install.ps1's don't under Windows PowerShell 5.1.
+	- Reproduced: Yes, 20261226, in all 4 such cases on both boxes. The curl arm doesn't ask over http, and neither arm sent the token to github.com or the download host.
+	- Possible cause: fWget reads the hops after wget has made them, and wget's `--https-only` covers recursive downloads alone. `--max-redirect=0` on the 2 API calls would stop it.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Low. It takes api.github.com itself answering with a redirect to http, which it doesn't do, and a box with no curl.
+	- Sweep: fFetchApi and fApiStatus in the wget arm. fFetch sends no token. install.ps1's one API call, where 5.1 doesn't follow and 7 refuses http.
+	- Origin: d63feb21 (2026-09-03), by `git log -S`, kept when cd1fa979 moved the header into a wgetrc. Not seen by an earlier review pass. Confirmed.
+	- Note: F74 in the findings ledger.
+
+- No test fails when 4 options of the C++ interface are ignored, or when 11 of its calls don't take the lock
+	- ID: 2026122622355803
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-223558
+	- Opened by: me, in review pass 34 (2026122618242492)
+	- Related IDs: 2026122618242492, 2026110215285713, 2026122419283836
+	- Target OS: all
+	- Version and build: dec26-1 at b5ce5eb1, whose `source/` is c786aaf2's
+	- Steps to reproduce: in `save_file_with` in `shcl.hpp`, change `o.lossy = opts.lossy` to `o.lossy = false`. Then build and run `veneer_smoke.cpp`, and run `check-veneer.bash`. `cxx-p34-life/mutate.py` in the private tools folder makes each change by itself and runs the smoke.
+	- Incorrect behavior:
+		- Both pass with that change, and with each of these. `load_file_opts` loads at Standard whatever strictness it's given. `get_size_or` turns its `decimal` round. `read_string_array` gives no slots.
+		- Both also pass with the lock taken out of `strict_failed`, `strictness`, `diagnostics`, `lost_count`, `newer_format`, `old_format_line`, `save_file_with`, `load_and_validate_with`'s schema, `merge`'s layer, or the schema of the 2 suppress calls. `cxx-p17-layer-threads.cpp` in the private tools folder does go red on `merge`'s.
+	- Expected behavior: a smoke row fails on each of the first 4, and the threads check fails on a lock that a const call beside it needs. A schema that one thread generates from while another reads its diagnostics is such a pair.
+	- Reproduced: Yes, 20261226, with g++ 14.2. The control is the unchanged file, which passes both. The library is right on all of them today.
+	- Estimated effort: Low
+	- Note: Low, since only tests are missing. Of 238 changes to the implementation half, 4 don't build, the smoke catches 179, and `check-veneer.bash` catches 13 more, such as a default setter calling the plain one. 3 are the strictness of the empty document a load gives for a path with a NUL in it. 24 leave out the release of old reads, which is 2026110215285713's to catch. `cxx-p34-life/grow.cpp` shows a way to do that without heaptrack. F73 in the findings ledger.
+	- Test case: none yet. The smoke rows and the threads check would be it.
+
+- install.ps1 stops on a raw "Cannot set property" error in Constrained Language Mode, and its uninstall on "Cannot create type", with no line that says why
+	- ID: 2026122614464029
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-144640
+	- Opened by: me, whole-tree review pass 33 2026122610263021
+	- Related IDs: 2026122610263021, 2026120117321313
+	- Target OS: Windows
+	- Test environment: b29w (Windows 11), user target, pwsh 7.6 and Windows PowerShell 5.1, local stand-in releases, the language mode set by hand in the session
+	- Version and build: dec26-1 at e990ab01, install.ps1 1.4.3
+	- Steps to reproduce: in a PowerShell window run `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'`, then the documented `irm ... | iex` line. `SHCL_FIX_RUNNER=win-clm.ps1 win-drive.bash FIX 7:user 51:user`, in the private tools folder, runs it under the host lock.
+	- Incorrect behavior: an install or update stops on "Cannot set property. Property setting is supported only on core types in this language mode." before it asks GitHub for anything. An uninstall prints "removing shcl", then stops on "Cannot create type. Only core types are supported in this language mode." Neither has an install.ps1 line or says what to do.
+	- Expected behavior: one install.ps1 line at the start that says the session is in Constrained Language Mode, which the installer can't run in, and points to the setup .exe or a manual install.
+	- Reproduced: Yes, 20261226, on b29w under both shells. Nothing was written or removed in any case, and the same install and uninstall in the full language mode went through.
+	- Possible cause: the installer uses .NET types throughout, for TLS, the registry, the signature and the lock, and never looks at the language mode. Its version check doesn't cover this.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Low. It fails closed with nothing changed. A PC gets that mode from App Control or AppLocker rules, which may block an unsigned shcl.exe as well.
+	- Sweep: the start of install.ps1, before the uninstall branch as well as the install. install.bash has no such mode.
+	- Origin: older than review pass 1, by reading, since the first installer already used .NET types. Not seen by an earlier review pass. Confirmed.
+	- Note: F54 in the findings ledger.
+
+- install.bash ends on "installed" at exit 0 with the drop-ins left out, or a pre-release on the stable channel, when a grep or cut it runs dies, since it reads that as no match
+	- ID: 2026122614375730
+	- Type: Bug
+	- Status: Queued
+	- Severity: Low
+	- Target version: v3.0.0
+	- Opened: 20261226-143757
+	- Opened by: me, whole-tree review pass 33 2026122610263021
+	- Related IDs: 2026122610263021, 2026120221241986
+	- Target OS: Linux, macOS, FreeBSD. Only Linux was run
+	- Test environment: b23 (Debian 13), user target, local stand-in releases
+	- Version and build: dec26-1 at e990ab01, install.bash 1.7.5
+	- Steps to reproduce: put a `grep` first on PATH that kills itself when its arguments have `dropins.tar.gz$` or `^full` in them and runs the real one otherwise, then run install.bash. `installer-toolfault.py FIX WORK`, in the private tools folder, breaks each call of every program install.bash runs, in 6 ways.
+	- Incorrect behavior: with the drop-ins' line of the signed sums lost, the run says "this release doesn't have a signed drop-in payload" after its own plan listed one, and exits 0. Over another version it also removes the drop-ins, man page and completions that were there. With `^full` lost, a stable run says there's no full release yet and installs the newest pre-release. In an uninstall, a readlink or tr that dies leaves the bin or man link, now a link to nothing, and says "removed".
+	- Expected behavior: a program that fails stops the run on install.bash's own line, before anything is replaced. Only grep's exit 1, for no match, reads as none.
+	- Reproduced: Yes, 20261226, on b23, with the `grep` above and by the tool. With a tampered binary, drop-ins or sums file, no fault got a tampered file installed, short of an openssl that says yes without checking. A plain rerun puts the drop-ins and the channel right.
+	- Possible cause: each lookup ends in `|| true`, so that no match doesn't end the script under pipefail, and that hides every other failure too.
+	- Estimated effort: Low
+	- Decisions: me, 20261226: Low. It takes a program dying partway, as when memory runs out, the text on screen says what's missing, and a rerun repairs it.
+	- Sweep: every `|| true` in install.bash after a grep, cut or readlink: fPickTag, both sums lookups, fLinkOwner and the lock reads. install.ps1 does these lookups in its own process, so it has no twin.
+	- Origin: f3ff00e2 (2026-08-30) for the sums lookups and ce64bbea (2026-09-24) for the stable pick, by `git blame`. Not seen by an earlier review pass. Confirmed.
+	- Note: F53 in the findings ledger.
+	- 20261226: a box with no awk gets there too, from review pass 34 (2026122618242447). openSUSE Tumbleweed's container image has none, and the run stops on awk's "command not found" line and then "no dev release found" at exit 1, with nothing installed.
+
 - A merge into a section with no field leaves out the blank line that a load puts above the comment
 	- ID: 2026122503540374
 	- Type: Bug
@@ -1405,6 +1907,19 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261224, review pass 32 (2026122421405748): 2 changes to `own_run`, from 6c6f9533, pass the same tests too, with fuzz_smoke at 3,000 iterations. The library is right on both today, and cli-regress wasn't run on them.
 		- `at.max(1)` to `at.min(1)`. With it, `printf 'b: 2\na:\n\n# c1\n\t~~~\n\tx\n\t~~~\n' | shcl fmt -` loses the blank above `# c1`, and in `#c1`, a blank, `a:  #c2`, `a:` and a raw block with a comment on its fence, a remove of `a` takes `#c1`.
 		- The first `||` to `&&`, which drops the kept-line guard. With it, a blank under the kept line goes in `a: [1`, a blank, `# c1` and a raw block.
+	- 20261226, review pass 33 (2026122610263290): 2 changes to the lines of 5b517cea pass the same tests too. The library is right on both today. `rust-mutant-repro` in the private tools folder finds an input for a change like these. F45 in the findings ledger.
+		- `self.folded.last()` to `self.folded.first()` in `opened_again`. With it, `printf 'a:\nb:\nb:\na:\n\t# c1\n' | shcl fmt -` loses the blank above `# c1`.
+		- `appended.first()` to `appended.last()` in `overlay`. With it, a merge of `\t\t# c1`, `a.x: 3` and `a.y.w: 1` over `a.x.z: 1` with a field under it loses the blank above `# c1`.
+	- 20261226, review pass 33 (2026122610263214): `mine.last()` to `mine.first()` in `fold_dups_below` passes the same tests too. The library is right on it today. With it, `printf 'srv: a\n\tp: 1\n\tq: 2\n\t# end\n\nsrv: b\n\tr: 3\n' > f.shcl`, then `shcl set '--set=srv(b)=a' f.shcl`, puts the blank between `p` and `q` instead of under `# end`. F48 in the findings ledger.
+	- 20261226, review pass 34 (2026122618242761): 4 more changes to the lines of 5b517cea and c786aaf2 pass the same tests. The library is right on all 4 today. F66 in the findings ledger.
+		- `.first()` to `.last()` in `blank_under`. With it, a merge of `a: 3` over `b: 2`, `# c1`, `# c2`, a blank, `# c3`, `# c4` and `a: 1` loses the blank under `# c2`.
+		- `.first()` to `.last()` in `blank_footer`. With it, a set of `b.n` in `b:`, `\tx: 1`, `\t# c1`, `# c2`, a blank and a kept line puts a blank above `n`.
+		- `nd.children.first()` to `nd.children.last()` in `blank_inside`. With it, `printf 'srv:\n\tport: 80\n\t# tls: true\ndb:\n\tname: x\n\n\tuser: y\n' | shcl set --set=srv.host=h -` puts a blank above `host`, though the one in `db` isn't right under its header.
+		- `again = false` to `again = true` in `hang_deeper_pending`. With it, `printf 'a:\na:\n\t# c1\n\t# c2\n' | shcl fmt -` puts a blank between the 2 comments.
+	- 20261226, review pass 34 (2026122618242716): the same for the Python suite, on the lines 5b517cea and c786aaf2 changed in `shcl.py`. Of 302 changes, 39 pass it, and 20 of those read or edit some small document otherwise. The library is right on the ones tried. `py-p34-probes/mutate.py` in the private tools folder prints each with a document. F69 in the findings ledger.
+		- `lead[0]` to `lead[-1]` in `_blank_inside`, which is new. With it, `printf 'a:\n\tx: 1\n\t# c\nb:\n\n\t# c1\n\t# c2\n\ty: 1\n' | shcl set --set=a.n=1 -` puts no blank under `# c`.
+		- The rest are in the load's fold, `_hang_deeper_pending` and `_overlay_level`, such as the call of `_open_again` in the merge taken out.
+	- 20261226, review pass 35 (2026122623201960): cli-regress passes each of the 10 Rust changes above too, so nothing but the crosscheck is left to try on them.
 
 - The uninstall leaves behind what v1.0.0's and v1.0.0-rc1's installers put outside the install folder: a /usr/local/sbin/shcl link on Linux, and a second copy in %USERPROFILE%\bin on Windows
 	- ID: 2026122416000093
@@ -1713,6 +2228,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261223, review pass 28 (2026122314320192): `printf 'server.host:\n\nreplicas:\n\nserver.host:\n*## x\n## y\nreplicas:\n'` through `fmt` is a smaller file that shows it. Python writes no blank line above `## y`, and the other 3 write one.
 	- Test case: none yet. A corpus case with this input would hold all 4 to it. `py-p27-probes/run.bash` in the private tools folder finds it with `NOUP=1` at seed 78000001.
 	- 20261223, review pass 29 (2026122319590403): 6 more in 15,595 documents, from `py-p27-probes/oldnew.py` at 331000001 to 333000001. The 2-line change named under Possible cause, tried on a copy, gives what Rust gives on all of them.
+	- 20261226, review pass 33 (2026122610263252): neither file shows it any more. The 4 CLIs give the same bytes on both since 5b517cea, whose load settles every block after the last fold's lines are handed on, and the Python library before it still differs. `oldnew.py` at 78000001 and 331000001 has no difference in 65,930 documents. What's left is the corpus case.
 
 - Many removes in one run take quadratic time, so 40,000 of them take 8 s in Rust where 40,000 sets take 0.07 s
 	- ID: 2026122220441234
@@ -3241,6 +3757,8 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261203: install.ps1 has 2 such steps, which the Sweep line missed. The New-Item that makes the temp folder and the one that makes its unpack folder have no try of their own, so a failure there ends on PowerShell's raw error at exit 1, with no install.ps1 line. On b29w, `installer-fixture/win-faults.ps1` failed, stopped (as Ctrl+C) and killed install.ps1 at each New-Item, Copy-Item, Move-Item and Remove-Item in turn, 308 runs: a new install, an update and the uninstall in the user and system targets under pwsh 7, and the update, failed, under 5.1. These 2 were its only flags, in each target and shell. Nothing was installed, the temp folder went, and a rerun recovered. Found by pass 6 (2026120310164880).
 	- 20261223: 2 more ways to get there, from review pass 28 (2026122314320020). A home that runs out of inodes at one of the 2 links stops on ln's raw line with the new files in, and a rerun with room is whole. A TMPDIR with a backslash in its name, such as `back\tslash`, stops every run on raw tar lines at exit 2, since GNU tar reads `-C`'s backslashes as escapes.
 	- 20261224: one more, from review pass 29 (2026122319590183). With HOME unset, as in a cron job or under `env -i`, the user target stops on bash's raw "HOME: unbound variable" line at exit 1, before any download, and so does its uninstall. Nothing is written.
+	- 20261226: the programs that only read or edit text do the same, from review pass 33 (2026122610263021). When uname, tr, sort, sed, cut, dirname or tail fails, install.bash stops at that program's exit code with no line at all when the program printed none, since `set -e` ends the script. Before the lay-down nothing was changed. A dirname that fails after it, at the PATH note, exits 1 with the new release whole in place. `installer-toolfault.py FIX WORK`, in the private tools folder, runs each. The failures that end at exit 0 instead are 2026122614375730.
+	- 20261226: 3 more, from review pass 34 (2026122618242447). With no tar or no gzip on PATH, the run stops on the raw "command not found" or tar lines after both downloads, with nothing installed. openSUSE Leap 15.6's container image has no tar, and Amazon Linux 2023's has neither. A HOME mounted noexec ends on a raw "Permission denied" at exit 126, after the "installed" lines, with the release whole in place. `installer-distros.bash`, in the private tools folder, runs the distros.
 
 - A FreeBSD system install cut off while it removes the old /opt/shcl leaves the drop-ins, man page and completions there, and neither a rerun nor the uninstall removes them
 	- ID: 2026120221241964
@@ -3314,6 +3832,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- 20261204: the same through sudo, as a plain user with passwordless sudo under umask 077, in a container (review pass 7, 2026120323063257). With Ubuntu's stock sudo, whose PAM session gives the command umask 022, the update to 3.1.0-beta1 failed, Ctrl+C'd or killed at each of the 5 steps keeps the 3.0.0 files on the rerun, as it does as root (15 runs). With `Defaults !pam_session`, as on a sudo whose session sets no umask, the rerun recovered after every Ctrl+C and kill, since the user can't run the 700 binary the cut run left, so `installed` reads empty and the removal runs. A failed rmdir of code/, or of man/ and completions/, still ends at exit 0 with the empty folders left, and the rerun says code/ was skipped. In the modes case, man1 stays 700 on the rerun after every failure, Ctrl+C or kill past the mkdir (68 runs), as it does as root. With /opt missing as well (debian:trixie-slim), the rerun prints "installed shcl 3.0.0" and then ends at exit 126 on bash's "line 780: /opt/shcl/shcl: Permission denied", since the user who ran it can't run shcl either. `installer-faults-sudo.bash DIR install.bash nodrop`, and `NOPAM=1 IMAGE=debian:trixie-slim installer-faults-sudo.bash DIR install.bash bare` (both new). On b26 (macOS) through sudo under umask 022, the same 15 runs keep the older files (`installer-faults-mac.bash`, new). Still Low: the same window and umask, and the rerun at least says it failed.
 	- 20261220: pass 22 (2026122015461436) got the modes part with /usr/local/bin too, as root in a container under umask 077: a first run that stops after its mkdir leaves /usr/local/bin and man1 at 700, and the rerun keeps them at 700 under umask 022 as well, so nobody but root runs shcl. Filed as High 2026122018212791, which takes the modes part from here.
 	- 20261223: review pass 28 (2026122314320020) got the same from a closed terminal's SIGHUP and from a SIGTERM to the installer alone, at the steps from the binary's rename to the man folder's rmdir.
+	- 20261226: the other way round through sudo, from review pass 33 (2026122610263021), in a container under umask 077 with `Defaults !pam_session`. A reinstall of 1.2.0 cut off between the binary's rename and the chmod leaves a binary only root can run, so the rerun reads no installed version. It then removes drop-ins, a man page or completions of the same version, which a run that isn't cut off keeps as put there by hand. Its plan and its note both say so. Still Low: it takes a release without drop-ins, files put there by hand, and a cut-off run. `installer-randfault-ctr.bash FIX --one 1216` shows it, in the private tools folder.
 
 - The C++ upgrade() doc comment says a file found to be 3.0-9ef is current with its errors kept, where upgrade_file refuses one with an E001 line since dec2
 	- ID: 2026120221025323
@@ -3853,6 +4372,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Decisions:
 		- me, 20261128: Low. Only the order of lines changes, and every path reads as before. It needs an empty field with children and a raw block under the same parent, and 2 edits in one run.
 	- Test case: none yet. A corpus write case with this input and both ops, with an `expected-keep.shcl`, would pin it in all 4.
+	- 20261226, review pass 33 (2026122610263252): one edit does it too, where a list or a raw block joins an empty field of its name from further up. `printf 'a:\nb:   2\na:\n\t-   1\nz: 1\n' > f.shcl`, then `printf 'comment\tb\tnote\n' | shcl set f.shcl`, puts the list above `b` and writes `b: 2` and `- 1` with one space, in the 4 CLIs, with no word on stderr. A remove of `b` does the same to the list. An `int` on `b` keeps every other line, and with `x:   1` in place of the item the save says the lines weren't kept. Every value reads the same. `SPACED=1 kept-diff.py` in `py-p33-probes/` in the private tools folder finds it. F50 in the findings ledger.
 
 - A line-keeping save drops the blank last line of a file that has a folded duplicate leaf
 	- ID: 2026112820400867
@@ -4484,6 +5004,1203 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- A taken name gets a counter, such as `_2`, before the extension. A backup is still never written over. This goes in all 4 and the CLIs.
 	- Estimated effort: Low
 	- Note: 20261125, moved to v3.1.0 by the 3.0 freeze (JC): no new features, gates or code-wide tidies before 3.0.0.
+
+- Python: set_float writes a rounded number at Ok when the program has set the decimal module's precision under 17 digits
+	- ID: 2026122700363311
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261227-003633
+	- Opened by: me, in review pass 35 (2026122623201922)
+	- Related IDs: 2026122623201922, 2026120920324282
+	- Target OS: all
+	- Version and build: dec26-1 at 69a51f6e, whose source/ is c786aaf2's, the Python library on 3.9, 3.13.5 and 3.15. The Python CLI never sets a precision, so it isn't affected.
+	- Steps to reproduce: with `source/python` on the path, `python3 -c 'import decimal, shcl; decimal.getcontext().prec = 6; d = shcl.Document.parse("rate: 0.5\n"); print(d.set_float("rate", 1234567.89), d.to_canonical())'`. The control is the same with no `prec` line.
+	- Incorrect behavior: it writes `rate: 1234570` and gives `SetStatus.Ok`, and a save puts that in the file. `3.141592653589793` is written as `3.14159`. `set_float_array`, `set_float_default` and `format_float` do the same, and the comments `generate()` writes and the `V005` and `V006` messages show a rounded limit. With the `Inexact` trap on too, `set_float` raises `decimal.Inexact`. With a small `Emax`, a large float raises `decimal.Overflow`.
+	- Expected behavior: the float is written so it reads back as itself, as the docstring of `format_float` says, whatever the program does with `decimal`.
+	- Reproduced: Yes, 20261227, on the 3 versions above.
+	- Possible cause: `format_float` ends in `Decimal(text).normalize()`, and `normalize` rounds to the thread's own decimal context. A trial with a context of its own, `normalize(Context(prec=17))`, clears it, and gives the same text as today for 399,852 random floats under the default context. The test suites weren't run on it.
+	- Estimated effort: Low
+	- Decisions: me, 20261227: High. It's silent wrong data at Ok, and it happens on every float that needs more digits, with no odd file, timing or failed call. `getcontext().prec = 6` is a documented setting of the standard library, and the first example on its documentation page, so I count it as a normal setup. It also applies when another module in the program sets it. 2026120920324282, an int setter that wrote an enum's name, was kept High for less. If that's wrong, it's Avg for v3.0.0, and pass 35 has no High from this area.
+		- me, 20261227: the text is trimmed rather than normalized in a context of its own. `Context(prec=17)` still takes `Emax` and the traps from `decimal.DefaultContext`, which a program can change too, and it would round an int past 17 digits. An int past 28 digits given to `format_float` is now written whole, where it was rounded to 28.
+	- Origin: 29f2577d, 2026-07-12, the first version of the binding. No earlier pass saw it. Confirmed. F82 in the findings ledger.
+	- Sweep: `format_float` is the only place in `shcl.py` and `main.py` that uses `decimal`. For other settings a program can make, `process-state.py` in `py-p35-probes/` in the private tools folder runs 12 kinds of call under 23 of them, such as the locale, the int digit limit and warnings as errors. Only the decimal precision and exponent range change an answer.
+	- Actual cause:
+		- `format_float` called `Decimal.normalize()`, which rounds to the calling thread's decimal context. Making the `Decimal` and formatting it are exact.
+	- Actual effort: Low
+	- Actual fix [Bug]: `format_float` takes the trailing zeros off the text, and does no arithmetic with `decimal`. Changelog line under Fixed.
+	- Swept: `format_float` is the only use of `decimal` in `shcl.py` and `main.py`. Durations, sizes, thousands and Loose rounding work on ints and text, and neither file uses `fractions` or `locale`. Go's `FormatFloat` and Rust's `format_float` take no setting from the program. C's `shcl_format_float` swaps the locale's decimal point for a dot, and its text read back right for 200,000 random bit patterns under each of the 4 rounding modes. C's reads do follow the rounding mode, which is Low 2026122120270769.
+	- Verified: `dh5x9` fails on the old `shcl.py` and passes with the fix. The whole conformance suite passes on 3.9.25, 3.13.5 and 3.15.3. The old and new text are the same for 800,000 random floats and ints under the default context. `process-state.py`, with a changed `DefaultContext` added, finds 3 settings that change an answer before and none after. `cicd.bash --backlog-run-quick python`.
+	- Branch: `dec26-1-2026122700363311`
+	- Test case: conformance `dh5x9` (`float_text_ignores_the_decimal_context`).
+	- Acceptance signoff: Self-closed: the test failed before the fix and passes after, on 3.13, and passes on 3.9 and 3.15.
+	- Closed: 20261227-004707
+	- Closed reason: Done
+	- Commit: 10458094
+
+- Whole-tree review pass 35: Rust write half and CLI
+	- ID: 2026122623201886
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-232018
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122618242672, 2026122610263214
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p35 on dec26-1 at 6157fc1c, whose `source/` is c786aaf2's. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and the Rust library through the probes, with eef0f020 and the tree before 5b517cea as controls. The tools named below are in the private tools folder.
+		- Found: no Critical or High, and nothing new since either control. Avg 2026122700135108, a set that joins 2 fields leaves a comment under a bad line indented, so a later remove of the field above drops it. Its Note row has the case for High. Avg 2026122700055021, a new field rewrites the file when its section has only a comment, indented deeper than the other sections.
+		- New method, one document written in 10 styles under the same edits (`rust-surface-edits/`, new): tabs, 2 or 4 spaces, CRLF, CRLF with 4 spaces, no newline at the end, a BOM, blanks at line ends, 2 blanks after a colon, and quoted names. Each gets the same 1 to 4 edits of 15 kinds or merges, and a layer has a style of its own.
+			- About 19 million runs on documents of up to 5, 6, 7, 12 and 20 lines (431000001 to 450000001), and 2.3 million with error lines (437000001), where the styles that change a kept line were left out. The statuses, reads, comments, diagnostics, lost count and canonical text never differ. A kept CRLF file stays CRLF on every line, and each kept text reads back.
+			- What does differ is whether the lines are kept, and how deep a new line goes. The first is the Avg, or a fold in a file that was canonical but for its style. The second, in the ones read, is a file whose sections don't all use one indent.
+			- Files whose first field is indented were left out after the first runs, which rewrote some of them, as pass 33's Python area noted. Watched to fail with `FAULT=1` and `FAULT=2`.
+		- The Rust CLI's writes killed at each system call: `kill-set.py`, which pass 24 ran on Go, with `set`, `fmt`, a link, a read-only file and a new name, and `format-kill-write.py`, with `upgrade` and `migrate`. The file is always whole, old or new, and the next run goes through. By strace, `set`, `fmt`, a new file and `upgrade` each sync the temp file before it takes the name, and the folder after.
+		- Miri over the 19 tests it can run of the 39 named for a comment, remove, merge, banner, setter or kept lines. Clean.
+		- Older checks at new seeds:
+			- `rust-edit-reload`, one in 9 at 5 lines, plain, kept, with errors and with `ORDER=1`. It found the first Avg. With a trial fix for that, 22 million more pairs with errors, at 5 and 6 lines, have no find.
+			- `rust-next-section`, one in 5 of the 5 line bodies, and `rust-layer-chain`, 60,000 chains a set at 6 lines (420000001), then `STEPS=8` and `WILD=1`. The kinds of find are the ones passes 32 to 34 noted, here and in the run above. They were sorted by kind and not each read.
+			- `rust-tree-model`, 200,000 (444000001), 200,000 merges (445000001) and 150,000 with `FOLDS=1 TYPED=1` (446000001), no find.
+			- On Rust, Go and C, `cli-hand-edit-oracle.py` 1,500 (440000001), `cli-p28-merge-oracle.py` 1,500 (441000001) and `cli-print-write-diff.py` 400 (449000001), and `cli-write-difffuzz-allops.py` 400 (447000001) on all 4. On Rust, `cli-same-command.py` 2,500 (442000001) and `cli-save-reload.py` 800 (448000001). No find.
+			- `real-config-edits.py`, 350 configs (443000001) on Rust, Go and C. 2 finds, the same number on eef0f020, both a merge that gives a comment ending a section to the field after it, which is 2026122501403098.
+		- Read, with nothing wrong found: `merge`, `merge_top`, `adopt_trivia`, `overlay`, `clone_subtree`, `try_remove`, `hand_on`, `hold`, `adopt_folded`, `adopt_by`, `adopt_here`, `heir_below`, `take_banners`, `restamp_leads`, `swap_banner`, `set_comment`, `try_clear_comments`, `write_backup`, `check_kept_file` and `upgrade_file`. In `main.rs`, `parse_opts`, `set_value_opt`, `check_opts`, `load_layered_from`, `write_back`, `do_set`, `do_fmt`, `do_migrate`, `do_upgrade`, `do_check` and `do_init`. In `keep_lines_as`, only the new line's indent was wrong. `collapse_dup` and `fold_node_into` were read for the first Avg.
+		- Not covered: Windows and the save lock on a network share, still, and no box was used. ASan and TSan weren't run, nor `rust-save-model` and the fault sweeps. The emitter and `settle_kept` were run but not read again. `rust-surface-edits` ran on the Rust library alone.
+	- Branch: `dec26-1-2026122623201886`
+	- Test case: n/a, a review. Its probe is `rust-surface-edits/` in ``, and the Bugs name their own reproductions.
+	- Acceptance signoff: Self-closed: review done, no Critical or High, 2 Avg filed.
+	- Closed: 20261227-001503
+	- Closed reason: Done
+
+- Whole-tree review pass 35: Python binding and CLI
+	- ID: 2026122623201922
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-232019
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122618242716, 2026122610263252
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p35 on dec26-1 at 69a51f6e, whose `source/` is c786aaf2's. The Python library and CLI from `git archive` of that tree, beside release builds of the Rust and Go CLIs, the C CLI and the Rust library. The new tools are in the private tools folder, under `py-p35-probes/`.
+		- Found: High 2026122700363311, `set_float` writes a rounded number at Ok when the program has set a low decimal precision. Avg 2026122700341330, a remove cut short by Ctrl+C leaves its block with no fields, and a save after it writes that. Avg 2026122700384697, a load given a strictness of the wrong type loads at Standard. None of them comes from the dec24 or dec26 changes.
+		- New method, what a program's own settings of the interpreter change in the library's answers (`process-state.py`): 23 settings, such as the decimal context, the locale, the int digit limit, the recursion limit, warnings as errors, a folder that's gone and few descriptors, each before 12 kinds of call on 60 corpus documents. Only the decimal precision and exponent range change one, which is the High. With a trial fix for it none does. Watched to fail with `FAULT=1`.
+		- New method, an exception at each line of 14 kinds of edit on an open document, and then a save (`interrupt-edit.py`), 22,361 cuts, where pass 25 cut off only the file calls. Then real signals, in `interrupt-real.py` and `interrupt-bulk.py`. It found the first Avg. Watched to fail with `FAULT=1`.
+		- New method, long runs of edits, 50 to 600 to a document (`long-ops.py`), where the older differentials make 1 to 4: 5,908 documents and 1.1 million edits from 3503100001 to 3503800001. The Python library and the Rust, Go and C CLIs give the same bytes in one go, over an empty layer, and in parts with a save between, and each text reads back as the document. No find. Watched to fail with `FAULT=1`.
+		- New method, a document held to a copy that forgets its name index, settle sums and list marks before each call (`cache-drop.py`): 6,353 documents and 178,000 edits and merges. No find. Watched to fail with `FAULT=1`.
+		- New here, the library in 25 interpreters of one process, 6 at a time, on Python 3.14 and 3.15. Each gives the same answers and files.
+		- Python against Rust at new seeds, no difference: `py-p26-probes/guided` (49,559 records at 35410001), `py-p27-probes/oldnew.py` (45,116 at 354200001) and `edit-pairs.py` on `raw`, `deep` and `mix` at 4 lines (2,240 loads and 1.8 million answers, `SEED=35`).
+		- Older checks at new seeds, no find: `spell-tree.py` (12,501 at 35110001), `comment-owner.py` (6,922 at 35120001), `tree-check.py` (8,020 at 35130001), `alias-prop.py` (1,349 pairs at 35140001), `typed-returns.py` (3,525 at 35150001), `py-api-exc-fuzz.py` (800 at 35160001), `py-merge-reload-fuzz.py` (2,500 at 35170001), `py-schema-gen-fuzz.py` (600 at 35180001), `save-model.py` (1,200 at 35190001), `docstring-claims.py` (12,079 at 35200001), and on the CLI `cli-hand-edit-oracle.py` (300 at 35210001) and `cli-mutdiff.py` (80 at 35220001, against Rust).
+		- Read, with nothing else wrong found: in `shcl.py`, the file calls from `_write_status_of` to `_resolve_target`, with `_write_file_how` and the save lock, which pass 34 left out, `_Seen`, the load and save calls, the edit path from `check_set_path` to `_fold_dups_below`, `try_remove`, the banner, the typed setters and default forms, the lookups, the typed reads, and the value text with its read-back checks. In `main.py`, `write_target_ok` to `load_layered_from`, the ops readers, `apply_op`, `do_set`, and `run` to the end.
+		- Not covered: Windows, macOS and the save lock on a share on another box were read here and not run, since the file code hasn't changed since pass 26. The merge code wasn't read again, and no build without the GIL was tried. The conformance suite wasn't run, since no code changed since pass 34 ran it.
+	- Branch: `dec26-1-2026122623201922`
+	- Test case: n/a, a review. Its probes are in `py-p35-probes/` in the private tools folder.
+	- Acceptance signoff: Self-closed: review done. It filed a High, so pass 35 isn't clean.
+	- Closed: 20261227-003921
+	- Closed reason: Done
+
+- Whole-tree review pass 35: Rust parse and read half
+	- ID: 2026122623201960
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-232019
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122618242761, 2026122610263290, 2026122623482403, 2026122314295075, 2026122123101445, 2026122419283836
+	- Problem description: one area of the thirty-fifth whole-tree review 2026112509394527. Pass 34 filed no Critical or High, so this is the second pass of the pair. If it files none, beta.2 meets this part of the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec26's loop branch. No released code has changed since pass 34. The last code change is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347 in the setters' new-field code. The full run and the hosted run start on the frozen tree once this pass is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p35 on dec26-1 at dadb002c, whose `source/` is c786aaf2's. Release builds of the Rust, Go and C CLIs, and the Rust library through the probes. The new probes are in `rust-schema-split/` in the private tools folder, with the older ones named below.
+		- Found: High 2026122623482403, a comment that a remove of another field drops, from 5b517cea. So this pass isn't clean. One slow schema, noted on Task 2026122314295075. No other new Bug.
+		- Read line by line, and nothing wrong found but the slow loop in `generate`:
+			- The stamp and format reads pass 34 left out: `read_format_version`, `stamp_format`, `format_line_read`, `restamp_as`, `stamped_eol`, `repeats`, `read_schema_ref`, `RawLines`, and `find_format` down to `most_legal`. The tells in `line_tells` and what it calls weren't read.
+			- `build_schema`, `parse_field`, `validate` and all it calls, `PathTrie`, `SuggestNames`, `expand_mounts` and `generate`, `resolve_from`, and the lookups and typed reads from `count` to `read_array`.
+		- New method, a schema check taken apart (`rust-schema-split`). 1,200,000 cases, 600,000 at Standard (351000001), 300,000 at Loose (352000001) and 300,000 at Strict (353000001), with no find. Watched to fail with `FAULT=1` and `FAULT=2`.
+			- The findings of a schema are those of each entry on its own, in order, and a field is unknown only when no entry knows it.
+			- Taking `required`, `min`, `max` or `allowed` off an entry takes only its findings of that code. Removing every unknown field, or setting a value to what the entry allows, takes only that finding.
+			- A path with `(*)` or `*` reads what the path with each index reads. A `type` gives `V003` only where the typed read is `BadType`.
+		- New method, 2 siblings of different names in the other order (`rust-text-swap`). Neither may change what the other binds, which errors it gets, or whose a comment is.
+			- 2.48 million documents with errors, lists, raw blocks, selectors and dotted lines at the 3 levels (354000001, 355000001 and 356000001). 4 finds. The 2 reduced or read closely are open Avg 2026122123101445, and the other 2 have a refused sibling in the same place. 3,000 of its documents through the Rust, Go and C CLIs have no difference. Watched to fail with `FAULT=1`.
+			- With comments, `NOTES=1`, 545,000 documents with no error, after a set, a new field or a remove (357000001). No find.
+			- With blank lines and comments that end a section, `NOTES=2`, 1.77 million (359000001, 360000001 and 361000001). No find, but with `TWICE=1` it finds the High.
+		- Miri, on the 222 corpus cases with an input of up to 1,500 bytes, at Loose and Strict: a load, every kind of read, the canonical text, and a check and a starter config where the case has a schema. Nothing reported.
+		- The coverage-guided fuzzer for 13 minutes at lengths up to 900, 1.21 million runs, where Rust and C never differ. 1,200 of its inputs through the 3 CLIs have no difference.
+		- Time against size: `rust-scale-fuzz`, 75 seconds each for documents, schemas and merges (3550001). The one read it named is linear when run at 20,000 to 320,000 fields. It has no chain of wildcards that need each other, so it missed the slow schema.
+		- cli-regress on the 10 changes to the Rust library that are on 2026122419283836. It passes all 10, noted there.
+		- The earlier oracles at new seeds, on the 3 CLIs, with no find: `cli-p24-schema-oracle.py` 500 at 35430001, `cli-p24-lookup-oracle.py` 50 at 35440001, `cli-p27-hint-oracle.py` 800 at 35410001, `cli-p25-init-oracle.py` 400 at 35420001, `cli-p26-raw-structure-oracle.py` 700 at 35450001, `cli-p25-structure-oracle.py` 700 at 35460001, `cli-p24-value-oracle.py` 80 at 35470001, `cli-p22-number-oracle.py` 20 at 35510001, `cli-p22-datetime-oracle.py` 40 at 35520001 and `cli-p22-dursize-oracle.py` 600 at 35530001. `rust-read-probe`, 25,000 each: `api`, `inline`, `meta`, `caps`, `validate`, `schema`, `qsel` and `weave` at 350110001 to 350110008.
+		- Looked at and left: a schema `desc` worded as a stamp goes into the starter config as one, as passes before this left it. A comment that ends a nested section right under a dotted line goes inside the block the line opens.
+		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. The tokenizer, the parser and the value readers were run but not read again, but for the parts by the High. The small-document probes weren't run again. The line sets of `rust-small-edits` and `rust-metamorph` have one raw body each, so 2 blocks under one header are one field there.
+	- Branch: `dec26-1-2026122623201960`
+	- Test case: n/a, a review. Its probes are `rust-schema-split/` in ``.
+	- Acceptance signoff: Self-closed: review done, and its finds are filed.
+	- Closed: 20261226-234908
+	- Closed reason: Done
+
+- A new field takes the comment above it when the blank under the comment is above a dotted line
+	- ID: 2026122615410347
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-154103
+	- Opened by: me, in the fix of 2026122423582727
+	- Related IDs: 2026122423582727, 2026122501403098, 2026122416312715, 2026122616233478, 2026122617183083, 2026122617183141
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\ndb.name: x\n' > f.shcl`, then `shcl set --write --set srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`. As a control, write `db:` and `name: x` on 2 lines.
+	- Incorrect behavior: `# tls: true` is gone. `fmt` moves the blank inside the new block, between `db:` and `name: x`.
+	- Expected behavior: a comment with a blank under it stays with the line above it, by spec.md's Comments section.
+	- Reproduced: 20261226, in the Rust, Go, C and Python CLIs with the fix of 2026122423582727 in, and in the C CLI and the Python library before it.
+	- Possible cause: the load puts the blank on the dotted line's last name, not on the first name the line makes, so nothing after the section has one.
+	- Actual effort: High
+	- Actual cause: a new field asks for a blank under its section by the node after it, `db` here. The load puts the blank above a dotted line on the line's last name, `name`, so that node has none.
+	- Actual fix: `blank_after_block` also takes a blank right under the next header, or under its first field's header, and so on down, with `blank_inside`, new. The load, `fmt` and the save are as they were at 737e7d97. All of 8e8d51e4's code is out. The same in `lib.rs`, `shcl.go`, `shcl.h` and `shcl.py`. design.md's Lines an edit takes from their node, spec.md's Comments and the changelog say so.
+	- Decisions:
+		- me, 20261226: High, as 2026122423582727 was rated, since it's the same loss.
+		- me, 20261226: the first way, 8e8d51e4, is dropped. It had the load move the blank to the line's first name, so every edit then had to move it back for the kept lines, and after a merge it moved the wrong one. The plan in the private designs folder has the reasons.
+		- me, 20261226: `fmt` still writes `# tls: true` with no blank under it, and the blank inside `db`. A header with a blank right under it is how the canonical text has a dotted line, so the next set reads it the same way. A header a person wrote like that also counts, which keeps the comment with the field above it. If that's wrong, one blank line too many goes above the new field.
+		- me, 20261226: only a new field looks there. With a merge and a setter's fold doing it too, they stop matching the load for a header written with a blank under it: `set-vs-load-nested.py` had 47 finds where it has 39. They miss the blank above a dotted line as before, which is 2026122617183141.
+		- me, 20261226: a dotted line that goes back into an earlier section still loses the comment, since the blank is in that section by then. Only the load could tell, and its change is out. That's 2026122617183083, and rows -7 and -8 have its text as it is now.
+	- Swept: `blank_after_block` has one caller in each binding, `new_child`. `blank_under`'s other callers are the setter's fold, `set_off_tail` and the merge, which stay as built.
+	- Test case: placement rows `2026122615410347-1` to `-27` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C). Rows -1 to -3, -5, -6, -9, -10, -14, -24 and -25 fail on 737e7d97 in the Python runner, and -20 to -22 fail on 8e8d51e4. All pass in all 4 now. -23 and -24 are a remove and a set that each start from the other's canonical text, so the field can be toggled any number of times. -27 has a header whose block opens with a comment, and fails with that check taken out of `blank_inside`. The rest pass on 737e7d97 too, and have what has to stay.
+	- 20261226: rows -1, -3 to -11, -13 to -16 changed to the text this way gives, since the blank stays with the last name. No expected text of the corpus or of an older row changed.
+	- Verified: the steps keep the comment in the 4 CLIs, and `db.name: x` stays as typed. So do 2 more rounds of set and remove with `fmt --write` after each, with the same bytes in all 4.
+	- Verified: `--backlog-run-quick rust go python c cli`, crosscheck, cli-regress and `sanitize-c.bash` pass.
+	- Verified: `merge-then-edit.py` has no find in 20,000 merges. `set-remove-dotted.py`, new in the private tools folder, runs 1 to 4 sets and removes on 10,000 documents of this kind, live and with a save after each. Nothing is lost, rewritten or different that wasn't at 737e7d97, and 1,554 set and remove pairs lose a comment where 1,766 did. The ones read have no blank by the comment, or are 2026122501403098, 2026122617183083 or a comment on the next header.
+	- Verified: `plain-set-owner.py 6 dots` has 851 `took` finds, where 737e7d97 had 887, and no text that differs with a save in between, where 8e8d51e4 had 1,472. It has 133 `less` for 123, where the set keeps a comment the load gives away. Those 10 weren't read.
+	- Verified: `nested-owner.py`, `three-routes.py`, `set-vs-load-nested.py`, `keep-lines-by-edit.py`, `kept-reload-owner.py`, `format-comment-owner.py`, `rust-small-docs`, `rust-metamorph-owner`, `rust-keep-oldnew` and `c-p33-small-pool`'s `owner.c`, also under ASan and MSan, have the same counts on both. Some ran on a sample. `cli-p27-edit-scale.py` passes, and 8,000 new fields in one document take the Python library 0.9 s, as at 737e7d97, where 8e8d51e4 took 2.8 s.
+	- Verified: 20261226, on 7807db09 by a second pass, with no P0 or P1 find. The library diff against 737e7d97 is `blank_inside`, its call and comments. The gate `--backlog-run-quick rust go python c cli` passes, and the 4 conformance runners pass with -27 in.
+		- 40 hand cases through the 4 CLIs and the C one under ASan and UBSan: 1 to 3 rounds of set and remove, each setter op, `fmt` between, and edits of the dotted line itself. The 4 agree on all of them.
+		- 12,600 random documents with 1 to 5 edits, a quarter over a layer: the same exit code, output and messages in the 4 CLIs and the sanitized one.
+		- 180,533 toggles of a new field on 36,000 canonical texts: a comment with a blank right above or under it always stays. With error lines in, all the losses with one are beside a kept line.
+		- 28,000 documents with 2 to 6 edits, live, kept lines and canonical saves: nothing lost or rewritten that wasn't at 737e7d97. On 109,000 more with one set each, the text differs from 737e7d97's by one added blank line or not at all.
+		- Each part of `blank_inside` and `blank_after_block` taken out alone in Python fails a row, now that -27 is in.
+	- Needs local test suite run?: No
+	- Branch: dec26-1-2026122423582727
+	- Commit: 10458094
+	- Progress log:
+		- 20261226, verify of 8e8d51e4: not done yet. After a merge, an edit can move a blank in a section it doesn't touch. `fit_blank` takes a header and its first field as one dotted line when their line numbers match, but in a merged document the 2 numbers can come from 2 files. F58 in the findings ledger.
+			- `printf 'srv:\n\tport: 80\n\thost: h\n\ncache:\n\t# sizes are in MB\n\n\tsize: 64\n' > base.shcl`, `printf 'srv:\n\tport: 90\n\ncache:\n\tsize: 128\n' > layer.shcl`, then `shcl set --layer=base.shcl --remove=srv.port layer.shcl`. `cache:` is line 5 of the base, and `size` is line 5 of the layer. The blank above `cache:` goes inside its block.
+			- With a comment at the end of `srv`, the remove takes the blank under `# sizes are in MB` instead. The comment then reads as `size`'s, and once that text is saved, a remove of `cache.size` drops it at exit 0. The 4 bindings do the same.
+			- Rows `2026122615410347-20` to `-22` fail in all 4 runners, and pass on 737e7d97 in Python.
+			- Of 40,000 random merges with 1 edit each, 720 give another text than the same edit on a reload of the merged text, and in 21 a comment has another owner. It's 0 on eef0f020 and on 737e7d97.
+			- Checked with no other find: 52,606 random documents with 1 to 4 edits against eef0f020 in Python, 9,100 through the Rust, Go and C CLIs, and the C library under ASan and UBSan. A remove that rewrites the file is 2026122617070904.
+			- `owner.c` with `COMMUTE=1` on the dotted pool has 2,116 finds that eef0f020 doesn't, all in blanks alone. 1,952 are after a merge, and so are the 34 where a comment has another owner. `set-vs-load-nested.py` has 746 on both, and `rust-small-docs` at 5 lines has the same counts on both.
+		- 20261226, the retry: 8e8d51e4's code is out, and the new way is in all 4 bindings. F58 can't happen, since no line number is read.
+		- 20261226, verify of 7807db09: passed. 2 finds that are older than the fix, both Avg: Bug 2026122618211562, and a remove of the dotted line itself, which is 2026122616233478's cause.
+		- Verified: 20261226, on the library code of c786aaf2: the 2M release fuzz (35 passed), cppcheck, codeql-scan, analyze-c with --ctu, and check-migrate all passed.
+	- Closed reason: Done
+	- Acceptance signoff: me, 20261226. The rows pass in all 4 bindings and fail without the fix.
+	- Closed: 20261226-193421
+
+- A new field set under a comment that ends a block takes the comment, so a remove of the field drops it
+	- ID: 2026122423582727
+	- Type: Bug
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-235827
+	- Opened by: me, in the design of 2026122423040256
+	- Related IDs: 2026122423040256, 2026112112314153
+	- Target OS: all
+	- Version and build: dec24 at 23ea897a, in all 4 CLIs
+	- Steps to reproduce: `printf 'srv:\n\tport: 80\n\t# tls: true\n\ndb:\n\tname: x\n' > f.shcl`, then `shcl set --write --set srv.host=x f.shcl`, then `shcl set --write --remove=srv.host f.shcl`.
+	- Incorrect behavior: `# tls: true` is gone. The set wrote `host: x` right under it, so it read as `host`'s. A section with only comments does the same, with the field written above them.
+	- Expected behavior: a comment with a blank under it stays with the line above it, or with the section, so the set puts a blank between.
+	- Reproduced: Yes, 20261224, in the Rust, Go, C and Python CLIs.
+	- Estimated effort: Low
+	- Decisions: me, 20261224: Avg, since it takes 2 commands, and the file shows the comment right above the field before the second. design.md has a run with no blank under it go to a new child, so only the blank is missed.
+	- Note: a trial that sets off the section's own comments here changed corpus 143's `expected-write.shcl` and `expected-keep.shcl`, and `a_remove_keeps_a_settled_line_below_it` in `fuzz_smoke.rs` needs a new input then. So it wasn't put in the plan of 2026122423040256.
+	- Origin: the rule of 2026112112314153, by reading. F32 in the findings ledger.
+	- 20261226, review pass 33 (2026122610263060): the same when the blank is above the comment rather than under it. `printf 'srv:\n\tport: 80\n\n\t# tls: true\ndb:\n\tname: x\n' > f.shcl`, then the same set and remove, loses `# tls: true` in the C CLI. After a merge of a layer with `srv.host`, a load of the 2 files run together, or a set that makes 2 sections equal, the comment stays with `port` since 5b517cea, and a blank goes under `# tls: true`. So a plain set is the only way in that doesn't follow design.md's table. F52 in the findings ledger.
+		- A program doesn't need the save between the 2 steps. In the C++ interface, `set_int("srv.host", 5)` and then `remove("srv.host")` on one document drops the comment, and the save after it is Ok.
+		- It stays Avg, since the loss is the same one. The reason above that the file shows the comment by the field before the remove doesn't hold for such a program, so if Avg is wrong, it's a High for beta.2.
+	- 20261226, me: raised from Avg to High for beta.2. A section that ends in a commented-out setting, with a blank line before the next section, is an ordinary file, and a program that turns a setting on and later off is an ordinary use. The comment is gone at exit 0. The 7 comment Highs fixed in 5b517cea were the same loss on rarer files. The case with no blank above or under the comment stays as corpus case 142 has it.
+	- Actual effort: Avg
+	- Actual cause: a setter adds the field at the end of the block and files the lines above it by the 2 nodes alone. A blank under the comment is on the line after the block, and one above it doesn't set it off, so the comment went to the new field. A load, a fold and a merge ask for that blank first.
+	- Actual fix: `new_child` asks for the blank as a merge does, with `blank_after_block` for the one under the end of the block, and puts a blank above the new field. The first field in a block with only comments gets a blank under it. The same in `lib.rs`, `shcl.go`, `shcl.h` and `shcl.py`. design.md's Lines an edit takes from their node, spec.md's Comments and the changelog say so.
+	- Decisions:
+		- me, 20261226: with a kept error line under the field above, a set writes what it did before. The plan's trial put a blank there too, but the remove still took the comment, so the blank did nothing.
+		- me, 20261226: a blank that ends the whole file doesn't set off the comment above it, since the canonical text drops it. design.md says so. If that's wrong, a comment at the end of such a file goes with the field added.
+		- me, 20261226: a blank above a dotted line after the section isn't seen, since the load puts it inside the new block. That's 2026122615410347.
+	- Swept: `new_child` in all 4, with its 2 callers, `place` and `set_child`. `new_child_under` puts a field under a kept line, so it stays as built.
+	- Test case: placement rows `2026122423582727-1` to `-17` (`df4g0` Rust, `df4g2` Go, `df4g3` Python, `df4g4` C), and the fixture `a_new_field_leaves_a_set_off_comment` (`dh5bn` Rust, `dh5bp` Go, `dh5bq` Python, `dh5br` C), which saves between the set and the remove. Rows `-1` to `-12` and the fixture fail on the old code in all 4. `-13` to `-15` pass there, and hold the comment with no blank by it and the kept line. `-16` and `-17` fail there too, run in Python on eef0f020.
+	- 20261226: texts that changed by added blanks alone: `expected-write.shcl` and `expected-keep.shcl` of corpus 143, and rows 2026122423040256-15 and -16.
+	- Verified: each part of the change taken out alone in Python fails a row or a fixture. The steps above keep the comment in the 4 CLIs, with the same bytes.
+	- Verified: `plain-set-owner.py` has no `gone` or `reload` find in its 5 sets. `took` went from 12,220 to 328 on `6 blocks`. The ones read have a repeated line or header, or a dotted line after the section.
+	- Branch: dec26-1-2026122423582727
+	- Commit: 10458094
+	- Verified: `--backlog-run-quick rust go python c cli` passed. The C runner passes under ASan and UBSan.
+	- Verified: 20261226, with 2026122615410347's fix on top: crosscheck, cli-regress and `sanitize-c.bash` passed in its retry, and the quick gate and Miri on the fixture pass. A second pass over both fixes has no P0 or P1 find, and is written up there.
+	- Needs local test suite run?: No
+	- Closed reason: Done
+	- Acceptance signoff: me, 20261226. The rows pass in all 4 bindings and fail without the fix.
+	- Closed: 20261226-193421
+	- Verified: 20261226, on the library code of c786aaf2: the 2M release fuzz (35 passed), cppcheck, codeql-scan, analyze-c with --ctu, and check-migrate all passed.
+
+- Whole-tree review pass 34: installers
+	- ID: 2026122618242447
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182424
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263021, 2026122411282175
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p34 on dec26-1 at 292038b1, `install.bash` 1.7.5 and `install.ps1` 1.4.3, unchanged since pass 24. c786aaf2 doesn't reach this area, since it changes only the 4 bindings and the installers run only `shcl --version`. Methods no earlier pass used here: the stock tools of 16 Linux distros with the real beta1 binary (`installer-distros.bash`, new). One broken network answer per run, through a proxy, with the installers' own curl, wget and Invoke-WebRequest calls unchanged (`installer-netfault.py` and `installer-fixture/win-netfault.ps1`, new). Release lists in GitHub's full JSON, with bait in the titles and bodies (`installer-listfuzz.py`, new). The .deb and .rpm beside install.bash (`installer-pkgmix.bash`, new). The tools are in the private tools folder.
+		- Pass 33's Not covered line, old installers in install.bash's system target on macOS: 15 revisions on vmKt6m through sudo under the stock Bash 3.2, in 3 releases each, 45 installs. Another 32 stop, since they don't have a build for macOS. Today's stable, dev or older release over each, and the uninstall, gave the same files, modes and links as on a clean box, 180 runs.
+		- The setup's own windows, on vm925w: an install, an upgrade while shcl runs, with Cancel and then Retry, install.ps1 over it, and the uninstall. Each window said what happened and each end state was whole. The machine PATH was as found. An upgrade of an install in another folder is 2026122623055660. The setup and its uninstaller start as soon as they're opened, with no page before, which was left alone.
+		- Distros: Debian 12, 13 and sid, Ubuntu 22.04, 24.04 and 26.04, Fedora 43, Rocky 9, AlmaLinux 10, CentOS Stream 10, Amazon Linux 2023, Arch, openSUSE Leap 15.6 and 16.0 and Tumbleweed, and Void. Each ran a new install, a rerun, stable, dev and the uninstall, in the user target and in the system target through sudo and as root, under umask 022 and 077, through curl and wget, 60 steps apiece. Every install was whole, another user could run a system one and read its man page, and the uninstall left nothing but the empty folders it made for its links. The one other thing left was wget2's own lock files in TMPDIR on Fedora. Alpine is refused on the glibc line with nothing installed.
+		- Network: 23 kinds of broken answer, and a good one, at each of the 5 requests, in both arms, as a new install and over 2.0.0. 480 runs each on b23, vmFreeBSD and vmKt6m. For install.ps1, 15 kinds on vm925w, 152 runs each under pwsh 7 and 5.1. No broken answer got a file in, each stopped run left the tree and the temp folder as they were, and the token went to no other host. The flags are 2026122623055623 and 2026122623162226.
+		- Release lists: 6,000, in both channels. Both installers picked the tag a real JSON parser does every time. install.bash's plan can list drop-ins a release doesn't have, when a label or title is exactly their file name. That's only the plan's text.
+		- Packages: the .deb on Debian 13 and the .rpm on Fedora 43, with either one first and either one removed first, in both targets. The other one stayed whole each time.
+		- install.ps1 on a second Windows box, vm925w, a newer build than b29w's: 22 steps in the user target and 5 in the system target, under both shells, 54 steps. Each ended as it should but one, which is 2026112918473628.
+		- Which lines of install.bash 400 more random trees reach. The rest are in the arms and targets other tools run, but for the 2 noexec cases, run here by hand. The flags are open items.
+		- Read whole again: both installers.
+		- Read and left alone: a release list cut short with no length on it reads as whole to macOS's curl and FreeBSD's wget, so install.bash picks from what came, a signed older release. GitHub's API gives a length.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 33. install.ps1's oldest revision, 74c3a5a0, in the system target, since it rewrites the whole machine PATH. A PC under real App Control rules. b29w, which had no network route.
+		- Filed: 2026122623055623 (Low), 2026122623055660 (Low) and 2026122623162226 (Low). A line each on 2026122614375730 and 2026120221241986. No Critical or High.
+	- Actual effort: Medium
+	- Progress log:
+		- 20261226: 3 Lows filed, and 2 open items noted. No Critical or High.
+	- Branch: dec26-1-2026122618242447
+	- Test case: n/a, a review. The Bugs it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as 3 Lows, or noted on their open items.
+	- Closed: 20261226-231926
+	- Closed reason: Done
+
+- Whole-tree review pass 34: C++ interface
+	- ID: 2026122618242492
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182424
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263060, 2026122411282223
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at b5ce5eb1, whose `source/` is c786aaf2's. `shcl.hpp` hasn't changed since pass 30, and `shcl.h` changed since pass 33 in c786aaf2 alone. g++ 14.2 unless named. The new tools are in `cxx-p34-life/` in the private tools folder, whose run.bash builds and runs each part.
+		- Found: Low 2026122622355803, tests that are missing. No Critical, High or Avg in this area.
+		- Read line by line: all of `shcl.hpp`, and c786aaf2's change in `shcl.h`. Nothing wrong found.
+		- New method, documents that live long, held to a model of their own (`life.cpp`). 3 copies of a config file take the same edits: one never reloaded, one saved and loaded after each edit, and one saved keeping its lines and loaded. Every field has to read as a `std::map` says. No edit but a remove, a clear or a merge may lose a comment, and a remove may take only the ones design.md gives the field. A new field and its remove leave each comment that has a blank by it.
+			- About 6.8 million edits and 490,000 new fields taken off again, in runs of 25 to 2,000 edits, half of the documents with merges (521000000 to 529200000). 65,000 of the edits were under ASan and UBSan. Some documents have comments at any indent and sections opened again, and some have error lines too.
+			- 2 kinds of find, both open already. One document got to Avg 2026122621135978 after 10 edits. 12 differ after a reload in a comment's indent alone, Low 2026112820225101.
+			- On the library before c786aaf2 it has 59 and 65 finds in 2 runs of 400 documents.
+		- New method, settings turned on and off in the files `generate()` writes, where an optional one starts as a comment (`template.cpp`). It took the corpus's schemas and 48,000 random ones, 950,000 sets with their removes, live, saved, and saved keeping lines, and a walk of 40 edits over each file. No line was lost or moved, and no other value changed. 8,235 more sets were under ASan and UBSan. The old library passes it too, so it says little about c786aaf2.
+		- New here, the memory each of 82 calls leaves behind, the const members and the calls that take a schema, alone and with another call between (`grow.cpp`): none, over 5,000 calls each.
+		- New here, `shcl.hpp` with one wrong line at a time (`mutate.py`): 238 changes. What the tests miss is the Low above.
+		- New here, each allocation failed in turn in 5 setters that make a field under a comment, under ASan and UBSan: 1,404 cases and 912 throws. No find, leak or lost field.
+		- New here, clang 22, from zig 0.17, at C++17, C++23 and C++26, with the strict warnings as errors. Both halves build, and the smoke gives 33 PASS at C++26. Clang 16 to 19 and g++ 14 build them too. The C++ example in examples.md builds, runs, and keeps its file's comments.
+		- Older checks, at new seeds:
+			- `cxx-p33-inert`: 51,000 documents (510000000 to 515000000) and the 32 table cases, no find.
+			- `cxx-p30-claims`: 18,666 documents (511500000 to 512200000). Its 2 finds, 511800869 and 512000733, look like a comment on a fence line moving up a line, the class of Low 2026122111070678. On aarch64 and s390x under qemu, and on the Windows build under wine 10, 1,000 documents (512500000) give x86-64's digest. The veneer smoke gives 33 PASS on the 2 CPUs, and fails only `dfzq5` and `dekmk` under wine, as before.
+			- `cxx-p29-session` beside the Python library (505000000): 1,500 sessions plain, under ASan and UBSan, with a pattern in every local, under MSan, and from 6 threads under TSan. 1,500 with the file calls, 498 on texts of blanks and backslashes, and the reload property after every call of the first 1,500. None apart.
+			- `cxx-reload-fuzz` with `MIGRATE GATE FROM TWICE`, half with `PINS`: 12,000 documents (522500000 to 522800000), no find.
+			- The threads part of `cxx-p28-fuse-oom`: 209,664 answers, none apart and no report.
+		- Not covered: a real Windows box on the save lock, a real aarch64 box, a real NFS server and a kernel quota, exFAT and NTFS, and the exit cases on macOS, FreeBSD and MSVC. No test box was used. `life.cpp` doesn't set 2 fields of one name, which `cxx-p33-inert` does. The full run and the hosted run are apart from this item.
+	- Progress log:
+		- 20261226: filed Low 2026122622355803, F73 in the findings ledger.
+	- Branch: `dec26-1-2026122618242492`
+	- Test case: n/a, a review. Its probes are in the private tools folder, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, and its one find is filed.
+	- Closed: 20261226-223916
+	- Closed reason: Done
+
+- Whole-tree review pass 34: Go binding and CLI
+	- ID: 2026122618242534
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182425
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263100, 2026122411282266
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at 98835451, whose `source/` is c786aaf2's. `shcl.go` changed since pass 33 in c786aaf2 alone, and `main.go` not at all. Built with go 1.26.2, beside the release Rust library and CLI from the same tree, with eef0f020, the tree before c786aaf2, as a control. The new tools are in `go-p34-probes/` in the private tools folder.
+		- Found: nothing new, and nothing that c786aaf2 brought in. No Critical or High in this area. One config of 250 showed open Avg 2026122501403098, in the form its own steps have.
+		- Read line by line against the Rust twin, c786aaf2's Go code: `allComments`, `settleInside`, `blankInside`, `blankAfterBlock` and the end of `newChild`, with `setOffTail`, `blankUnder`, `blankFooter`, `ownTail` and `blankOver`, which they call. They do the same, and no index in them can go out of range by reading.
+		- Also read, from pass 33's Not covered: the file tier's write half in `shcl.go`, from `writeFileHow` to `syncDir`, with `seenBytes`, `readRegular` and `SaveFileWith`, and all of `shcl_windows.go`. Nothing wrong found.
+		- New method for Go, what the doc comments of the library say, held to it (`claims.bash`): 120 claims, among them each Get and Or form against its Read, lists handed out as copies, the zero Document against `New()`, errors by type, a file's status, `Migrate` run twice, and `Tokens` reused. 140,000 random and corpus documents (34360001 and 34380001) and 54 million checks. No find. Watched to fail with `FAULT=1`.
+		- New method for Go, each file syscall of the library's own saves failing in turn (`fault-lib/`, the Go twin of `rust-syscall-fault-lib`), which answers pass 33's line on fault injection: 568 runs with one call failing, 568 with every call from there on, and 174 that steer a branch. No save that reported success left other bytes. What it lists is as built or the harness's: a mode that can't be set, a temp name that won't come off after a create, and Go's own start with a standard stream that fails. Watched to fail with a library that ignores a failed write.
+		- New method, coverage-guided fuzz of a new field at the end of a block (`FuzzNewField` in `go-native-fuzz/`). On a document with no error line, the set gives the same text with and without a save before it, no other line changes or moves, the field takes a comment only where no blank is by it, and a remove leaves the rest. 19.8 million runs in 6 minutes, with no find. The control fails on a corpus file at once.
+			- `faults.py` changes one line of c786aaf2's Go code at a time. All 11 are caught by the fuzz or by `pool.bash` beside Rust.
+		- c786aaf2 beside Rust, pass 33's `pool.bash` on the C area's 5 new pools and its ops that add fields, which needed 4 more setters there: 275,000 documents and 3.3 million runs, every one of up to 4 lines and random ones of up to 12 (34341001, 34341101 and 34341201), some with drawn layers at Loose and Strict. Pass 29's invariants ran after each step. No difference and no panic.
+		- macOS and FreeBSD, from pass 33's Not covered: the whole Go suite passes on vmFreeBSD and vmKt6m, with `cli-save-reload.py` on the Go CLI there (200 at 34346001 and 150 at 34347001). On vmFreeBSD also pass 29's storm (20 rounds), invariants (30,000 documents at 35100001) and typed setters (5,000 cases). No find.
+		- Older checks at new seeds, with no find but the ones named:
+			- `invariants`, 100,000 (34343001). `go-p28-probes/run.bash`, 20,000 (34344001) and 15,000 with `HANDS=1 READS=1` (34345001). `save-model`, 15,000 runs (34357001). `twin`, 30,000 (34355001). `go-api-fuzz`, 20,000 in reload mode (34353001) and 400 in race mode (34354001).
+			- `undo.bash`, 100,000 (34342001), files with errors among them: the same 728 finds as on the control.
+			- On the Go CLI, `help-claims.py`, `cli-same-command.py` (4,000 at 34352001), which only the Rust CLI had run, and `cli-save-reload.py` with `STAMPS=1` (250 at 34356001). `real-config-edits.py` beside Rust (250 at 34351001) has the find above.
+		- Not covered: Windows. b29w had no route, so nothing ran there on c786aaf2, which has no code of its own for Windows. Under wine the Go suite passes but for the link rows of `dekmf`, which fail there on the control too and passed on b29w on 20261125. A box with LongPathsEnabled off, still. `main.go` wasn't read again.
+	- Progress log:
+		- 20261226: nothing filed.
+	- Branch: `dec26-1-2026122618242534`
+	- Test case: n/a, a review. Its probes are `go-p34-probes/` and `go-native-fuzz/newfield_test.go` in ``.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261226-220330
+	- Closed reason: Done
+
+- Whole-tree review pass 34: C core and C CLI
+	- ID: 2026122618242584
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182425
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263138, 2026122411282310
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at b61feaec, whose `source/` is c786aaf2's. `main.c` is the same as in pass 30, and `shcl.h` changed since pass 33 in c786aaf2 alone. The C library was built with clang 19 on the bump arenas, under MSan, and with ASan and UBSan over `SHCL_ARENA_MALLOC`, beside a release Rust library. The new tools are in `c-p34-new-field/` in the private tools folder.
+		- Found: Avg 2026122621135978, a new field takes the comment that ends the last section when a less indented comment is right under it and the blank is under that one. No Critical or High in this area.
+		- Read line by line against the Rust twin, c786aaf2's C code: `blank_inside`, `all_comments`, `settle_inside`, `blank_after_block` and `w_new_child`, with `own_tail`, `blank_over`, `blank_under`, `set_off_tail` and `blank_footer`, which they call. They match. The find is in what `blank_footer` asks, the same in all 4.
+		- Also read, from pass 33's Not covered: `shcl_upgrade_file`, `shcl_write_backup` and their helpers, `shcl_save_file_with`, `s_file_expects`, `s_load_file_any`, `s_kept_by_stamp`, `s_kept_2_ways`, and the named schema's read. Nothing wrong found.
+		- New method, the exact text a new field gives, worked out from the canonical text by spec.md's and design.md's sentences (`newfield.c`). The field has to go in at one place, with a blank by it or not, and no other line may change. A second field has to do the same, and a remove has to leave each comment a blank sets off. 8 kinds of setter, one and 2 levels deep, live and after a save.
+			- Every document of up to 5 lines from 2 pools and of up to 4 from a third, 299,000 in all, had no find. Random ones of up to 14 lines, over 300,000, had only the Avg above. The 4 runs repeated with a trial fix of it in a copy of `shcl.h` have none. Under ASan 17,500 documents and under MSan 15,000, no find. Documents with an error line are left out.
+			- With `KEEP=1`, 3.8 million texts that keep their lines: each source line is there in order, and the text reads as the canonical one does. The only finds are 4 documents where a field's empty first line joins a raw block further down. The set writes the field whole at the first line, as `fmt` does.
+			- `faults.py` changes one line of c786aaf2 at a time. All 11 are caught by `newfield.c` or by pass 33's `small.c`.
+		- C against Rust on the new code, pass 33's `small.c` with 5 new pools and an ops file that adds fields: 480,000 random documents of up to 12 lines and 5.8 million runs, Loose and Strict among them, and 24,000 more documents with C under ASan (34200001 to 34200006). No difference.
+		- `owner.c` on the new pools, 250,000 documents plain, 15,000 under ASan and 15,000 under MSan (34300001 to 34300004): no find.
+		- Many new fields in one document, 8 shapes up to 20,000 fields, against the code before c786aaf2 (`scale.c`). The new walk is quadratic in the number of sections but small, 0.19 s for 20,000 where it was 0.05. A set and a remove over and over in a block of 20,000 fields is quadratic in both, 14 s.
+		- Older tools at new seeds, with no new find: `c-p28-oom-lost.c` (34400001, the 37 it lists are 2026122318320495's kind), `c-p27-oom-after.c` (34400002, no crash), `c-p27-arena-modes.c` (3,000 cases at 34500001, the same output on both arenas), and the CLI under ASan with `STAMPS=1` in `cli-mutdiff.py` beside Rust (300 at 34600001) and `cli-save-reload.py` (400 at 34600002, 356 writes read back).
+		- Not covered: Windows and the other boxes, since the file code is the same as in pass 27, and Windows' half of the path resolver. `main.c` wasn't read again. A new field beside a kept error line was held to Rust only, not to the text rule. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item. MSVC's C++ build stays with 2026113012554159.
+	- Progress log:
+		- 20261226: filed Avg 2026122621135978, F72 in the findings ledger.
+	- Branch: dec26-1-2026122618242584
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, and its find has its own item.
+	- Closed: 20261226-213213
+	- Closed reason: Done
+
+- Whole-tree review pass 34: format detection, migrate and upgrade
+	- ID: 2026122618242631
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182426
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263176, 2026122411282359
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at c15b0fd6, whose `source/` is c786aaf2's. Release builds of the 4 CLIs, the C CLI under ASan and UBSan, the Python library, and the CLIs and Python bindings of the tags and pins in the format versions doc, with eef0f020, the tree before c786aaf2, as a control. The tools named below are in the private tools folder.
+		- Found: no Critical or High, and nothing from c786aaf2. 2 new Avg Bugs, both on lines that pick an instance: 2026122620324836, an index line after 2 equal lists, and 2026122620330327, a selector that names a raw block's body or an empty field.
+		- c786aaf2: an upgrade gives the same text, diagnostics and counts as the control on 3,700 random documents (340001 and 370001). `format-comment-owner.py` has `ADD=1` now, where each edit is a new field at the end of a block. A program that loads the old file with `migrate`, adds and saves agrees with one that upgrades first, in 2,358 adds that keep the lines (340001) and 2,332 canonical (350001).
+			- With an old info block at the end, 4 of 1,630 adds differ (360001). All 4 are F51's case on 2026122501403098, where the block takes the blank under a comment along when it comes off. A plain set after that reaches it now, since a new field asks for that blank.
+		- New method, the old Python bindings in one process, about 100 times faster than their CLIs. 2 tools use it.
+			- `format-selector-grid.py` (new): 1 or 2 instances from 40 spellings, then a selector line from 39, in 8 formats, 849,208 upgrades compared. It found the second Bug and its Sweep.
+			- `format-old-tree-small.py` (new): documents of up to 5 lines from 8 sets, in 8 formats, with `from` and by the mtime. The whole tree has to be the same where the upgrade reports nothing. About 1.7 million upgrades of 343,773 documents, with no find but the first Bug. Files where 1.0 to 2.0 kept 2 instances alike are left out.
+		- New method, `format-edit-commute.py` (new): an old CLI's `set` and then an upgrade, against the upgrade and then the same ops by the current `set`. 5,163 pairs at 34001, 34100 and 34400, the last 2 also through the other CLIs, the sanitized C one at 34400. The 2 files list the same paths and values in the same order each time, and no upgrade drops a comment.
+		- New method, `format-repo-history.py` (new): all 1,552 versions of the `.shcl` files this repo ever committed, dated at their commits, read by the CLI of the day and then upgraded, 116,211 reads. What differs is the spelling of a name or a printed value, a recorded change, or the second Bug's Sweep.
+		- Older checks at new seeds, with no find: `format-unstamped-5way/` (1,200 at 34300001, C++ sanitized), `format-savegate-5way/` (600 at 34300101, C and C++ sanitized) and `format-load-4way/` (500 at 34300201).
+		- Each new tool was watched to fail with `FAULT=1`.
+		- Read: C's `shcl_upgrade_file`, which pass 33 left out, beside Rust's, and they do the same. In Rust also `upgrade_at`, `folds_apart`, `fields_beside_items`, the end of `migrate_text`, the name half of `migrate_line`, `write_backup`, `check_kept_file` and `create_backup`. Only the gap in the first Bug was seen.
+		- Not covered: Windows, macOS and FreeBSD, where no upgrade has run since 5b517cea. Miri. A real power loss, which needs root. `upgrade_file` against the save lock, which is open Avg 2026122210393420. The new tools ran old bindings against the current Python one, and only the commute check also ran Go and C.
+	- Progress log:
+		- 20261226: filed Avg 2026122620324836 and Avg 2026122620330327, F70 and F71 in the findings ledger. No Critical or High filed.
+	- Branch: `dec26-1-2026122618242631`
+	- Test case: n/a, a review. Its probes are `format-selector-grid.py`, `format-old-tree-small.py`, `format-edit-commute.py` and `format-repo-history.py`, in the private tools folder, and each Bug has its own command.
+	- Acceptance signoff: Self-closed: review done, its findings are filed.
+	- Closed: 20261226-204645
+	- Closed reason: Done
+
+- Whole-tree review pass 34: Rust write half and CLI
+	- ID: 2026122618242672
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182426
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263214, 2026122421405679
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at bae4576b, whose `source/` is c786aaf2's. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and the Rust library through the probes, with eef0f020, the tree before c786aaf2, as a control. The tools named below are in the private tools folder.
+		- Found: no Critical or High, and nothing that c786aaf2 brought in. 3 more ways into open Avg 2026122617183083, noted there.
+		- New method, what a section's edits may not depend on (`rust-next-section/`, new). A new field now asks what comes after its section, so the same edits run with that written 11 ways, as a leaf, a block, a dotted line, a list or a raw block.
+			- Every section of 3 and 4 lines from 6 sets, one in 12 of those of 5 and one in 60 of those of 6, with 1 to 3 edits each. The lines of the section never differ. Whether a save keeps the file's lines does, for a remove above a dotted line, which is 2026122617070904, and for a field written twice or a comment at an odd indent.
+			- A new field goes to the same place whichever of 11 setters makes it, and a path of 2 new names is the same made at once or in 2 steps. A comment on a new field rewrites the file where a set doesn't when the section has a line written twice, with no loss.
+			- A new field set, saved, loaded and removed keeps each comment that has a blank by it. The losses are the ones noted on 2026122617183083, or beside a kept error line, which is as built. All those read had one of the 2.
+		- New method, one command written several ways through the Rust CLI (`cli-same-command.py`, new): options in another order, `--opt V` for `--opt=V`, `--` before the arguments, stdin for FILE, an ops script for the edit options, and a read with edits against a read of what `set` or `fmt` prints. 5,000 commands (398000001), no find.
+		- `cli-hand-edit-oracle.py` now knows the rule for a new field under a comment, from design.md. 3,000 cases (391000001) on Rust, 1,000 with CRLF (403000001) and 1,000 with dotted lines (401000001) on Rust, Go and C, no find. Before it knew the rule, 5 of 800 differed, each by that one blank line.
+		- c786aaf2 through the older checks, which ran before it:
+			- `rust-edit-reload` at 4 lines, all 7 sets, plain, kept, a level down, with errors, and `ORDER=1`. The only finds are a comment's indent and a blank beside a kept line. For the runs made on the control too, the counts are the same.
+			- `rust-keep-oldnew`, 25,000 documents of 5 lines from each of 27 sets (380000001) and 15,000 of 7 (381000001). No edit rewrites a file that the control kept, and none loses a comment that the control had. About 50 new fields keep the lines where the control rewrote them.
+			- `rust-layer-chain`, 60,000 chains a set (383000001), `STEPS=8` (384000001) and `WILD=1` (385000001). 4 finds, the comment that a layer put on twice drops, which pass 33 noted.
+			- `rust-tree-model`, 200,000 (405000001), 200,000 merges (406000001) and 150,000 with `FOLDS=1 TYPED=1` (407000001), no find. `rust-commute-prop`, 200,000 (408000001) and 200,000 with `FOLDS=1` (409000001), the same output as the control.
+			- `real-config-edits.py`, 380 configs through the Rust, Go and C CLIs. 3 finds, each the same on the control, in 2026122501403098 and 2026122617183141.
+			- `cli-p28-merge-oracle.py` 800 (392000001), `cli-write-difffuzz-allops.py` 500 (393000001), `cli-print-write-diff.py` 500 (395000001) and `cli-write-outcomes-grid.py` on Rust, Go and C, and `cli-save-reload.py` 800 (394000001) on Rust, no find. `cli-merge-edit-compose.py` 500 (396000001) has 1, the same on the control, a kept line that a merge writes as a comment.
+		- Every change of one test or constant in c786aaf2's Rust lines, 15 in all. The conformance tests catch each one.
+		- The save rules and file calls: `rust-save-model`, 6,000 runs (390000001), and `cli-look-fault.py`, 1,044 cases, no find. `c-syscall-fault.py` on the library, 477 runs, flags 7, each a failed chmod or a failed unlink of the temp file after a good save, which are best effort by design.
+		- Read, with nothing wrong found: c786aaf2's Rust diff, the settle code from `settle_block` to `blank_over`, `new_child`, `probe_write`, `place`, `set_child`, `new_child_under`, the emitter with `settle_kept`, `settle_arrays` and `near_sum`, `keep_lines_as`, `write_file_how`, `write_backup`, `upgrade_file`, `resolve_target` and `publish_new_file`. In `main.rs`, `parse_opts`, `set_value_opt`, `check_opts`, `load_layered_from`, `write_back` and the looks it makes, `apply_op`, `do_fmt` and `do_set`.
+		- The new probes were watched to fail with `FAULT`.
+		- Not covered: Windows and the save lock on a network share, still, and no box was used. Miri and the sanitizers weren't run. `merge`, `try_remove` and the banner code were run but not read again, and `do_migrate`, `do_upgrade` and `do_init` weren't read. `rust-next-section` ran on the Rust library alone.
+	- Branch: `dec26-1-2026122618242672`
+	- Test case: n/a, a review. Its probes are `rust-next-section/` and `cli-same-command.py` in ``.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261226-193237
+	- Closed reason: Done
+
+- Whole-tree review pass 34: Python binding and CLI
+	- ID: 2026122618242716
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182427
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263252, 2026122421405714
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at 1aa15a65, whose `source/` is c786aaf2's. The Python library and CLI from `git archive` of that tree, beside release builds of the Rust and Go CLIs, the C CLI and the Rust library, with eef0f020, the tree before c786aaf2, as a control. The new tools are in the private tools folder, under `py-p34-probes/` but for one.
+		- Found: no Critical, High or new Bug, and nothing that c786aaf2 brought in. One more way into open Avg 2026122413151836, and missing tests for open Low 2026122419283836, noted on each.
+		- New method, what the docstrings of the library say, held to it (`docstring-claims.py`): 42 claims about the status twins, paths, counts, comments, setters, merges, caps, the info block and the texts. 22,861 random and corpus documents at 34770001, plain and with lines kept, most of them after edits and merges, and 3 million checks. No find. Watched to fail with `FAULT=1`.
+		- New method, what the 4 CLIs say on stderr, word for word (`cli-stderr-diff.py`), which the crosscheck drops: 4,000 commands at 34920001, with refused options and ops, odd values, missed paths, bad layers and refused saves. A diagnostic's own prose and the system's error words are left out. No difference, in the exit codes, stdout and the file too. Watched to fail with `FAULT=1`.
+		- New method for Python, one operator, constant or call changed at a time (`mutate.py`), on every line 5b517cea and c786aaf2 changed that's still there. Of 302 changes the conformance suite caught 255, 8 ran out of time and 39 passed. 20 of the 39 change what some small document gives. 15 of those documents went through the 4 CLIs, with no difference.
+		- New method, values of types from other libraries in every kind of setter, path, layer and text (`foreign-values.py`): 3,000 runs at 34780001 with markupsafe, numpy, bs4 and a StrEnum, and 90 calls with numpy and pandas numbers and lists. Only markupsafe's text differs. Watched to fail with `FAULT=1`.
+		- New method, the same call over and over, as in a program that runs for weeks (`leak-loop.py`): 19 kinds of call, 300 rounds each, and 3,000 on another run. No memory, cycles, descriptors or files left behind. Watched to fail with `FAULT=1`.
+		- c786aaf2 through older checks, which ran before it:
+			- `edit-pairs.py`, Python against Rust, with 4 new sets where what comes after a section is a header, a dotted line, a nested block or a kept line: 15,478 loads of 4 lines, sampled, and 11.4 million answers. No difference.
+			- `set-remove-dotted.py`, 12,000 documents at 34720001. No edit loses a comment or rewrites a file that the control didn't. 4 kept texts load otherwise than the document and didn't on the control. The one read differs by the blank above the stamp alone.
+			- `comment-owner.py` (7,999 at 34740001), `tree-check.py` (15,599 at 34710001), `merge-then-edit.py` (2,000 at 34750001), and `real-config-edits.py` on Python and Rust (60 at 34730001). No find.
+		- Conformance on Python 3.9, 3.13 and 3.15: 225 cases pass on each.
+		- Older checks at new seeds, with no find: `py-merge-reload-fuzz.py` (1,500 at 34810001), `py-api-exc-fuzz.py` (600 at 34820001), `py-schema-gen-fuzz.py` (500 at 34830001), `spell-tree.py` (7,641 at 34840001), `alias-prop.py` (905 pairs at 34850001), `typed-returns.py` (2,058 at 34860001), `audit.py`, `save-model.py` (800 at 34930001), and on the CLIs `cli-mutdiff.py` (60 at 34870001), `cli-write-difffuzz-allops.py` (100 at 34880001), `cli-hand-edit-oracle.py` (250 at 34890001) and `cli-same-command.py` (300 at 34900001).
+		- Read, with nothing wrong found: c786aaf2's Python diff, and its 2 helpers against Rust's. All of `main.py` but its help and code table. In `shcl.py`, `_load_file_any`, `save_file_with`, `read_file`, `read_named_schema`, `write_backup`, `upgrade_file` and `_resolve_target`.
+		- Not covered: Windows, macOS and the save lock on a share on another box, since the file code hasn't changed since pass 26. `_write_file_how` and the lock weren't read again, and neither was the merge or fold code of 5b517cea, which pass 33 read.
+	- Branch: `dec26-1-2026122618242716`
+	- Test case: n/a, a review. Its probes are `py-p34-probes/` and `cli-stderr-diff.py` in ``.
+	- Acceptance signoff: Self-closed: review done, no Critical or High.
+	- Closed: 20261226-195837
+	- Closed reason: Done
+
+- Whole-tree review pass 34: Rust parse and read half
+	- ID: 2026122618242761
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-182427
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122610263290, 2026122421405748, 2026122419283836
+	- Problem description: one area of the thirty-fourth whole-tree review 2026112509394527. Pass 33 had a High, 2026122423582727, so this is the first pass of a new pair. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec26's loop branch. The only code change since pass 33 is c786aaf2, the fix for Highs 2026122423582727 and 2026122615410347: a field a setter adds to the end of a block leaves a comment there that a blank line sets off. It's in the new-field code and its blank_after_block and blank_inside helpers, in all 4 bindings. Read it first where it touches this area. 5b517cea, the bigger change to whose a comment is, was read in pass 33. The full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Run probes and checks that don't depend on each other side by side, each with its own log, at up to 16 cores in all. Size a new probe to about a minute, unless it needs longer to be reliable.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p34 on dec26-1 at ff48b41c, whose `source/` is c786aaf2's. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and the Rust library through the probes. The tools named below are in the private tools folder.
+		- c786aaf2's Rust code was read first, against the ownership table: `blank_after_block`, `blank_inside`, the end of `new_child` and `settle_inside`. Nothing wrong found. Where a comment one level up sits between the section's last comment and the blank, the set keeps the comment with the section, and a load that opens the section again gives it away. That's the safe side, and it was left.
+		- Read line by line, and nothing wrong found. Pass 33 hadn't read these again:
+			- The tokenizer from `blank_len` to `cell_of_tokens`, and the selector and fault functions from `index_shape` to `scan_lookup`, with `locate_in`.
+			- All of `Parser`, from `refuse` to the last steps of `parse`.
+			- The number, bool, duration, size and datetime readers, `resolve_from`, `instance_places`, `instance_walk` and the typed reads up to `read_array`.
+			- `build_schema`, `parse_field`, `validate` and what it calls, `PathTrie`, `SuggestNames`, `expand_mounts` and `generate`.
+		- New method, what the values say may not change where anything goes (`rust-value-rename/`, new). Each value in a random document is swapped for an odd text: an array's own spelling, a number, a `*`, an empty text, a fence, a comment, a stamp, a line break. The codes, paths, kinds, arrays and comments have to match the plain document's, after the load, up to 4 edits or merges, and a reload of both texts. So do a schema check and a starter config.
+			- 1,100,000 documents, 700,000 at Standard and 200,000 each at Loose and Strict (343100001, 343200001 and 343300001), with no find. Watched to fail with `FAULT=1`.
+			- 3,000 of its documents through the 4 CLIs with `cli-files-diff.py`, with no difference.
+			- Earlier runs of it showed 3 things that are by design or known, and it leaves them out now. A merge writes a kept line both files have once, by its text. A text such as `1,200` loses its quotes on a set. 2 schema entries that write one line are 2026122123101522.
+		- Every line 5b517cea and c786aaf2 changed that's still there, one operator or constant at a time, with `mutate.py` from `rust-line-cov/` on those lines alone. This has the 38 changes pass 33 left. Of 130 changes the lib, conformance and fuzz_smoke tests caught 112, 1 ran out of time, 1 didn't build and 16 passed. 6 of the 16 were on 2026122419283836 already, and 4 are new missing tests, noted there. Of the other 6, one changes nothing by reading, and 5 give no difference in 900,000 to 1.5 million documents each.
+		- Probes of earlier passes at new seeds, with no new find:
+			- `cli-p24-schema-oracle.py` 500 at 34430001, `cli-p24-lookup-oracle.py` 50 at 34440001, `cli-p27-hint-oracle.py` 800 at 34410001, `cli-p25-init-oracle.py` 400 at 34420001, `cli-p26-raw-structure-oracle.py` 700 at 34450001, `cli-p25-structure-oracle.py` 700 at 34460001 and `cli-p24-value-oracle.py` 80 at 34470001, on the 3 CLIs.
+			- `rust-read-probe`, 25,000 each: `api`, `inline`, `meta`, `caps`, `validate`, `schema`, `qsel` and `weave` at 340110001 to 340180001.
+			- `rust-small-docs` at 5 lines on 5 sets, against 5b517cea. The finds are `deeper-right-above`, by design.
+			- `rust-metamorph` at 5 lines on every set, `rust-metamorph-owner` at 6 lines on 6 sets, 300,000 each, and `rust-metamorph-schema` 200,000. The finds are of the kinds pass 33 had: a file rewritten in the canonical form, a remove that leaves a comment of its own, and another starter for 2 entries that write one line. The ones here weren't read again.
+		- Found: no Critical or High, and no new Bug. 4 missing tests, noted on 2026122419283836.
+		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. Miri and the coverage-guided fuzzer weren't run, and neither was any timing against size. `format_line_read` and the other stamp and format code weren't read. cli-regress wasn't run on the 16 changes that passed.
+	- Branch: `dec26-1-2026122618242761`
+	- Test case: n/a, a review. Its probe is `rust-value-rename/` in ``.
+	- Acceptance signoff: Self-closed: review done, and its finds are filed.
+	- Closed: 20261226-190601
+	- Closed reason: Done
+
+- Whole-tree review pass 33: installers
+	- ID: 2026122610263021
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102630
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282175, 2026122319590183
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Coverage: p33 on dec26-1 at e990ab01, `install.bash` 1.7.5 and `install.ps1` 1.4.3, unchanged since pass 24. `source/man` and `source/completions` haven't changed since pass 30 either, and 5b517cea's 7 fixes don't reach this area, since the installers run only `shcl --version`. Methods no earlier pass used here: every program install.bash runs broken in turn, not only the ones that change files, against good and tampered releases (`installer-toolfault.py`, new). And install.ps1 in Constrained Language Mode (`installer-fixture/win-clm.ps1`, new). The tools are in the private tools folder.
+		- Pass 30's Not covered line, a fault from a random tree in install.bash's system target: 970 faults through sudo in a container, 733 under umask 077 and 237 under 022. No file of the user's changed. The flags are 2026120221233589, with a new line there, and 2026120221241943, and a temp folder left when its own rm was cut off (`installer-randfault-ctr.bash`, new).
+		- Old installers on real boxes, user target: 16 revisions on vmFreeBSD and 15 on vmKt6m under the stock Bash 3.2, in 3 releases each. The older ones stop, since they don't have a build for that system. Today's stable, dev or older release over each, and the uninstall, gave the same files, modes and links as on a clean box, 192 and 180 runs. In the system target on vmFreeBSD as root, the same 16 gave the same, the move out of /opt/shcl included, 192 runs (`installer-fixture/history-box.bash`, new).
+		- Old installers in install.ps1's system target on b29w: 48 revisions, 384 runs each under pwsh 7 and 5.1. The files and the machine PATH matched a clean box every time, and the PATH was back as found. 49 were run, and ce64bbea never installed (`7:system` in `win-history-drive.bash`, new).
+		- The broken programs: 2,394 runs on b23, each call of 25 programs failed, killed, cut short, silenced, or given a full disk or a read error, in a new install, 4 kinds of update and the uninstall. The flags are 2026122614375730, 2026120221241986 and 2026120221233589. Another 774 against a tampered binary, drop-ins and sums file: no tampered file went in, short of a stand-in openssl that says yes without checking.
+		- Constrained Language Mode on b29w, under both shells: an install, an update and the uninstall all stop with nothing changed. The error is 2026122614464029.
+		- Read whole again: both installers. No fix has touched them since pass 30.
+		- Not covered: a real localized Windows, a real profile folder with a letter outside the code page, and Windows on ARM, as in pass 30. The setup's own windows. Old installers in install.bash's system target on macOS. install.ps1's oldest revision, 74c3a5a0, in the system target, since it rewrites the whole machine PATH. A PC under real App Control rules, where the mode was set by hand here.
+		- Filed: 2026122614375730 (Low) and 2026122614464029 (Low). A line each on 2026120221241986 and 2026120221233589. No Critical or High.
+	- Actual effort: Medium
+	- Progress log:
+		- 20261226: 2 Lows filed, and 2 open items noted. No Critical or High.
+	- Branch: dec26-1-2026122610263021
+	- Test case: n/a, a review. The Bugs it filed and the open items it noted name their own reproduction.
+	- Acceptance signoff: Self-closed: review done, its findings filed as 2 Lows, or noted on their open items.
+	- Closed: 20261226-145109
+	- Closed reason: Done
+
+- Whole-tree review pass 33: C++ interface
+	- ID: 2026122610263060
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102630
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282223, 2026122319590219, 2026122423582727
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at fa24a69e, whose `source/` is 5b517cea's. `shcl.hpp` hasn't changed since pass 30, and `shcl.h` changed in 5b517cea alone. g++ 14.2, clang 19.1.7 and zig 0.16.0, with the C library before 5b517cea as a control. The new tool is `cxx-p33-inert/` in the private tools folder, whose run.bash builds and runs each part.
+		- Found: no Critical, High or Avg of its own, and nothing that 5b517cea brought in. A new repro on open Avg 2026122423582727, with the case for High there.
+		- New method, edits beside const calls (`inert.cpp`): the same 1 to 5 edits on 2 copies of a document, one of them with reads, validates, moves and texts between the edits. The text, the kept lines, the statuses and the field list have to match. Then every read by path has to answer the same after `compact()`, which builds the index and the tree again. 587,000 documents that repeat sections, dotted names, lists, raw blocks and lines in error (from 410000000, 411000000 to 416000000, 423000000 and 430000000), 31,000 of them under ASan and UBSan. No difference. A set of one value, an emptied field and a comment call never lost a comment, and no edit doubled one.
+			- On 57,000 of them, kept lines also had to load as the live document, and a remove had to take the same comments from the kept text as from the canonical one. No find.
+			- The only finds are 10 texts where a second `fmt` moves a comment out a level, which is Low 2026112820225101. The 6 that were run on the library before 5b517cea do the same there.
+		- New here, design.md's table for whose a comment is, as 32 hand cases by a load, a set that joins 2 sections, and a merge. All give the table's answer.
+		- New here, each allocation failed in turn in a load, a merge and a set that join sections with comments, with pass 28's throwing hook, under ASan and UBSan: 1,647 cases and 1,173 throws. No find, leak or lost field.
+		- New here, 20,000 merges and 20,000 rounds of folds on one document: memory and time are about what they were before 5b517cea.
+		- 5b517cea through the older checks, at new seeds:
+			- `cxx-p30-claims`: 32,000 documents (404000000 to 404700000). Its one find, seed 404400232, is the check's mistake: a value that only a selector names has no line of its own, so `raw()` gives its display form, as `shcl.h` says. On aarch64 and big-endian s390x under qemu, and on the Windows build under wine 10, 1,000 documents (420000000) give x86-64's digest. The veneer smoke gives 33 PASS on the 2 CPUs, and fails only `dfzq5` and `dekmk` under wine, as before. 4 processes on one file under wine lost none of 240, and 164 with the lock taken out.
+			- `cxx-p29-session`, beside the Python library: 4,200 sessions (405000000) plain, under ASan and UBSan, with every local filled with a pattern, and under MSan, with the reload property after every call. 4,200 with the file calls, plain, under ASan and UBSan, and under MSan. 532 on texts of blanks and backslashes, and 1,600 from 6 threads under TSan (421000000). None apart.
+			- `cxx-reload-fuzz` with `MIGRATE GATE FROM TWICE`, half with `PINS`: 32,000 documents (422000000 to 422300000). Its one find, seed 422305382, is Avg 2026112914090753, a raw body in a file dated in 2.0's era with no `from`.
+			- The threads part of `cxx-p28-fuse-oom`: 209,664 answers from shared documents, none apart and no report. The veneer smoke under ASan and UBSan, 33 PASS.
+		- Watched to fail: a dropped edit, a field removed before the index check, a dropped comment, a letter added to the kept text, a remove from it, and the table with one comment too many.
+		- Read line by line, with nothing wrong found: all of `shcl.hpp`, for the lock, what each call borrows and copies, the owned C buffers and the NUL checks. In `shcl.h`, 5b517cea's diff, with `w_fold_dups_below` and `w_collapse_dup` whole. Both halves compile with warnings as errors on g++ and clang at C++17, C++20 and C++23. The count of literals MSVC refuses is still 10 (2026113012554159).
+		- Not covered: a real Windows box on the save lock, a real aarch64 box, a real NFS server and a kernel quota, exFAT and NTFS, and the exit cases on macOS, FreeBSD and MSVC. No test box was used. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item.
+	- Branch: `dec26-1-2026122610263060`
+	- Test case: n/a, a review that filed no Bug. Its probes are in `cxx-p33-inert/`.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261226-142709
+	- Closed reason: Done
+
+- Whole-tree review pass 33: Go binding and CLI
+	- ID: 2026122610263100
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102631
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282266, 2026122319590257
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at 9ada5ccc, whose `source/` is 5b517cea's. `shcl.go` changed in 5b517cea alone since pass 30, and `main.go` not at all. Built with go 1.26.2, beside the release Rust library and CLI from the same tree. The new tools are in `go-p33-probes/` in the private tools folder.
+		- Found: nothing new. No Critical or High in this area. One config of 250 showed open Avg 2026122501403098, in the form its own steps have.
+		- Read line by line against the Rust twin, 5b517cea's Go code: `foldNodeInto`, `openAgain`, `ownBlank`, `ownRun`, `settleInside`, `setOffTail`, `blankUnder`, `blankFooter`, `setOffTails`, `ownTail`, `foldPair`, `hangDeeperPending`, `newGround`, `depthOf`, `readUnder`, `openedAgain`, `childAbove`, `giveSetOff`, `adoptFolded`, `collapseDup`, `foldDupsBelow`, `adoptTrivia`, `overlay`, the end of `parse` and the new blank test in `keepLinesAs`. `Merge`, `mergeTop`, `adoptHeir` and the child links were read with them. They do the same, and no index in them can go out of range by reading.
+		- `main.go` from the top to `parseOpts`, with the help and the code table, which pass 30 only skimmed. Nothing wrong found.
+		- New method, the help and `explain` text held to the CLI (`help-claims.py`, new): 510 checks, one or more for each sentence a single run can test, on exit codes, options, refusals, the ops script, `--json`, the backup's name, and what each code keeps, loses and reads as. All hold in the Go and Rust CLIs. Watched to fail with `FAULT=1`.
+		- New method, Go against Rust on documents drawn from a file of lines, with the layer drawn from it too (`pool.bash`, new). The C area's `small.c` has fixed layers. Every document of up to 4 lines from 11 pools, 270,162 of them, and 420,000 random ones of up to 12, some at Loose and Strict: 7.5 million runs, with pass 29's invariants after each step. No difference and no panic. Watched to fail with `FAULT=1`, and with the blank of `openAgain` taken out.
+			- A cover profile picked 2 of the pools. The runs reach every block of the functions above but 10: the upgrade's and the repeat hint's lines in `foldPair`, 2 lines there for an array line that folds twice, 2 guards, 2 lines in `overlay` for a list's own lines, and a branch in `setOffTail`.
+			- The same at the module's own language version, 1.20, where a loop's variable is shared, and on go 1.25.5, 1.26.12 and 1.27.5, each with the whole Go suite. No difference.
+			- One layer merged into documents on 4 goroutines at once, under the race detector: 6,000 layers, no report, and the layer stays the same.
+		- On b29w, since `shcl.go` changed: the whole Go suite, and pass 29's storm (15 rounds), invariants (30,000 documents at 35330001) and typed setters (5,000 cases). No find, and no update lost.
+		- Older checks at new seeds. No find but the ones named:
+			- `go-p28-probes/run.bash`, 30,000 with `HANDS=1 READS=1` (33010001) and 10,000 with `REMOVES=1` (33020001). `invariants`, 150,000 (33040001). `save-model`, 20,000 runs (33160001).
+			- `undo.bash`, 150,000 (33030001). With `CLEAN=1` it has 2 finds, both a `#` in a name that the probe misreads. With `ONLY=3`, an empty layer over files with errors, it has 642, and the ones read are kept lines a merge writes as comments, by design. The tree before 5b517cea gives the same finds, seed for seed.
+			- Beside Rust: `cli-mutdiff.py` (300 at 33120001), `real-config-edits.py` (250 at 33110001), `cli-array-under-fuzz.py` (200 at 33150001), and `cli-save-reload.py` with `STAMPS=1` on Go alone (300 at 33130001). `c-p33-owner-scale.py` at 8,000 to 32,000: all 13 shapes grow in step with the file, in Go as in Rust.
+		- Not covered: a box with LongPathsEnabled off, still. macOS and FreeBSD, since only shared code changed. The file calls under fault injection, and the file tier's code, weren't read or run that way again. Go 1.20 itself isn't on this box, so the oldest toolchain is left to the hosted go-floor job.
+	- Progress log:
+		- 20261226: nothing filed.
+	- Branch: dec26-1-2026122610263100
+	- Test case: n/a, a review. Its probes are in `go-p33-probes/`.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261226-140839
+	- Closed reason: Done
+
+- Whole-tree review pass 33: C core and C CLI
+	- ID: 2026122610263138
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102631
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282310, 2026122319590294
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at a9cc54f3, whose `source/` is 5b517cea's. `main.c` is the same as in pass 30, and `shcl.h` changed in 5b517cea alone. The C library was built with clang 19 on the bump arenas, under MSan, and with ASan and UBSan over `SHCL_ARENA_MALLOC`, beside a release Rust library. The new tools are in `c-p33-small-pool/` in the private tools folder, but for the scale one.
+		- Found: nothing new to file, and no Critical or High in this area. A merge keeps the comment that a load gives away in open Avg 2026122503540342, noted there.
+		- Read line by line against the Rust twin, 5b517cea's C code: `open_again`, `own_blank`, `own_run`, `own_tail`, `blank_over`, `blank_under`, `set_off_tail`, `set_off_tails`, `hang_deeper_pending`, `opened_again`, `read_under`, `new_ground`, `child_above`, `give_set_off`, `fold_pair`, `array_under`, `settle_inside`, `adopt_folded`, `w_fold_dups_below`, `w_collapse_dup`, `adopt_trivia`, `w_overlay_level`, `w_overlay`, the end of `parse_body` and the new blank test in `keep_lines`. Nothing wrong found.
+			- One spot isn't written as Rust has it. `hang_deeper_pending` puts the blank above a line without asking whether it's a kept one, as `open_again` does. No input gets there: a misplaced line has a ceiling of 0, so it never hangs. A trap on that line ran 92,555 times in 15 million random documents, never on a kept line.
+		- Also read, with nothing wrong found: the child links (`kin_push` to `take_kid`), the settle, `pairs_of` and its helpers, and in `main.c` the parts pass 30 left out: `get`, `tokens`, the listings, the options, and the suggestions. The help text's own functions weren't read again.
+		- New method, documents drawn from a file of lines, so they can be aimed at the new code, C against Rust (`small.c`). Every document of up to 5 lines from 5 pools of sections opened again, dotted lines, raw blocks, nested blocks and sets that fold: 1,008,324 documents and 9.4 million runs. Then 299,000 random ones of up to 12 lines and 2.7 million runs, Loose, Strict and C under ASan among them. No difference.
+			- `faults.py` takes out one line of 5b517cea at a time. All 9 are caught, each by at least one pool. `fold tail` took a pool made for it, `blocks`, and shows in only 1 of 72,000 runs there.
+		- New method, whose each comment is by `shcl_read_comments` after an edit or a merge, against a reload of both texts (`owner.c`): 9.5 million checks on documents with no error line, 124,500 of them under ASan, with pass 28's invariants checked on each. No find. MSan gives the plain build's answers on 137,000 checks, error lines included, with no report.
+			- With `COMMUTE=1`, a second edit gives the same text with and without a save before it: 59 million runs, and 8.9 million more with indents left out. The finds read are a comment's indent, open Lows 2026112811200997 and 2026112820225101, and 2 comments on one list item, which a save writes on one line and a merge before the save writes on 2.
+			- This check can't see a comment that goes to the wrong field in the tree and the text alike. The first 4 lines of `faults.py` got past it, so it doesn't stand for the ownership table.
+		- New method for the C library, the table's own promise that a load, a set that folds and a merge agree (`ROUTES=1`), on 4.5 million documents. Each find has a blank above a header or a field line written twice, the class of open Avg 2026122501403098, or is 2026122503540342. No comment was missing from a text, but for a plain leaf the layer replaces, whose comment goes by spec.md.
+		- Allocation failure on the new code: `c-oom-sweep.c` on 5 documents made for it, 7,584 failure points, none crashed. `c-p28-oom-lost.c`, 387,836 failed allocations at 33900001: 281 lose a field, all of them removes, open Avg 2026122318320495.
+		- The same answers from gcc 12 at -O0, gcc 15 at -O3 with link-time optimization and unsigned `char`, clang 19, and s390x under qemu, on 15,000 documents each.
+		- Time grows with the size of the file on 13 shapes of the new code, in C and Rust, up to 40,000 repeats (`c-p33-owner-scale.py`, new).
+		- The CLI under ASan with `STAMPS=1`: `cli-save-reload.py`, 500 documents at 33910001, 444 writes read back, and `cli-mutdiff.py` beside Rust, 400 at 33920001. No find.
+		- Not covered: Windows and the other boxes, since the file code is the same as in pass 27. The upgrade, the backup and the file tier weren't read again. The 2M fuzz, codeql-scan, analyze-c and sanitize-c run apart from this item. MSVC's C++ build stays with 2026113012554159.
+	- Progress log:
+		- 20261226: nothing filed.
+	- Branch: dec26-1-2026122610263138
+	- Test case: n/a, a review. Its probes are in the private tools folder.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261226-134043
+	- Closed reason: Done
+
+- Whole-tree review pass 33: format detection, migrate and upgrade
+	- ID: 2026122610263176
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102631
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282359, 2026122319590330, 2026122501403098
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at 28b49516, whose `source/` is 5b517cea's. Release builds of the 4 CLIs, the C CLI under ASan and UBSan, the Rust CLI's debug build, the Python library, and the CLIs of every tag and pin in the format versions doc, with the tree before 5b517cea as a control. The tools named below are in the private tools folder.
+		- Found: no Critical or High, and nothing that needs a Bug of its own. One more case for open Avg 2026122501403098, where the info block takes the blank under a comment along when it comes off.
+		- New method, `format-comment-owner.py` (new): old files full of comments, blanks, sections opened again, folds, raw blocks and dotted lines, upgraded with and without `from`. No earlier check here asked whose a comment is after an upgrade, which is what 5b517cea changed.
+			- Every document of up to 5 lines from 7 sets, 389,326 upgrades that write. No comment is doubled, and none is lost but on a line the upgrade reports as lost. Every value reads the same, and a remove of each field, 703,788 of them, takes the same comments from the upgraded text as from the migrated one. 10,000 random documents (330301 and 700001) and a sample of 6-line ones give the same.
+			- A program that loads the old file with `migrate`, edits and saves, against one that runs `upgrade_file` first and then loads, edits and saves. The 2 files read the same and give each comment to the same field, in 26,316 edits that keep the lines, 20,946 with canonical saves (400001), and 9,223 with merges of a second old file (610001).
+			- With an old info block at the end of the file, 4,680 edits and merges gave 3 finds (630001), all the case above.
+			- The tree before 5b517cea gives the same state, diagnostics, values and comments on all of the small documents, and on 15,000 random ones. Only where a blank or a comment goes differs, in about 1 upgrade in 20 of the small ones.
+			- The same documents through `upgrade`, `migrate`, `fmt`, `check` and `upgrade --write` in the Rust, Go and C CLIs and the sanitized C one, and for part of them the debug Rust one: 249,248 runs, all alike, and no sanitizer report or panic.
+			- Watched to fail with `FAULT=1` and `FAULT=2`.
+		- `cli-upgrade-files-digest.py` on pass 29's files: 1,001 cases on Linux, where the 4 CLIs and the Rust one before 5b517cea all give the same exit code, output, bytes and backups.
+		- Older checks at new seeds, with no find: `format-unstamped-5way/` (4,800 documents at 33300001, C++ sanitized), `format-savegate-5way/` (1,500 at 33300101, C and C++ sanitized), `format-load-4way/` (1,000 at 33300201), `format-schema-oracle.py` (1,136 pairs and 23,325 reads at 33002), `format-old-writer-oracle.py` (1,489 files and 125,502 reads at 33003), `format-fold-before-after.py` (400 at 33001 and 1,500 at 33101), `format-late-fold-index.py` (300 at 33500001) and `format-upgrade-scale-fuzz.py` (991 units at 33300401).
+			- The 2 files the old writer check saw refused have a comma inside a backtick pair, which is refused by design.
+		- `format-metamorph.py` in C (1,200 documents at 33600001) gives 15 of 14,400 apart when comments go above the text, and none on the tree before 5b517cea. Each is one blank line. With comments above it, a dotted line's blank goes above its first name now, as design.md's table says, and with none it still goes above the last name. `BLANKS=1` (new) leaves blank lines out, and then none are apart.
+		- Read line by line: 5b517cea's `hang_deeper_pending`, `give_set_off`, `new_ground`, `child_above` and `read_under` in all 4, and the order of the load's last steps, all the same. `upgrade_at` in all 4, and `upgrade_file` in Rust, Go and Python. In Rust also `find_format` to `tell_run`, `most_legal`, `line_tells`, `value_told`, `quote_tells`, `convert`, `migrate_from`, `migrate_text`, `v2_raw_body`, `folds_apart`, `fields_beside_items`, `v2_fold_scalars`, `unconverted_line`, `lines_apart`, `kept_by_stamp`, `upgrade_text`, `swap_banner`, `do_migrate` and `do_upgrade`.
+		- Looked at and left alone: an upgrade that takes an old info block off writes the canonical form where a section is opened again with nothing new under it. Pass 30 saw the same, and the tree before 5b517cea does it on the same files.
+		- Not covered: Windows, macOS and FreeBSD, where no upgrade has run since 5b517cea, though none of its code depends on the platform. A real power loss, which needs root. `upgrade_file` against the save lock, which is open Avg 2026122210393420. Miri wasn't run.
+	- Progress log:
+		- 20261226: a new case on Avg 2026122501403098, F51 in the findings ledger. No Critical or High filed.
+	- Branch: `dec26-1-2026122610263176`
+	- Test case: n/a, a review. Its probe is `format-comment-owner.py`, in the private tools folder, and the case on 2026122501403098 has its own command.
+	- Acceptance signoff: Self-closed: review done, its finding is on the open item of its class.
+	- Closed: 20261226-124654
+	- Closed reason: Done
+
+- Whole-tree review pass 33: Rust write half and CLI
+	- ID: 2026122610263214
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102632
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122421405679, 2026122411282406
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` and `source/rust/src/main.rs` for the setters, the settle code, the emitter, `keep_lines`, `merge`, the save rules, the file calls, and the CLI's options and exit codes.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at 3d4cd55d, whose `source/` is 5b517cea's. Release builds of the Rust, Go and C CLIs, the Python CLI from source, and the Rust library through the probes, with the tree before 5b517cea as a control. The tools named below are in the private tools folder.
+		- Found: no Critical or High. Avg 2026122611310620, a comment set on a dotted line rewrites the whole file. A new repro on Avg 2026122501403098, with the case for High there, and a missing test on Low 2026122419283836.
+		- New method, chains of a base and 2 layers held to themselves (`rust-layer-chain/`, new). About 4.7 million chains of files of up to 5 lines (333000001) and 300,000 of up to 4 with error lines (334000001).
+			- A save and a load between the 2 merges changes no byte. The merged text reads back the same. A set, comment, new field or remove at each path gives the same on the merged document and on a reload of it, but for a kept line that a setter wrote as a comment, which pass 30 noted. A set in the last layer is the same as a set after the merge, but for the kept lines a setter comments out. A plain leaf reads as the last file that has it says. A field no layer names keeps its lines.
+			- The last layer merged twice changes no value. It drops a comment only where one that ends a block had gone to a new field, which is corpus case 142's rule or 2026122501403098.
+		- New method, the same edits on one open document and with a save and a load after each (`STEPS=8`). 4.04 million documents (351000001) and 500,000 with error lines (352000001), up to 8 edits of 9 kinds. No value differs. 28 finds in the first run are in one line set. The one of that kind that was read, from a smaller run, is a deeper comment's indent, open Low 2026112820225101. The 43 in the second are kept lines that became comments.
+		- New method, a wildcard remove against a remove of each field it matches (`WILD=1`): 3.38 million (353000001), no find. With error lines, 227 of 141,811 (354000001). 224 are blank lines, and 3 are a comment beside a kept line.
+		- New method, which edits rewrite a file whose lines the tree before 5b517cea kept (`rust-keep-oldnew/`, new). 60,000 documents of 5 lines from each of 14 sets (370000001), and every document of 4 lines in 2 of them. It found the Avg. The other kinds were read from their shortest cases: the class of 2026122502522537, raw blocks, or a comment that has another owner by the table now.
+		- Every change of one operator or constant on the lines 5b517cea changed in `keep_lines_as`, the setter's fold and the merge: 33. The tests caught 26. Of the 7 that passed, 1 was known, 1 is the new missing test, and 5 change nothing by reading: 4 in the test for a blank the load made, and the default for a last field. One of the 4 was run on 600,000 documents too, with no difference.
+		- Pass 32's checks again, since they ran before 5b517cea:
+			- `rust-edit-reload` at 4 lines, all 7 sets, in 5 modes, beside the old tree. The merge no longer moves a comment across a field, so 2026122422391893 stays fixed. One new difference: a blank above a kept line that became a comment, only with error lines, in 69 of 810,204 pairs.
+			- `rust-tree-model`, 300,000 (361000001), 200,000 with `FOLDS=1 TYPED=1` (362000001) and 300,000 merges (363000001), no find. `rust-undo-prop`, 60,000 (364000001), the same 33 finds as the old tree.
+			- `cli-p28-merge-oracle.py`, 1,000 (344000001), no find once it allowed the blank the table now puts above a block's first added field. `cli-print-write-diff.py` 600 (342000001) and `cli-write-difffuzz-allops.py` 400 (345000001) on the Rust, Go and C CLIs, and `cli-save-reload.py` 1,000 (343000001) on Rust, no find. `real-config-edits.py` 200 (346000001), 1 find, in 2026122501403098.
+		- The save rules: `rust-save-model`, 8,000 runs (341000001) and 60 rounds of its race, no find.
+		- Time against size: `cli-p27-edit-scale.py` with 2 shapes, `cli-p27-layer-comments-scale.py` with 4, and 6 folds and merges of up to 16,000 blocks. The new tree takes what the old one does.
+		- Read line by line: 5b517cea's Rust diff, `keep_lines` and `keep_lines_as` with `units_of`, `group_units`, `write_run`, `splice_value` and `splice_group`, `probe_write`, `place`, `set_value_as`, `comment_out_kept`, `new_child_under`, `collapse_dup`, `try_remove`, `hand_on`, `merge`, `merge_top`, `adopt_trivia`, `overlay` and `clone_subtree`. In `main.rs`, which hasn't changed since pass 26, `load_layered_from`, `write_back`, `op_text`, `apply_op` and `do_set`. Nothing wrong found by reading.
+		- The new probes were watched to fail with `FAULT`.
+		- Not covered: Windows and the save lock on a network share, still, and no box was used. Miri, the sanitizers and the fault sweeps weren't run. The emitter, the file calls and the rest of `main.rs` weren't read again, since they haven't changed since pass 30. The new probes ran on the Rust library alone.
+	- Branch: `dec26-1-2026122610263214`
+	- Test case: n/a, a review. Its probes are `rust-layer-chain/` and `rust-keep-oldnew/` in ``, and the Bug names its own reproduction.
+	- Acceptance signoff: Self-closed: review done, 1 Avg filed.
+	- Closed: 20261226-113204
+	- Closed reason: Done
+
+- Whole-tree review pass 33: Python binding and CLI
+	- ID: 2026122610263252
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102632
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122421405714, 2026122411282457, 2026112820464736, 2026122223534791
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/python/shcl.py` and `source/python/cmd/shcl/main.py` for exceptions that escape, the file calls and save rules, and text encoding.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at e33d77ea, whose `source/` is 5b517cea's. The Python library and CLI from `git archive` of that tree, beside release builds of the Rust, Go and C CLIs and of the Rust library, with the tree before 5b517cea as a control. The new tools are in the private tools folder, under `py-p33-probes/`.
+		- Found: no Critical, High or Avg, and nothing that 5b517cea brought in. One more file for open Low 2026112820464736, noted there. Open Low 2026122223534791 no longer reproduces, noted there too.
+		- New method, the same documents on 7 Python versions, 3.9 to 3.15 but for 3.13 on the host and the rest in containers (`version-digest.py`): 12,500 documents at 33810001, with digits, blanks, line breaks and letters of other scripts, noncharacters and odd numbers in names and values. The diagnostics, every typed read, the text helpers, 4 edits, a merge and an upgrade are the same bytes on all 7. Watched to fail with `FAULT=1`.
+		- New method, a disk with no room (`full-disk.py`): 10 write calls of the library and CLI on a small tmpfs, at 26 sizes of what's left and 4 counts of free inodes, on Python 3.9, 3.13 and 3.15. 900 calls, 216 of them refused. The file is always whole, old or new as the call says, nothing is left beside it but a finished backup, and the same call goes through once there's room. Watched to fail with `FAULT=1`.
+		- New method, what a save that keeps lines changes, held to the edit alone (`kept-diff.py`): 14,566 small documents from 7 sets and 158,358 edits. A set changes one line, a new field and a comment add one, and a remove only takes lines out. What doesn't fit was read from the shortest cases: the blank the table puts above a section's only comment, the fence a remove moves by design, open Low 2026120407221921, and the item noted above. A save that gave up the lines where one hand edit would do is left only in files with an indented first field or a comment at an odd indent. With `SPACED=1`, 162,698 edits held to rewriting no other line without saying so. Watched to fail with `FAULT=1`.
+		- New method, 8 threads reading one document at once, which spec.md allows and pass 4 only held to the pickled document (`thread-reads.py`): 492 documents and 837,488 calls, and 3,936 merges of a shared layer. No find. Watched to fail with `FAULT=1`.
+		- 5b517cea through pass 32's and older checks, which ran before it:
+			- `edit-pairs.py`, Python against Rust: 17,376 loads from 10 sets of lines at 4 lines and 3 at 5, one of them a level down and one at Loose, and 8.2 million answers. No difference. So what the Rust areas found clean about comments holds here too.
+			- `nested-owner.py` on 63,869 documents of 6 lines and 177,486 removes, then folds by a set, and merges. At 5 lines, with a few merges, it tags 7 where the tree before tags 669. The ones read, the shortest of each set, are right by the ownership table, or are 2026122501403098.
+			- `three-routes.py`, `set-vs-load-nested.py` (71 of 15,000, the rate 2026122501403098 has), `comment-owner.py` (7,605 documents at 33720001 and 33730001), `setfold-owner.py` (10,871 at 33740001) and `tree-check.py` (7,212 at 33710001). No new find.
+			- Python against Rust on documents that fold a lot: `py-p27-probes/oldnew.py`, 41,442 at 78000001 and 24,488 at 331000001, and `py-p26-probes/guided`, 59,092 at 33910001. No difference.
+		- Conformance on Python 3.9.25 and 3.15.3: 225 cases pass on each. Load, emit and merge time at 4,000 and 16,000 of 4 kinds of section, before and after 5b517cea: about the same, and in step with the size.
+		- Older checks at new seeds, with no find: `spell-tree.py` (6,166 at 33750001), `alias-prop.py` (1,253 pairs at 33760001), `typed-returns.py` (3,148 at 33800001), `audit.py`, `py-merge-reload-fuzz.py` (2,500 at 33770001), `py-api-exc-fuzz.py` (1,000 at 33780001), `save-model.py` (1,200 on ext4 at 33790001 and 600 on tmpfs at 33795001), `py-schema-gen-fuzz.py` (800 at 33870001), `v2-write.py` (432 files at 33930001) and `merge-chain-diff` (1,500 at 33820001). `reenter.py` still has the 12 finds of Avg 2026122413151836. On all 4 CLIs, `cli-mutdiff.py` (60 at 33830001), `cli-write-difffuzz-allops.py` (120 at 33840001) and `small-docs-4way.py` (400 at 33850001). On Python and Rust, `real-config-edits.py` (60 at 33860001).
+		- Read line by line, with nothing wrong found: 5b517cea's Python diff, the fold and settle helpers from `_fold_node_into` to `_unstack`, `_attach_trivia`, `_hang_deeper_pending`, `_new_ground` to `_give_pending`, `_collapse_dup`, `_fold_dups_below`, `_adopt_folded`, `_adopt_here`, `merge`, `_merge_top`, `_adopt_trivia`, `_overlay_level`, `_clone_subtree`, the middle of `_keep_lines_as`, `read_file` and `_write_file_how`.
+		- Not covered: Windows, macOS and the save lock on a share on another box, since the file code hasn't changed since pass 26. `main.py` hasn't changed since pass 32 either and was run but not read. A Python build without the GIL wasn't tried, since none is here.
+	- Branch: `dec26-1-2026122610263252`
+	- Test case: n/a, a review. Its probes are in `py-p33-probes/`.
+	- Acceptance signoff: Self-closed: review done, nothing new to file.
+	- Closed: 20261226-120129
+	- Closed reason: Done
+
+- Whole-tree review pass 33: Rust parse and read half
+	- ID: 2026122610263290
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261226-102632
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122421405748, 2026122419004125, 2026122611015746, 2026122501403098, 2026122419283836
+	- Problem description: one area of the thirty-third whole-tree review 2026112509394527. Pass 32 filed a High, so this is the first pass of a new pair, and it takes over the 5 areas pass 32 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/rust/src/lib.rs` for the tokenizer, parser, value layer, selectors, getters, schema checks and the generator.
+		- Run on round dec26's loop branch. The code changes since pass 30 are all in 5b517cea, the fixes for 7 Highs about whose a comment is, in the load's fold, settle and re-mention code, the set and the merge. The fixes for the last 2, 2026122423040256 and 2026122423582462, went in after pass 32's Rust and Python areas, so no pass has read them yet. Read the commit and the ownership table in design.md's Lines an edit takes from their node first, where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Actual effort: Medium
+	- Coverage: p33 on dec26-1 at b2b81751, whose `source/` is 5b517cea's. Release builds of the Rust, Go and C CLIs, the Python library and CLI from source, and the Rust library through the probes. The tools named below are in the private tools folder.
+		- Since pass 32, `lib.rs` changed only in 5b517cea. Its diff was read against design.md's ownership table: `fold_node_into`, `open_again`, `own_blank`, `own_run`, `settle_inside`, `set_off_tail`, `blank_under`, `set_off_tails`, `hang_deeper_pending`, `new_ground`, `depth_of`, `read_under`, `opened_again`, `child_above`, `give_set_off`, `adopt_folded` and the last steps of a load. The setter's fold and the merge half of it were read more lightly. Nothing wrong found.
+		- New method, exact owners (`rust-metamorph/`, `rust-metamorph-owner`, new). Each comment gets its one owner from the text by the table, and a remove of a field at any depth has to take exactly the comments it owns. The earlier probes only check that a remove takes no other field's. A run with comments at 2 depths is left out.
+			- Every document of 4 to 6 lines from 6 sets and of 4 and 5 from 2 more with value selectors, and 7.6 million random draws of 6 and 7. About 3 million documents could be judged, each loaded, reloaded from the canonical text and reloaded from the kept lines. No remove takes another field's comment.
+			- In 344 documents a remove leaves a comment that was the field's. In the 41 of those looked at, a blank above a repeated line moves down onto that comment, which then has a blank on both sides, and design.md has a remove leave those. Nothing is lost.
+			- 551,531 merges of 2 such documents find one class, which is open Bug 2026122501403098. The new repro is on it.
+			- Watched to fail with `FAULT=1`.
+		- New method, changes to a document that may not change the answer (`rust-metamorph`, new): other text in each comment, longer names, more blank lines, the whole file a level down, 2 files run together, and the same load again. After a load, a set, a new field, a remove, a clear and a merge, on 9.4 million small documents, most at Standard and some at Loose and Strict. The canonical texts never differ. The kept lines do in 5,748, where one of the 2 files is rewritten in the canonical form. The ones read are Bug 2026122611015746, or a comment indented more than one step under a field that gets its first line, which was left. The library before 5b517cea does the same on those. Watched to fail with `FAULT=1`.
+		- New method, the same for a schema check (`rust-metamorph-schema`, new): schema entries and keys in another order, top fields in another order, comments and blanks added, and both a level down. 1.1 million pairs with 5 million findings, and no difference. `generate` gives another starter for 2 entries that write one line, which is 2026122123101522. Watched to fail with `FAULT=1`.
+		- 31 hand cases from the ownership table, at the top and a level down, before and after `fmt`, through the Rust, Go and C CLIs. All right, and the same in each.
+		- Every line 5b517cea changed, one operator or constant at a time: of 70 of the 108 changes, the lib, conformance and fuzz_smoke tests caught 63, 1 ran out of time and 6 passed. 1 of the 6 is known and 2 are new missing tests, both noted on 2026122419283836. 2 give no difference in 600,000 documents each. The last, in `keep_lines_as`, wasn't tried.
+		- The probes pass 32 left out: the coverage-guided fuzzer for 13 minutes at lengths up to 500, 907,000 runs, where Rust and C never differ, and 700 of its inputs through the 3 CLIs. `rust-read-probe`, 25,000 each: `api`, `inline`, `meta`, `caps`, `validate`, `schema`, `qsel` and `weave` at 330010001 to 330080001. No find.
+		- The earlier oracles at new seeds, on the 3 CLIs: `cli-p24-schema-oracle.py` 500 at 33430001, `cli-p24-lookup-oracle.py` 50 at 33440001, `cli-p27-hint-oracle.py` 800 at 33410001, `cli-p25-init-oracle.py` 400 at 33420001, `cli-p26-raw-structure-oracle.py` 700 at 33450001, `cli-p25-structure-oracle.py` 700 at 33460001 and `cli-p24-value-oracle.py` 80 at 33470001. `small-docs-4way.py` 1,200 at 33040001, with the Python library too. No find.
+		- Load and merge time against size: `rust-scale-fuzz` for 70 seconds each and `comment-place-scale.py`. Nothing grows faster than the file. One unit it named at 30 ms didn't repeat at 10 times the size.
+		- Found: no Critical or High. One Avg, 2026122611015746, older than this round. A new repro on 2026122501403098, and 2 missing tests on 2026122419283836.
+		- Not covered: Windows, and the upgrade and save steps, which aren't this area's. Miri wasn't run, since no unsafe code here is new. The tokenizer, value layer, selectors, getters, schema checks and generator haven't changed since pass 32, and were run through the probes but not read again. 38 of the 108 changes weren't tried.
+	- Branch: `dec26-1-2026122610263290`
+	- Test case: n/a, a review. Its probes are `rust-metamorph/` and `rust-mutant-repro/` in ``.
+	- Acceptance signoff: Self-closed: review done, and its finds are filed.
+	- Closed: 20261226-110320
+	- Closed reason: Done
+
+- Whole-tree review pass 32: installers
+	- ID: 2026122421405491
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-214054
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282175, 2026122319590183
+	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `install.bash` and `install.ps1` for downloads and checksums, the paths they write or remove, updates and uninstalls, and a failure halfway through.
+		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122610263021
+	- Test case: none, a review area
+	- Closed: 20261226-102644
+	- 20261226: not worked. Pass 32 already had a High, and its fix changed the code, so pass 33's area takes this over.
+
+- Whole-tree review pass 32: C++ interface
+	- ID: 2026122421405527
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-214055
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282223, 2026122319590219
+	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.hpp` for lifetimes, the lock, and each wrapped C call.
+		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122610263060
+	- Test case: none, a review area
+	- Closed: 20261226-102644
+	- 20261226: not worked. Pass 32 already had a High, and its fix changed the code, so pass 33's area takes this over.
+
+- Whole-tree review pass 32: Go binding and CLI
+	- ID: 2026122421405563
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-214055
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282266, 2026122319590257
+	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/go/shcl.go` and `source/go/cmd/shcl/main.go` for panics, the file calls and save rules, and Windows paths.
+		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122610263100
+	- Test case: none, a review area
+	- Closed: 20261226-102644
+	- 20261226: not worked. Pass 32 already had a High, and its fix changed the code, so pass 33's area takes this over.
+
+- Whole-tree review pass 32: C core and C CLI
+	- ID: 2026122421405602
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-214056
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282310, 2026122319590294
+	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read `source/c/shcl.h` and `source/c/cmd/shcl/main.c` for memory safety, allocation failure, the file calls and the save rules.
+		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122610263138
+	- Test case: none, a review area
+	- Closed: 20261226-102644
+	- 20261226: not worked. Pass 32 already had a High, and its fix changed the code, so pass 33's area takes this over.
+
+- Whole-tree review pass 32: format detection, migrate and upgrade
+	- ID: 2026122421405642
+	- Type: Task
+	- Status: Closed
+	- Severity: High
+	- Target version: v3.0.0-beta.2
+	- Opened: 20261224-214056
+	- Opened by: me
+	- Parent ID: 2026112509394527
+	- Related IDs: 2026122411282359, 2026122319590330
+	- Problem description: one area of the thirty-second whole-tree review 2026112509394527. Pass 31 filed 2 Highs, so this is the first pass of a new pair, and it takes over the 7 areas pass 31 never reached. If this pass and the next both file none, beta.2 meets the bar.
+	- Requirements:
+		- Read the format stamp, `find_format`, `pick_format`, `migrate`, `upgrade` and `upgrade_file` in all 4 bindings and CLIs.
+		- Run on round dec24's loop branch. The code changes since pass 30 are 605a89d2 and 6c6f9533, the fixes for 5 Highs about whose a comment is, in the load's fold, settle and re-mention code and the merge. 605a89d2 brought in 2 of the 5. Read both first where they touch this area. The 2M release fuzz, the full run and the hosted run start on the frozen tree once the pair is clean.
+		- Start from the Coverage rows on the 2 Related IDs, and work their "Not covered" lines first.
+		- Use at least one method that none of the earlier passes used here: differential runs through the 4 CLIs, the reload property at new seeds, sanitizers or Miri, a real box, a line-by-line read of what was only probed, or hand cases from spec.md's tables.
+		- The stamp rule from round dec9b still stands (2026120908123388).
+		- Use the severity rule and its reading notes in the template notes.
+		- A load, merge, edit or upgrade that is slow only on a crafted or very large file is Avg for v3.0.0 (JC, 2026-12-23). Add it as a line on Task 2026122314295075 rather than a new Bug. It's High only when a file a person or program would normally have is slow, or when memory runs out.
+		- File each finding as its own Bug, at its own severity, with steps to reproduce and a failing test or command. A finding in the class of an open item goes on that item instead.
+		- Don't fix findings here. Each Bug joins the queue.
+		- Finish the area even if it files a High. A new High is fixed after the pass's last area.
+		- Note on this item which parts were read and found clean, so a later pass knows what this one covered.
+	- Estimated effort: Medium
+	- Closed reason: Superseded
+	- Superseded by ID: 2026122610263176
+	- Test case: none, a review area
+	- Closed: 20261226-102644
+	- 20261226: not worked. Pass 32 already had a High, and its fix changed the code, so pass 33's area takes this over.
 
 - The comment table in design.md has 2 rows that don't match the code and spec.md
 	- ID: 2026122503540404

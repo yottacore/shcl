@@ -1328,18 +1328,23 @@ func settleInside(arena []nodeData, n, from int) {
 		return
 	}
 	if t := arena[n].trivia; t != nil && len(t.inside) > 0 {
-		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (from 0), they stay as built.
-		alone := from > 0
-		for _, l := range t.inside {
-			alone = alone && strings.HasPrefix(l.text, "#")
-		}
-		if alone {
+		// Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line they stay as built, and from is 0 for a setter's first field under one.
+		if from > 0 && allComments(t.inside) {
 			t.inside[0].blankBefore = true
 		}
 		kt := arena[kids[len(kids)-1]].trivMut()
 		kt.after = append(kt.after, t.inside...)
 		t.inside = nil
 	}
+}
+
+func allComments(lines []lead) bool {
+	for _, l := range lines {
+		if !strings.HasPrefix(l.text, "#") {
+			return false
+		}
+	}
+	return true
 }
 
 // settlePairs files the lines between 2 children as a reload files them,
@@ -1447,6 +1452,18 @@ func blankUnder(arena []nodeData, kids []int, pos int, below bool) bool {
 		return lead[0].blankBefore
 	}
 	return nd.blankBefore
+}
+
+// blankInside: true when a blank is right under a node's header, or under its first field's, and so on down.
+func blankInside(arena []nodeData, n int) bool {
+	nd := &arena[n]
+	for len(nd.children) > 0 && len(nd.leading()) == 0 && len(nd.head()) == 0 {
+		nd = &arena[nd.children[0]]
+		if lead := nd.leading(); len(lead) > 0 && lead[0].blankBefore || len(lead) == 0 && nd.blankBefore {
+			return true
+		}
+	}
+	return false
 }
 
 // blankFooter is blankUnder for the last top-level field. A stamp doesn't count, since a save adds it.
@@ -15292,10 +15309,7 @@ func (d *Document) newChild(parent int, name, nameSrc string, v value) int {
 	if ix := d.index.Load(); ix != nil {
 		ix.append(nameKey(parent, name), idx)
 	}
-	// Kept lines that end the block stay where they were, so the new field
-	// goes after the last of them, as a reload files them. The comments
-	// after it stay at the end, and so does a kept line the settle wrote as
-	// a comment, since a reload reads it as one.
+	// Kept lines that end the block stay where they were, so the new field goes after the last of them, as a reload files them. The comments after it stay at the end, and so does a kept line the settle wrote as a comment, since a reload reads it as one.
 	var tail *[]lead
 	if parent == root {
 		tail = &d.orphans
@@ -15314,8 +15328,41 @@ func (d *Document) newChild(parent int, name, nameSrc string, v value) int {
 			d.arena[idx].trivMut().leading = lines
 		}
 	}
-	d.settle(parent, len(d.arena[parent].children)-1)
+	// Kept lines went above the field, so what's under them stays as built.
+	kept := d.arena[idx].trivia != nil
+	kids := d.arena[parent].children
+	last := len(kids) - 1
+	// ownTail first, since blankAfterBlock can walk a long child list. A kept line under the field above leaves it all as built too.
+	if last > 0 && ownTail(&d.arena[kids[last-1]]) && allComments(d.arena[kids[last-1]].after()) && setOffTail(d.arena, kids[:last], last-1, d.blankAfterBlock(parent)) {
+		blankOver(&d.arena[idx])
+	}
+	if !kept && last < 1 {
+		last = 1
+	}
+	d.settle(parent, last)
 	return idx
+}
+
+// blankAfterBlock is blankUnder for a node's whole block, read from the tree.
+func (d *Document) blankAfterBlock(n int) bool {
+	for n != root {
+		for _, l := range d.arena[n].after() {
+			if l.blankBefore {
+				return true
+			}
+		}
+		kids := d.arena[d.arena[n].parent].children
+		if kids[len(kids)-1] != n {
+			pos := 0
+			for pos < len(kids)-1 && kids[pos] != n {
+				pos++
+			}
+			// A blank above a dotted line is on its last name by now, so a header with one right under it counts, or the answer would change with a save (2026122615410347).
+			return blankUnder(d.arena, kids, pos, false) || blankInside(d.arena, kids[pos+1])
+		}
+		n = d.arena[n].parent
+	}
+	return blankFooter(d.orphans)
 }
 
 // CheckSetPath reports whether a setter could write at this path, and why not

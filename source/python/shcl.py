@@ -649,7 +649,9 @@ def format_float(v: float) -> str:
 		return "inf"
 	if v == -math.inf:
 		return "-inf"
-	return format(Decimal(_num_text(v)).normalize(), "f")
+	# Don't use Decimal arithmetic here, not even normalize(). It rounds to the program's own decimal context, so a low precision there cut the digits (2026122700363311).
+	digits = format(Decimal(_num_text(v)), "f")
+	return digits.rstrip("0").rstrip(".") if "." in digits else digits
 
 
 def _num_text(v):
@@ -1329,7 +1331,7 @@ def _settle_inside(arena, n, start):
 		return
 	t = arena[n].trivia
 	if t is not None and t.inside:
-		# Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line, or with a setter's first field in the block (start 0), they stay as built.
+		# Comments alone in an instance of the block are the block's own, and a blank keeps them off that child (2026122423040256). Beside a kept line they stay as built, and start is 0 for a setter's first field under one.
 		if start and all(ln.text.startswith("#") for ln in t.inside):
 			t.inside[0].blank_before = True
 		arena[kids[-1]]._triv().after.extend(t.inside)
@@ -1402,6 +1404,17 @@ def _blank_under(arena, kids, pos, below):
 	nd = arena[kids[pos + 1]]
 	lead = nd.leading()
 	return lead[0].blank_before if lead else nd.blank_before
+
+
+def _blank_inside(arena, n):
+	"""True when a blank is right under a node's header, or under its first field's, and so on down."""
+	nd = arena[n]
+	while nd.children and not nd.leading() and not (nd.trivia is not None and nd.trivia.head):
+		nd = arena[nd.children[0]]
+		lead = nd.leading()
+		if lead[0].blank_before if lead else nd.blank_before:
+			return True
+	return False
 
 
 def _blank_footer(orphans):
@@ -10342,10 +10355,7 @@ class Document:
 		self.arena[parent].children.append(idx)
 		if self._index is not None:
 			self._index.append(_name_key(parent, name), idx)
-		# Kept lines that end the block stay where they were, so the new field
-		# goes after the last of them, as a reload files them. The comments
-		# after it stay at the end, and so does a kept line the settle wrote as
-		# a comment, since a reload reads it as one.
+		# Kept lines that end the block stay where they were, so the new field goes after the last of them, as a reload files them. The comments after it stay at the end, and so does a kept line the settle wrote as a comment, since a reload reads it as one.
 		if parent == _ROOT:
 			tail = self.orphans
 		else:
@@ -10356,8 +10366,27 @@ class Document:
 			node._triv().leading = tail[:k + 1]
 			del tail[:k + 1]
 			_restep(tail)
-		self._settle(parent, len(self.arena[parent].children) - 1)
+		last = len(self.arena[parent].children) - 1
+		above = self.arena[self.arena[parent].children[last - 1]] if last > 0 else None
+		# _own_tail() first, since _blank_after_block() can walk a long child list. A kept line under the field above leaves it all as built too.
+		if above is not None and _own_tail(above) and all(ln.text.startswith("#") for ln in above.after()) and _set_off_tail(self.arena, self.arena[parent].children[:-1], last - 1, self._blank_after_block(parent)):
+			_blank_over(node)
+		# Kept lines went above the field, so what's under them stays as built.
+		self._settle(parent, last if k >= 0 else max(last, 1))
 		return idx
+
+	def _blank_after_block(self, n):
+		"""_blank_under() for a node's whole block, read from the tree."""
+		while n != _ROOT:
+			if any(ln.blank_before for ln in self.arena[n].after()):
+				return True
+			kids = self.arena[self.arena[n].parent].children
+			if kids[-1] != n:
+				pos = kids.index(n)
+				# A blank above a dotted line is on its last name by now, so a header with one right under it counts, or the answer would change with a save (2026122615410347).
+				return _blank_under(self.arena, kids, pos, False) or _blank_inside(self.arena, kids[pos + 1])
+			n = self.arena[n].parent
+		return _blank_footer(self.orphans)
 
 	def check_set_path(self, path: str) -> SetStatus:
 		"""Whether a setter could write at this path, and why not when it could

@@ -1059,6 +1059,35 @@ fn a_comment_above_a_raw_block_is_its_fields() {
 	assert!(got.contains("port: 80\n\n# shown\nmotd:\n"), "{got}");
 }
 
+/// A field set under a section's last comment and removed after a save leaves the comment, when a blank sets it off (2026122423582727). The blank that ends a file isn't kept, so the last text's comment goes. Same fixture in every runner.
+#[test]
+fn a_new_field_leaves_a_set_off_comment() {
+	let _id = test_id("dh5bn");
+	let texts = [
+		"srv:\n\tport: 80\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\n\t# tls: true\ndb: 1\n",
+		"srv:\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\t# tls: true\n\n",
+	];
+	for (i, text) in texts.iter().enumerate() {
+		for note in [false, true] {
+			let mut doc = Document::parse_keep_lines(text, Strictness::Standard).unwrap();
+			let set = if note {
+				doc.set_comment("srv.host", "note")
+			} else {
+				doc.set_string("srv.host", "x")
+			};
+			assert_eq!(set, shcl::SetStatus::Ok);
+			let (saved, kept) = doc.to_text_keep_lines().unwrap();
+			assert!(kept, "{saved}");
+			let mut back = Document::parse_keep_lines(&saved, Strictness::Standard).unwrap();
+			assert_eq!(back.remove("srv.host"), 1);
+			let got = back.to_canonical();
+			assert_eq!(got.contains("# tls: true\n"), i < 3, "{text}{saved}{got}");
+		}
+	}
+}
+
 /// A set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
 #[test]
 fn a_set_in_an_init_file_keeps_its_lines() {

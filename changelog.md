@@ -90,6 +90,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A comment at the end of a section, with a blank line under it, went with the first field added when the section was opened again, so a remove of that field dropped it. It stays with the field above it now, in every binding. That's also so after a merge, or a set that makes 2 sections equal.
 
+- A new field set in a section that ends in a comment, such as a commented-out option with a blank line under it, was written right under that comment. So a remove of the field dropped the comment at exit 0. A blank line goes between them now, in every binding, and also in a section with only comments. With no blank line above or under the comment, it still goes with the new field.
+
+- A comment that ends a section, with a blank line and then a dotted line such as `db.name: x` under it, also went with a new field set in that section. The blank line was on `name` rather than on `db`, so the set didn't see it. The comment stays with the section now, in every binding, and also after `fmt` or a save writes the dotted line as a block.
+
 - A layer that replaced a field moved a comment set off below that field to right above the new one, where it read as the new field's own. It stays below the field now, with its blank lines. The comment at the top of a file or section keeps the blank line under it when a layer replaces the first field.
 
 - `fmt` wrote a comment between a header and its raw block, such as one between `motd:` and its `~~~`, above the blank line over the header, so it read as a comment on the field above. It goes right above the header now, under that blank line, in every binding.
@@ -257,6 +261,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In Python, a negative number for `parse_limited()`'s caps, `read_file()`'s `max_bytes`, the format of `backup_file_name()` and `write_backup()`, or `SaveOptions`' `mode` raises `ValueError`, and a value that isn't an int, a bool included, raises `TypeError`. In Go, `ParseLimited`, `ReadFile`, `BackupFileName` and `WriteBackup` panic on one. A mode of -1 made a file anyone could write, a cap of -1 dropped every line, and a format of -1 named a backup `format-v-1`. Rust and C take these unsigned.
 
 - In Python, `set_int`, `set_int_array` and their default forms wrote an int subclass by its own text, so an `(int, Enum)` member, or an `IntEnum` member before Python 3.11, was written as its name, such as `m: Mode.FAST`, and read back as the wrong type, though the set returned `Ok`. They write the number now. `format_float()` raised on a float or int subclass whose `repr()` isn't a number, such as a `(float, Enum)` member, and gives its number now.
+
+- In Python, `format_float()`, `set_float`, `set_float_array` and their default forms rounded a float when the program had set the `decimal` module's precision under 17 digits, so `1234567.89` was written as `1234570` at a precision of 6, though the set returned `Ok`. A small `Emax` or a trap set there made them raise. The limits in the `V005` and `V006` messages and in `generate()`'s comments were rounded too. The program's `decimal` settings don't change any of them now. `format_float()` also rounded an int past 28 digits, and writes it whole now.
 
 ## v3.0.0-beta1 - 2026-11-05
 

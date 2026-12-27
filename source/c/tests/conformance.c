@@ -818,6 +818,35 @@ static void comment_above_raw_block(void) {
 	shcl_free(d);
 }
 
+// A field set under a section's last comment and removed after a save leaves the comment, when a blank sets it off (2026122423582727). The blank that ends a file isn't kept, so the last text's comment goes. Same fixture in every runner.
+static void new_field_leaves_set_off_comment(void) {
+	static const char *const texts[] = {
+		"srv:\n\tport: 80\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\n\t# tls: true\ndb: 1\n",
+		"srv:\n\t# tls: true\n\ndb: 1\n",
+		"srv:\n\tport: 80\n\t# tls: true\n\n",
+	};
+	for (size_t i = 0; i < 4; i++) for (int note = 0; note < 2; note++) {
+		int kept = 0;
+		shcl_str saved = {0};
+		shcl_doc *d = shcl_parse_keep_lines(texts[i], strlen(texts[i]), SHCL_STANDARD);
+		if (!d) { fprintf(stderr, "out of memory\n"); exit(2); }
+		if (note) shcl_set_comment(d, "srv.host", 8, "note", 4);
+		else shcl_set_string(d, "srv.host", 8, "x", 1);
+		if (shcl_to_text_keep_lines(d, &saved, &kept) != SHCL_SAVE_OK || !kept) fail("a_new_field_leaves_a_set_off_comment", "the lines weren't kept");
+		shcl_doc *back = shcl_parse_keep_lines(saved.p, saved.n, SHCL_STANDARD);
+		if (!back) { fprintf(stderr, "out of memory\n"); exit(2); }
+		shcl_remove(back, "srv.host", 8);
+		shcl_str got = shcl_to_canonical(back);
+		const char *note_line = "# tls: true\n";
+		int found = 0; // got isn't NUL-terminated
+		for (size_t k = 0; !found && k + strlen(note_line) <= got.n; k++) found = memcmp(got.p + k, note_line, strlen(note_line)) == 0;
+		if (found != (i < 3)) fail("a_new_field_leaves_a_set_off_comment", texts[i]);
+		shcl_free(back);
+		shcl_free(d);
+	}
+}
+
 // A set in a file straight from init changes that line only, though init writes an optional key as a comment between 2 lines of its block (2026122416312715). Same fixture in every runner.
 static void set_in_init_file_keeps_lines(void) {
 	const char *schema = "field: srv.host\n\ttype: string\n\trequired: yes\nfield: srv.size\n\ttype: int\nfield: srv.port\n\ttype: int\n\trequired: yes\n";
@@ -2577,6 +2606,8 @@ int main(int argc, char **argv) {
 	folded_line_keeps_its_comment();
 	test_id("dh2ve", "a_comment_above_a_raw_block_is_its_fields");
 	comment_above_raw_block();
+	test_id("dh5br", "a_new_field_leaves_a_set_off_comment");
+	new_field_leaves_set_off_comment();
 	test_id("dh2q9", "a_set_in_an_init_file_keeps_its_lines");
 	set_in_init_file_keeps_lines();
 	// The parsed-schema form gives what the text form gives: the same combined
