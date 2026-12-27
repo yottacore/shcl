@@ -5037,6 +5037,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Acceptance signoff: Self-closed: the test failed before the fix and passes after, on 3.13, and passes on 3.9 and 3.15.
 	- Closed: 20261227-004707
 	- Closed reason: Done
+	- Commit: 10458094
 
 - Whole-tree review pass 35: Rust write half and CLI
 	- ID: 2026122623201886
@@ -5220,7 +5221,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 		- Each part of `blank_inside` and `blank_after_block` taken out alone in Python fails a row, now that -27 is in.
 	- Needs local test suite run?: No
 	- Branch: dec26-1-2026122423582727
-	- Commit: 7807db09, with row -27 in 884a88b4
+	- Commit: 10458094
 	- Progress log:
 		- 20261226, verify of 8e8d51e4: not done yet. After a merge, an edit can move a blank in a section it doesn't touch. `fit_blank` takes a header and its first field as one dotted line when their line numbers match, but in a merged document the 2 numbers can come from 2 files. F58 in the findings ledger.
 			- `printf 'srv:\n\tport: 80\n\thost: h\n\ncache:\n\t# sizes are in MB\n\n\tsize: 64\n' > base.shcl`, `printf 'srv:\n\tport: 90\n\ncache:\n\tsize: 128\n' > layer.shcl`, then `shcl set --layer=base.shcl --remove=srv.port layer.shcl`. `cache:` is line 5 of the base, and `size` is line 5 of the layer. The blank above `cache:` goes inside its block.
@@ -5272,7 +5273,7 @@ Outside reports use GitHub Issues (see `contributing.md`), but the work itself i
 	- Verified: each part of the change taken out alone in Python fails a row or a fixture. The steps above keep the comment in the 4 CLIs, with the same bytes.
 	- Verified: `plain-set-owner.py` has no `gone` or `reload` find in its 5 sets. `took` went from 12,220 to 328 on `6 blocks`. The ones read have a repeated line or header, or a dotted line after the section.
 	- Branch: dec26-1-2026122423582727
-	- Commit: 737e7d97
+	- Commit: 10458094
 	- Verified: `--backlog-run-quick rust go python c cli` passed. The C runner passes under ASan and UBSan.
 	- Verified: 20261226, with 2026122615410347's fix on top: crosscheck, cli-regress and `sanitize-c.bash` passed in its retry, and the quick gate and Miri on the fixture pass. A second pass over both fixes has no P0 or P1 find, and is written up there.
 	- Needs local test suite run?: No
